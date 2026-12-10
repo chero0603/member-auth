@@ -1,0 +1,118 @@
+// ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
+//
+// 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）
+// 2. MAIL_TRANSPORT=mailpit なら Mailpit（compose.yaml）を起動する
+// 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
+// 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
+// 5. wrangler dev を全インターフェース（0.0.0.0）で起動する
+//
+// --no-docker を付けると Mailpit を起動しない。それ以外の引数は wrangler dev にそのまま渡す。
+import { spawn, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { hostname, networkInterfaces } from "node:os";
+
+const PORT = Number(process.env.PORT ?? 8787);
+const VARS = ".dev.vars";
+const isWin = process.platform === "win32";
+const args = process.argv.slice(2);
+const noDocker = args.includes("--no-docker");
+const wranglerArgs = args.filter((a) => a !== "--no-docker");
+
+const run = (cmd, cmdArgs, label) => {
+  const r = spawnSync(cmd, cmdArgs, { stdio: "inherit", shell: isWin });
+  if (r.status !== 0) {
+    console.error(`\n${label}に失敗しました。`);
+    process.exit(r.status ?? 1);
+  }
+};
+
+// ---------- 1. .dev.vars ----------
+
+if (!existsSync(VARS)) {
+  copyFileSync(`${VARS}.example`, VARS);
+  const secret = randomBytes(32).toString("base64");
+  writeFileSync(VARS, readFileSync(VARS, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`));
+  console.log(`${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`);
+}
+const vars = Object.fromEntries(
+  readFileSync(VARS, "utf8")
+    .split(/\r?\n/)
+    .map((l) => l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/))
+    .filter(Boolean)
+    .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]),
+);
+if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
+  console.error(`${VARS} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`);
+  process.exit(1);
+}
+// --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
+const overridden = wranglerArgs.join(" ").match(/MAIL_TRANSPORT:(\S*)/)?.[1];
+const transport = overridden ?? vars.MAIL_TRANSPORT;
+
+// ---------- 2. Mailpit ----------
+
+if (transport === "mailpit" && !noDocker) {
+  if (spawnSync("docker", ["info"], { stdio: "ignore", shell: isWin }).status !== 0) {
+    console.error("Docker が起動していません。Docker Desktop を起動するか、npm run dev:nodocker を使ってください。");
+    process.exit(1);
+  }
+  run("docker", ["compose", "up", "-d", "--wait"], "Mailpit の起動");
+} else if (transport === "mailpit" && noDocker) {
+  console.warn("MAIL_TRANSPORT=mailpit ですが Mailpit を起動していません。メールは届きません。\n");
+}
+
+// ---------- 3. マイグレーション ----------
+
+run("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local"], "ローカル D1 のマイグレーション");
+
+// ---------- 4. URL の表示 ----------
+
+/** 既定ルート（実際の Wi-Fi・有線）のインターフェース名。Docker などの仮想ネットワークを除くために使う */
+function defaultInterface() {
+  if (process.platform !== "darwin") return null;
+  const r = spawnSync("route", ["-n", "get", "default"], { encoding: "utf8" });
+  return r.stdout?.match(/interface:\s*(\S+)/)?.[1] ?? null;
+}
+
+/** iPhone から開くときのアドレス（mDNS 名とプライベート IPv4） */
+function lanUrls() {
+  const urls = [];
+  if (process.platform === "darwin") {
+    const r = spawnSync("scutil", ["--get", "LocalHostName"], { encoding: "utf8" });
+    if (r.status === 0 && r.stdout.trim()) urls.push(`http://${r.stdout.trim()}.local:${PORT}`);
+  } else if (hostname()) {
+    urls.push(`http://${hostname().replace(/\.local$/, "")}.local:${PORT}`);
+  }
+  const ifaces = networkInterfaces();
+  const main = defaultInterface();
+  const names = main && ifaces[main] ? [main] : Object.keys(ifaces);
+  for (const name of names) {
+    for (const a of ifaces[name] ?? []) {
+      if (a.family === "IPv4" && !a.internal && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(a.address)) {
+        urls.push(`http://${a.address}:${PORT}`);
+      }
+    }
+  }
+  return urls;
+}
+
+const lines = [
+  `  Mac      : http://localhost:${PORT}`,
+  ...lanUrls().map((u, i) => `  ${i === 0 ? "iPhone 等" : "         "}: ${u}`),
+];
+if (transport === "mailpit" && !noDocker) lines.push("  メール   : http://localhost:8025（Mac で開く）");
+console.log(`\n${lines.join("\n")}\n`);
+console.log("  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n");
+
+// ---------- 5. wrangler dev ----------
+
+const dev = spawn("npx", ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs], {
+  stdio: "inherit",
+  shell: isWin,
+});
+// Ctrl+C は同じプロセスグループの wrangler にも届くので、ここでは終わるのを待つだけにする。
+// SIGTERM（kill など）は wrangler に届かないため転送する
+process.on("SIGINT", () => {});
+process.on("SIGTERM", () => dev.kill("SIGTERM"));
+dev.on("exit", (code, signal) => process.exit(code ?? (signal ? 0 : 1)));

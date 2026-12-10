@@ -1,0 +1,9 @@
+# ローカル開発用のメール受信サーバー（Mailpit）。npm run dev で一緒に起動する。
+# アプリが送ったメール（ログインコード・通知）は外部へは送られず、http://localhost:8025 の受信箱に届く。
+services:
+  mailpit:
+    image: axllent/mailpit:v1.34.1
+    ports:
+      # Web画面と送信API。この PC からだけ開けるよう 127.0.0.1 に限定する
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped

@@ -1,0 +1,25 @@
+# ローカル開発用。.dev.vars にコピーして値を入れる（.dev.vars はコミットしない）
+BASE_URL=http://localhost:8787
+# 32文字以上のランダムな文字列: openssl rand -base64 32
+BETTER_AUTH_SECRET=
+
+# LINE Developers の「LINEログイン」チャネル（空なら LINE ボタンを出さない。メールアドレスの権限申請は不要）
+LINE_CHANNEL_ID=
+LINE_CHANNEL_SECRET=
+# Google Cloud の OAuth クライアント（空なら Google ボタンを出さない）
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+# メール送信
+#   mailpit = 手元の受信箱（http://localhost:8025）に届ける。npm run dev で Mailpit も起動する（Docker が必要）
+#   console = 送らずにターミナルへ出す（Docker がないとき。npm run dev:nodocker で起動）
+#   ses = Amazon SES / 空 = メール機能を止める
+MAIL_TRANSPORT=mailpit
+# MAILPIT_URL=http://localhost:8025
+MAIL_FROM=no-reply@example.jp
+SES_ACCESS_KEY_ID=
+SES_SECRET_ACCESS_KEY=
+
+# Cloudflare Turnstile（両方空ならボット確認を省く）
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=

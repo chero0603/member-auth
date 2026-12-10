@@ -1,0 +1,33 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "member-auth",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+  // ブラウザ用スクリプト（*.client.js）は文字列として取り込み、Worker から配信する
+  "rules": [{ "type": "Text", "globs": ["**/*.client.js"], "fallthrough": false }],
+  // 期限切れのセッション・確認コード・回数制限の記録を消す（毎日 3:23 JST。cron は UTC）
+  "triggers": { "crons": ["23 18 * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "member-auth",
+      // `npx wrangler d1 create member-auth` の出力に置き換える
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // 本番の値。ローカルでは .dev.vars が上書きする
+  "vars": {
+    "APP_NAME": "会員サービス",
+    "BASE_URL": "https://example.jp",
+    "MAIL_TRANSPORT": "ses",
+    "MAIL_FROM": "",
+    "SES_REGION": "ap-northeast-1",
+    "TURNSTILE_SITE_KEY": "",
+    // ログイン画面からリンクする利用規約・プライバシーポリシー
+    "TERMS_URL": "",
+    "PRIVACY_URL": ""
+  }
+}

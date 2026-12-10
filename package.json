@@ -1,0 +1,33 @@
+{
+  "name": "member-auth",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:nodocker": "node scripts/dev.mjs --no-docker --var MAIL_TRANSPORT:console",
+    "mail:stop": "docker compose down",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "migrate:local": "wrangler d1 migrations apply DB --local",
+    "migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "migration:generate": "node --no-warnings scripts/generate-migration.mjs",
+    "test:e2e": "node --no-warnings scripts/e2e.mjs"
+  },
+  "dependencies": {
+    "@better-auth/passkey": "1.7.30",
+    "aws4fetch": "1.0.20",
+    "better-auth": "1.7.30",
+    "hono": "5.0.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261208.1",
+    "playwright": "^1.65.2",
+    "typescript": "7.0.2",
+    "wrangler": "4.172.1"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261207.1": true,
+    "fsevents": false
+  }
+}

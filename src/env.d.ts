@@ -1,0 +1,23 @@
+export interface Env {
+  DB: D1Database;
+  APP_NAME: string;
+  BASE_URL: string;
+  BETTER_AUTH_SECRET: string;
+  LINE_CHANNEL_ID?: string;
+  LINE_CHANNEL_SECRET?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** "ses" | "console" | ""（空ならメール機能なし） */
+  MAIL_TRANSPORT?: string;
+  MAIL_FROM?: string;
+  /** MAIL_TRANSPORT=mailpit のときの送り先（既定 http://localhost:8025） */
+  MAILPIT_URL?: string;
+  SES_REGION?: string;
+  SES_ACCESS_KEY_ID?: string;
+  SES_SECRET_ACCESS_KEY?: string;
+  TURNSTILE_SITE_KEY?: string;
+  /** ログイン画面に表示する利用規約・プライバシーポリシーの URL（空なら表示しない） */
+  TERMS_URL?: string;
+  PRIVACY_URL?: string;
+  TURNSTILE_SECRET_KEY?: string;
+}

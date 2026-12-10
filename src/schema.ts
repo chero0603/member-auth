@@ -1,0 +1,36 @@
+// Better Auth が管理しないアプリ側のテーブル。
+// プラグインとして登録すると、マイグレーション生成（scripts/generate-migration.mjs）の対象になる。
+// このファイルは Node から直接読み込むため、相対 import を書かない。
+import type { BetterAuthPlugin } from "better-auth";
+
+export const appTables = {
+  id: "app-tables",
+  schema: {
+    // ログインに使った端末（ブラウザ）の記録。新しい端末からのログイン通知に使う
+    knownDevice: {
+      fields: {
+        userId: {
+          type: "string",
+          required: true,
+          references: { model: "user", field: "id", onDelete: "cascade" },
+          index: true,
+        },
+        deviceIdHash: { type: "string", required: true, index: true },
+        label: { type: "string", required: true },
+        firstSeenAt: { type: "date", required: true },
+        lastSeenAt: { type: "date", required: true },
+        // 新しい端末として扱った日時（登録直後の端末は null）
+        notifiedAt: { type: "date", required: false },
+      },
+    },
+    // 送信回数などの制限（メールのコード送信、通知メール）
+    throttle: {
+      fields: {
+        key: { type: "string", required: true, unique: true },
+        count: { type: "number", required: true },
+        windowStart: { type: "number", required: true },
+        lastAt: { type: "number", required: true },
+      },
+    },
+  },
+} satisfies BetterAuthPlugin;
