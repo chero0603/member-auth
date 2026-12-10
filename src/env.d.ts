@@ -10,7 +10,9 @@ export interface Env {
   /** "ses" | "console" | ""（空ならメール機能なし） */
   MAIL_TRANSPORT?: string;
   MAIL_FROM?: string;
-  /** MAIL_TRANSPORT=mailpit のときの送り先（既定 http://localhost:8025） */
+  /** "mailpit" | "console" | ""（空なら SMS 機能なし。本番の送信サービスは未定。src/sms.ts） */
+  SMS_TRANSPORT?: string;
+  /** MAIL_TRANSPORT=mailpit / SMS_TRANSPORT=mailpit のときの送り先（既定 http://localhost:8025） */
   MAILPIT_URL?: string;
   SES_REGION?: string;
   SES_ACCESS_KEY_ID?: string;

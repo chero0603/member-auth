@@ -24,6 +24,8 @@
     "BASE_URL": "https://example.jp",
     "MAIL_TRANSPORT": "ses",
     "MAIL_FROM": "",
+    // SMS の送信サービスは未定。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない（src/sms.ts）
+    "SMS_TRANSPORT": "",
     "SES_REGION": "ap-northeast-1",
     "TURNSTILE_SITE_KEY": "",
     // ログイン画面からリンクする利用規約・プライバシーポリシー

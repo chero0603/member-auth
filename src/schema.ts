@@ -6,6 +6,14 @@ import type { BetterAuthPlugin } from "better-auth";
 export const appTables = {
   id: "app-tables",
   schema: {
+    // 会員の氏名（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
+    // 画面（/onboarding・/profile）からだけ登録・変更する
+    user: {
+      fields: {
+        familyName: { type: "string", required: false, input: false },
+        givenName: { type: "string", required: false, input: false },
+      },
+    },
     // ログインに使った端末（ブラウザ）の記録。新しい端末からのログイン通知に使う
     knownDevice: {
       fields: {

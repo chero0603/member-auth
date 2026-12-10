@@ -2,12 +2,15 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
 import type { Env } from "./env";
 import { appTables } from "./schema";
 import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail";
 import { deviceLabel, formatJst, regionLabel } from "./ua";
 import { hit, sha256 } from "./throttle";
+import { isJpMobileE164 } from "./phone";
+import { otpSms, sendSms } from "./sms";
 
 /** 重要操作を受け付ける、ログインからの時間（秒） */
 export const FRESH_AGE_SEC = 600;
@@ -37,6 +40,12 @@ const DISABLED_PATHS = [
   "/forget-password/email-otp",
   "/email-otp/reset-password",
   "/change-email",
+  // 電話番号（SMS）。送信の回数制限・番号の確認・本人確認（10分ルール）を画面側でかけるため閉じる
+  "/phone-number/send-otp",
+  "/phone-number/verify",
+  "/sign-in/phone-number",
+  "/phone-number/request-password-reset",
+  "/phone-number/reset-password",
 ];
 
 export const isSecure = (env: Env) => env.BASE_URL.startsWith("https://");
@@ -216,6 +225,17 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         async sendVerificationOTP({ email, otp, type }) {
           await sendMail(env, otpMail(env, email, otp, type));
         },
+      }),
+      phoneNumber({
+        otpLength: 6,
+        expiresIn: 300,
+        allowedAttempts: 3,
+        // 日本の携帯電話番号だけ（src/phone.ts。SMS ポンピング対策）
+        phoneNumberValidator: (phone) => isJpMobileE164(phone),
+        async sendOTP({ phoneNumber: to, code }) {
+          await sendSms(env, otpSms(env, to, code));
+        },
+        // 電話番号だけでの会員登録はしない（登録済みの番号でのログインだけ）。signUpOnVerification を指定しない
       }),
       passkey({
         rpID: new URL(env.BASE_URL).hostname,

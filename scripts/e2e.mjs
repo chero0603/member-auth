@@ -2,13 +2,13 @@
 //
 // - 別ポート（8788）・別の保存先（.wrangler/e2e）で wrangler dev を起動するので、
 //   ふだんの npm run dev のデータには触れない。
-// - メールは送らず（MAIL_TRANSPORT=console）、ログに出たコードを読み取る。
+// - メール・SMS は送らず（MAIL_TRANSPORT=console・SMS_TRANSPORT=console）、ログに出たコードを読み取る。
 // - 「10分たったセッション」は、ローカル D1 の SQLite ファイルを直接書き換えて作る。
 // - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Playwright がなければ省く。
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -31,6 +31,7 @@ writeFileSync(
     `BASE_URL=${B}`,
     `BETTER_AUTH_SECRET=${randomBytes(32).toString("base64")}`,
     "MAIL_TRANSPORT=console",
+    "SMS_TRANSPORT=console",
     "MAIL_FROM=no-reply@example.jp",
     // 転送先URLの確認だけに使うダミー値
     "LINE_CHANNEL_ID=1234567890",
@@ -106,8 +107,14 @@ const userId = (email) => one('SELECT "id" FROM "user" WHERE "email" = ?', email
 /** セッションを「ログインから1時間たった」状態にする */
 const ageSessions = (uid) =>
   db.prepare('UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?').run(new Date(Date.now() - 3600_000).toISOString(), uid);
-/** コード送信の回数制限（同じアドレスは60秒あける）をテストのために消す */
+/** コード送信の回数制限（再送の間隔・回数の上限）をテストのために消す */
 const resetThrottle = () => db.exec('DELETE FROM "throttle"');
+/** 送り先の回数制限の記録を、sec 秒前に送ったことにする（待ち時間を早送りする） */
+const throttleKey = (prefix, value) => `${prefix}${createHash("sha256").update(value).digest("hex")}`;
+const rewindThrottle = (key, sec) => db.prepare('UPDATE "throttle" SET "lastAt" = "lastAt" - ? WHERE "key" = ?').run(sec * 1000, key);
+const waitOf = (html) => Number(html.match(/data-wait="(\d+)"/)?.[1] ?? 0);
+/** SMS の回数制限だけを消す（メールの制限は残す） */
+const resetSmsThrottle = () => db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'sms:%'`);
 
 // ---------- メール（ログ）----------
 
@@ -125,6 +132,20 @@ async function waitMail(pred, since, timeout = 8000) {
   throw new Error("メールがログに出ませんでした");
 }
 const codeOf = (mail) => mail.subject.match(/\d{6}/)[0];
+
+// ---------- SMS（ログ）----------
+
+function smses(since = 0) {
+  return [...log.slice(since).matchAll(/\[sms\] to=(\S+)\n([\s\S]*?)\n\[sms\] end/g)].map((m) => ({ to: m[1], text: m[2] }));
+}
+async function waitSms(to, since, timeout = 8000) {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
+    const found = smses(since).find((m) => m.to === to);
+    if (found) return found;
+  }
+  throw new Error(`SMS（${to}）がログに出ませんでした`);
+}
+const smsCode = (sms) => sms.text.match(/確認コード (\d{6})/)[1];
 
 // ---------- Cookie を保持する簡単なクライアント ----------
 
@@ -176,6 +197,24 @@ class Client {
   json(path, json) {
     return this.req("POST", path, { json });
   }
+  /** 電話番号を SMS で登録する（ログインから10分以内の状態で呼ぶ） */
+  async registerPhone(phone, e164) {
+    resetSmsThrottle();
+    const mark = log.length;
+    const sent = await this.post("/phone/change", { phone });
+    assert.equal(sent.location, "/phone/change/code", sent.text);
+    const done = await this.post("/phone/change/verify", { otp: smsCode(await waitSms(e164, mark)) });
+    assert.equal(done.location, "/mypage?done=phone", done.text);
+  }
+  /** 会員登録の画面で、お名前と電話番号を入力し、SMS のコードで確認する（メールアドレスは確認済みの会員） */
+  async onboard(familyName, givenName, phone, e164) {
+    resetSmsThrottle();
+    const mark = log.length;
+    const sent = await this.post("/onboarding", { familyName, givenName, phone });
+    assert.equal(sent.location, "/onboarding/verify", sent.text);
+    const done = await this.post("/onboarding/verify", { smsOtp: smsCode(await waitSms(e164, mark)) });
+    assert.equal(done.location, "/mypage?done=registered", done.text);
+  }
   /** メールのコードでログインする */
   async loginByEmail(email) {
     resetThrottle();
@@ -206,6 +245,8 @@ async function step(name, fn) {
 const EMAIL = "taro@example.com";
 const NEW_EMAIL = "taro.new@example.com";
 const OTHER = "jiro@example.com";
+const PHONE_A = { input: "090-1111-2222", e164: "+819011112222" };
+const PHONE_A2 = { input: "０８０ ３３３３ ４４４４", e164: "+818033334444" }; // 全角・空白入りでも受け付ける
 const A = new Client(UA.iphone); // 端末A（iPhone）
 const Bdev = new Client(UA.windows); // 端末B（Windows）
 const anon = new Client(UA.iphone);
@@ -217,7 +258,9 @@ await step("ログイン画面とセキュリティヘッダー", async () => {
   assert.match(r.headers.get("content-security-policy"), /form-action 'self' https:\/\/access\.line\.me https:\/\/accounts\.google\.com/);
   assert.equal(r.headers.get("x-frame-options"), "DENY");
   assert.equal(r.headers.get("cache-control"), "no-store");
-  for (const label of ["LINEでログイン", "Googleでログイン", "メールアドレスでログイン", "顔・指紋でログイン"]) assert.ok(r.text.includes(label), label);
+  for (const label of ["LINEでログイン", "Googleでログイン", "メールアドレスでログイン", "電話番号（SMS）でログイン", "顔・指紋でログイン"]) {
+    assert.ok(r.text.includes(label), label);
+  }
 });
 
 await step("他サイトからのフォーム送信は 403", async () => {
@@ -231,8 +274,16 @@ await step("他サイトからのフォーム送信は 403", async () => {
 });
 
 await step("画面から呼ぶ API は /api/auth から直接は呼べない（404）", async () => {
-  for (const path of ["/email-otp/send-verification-otp", "/sign-in/email-otp", "/email-otp/request-email-change", "/change-email"]) {
-    const r = await anon.json(`/api/auth${path}`, { email: "a@example.com", type: "sign-in" });
+  for (const path of [
+    "/email-otp/send-verification-otp",
+    "/sign-in/email-otp",
+    "/email-otp/request-email-change",
+    "/change-email",
+    "/phone-number/send-otp",
+    "/phone-number/verify",
+    "/sign-in/phone-number",
+  ]) {
+    const r = await anon.json(`/api/auth${path}`, { email: "a@example.com", type: "sign-in", phoneNumber: "+819011112222", code: "123456" });
     assert.equal(r.status, 404, path);
   }
 });
@@ -269,9 +320,31 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   assert.match(wrong.text, /コードが違います/);
   const ok = await A.post("/login/email/verify", { otp: codeOf(mail) });
   assert.equal(ok.location, "/mypage");
-  const page = await A.get("/mypage");
+  // お名前と電話番号の登録が済むまで、マイページは登録の画面に回される
+  assert.equal((await A.get("/mypage")).location, "/onboarding");
+  const form = await A.get("/onboarding");
+  assert.match(form.text, /id="familyName"/);
+  assert.match(form.text, /id="phone"/);
+  assert.doesNotMatch(form.text, /id="email"/, "確認済みのメールアドレスは入力させない");
+  assert.match(form.text, /taro@example\.com（確認済み）/);
+  assert.equal(JSON.parse((await A.get("/api/me")).text).onboarded, false);
+  // 入力の誤りはまとめて知らせる
+  const bad = await A.post("/onboarding", { familyName: "", givenName: "太郎", phone: "03-1234-5678" });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /姓と名/);
+  assert.match(bad.text, /携帯電話の番号/);
+  assert.match(bad.text, /value="太郎"/, "入力した内容は残す");
+  await A.onboard("山田", "太郎", PHONE_A.input, PHONE_A.e164);
+  const page = await A.get("/mypage?done=registered");
   assert.equal(page.status, 200);
+  assert.match(page.text, /会員登録が完了しました/);
   assert.ok(page.text.includes(EMAIL));
+  assert.ok(page.text.includes("山田 太郎"));
+  assert.ok(page.text.includes("090-1111-2222"));
+  const me = JSON.parse((await A.get("/api/me")).text);
+  assert.equal(me.onboarded, true);
+  assert.equal(me.phoneNumber, PHONE_A.e164);
+  assert.equal(me.familyName, "山田");
   assert.ok(page.text.includes("iPhone・Safari"));
   const devices = q('SELECT "notifiedAt" FROM "knownDevice" WHERE "userId" = ?', userId(EMAIL));
   assert.equal(devices.length, 1);
@@ -280,10 +353,39 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   assert.equal(mails(mark).filter((m) => /新しい端末/.test(m.subject)).length, 0);
 });
 
-await step("コードの再送は60秒あける", async () => {
-  const r = await new Client(UA.iphone).post("/login/email", { email: EMAIL });
-  assert.equal(r.status, 400);
-  assert.match(r.text, /秒たってから/);
+await step("コードの再送: 送ったばかりなら送らずに前のコードを使ってもらい、間隔は30秒・60秒…と延ばす", async () => {
+  const key = throttleKey("otp:email:", EMAIL);
+  const C1 = new Client(UA.iphone);
+  // 送った直後に同じアドレスを入力し直しても、エラーにせずコードの入力画面へ（新しいコードは送らない）
+  let mark = log.length;
+  const again = await C1.post("/login/email", { email: EMAIL });
+  assert.equal(again.location, "/login/email/code");
+  const page = await C1.get("/login/email/code");
+  const wait = waitOf(page.text);
+  assert.ok(wait > 0 && wait <= 30, `最初の再送は30秒以内に押せる（${wait}）`);
+  assert.match(page.headers.get("content-security-policy"), /script-src 'self'/);
+  assert.match(page.text, /\/assets\/resend\.js/);
+  assert.equal((await fetch(`${B}/assets/resend.js`)).status, 200);
+  // 早く押しても赤いエラーにはせず、前のコードが使えると案内する
+  const early = await C1.post("/login/email/resend");
+  assert.equal(early.status, 200);
+  assert.match(early.text, /少し前に送ったコードがまだ使えます/);
+  await sleep(300);
+  assert.equal(mails(mark).filter((m) => m.to === EMAIL).length, 0, "送っていない");
+  // 30秒たつと再送でき、次の再送は60秒あける
+  rewindThrottle(key, 30);
+  mark = log.length;
+  const resent = await C1.post("/login/email/resend");
+  assert.match(resent.text, /コードを再送しました/);
+  await waitMail((m) => m.to === EMAIL, mark);
+  assert.ok(waitOf(resent.text) > 30 && waitOf(resent.text) <= 60, `2回目の再送は60秒（${waitOf(resent.text)}）`);
+  // 1時間の上限に達したら、いつから送れるかを時刻で知らせる
+  db.prepare('UPDATE "throttle" SET "count" = 5, "lastAt" = "lastAt" - 600000 WHERE "key" = ?').run(key);
+  const max = await C1.post("/login/email/resend");
+  assert.equal(max.status, 400);
+  assert.match(max.text, /送信回数の上限に達しました。\d{2}:\d{2}以降にお試しください。/);
+  assert.ok(waitOf(max.text) > 120);
+  resetThrottle();
 });
 
 await step("別の端末Bでログインすると通知メールが届く", async () => {
@@ -370,6 +472,176 @@ await step("ほかの端末をログアウトする", async () => {
   assert.equal((await A.get("/api/me")).status, 200);
 });
 
+await step("電話番号とお名前の入力チェック（携帯電話の番号だけ）。API からは変えられない", async () => {
+  for (const phone of ["03-1234-5678", "090-1234-567", "+1 415 555 0100"]) {
+    const r = await A.post("/phone/change", { phone });
+    assert.equal(r.status, 400, phone);
+    assert.match(r.text, /携帯電話の番号/);
+  }
+  assert.match((await A.post("/phone/change", { phone: PHONE_A.input })).text, /今と同じ電話番号です/);
+  const bad = await A.post("/profile", { familyName: "山田", givenName: " " });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /姓と名/);
+  await A.json("/api/auth/update-user", { familyName: "偽名", phoneNumber: "+819099999999" });
+  const u = one('SELECT "familyName", "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL));
+  assert.deepEqual({ ...u }, { familyName: "山田", phoneNumber: PHONE_A.e164 });
+});
+
+await step("電話番号でログイン（以前ログインした端末は SMS のコードだけ）", async () => {
+  await A.post("/logout");
+  resetThrottle();
+  const mark = log.length;
+  const sent = await A.post("/login/phone", { phone: PHONE_A.input });
+  assert.equal(sent.location, "/login/phone/code");
+  const sms = await waitSms(PHONE_A.e164, mark);
+  assert.match(sms.text, /@localhost #\d{6}$/, "ドメインに結び付いたワンタイムコードの書式");
+  const wrong = await A.post("/login/phone/verify", { otp: smsCode(sms) === "000000" ? "111111" : "000000" });
+  assert.match(wrong.text, /コードが違います/);
+  const ok = await A.post("/login/phone/verify", { otp: smsCode(sms) });
+  assert.equal(ok.location, "/mypage");
+  assert.equal((await A.get("/mypage")).status, 200);
+});
+
+await step("電話番号でログイン（新しい端末は、メールのコードも確かめる。機種変更を想定）", async () => {
+  const C = new Client(UA.windows);
+  resetThrottle();
+  let mark = log.length;
+  await C.post("/login/phone", { phone: PHONE_A.input });
+  const verified = await C.post("/login/phone/verify", { otp: smsCode(await waitSms(PHONE_A.e164, mark)) });
+  assert.equal(verified.location, "/login/email/code?from=phone");
+  assert.equal((await C.get("/api/me")).status, 401, "SMS だけではまだログインしていない");
+  const page = await C.get("/login/email/code?from=phone");
+  assert.match(page.text, /新しい端末からのログインのため/);
+  const mail = await waitMail((m) => m.to === NEW_EMAIL && /ログインコード/.test(m.subject), mark);
+  mark = log.length;
+  assert.equal((await C.post("/login/email/verify", { otp: codeOf(mail) })).location, "/mypage");
+  assert.equal((await C.get("/mypage")).status, 200);
+  await waitMail((m) => m.to === NEW_EMAIL && /新しい端末/.test(m.subject), mark);
+});
+
+await step("登録されていない番号には SMS を送らない（画面の応答は同じ）", async () => {
+  resetThrottle();
+  const mark = log.length;
+  const c = new Client(UA.iphone);
+  assert.equal((await c.post("/login/phone", { phone: "080-9999-8888" })).location, "/login/phone/code");
+  await sleep(1000);
+  assert.equal(smses(mark).length, 0);
+  assert.match((await c.post("/login/phone/verify", { otp: "123456" })).text, /コードが違います/);
+});
+
+await step("ほかの会員が登録している番号は、SMS を受け取れた人に付け替え、前の会員にメールで知らせる", async () => {
+  const J = new Client(UA.windows);
+  await J.loginByEmail(OTHER);
+  const mark = log.length;
+  await J.registerPhone(PHONE_A.input, PHONE_A.e164);
+  assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, PHONE_A.e164);
+  assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber, null);
+  await waitMail((m) => m.to === NEW_EMAIL && /電話番号を解除しました/.test(m.subject), mark);
+  await waitMail((m) => m.to === OTHER && /電話番号を登録しました/.test(m.subject), mark);
+  // 番号を外された会員は、次に開いたときに電話番号の登録を求められる
+  assert.equal((await A.get("/mypage")).location, "/onboarding");
+  await A.registerPhone(PHONE_A2.input, PHONE_A2.e164);
+  assert.equal((await A.get("/mypage")).status, 200);
+});
+
+await step("SMS のコードで本人確認する", async () => {
+  ageSessions(userId(NEW_EMAIL));
+  assert.equal((await A.get("/profile")).location, "/reauth");
+  const page = await A.get("/reauth");
+  assert.match(page.text, /SMS（080-\*\*\*\*-4444）にコードを送る/);
+  resetThrottle();
+  const mark = log.length;
+  assert.equal((await A.post("/reauth/phone")).status, 200);
+  const done = await A.post("/reauth/phone/verify", { otp: smsCode(await waitSms(PHONE_A2.e164, mark)) });
+  assert.equal(done.location, "/reauth/done");
+  assert.equal((await A.get("/reauth/done")).location, "/profile");
+  assert.equal((await A.get("/profile")).status, 200);
+});
+
+/** LINE で登録した直後の会員を作る（メールのコードでログインしたあと、LINE と同じ内部用アドレスに置き換える） */
+async function lineLikeUser(tmpEmail) {
+  const L = new Client(UA.iphone);
+  await L.loginByEmail(tmpEmail);
+  db.prepare('UPDATE "user" SET "email" = ?, "emailVerified" = 0 WHERE "email" = ?').run(`line-${randomUUID()}@noemail.invalid`, tmpEmail);
+  return L;
+}
+
+await step("LINE で登録した会員は、お名前・メール・電話を1画面で入力し、2つのコードを1画面で入力する", async () => {
+  const L = await lineLikeUser("line-tmp1@example.com");
+  const form = await L.get("/onboarding");
+  for (const id of ["familyName", "givenName", "email", "phone"]) assert.match(form.text, new RegExp(`id="${id}"`), id);
+  assert.match(form.text, /登録をやめる/);
+  resetThrottle();
+  const mark = log.length;
+  const LINE_EMAIL = "line.user@example.com";
+  const sent = await L.post("/onboarding", { familyName: "鈴木", givenName: "一郎", email: LINE_EMAIL, phone: "070-1234-0000" });
+  assert.equal(sent.location, "/onboarding/verify");
+  const page = await L.get("/onboarding/verify");
+  assert.match(page.text, /id="emailOtp"/);
+  assert.match(page.text, /id="smsOtp"/);
+  const sms = smsCode(await waitSms("+817012340000", mark));
+  const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL, mark));
+  // 「入力した内容を直す」で戻って、送り先を変えずに送り直しても、新しいコードは送らない（届いたコードが使える）
+  const mark2 = log.length;
+  const back = await L.get("/onboarding");
+  assert.match(back.text, /value="line\.user@example\.com"/, "前の入力を残す");
+  assert.equal((await L.post("/onboarding", { email: LINE_EMAIL, phone: "070-1234-0000" })).location, "/onboarding/verify");
+  await sleep(300);
+  assert.equal(mails(mark2).length + smses(mark2).length, 0, "送り直していない");
+  // メールのコードを間違えても、確認できた電話番号は登録され、メールのコードだけを入力し直す
+  const partial = await L.post("/onboarding/verify", { smsOtp: sms, emailOtp: mail === "000000" ? "111111" : "000000" });
+  assert.equal(partial.status, 400);
+  assert.match(partial.text, /電話番号を確認しました/);
+  assert.match(partial.text, /メールのコード：コードが違います/);
+  assert.doesNotMatch(partial.text, /id="smsOtp"/);
+  const done = await L.post("/onboarding/verify", { emailOtp: mail });
+  assert.equal(done.location, "/mypage?done=registered");
+  const me = JSON.parse((await L.get("/api/me")).text);
+  assert.deepEqual(
+    { email: me.email, emailVerified: me.emailVerified, phone: me.phoneNumber, name: `${me.familyName} ${me.givenName}`, onboarded: me.onboarded },
+    { email: LINE_EMAIL, emailVerified: true, phone: "+817012340000", name: "鈴木 一郎", onboarded: true },
+  );
+});
+
+await step("すでに登録済みのメールアドレスはその場で知らせ、「登録をやめる」で作った会員情報を消せる", async () => {
+  const L = await lineLikeUser("line-tmp2@example.com");
+  const uid = one('SELECT "id" FROM "user" WHERE "email" LIKE ? ORDER BY "createdAt" DESC', "line-%@noemail.invalid").id;
+  resetThrottle();
+  const r = await L.post("/onboarding", { familyName: "山田", givenName: "太郎", email: NEW_EMAIL, phone: "070-1234-0001" });
+  assert.equal(r.status, 400);
+  assert.match(r.text, /すでに会員登録されています/);
+  assert.equal(one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName, null, "誤りがあれば何も保存しない");
+  assert.equal((await L.post("/onboarding/cancel")).location, "/?done=cancelled");
+  assert.equal(one('SELECT 1 AS "ok" FROM "user" WHERE "id" = ?', uid), undefined);
+  assert.match((await L.get("/?done=cancelled")).text, /会員登録を取り消しました/);
+  // 登録が済んだ会員・作ってから時間がたった会員は消せない
+  assert.equal((await A.post("/onboarding/cancel")).location, "/onboarding");
+  assert.ok(userId(NEW_EMAIL));
+});
+
+await step("Google で登録した会員は、Google のお名前を下書きとして入れておく", async () => {
+  const G = new Client(UA.iphone);
+  await G.loginByEmail("google.user@example.com");
+  const uid = userId("google.user@example.com");
+  const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  const idToken = `${b64({ alg: "none" })}.${b64({ family_name: "高橋", given_name: "花子", email: "google.user@example.com" })}.x`;
+  const now = new Date().toISOString();
+  db.prepare('INSERT INTO "account" ("id", "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+    randomUUID(),
+    "google-sub-2",
+    "google",
+    uid,
+    idToken,
+    now,
+    now,
+  );
+  const form = await G.get("/onboarding");
+  assert.match(form.text, /Google に登録されたお名前を入れています/);
+  assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
+  assert.match(form.text, /id="givenName"[^>]*value="花子"/);
+  assert.doesNotMatch(form.text, /id="email"/);
+});
+
 await step("ログイン方法の解除（最後のログイン方法は外せない）", async () => {
   const uid = userId(NEW_EMAIL);
   const now = new Date().toISOString();
@@ -381,8 +653,8 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
   assert.match((await A.get("/mypage")).text, /href="\/unlink\/google"/);
   // メールアドレスが未確認ならメールでログインできないので、Google が最後の方法になる
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run(uid);
-  assert.doesNotMatch((await A.get("/mypage")).text, /href="\/unlink\/google"/);
-  assert.equal((await A.post("/unlink/google")).location, "/mypage");
+  assert.equal((await A.get("/mypage")).location, "/onboarding", "メールアドレスの登録が必要になる");
+  assert.equal((await A.post("/unlink/google")).location, "/onboarding");
   assert.equal(q('SELECT 1 FROM "account" WHERE "userId" = ? AND "providerId" = ?', uid, "google").length, 1);
   db.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').run(uid);
   assert.equal((await A.get("/unlink/google")).status, 200);
@@ -439,7 +711,11 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
     await page.waitForURL(`${B}/login/email/code`);
     await page.fill("#otp", codeOf(await waitMail((m) => m.to === PK_EMAIL, mark)));
     await page.click("text=確認する");
-    await page.waitForURL(`${B}/mypage`);
+    await page.waitForURL(`${B}/onboarding`);
+    db.prepare(
+      'UPDATE "user" SET "phoneNumber" = ?, "phoneNumberVerified" = 1, "familyName" = ?, "givenName" = ? WHERE "email" = ?',
+    ).run("+819055556666", "佐藤", "花子", PK_EMAIL);
+    await page.goto(`${B}/mypage`);
 
     await page.click("text=顔・指紋でログインできるようにする");
     await page.waitForURL(`${B}/passkeys/add`);

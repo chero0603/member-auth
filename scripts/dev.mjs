@@ -1,7 +1,7 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
 // 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）
-// 2. MAIL_TRANSPORT=mailpit なら Mailpit（compose.yaml）を起動する
+// 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
 // 5. wrangler dev を全インターフェース（0.0.0.0）で起動する
@@ -47,8 +47,9 @@ if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
   process.exit(1);
 }
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
-const overridden = wranglerArgs.join(" ").match(/MAIL_TRANSPORT:(\S*)/)?.[1];
-const transport = overridden ?? vars.MAIL_TRANSPORT;
+const transportOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
+// メールか SMS のどちらかが Mailpit に届く設定なら、Mailpit を起動する
+const transport = [transportOf("MAIL_TRANSPORT"), transportOf("SMS_TRANSPORT")].includes("mailpit") ? "mailpit" : transportOf("MAIL_TRANSPORT");
 
 // ---------- 2. Mailpit ----------
 
@@ -59,7 +60,7 @@ if (transport === "mailpit" && !noDocker) {
   }
   run("docker", ["compose", "up", "-d", "--wait"], "Mailpit の起動");
 } else if (transport === "mailpit" && noDocker) {
-  console.warn("MAIL_TRANSPORT=mailpit ですが Mailpit を起動していません。メールは届きません。\n");
+  console.warn("Mailpit に届く設定ですが、Mailpit を起動していません。メール・SMS は届きません。\n");
 }
 
 // ---------- 3. マイグレーション ----------
@@ -101,7 +102,7 @@ const lines = [
   `  Mac      : http://localhost:${PORT}`,
   ...lanUrls().map((u, i) => `  ${i === 0 ? "iPhone 等" : "         "}: ${u}`),
 ];
-if (transport === "mailpit" && !noDocker) lines.push("  メール   : http://localhost:8025（Mac で開く）");
+if (transport === "mailpit" && !noDocker) lines.push("  メール・SMS: http://localhost:8025（Mac で開く）");
 console.log(`\n${lines.join("\n")}\n`);
 console.log("  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n");
 

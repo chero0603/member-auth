@@ -99,3 +99,33 @@ export function newDeviceMail(env: Env, to: string, when: string, label: string,
       FOOTER(app),
   };
 }
+
+/** 電話番号を登録・変更したときの通知（乗っ取りで番号を差し替えられたときに気づけるようにする） */
+export function phoneChangedMail(env: Env, to: string, when: string, masked: string, first: boolean): Mail {
+  const app = env.APP_NAME;
+  return {
+    to,
+    subject: `【${app}】電話番号を${first ? "登録" : "変更"}しました`,
+    text:
+      `${app}の会員情報の電話番号を${first ? "登録" : "変更"}しました。\n\n` +
+      `日時：${when}（日本時間）\n電話番号：${masked}\n\n` +
+      `ご自身の操作であれば、対応は不要です。\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開いてログインし、マイページで電話番号を変更して「ほかの端末をログアウト」を押してください。` +
+      FOOTER(app),
+  };
+}
+
+/** 登録していた電話番号を、別の会員が SMS で確認して登録したときの通知（解約後の番号の再割り当てを想定） */
+export function phoneReleasedMail(env: Env, to: string, when: string, masked: string): Mail {
+  const app = env.APP_NAME;
+  return {
+    to,
+    subject: `【${app}】登録していた電話番号を解除しました`,
+    text:
+      `${app}に登録していた電話番号（${masked}）を、別の方が SMS で確認して登録したため、お客さまの会員情報から解除しました。\n\n` +
+      `日時：${when}（日本時間）\n\n` +
+      `電話番号を変更・解約した場合などに起こります。次回ログインしたときに、今お使いの電話番号を登録してください。\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開いてログインし、電話番号を登録し直してください。` +
+      FOOTER(app),
+  };
+}
