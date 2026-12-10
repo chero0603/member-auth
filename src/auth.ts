@@ -99,11 +99,14 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
       encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
-        // Google はメール確認済みを返すため、同じメールアドレスの会員に自動で追加する
-        // （相手の会員のメールアドレスも確認済みの場合のみ。Better Auth の既定動作）。
+        // Google は信頼済みに含めない。含めると Google が「メール未確認」と返したアカウントでも
+        // 同じメールアドレスの会員に自動で追加され、他人のアドレスで作った Google アカウントで
+        // 乗っ取れてしまうため。含めなければ、Google がメール確認済み（email_verified）と返し、
+        // かつ相手の会員のメールアドレスも確認済みの場合だけ自動で追加される（Better Auth の既定動作）。
         // LINE は会員ごとの内部用アドレスしか持たないので、メールアドレスで別の会員に
-        // つながることはない。マイページからの追加登録を通すために信頼済みに含める。
-        trustedProviders: ["google", "line"],
+        // つながることはない。LINE のアドレスは常に「未確認」なので、マイページからの
+        // 追加登録を通すために信頼済みに含める。
+        trustedProviders: ["line"],
         // マイページからの追加登録は、メールアドレスが違っていても受け付ける
         allowDifferentEmails: true,
         // 最後のログイン方法を外せないことは、画面側で「ほかのログイン方法が残るか」で確かめる
