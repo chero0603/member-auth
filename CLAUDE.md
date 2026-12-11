@@ -7,7 +7,7 @@
 - `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・単体テスト（数秒）。作業を終える前に通す。Stop フックも同じものを実行する
 - `npm test`: `npm run check` と e2e 29 項目（約 1 分）。PR を出す前に通す
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
-- 画面で動きを確かめる: `verify-member-auth` スキルの手順で、`npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力に出る）の起動・確認・停止を 1 回の実行で行う（サンドボックスの中では、コマンドごとに `localhost` が分かれる）
+- 画面で動きを確かめる: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力に出る）。止める: `npm run dev:isolated -- --stop`
 
 lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
 
@@ -19,10 +19,6 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 - デプロイ、`wrangler secret`・`wrangler login`、`--remote` の操作
 
 ガードの設定（`package.json`、`tsconfig.json`、`.oxlintrc.json`、`biome.json`、`knip.json`、`.claude/`、`.github/`、`.githooks/`、`scripts/check-bypass.mjs`）とマイグレーションの編集は、その場で人の承認が要る。
-
-CI の定義（`.github/workflows/`）を変えるコミットは、gh のトークンに `workflow` の権限が無いため、GitHub が push を拒否する。承認を得て編集したら、そのブランチの push を人に頼む。
-
-`npm install`（パッケージ・Chromium・git のフックの設定）は、サンドボックスの中では失敗する（`.git/config` とブラウザーのキャッシュに書けない）。必要になったら人に頼む。
 
 ## 誤解しやすい点
 

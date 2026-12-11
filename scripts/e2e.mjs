@@ -4,7 +4,7 @@
 //   ふだんの npm run dev のデータには触れない。
 // - メール・SMS は送らず（MAIL_TRANSPORT=console・SMS_TRANSPORT=console）、ログに出たコードを読み取る。
 // - 「10分たったセッション」は、ローカル D1 の SQLite ファイルを直接書き換えて作る。
-// - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium は npm install（package.json の prepare）で入れる。
+// - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium がなければ最初に自動でダウンロードする。
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, rmSync } from "node:fs";
@@ -13,13 +13,13 @@ import { join } from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
-import { isolatedWranglerEnv, writeIsolatedEnv } from "./isolated-env.mjs";
+import { writeIsolatedEnv } from "./isolated-env.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 8788);
 const B = `http://localhost:${PORT}`;
 const PERSIST = ".wrangler/e2e";
 const isWin = process.platform === "win32";
-const wranglerEnv = { ...isolatedWranglerEnv(PERSIST), CI: "1" };
+const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
 
 // ---------- 準備 ----------
 
@@ -37,15 +37,14 @@ if (migrate.status !== 0) {
   process.exit(1);
 }
 
-// パスキーの確認に使う Chromium が起動できることを、サーバーを起動する前に確かめる。
-// Chromium は npm install（prepare）で入れ、テストの実行中には入れない（Claude Code のサンドボックスの中からは、
-// ほかのプロジェクトとも共有するブラウザーのキャッシュに書き込めないため）
-try {
-  await (await chromium.launch()).close();
-} catch (e) {
+// パスキーの確認に使う Chromium。ダウンロード済みなら何もしない（Playwright を更新したときは新しい版を入れる）
+const browserInstall = spawnSync("npx", ["playwright", "install", "--only-shell", "chromium"], {
+  stdio: "inherit",
+  shell: isWin,
+});
+if (browserInstall.status !== 0) {
   console.error(
-    "パスキーの確認に使う Chromium を起動できません。npm install を実行してください（prepare で Chromium を入れます。Claude Code のサンドボックスの中では実行できないので、人が囲いの外で実行します）。OS のライブラリが足りないと出た場合は、エラーに表示されるコマンドを実行してください。",
-    e,
+    "Chromium のダウンロードに失敗しました。ネットワークを確かめて、もう一度 npm test を実行してください。",
   );
   process.exit(1);
 }

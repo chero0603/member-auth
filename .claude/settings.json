@@ -3,17 +3,6 @@
     "pr-review-toolkit@claude-plugins-official": false,
     "code-review@claude-plugins-official": false
   },
-  "sandbox": {
-    "enabled": true,
-    "allowUnsandboxedCommands": false,
-    "filesystem": {
-      "allowRead": ["./.dev.vars.example"]
-    },
-    "network": {
-      "allowedDomains": ["github.com", "api.github.com", "registry.npmjs.org"],
-      "allowLocalBinding": true
-    }
-  },
   "permissions": {
     "deny": [
       "Read(/.dev.vars)",

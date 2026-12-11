@@ -10,13 +10,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { isolatedWranglerEnv, writeIsolatedEnv } from "./isolated-env.mjs";
+import { writeIsolatedEnv } from "./isolated-env.mjs";
 
 const PORT = Number(process.env.PORT ?? 8790);
 const PERSIST = ".wrangler/isolated";
 const PID_FILE = join(PERSIST, "dev.pid");
 const isWin = process.platform === "win32";
-const env = isolatedWranglerEnv(PERSIST);
+const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
 
 const alive = (pid) => {
   try {

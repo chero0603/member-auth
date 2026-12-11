@@ -7,7 +7,7 @@ disable-model-invocation: true
 1. 今のブランチが `main` なら止まる。ブランチ名から Issue 番号を読む（`<種類>/<番号>-…`）。
 2. `npm test` を実行し、通らなければ直す。通らないまま PR を出さない。
 3. 変えた振る舞いを `verify-member-auth` スキルで実際に動かし、実行したコマンドと出力を控える。
-4. `git push origin HEAD`（`-u` は付けない。サンドボックスの中からは `.git/config` に追跡の設定を書けないため）
+4. `git push -u origin HEAD`
 5. `.github/pull_request_template.md` の見出しに沿って本文を書き、`gh pr create --base main --title "<変更を表す日本語の 1 文>" --body-file <本文のファイル> --assignee @me` で PR を作る。
    - 1 行目は `Closes #<Issue 番号>`
    - Why: Issue の背景を 1〜3 文で

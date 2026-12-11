@@ -7,30 +7,16 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 ## Launch
 
-サーバーの起動、確かめる流れ、停止を 1 つのスクリプトに書き、1 回の `bash` で実行する。スクリプトと Playwright の台本は `$TMPDIR/verify-member-auth/` に置く（サンドボックスの中で書ける一時ディレクトリ。実際のパスは `echo $TMPDIR` で確かめ、Write ツールにはそのパスを渡す）。全部を流すと数分かかるので、Bash ツールの時間制限を長め（例 600000 ミリ秒）にする。
+`npm run dev:isolated` を、出力をファイルに書き出してバックグラウンドで起動する（Bash の `run_in_background`。例 `npm run dev:isolated > <一時ディレクトリ>/dev.log 2>&1`）。http://localhost:8790 で開く。`.dev.vars` は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
 
-- Claude Code のサンドボックスの中（Linux・WSL2）では、コマンドごとに `localhost` が分かれる。別の Bash の呼び出しで起動したサーバーには、`curl` もブラウザーも届かない（macOS は `.claude/settings.json` の `network.allowLocalBinding` で待ち受けを許している）
-- Bash ツールは、呼び出しをまたいで関数と変数を残さない
-- 流れの一部だけを動かすときも、起動・準備と一緒に書く
-
-`npm run dev:isolated` は `.dev.vars` を読まず、ダミーの設定で http://localhost:8790 に起動する。メール・SMS は送られず、本文が出力に `[mail] to=…`・`[sms] to=…` の形で出る。スクリプトの最初に書く:
-
-```bash
-T=${TMPDIR:-/tmp}/verify-member-auth; mkdir -p $T; LOG=$T/dev.log; rm -f $T/jar*.txt
-npm run dev:isolated > $LOG 2>&1 &
-# スクリプトが終わるとき（途中で失敗しても）サーバーを止める
-trap 'npm run dev:isolated -- --stop > /dev/null 2>&1' EXIT
-for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done
-```
+起動を待つ: `for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done`
 
 ## Doctor
 
-起動の直後に、同じスクリプトの中で確かめる。
-
-- `grep -o 'Using secrets defined in [^ ]*' $LOG` が `.wrangler/isolated/isolated.env` を指す（`.dev.vars` を読んでいない）
+- 出力に `Using secrets defined in .wrangler/isolated/isolated.env` があること（`.dev.vars` を読んでいないこと）
 - `curl -s -o /dev/null -w '%{http_code}' http://localhost:8790/` が 200
 - `Origin` を付けずにフォームを送ると 403（CSRF の保護）
-- ポートが使われていると出たら、前のものが残っている。`npm run dev:isolated -- --stop` で止めてから実行し直す
+- ポートが使われていると言われたら、`npm run dev:isolated -- --stop` で前のものを止めてから起動し直す
 - LINE・Google はダミーの設定なので、転送先の URL までしか確かめられない
 
 ## Drive
@@ -39,11 +25,11 @@ for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/
 
 ### 準備
 
-Launch の続きに書く（リポジトリの直下で、サーバーが起動してから）。
+リポジトリの直下で、サーバーが起動してから実行する。準備と流れは 1 つのファイル（例 `$T/run.sh`）に書いて `bash $T/run.sh` で実行する。Bash ツールは呼び出しをまたいで関数と変数（`snap` が控えた位置も）を残さないため、別々に実行すると `post: command not found` になる。流れの一部だけを動かすときも、準備と一緒に書く。
 
 ```bash
-B=http://localhost:8790
-J1=$T/jar1.txt; J2=$T/jar2.txt; J3=$T/jar3.txt
+B=http://localhost:8790; T=<一時ディレクトリ>; LOG=$T/dev.log
+J1=$T/jar1.txt; J2=$T/jar2.txt; J3=$T/jar3.txt; rm -f $J1 $J2 $J3
 # 本文が無くても POST にする（curl は --data が無いと GET を送り、/logout などが 404 になる）
 post() { local j=$1 p=$2; shift 2; [ $# -eq 0 ] && set -- --data-raw ''; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $j -b $j -H "Origin: $B" "$@" "$B$p"; }
 get() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $1 -b $1 "$B$2"; }
@@ -64,7 +50,7 @@ smscode() { retry sms_code "$1"; }
 newdevice_subject() { since | grep -A1 -F "[mail] to=$1" | grep -o 'subject=.*新しい端末.*' | head -1; }
 # .wrangler/isolated の D1 を読み書きする（時間の経過の再現。scripts/e2e.mjs が .wrangler/e2e に行うのと同じ）
 DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite 2>/dev/null | grep -v metadata)
-[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || echo "!! D1 のファイルが 1 つではない（サーバーが起動していないか、古いデータが残っている）。rm -rf .wrangler/isolated してから実行し直す: $DB" >&2
+[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || echo "!! D1 のファイルが 1 つではない（サーバーの起動前か、古いデータが残っている）。サーバーを止め、rm -rf .wrangler/isolated してから起動し直す: $DB" >&2
 sql() { node -e 'const { DatabaseSync } = require("node:sqlite"); const [f, q, ...a] = process.argv.slice(1); const s = new DatabaseSync(f).prepare(q); console.log(JSON.stringify(/^\s*select/i.test(q) ? s.all(...a) : s.run(...a)));' "$DB" "$@"; }
 # 前に通したときの回数の記録を消す（同じ IP からの送信は 1 時間に 30 回までなので、何度も通すと上限にかかる）
 sql 'DELETE FROM "throttle"' >/dev/null
@@ -77,7 +63,7 @@ UNREG="080$(printf '%08d' $(((STAMP + 7) % 100000000)))"
 
 ### 流れと、期待する応答
 
-準備の続きに書く。コメントの `→` の後ろが、実行したときの出力。続けて実行する前提で、手順 8・9 は手順 6 の本人確認から 10 分以内に行う（過ぎると `/reauth` へ回る）。
+コメントの `→` の後ろが、実行したときの出力。続けて実行する前提で、手順 8・9 は手順 6 の本人確認から 10 分以内に行う（過ぎると `/reauth` へ回る）。
 
 ```bash
 # 1. メールのコードでのログイン（新しい会員）
@@ -144,13 +130,7 @@ curl -sI $B/ | grep -iE '^(content-security-policy|x-frame-options|x-content-typ
 
 ### 画面（Playwright）
 
-見た目、ブラウザで動くスクリプト（`src/client/*.client.js`）、パスキーは Playwright（Chromium）で確かめる。
-
-- 台本は `$T` に置き、`import { chromium } from "<リポジトリ>/node_modules/playwright/index.mjs"` のように絶対パスで読み込む
-- 台本も Launch と同じスクリプトの中で `node $T/browser.mjs` として実行する（別の呼び出しからはサーバーに届かない）
-- Chromium は `npm install`（`prepare`）で入っている。起動できなければ、人に `npm install` を頼む（サンドボックスの中では実行できない）
-- パスキーは、`scripts/e2e.mjs` の「パスキーの登録・ログイン・本人確認・削除」と同じ仮想認証器（CDP の `WebAuthn.addVirtualAuthenticator`）を使う
-- コードは `$LOG` から、操作の前に控えた位置より後で探す
+見た目、ブラウザで動くスクリプト（`src/client/*.client.js`）、パスキーは Playwright（Chromium）で確かめる。台本はリポジトリの外（一時ディレクトリ）に置き、`import { chromium } from "<リポジトリ>/node_modules/playwright/index.mjs"` のように絶対パスで読み込む。パスキーは、`scripts/e2e.mjs` の「パスキーの登録・ログイン・本人確認・削除」と同じ仮想認証器（CDP の `WebAuthn.addVirtualAuthenticator`）を使う。コードは `$LOG` から、操作の前に控えた位置より後で探す。
 
 確かめること（期待する結果）:
 
@@ -162,7 +142,7 @@ curl -sI $B/ | grep -iE '^(content-security-policy|x-frame-options|x-content-typ
 
 `?done=registered` のマイページでは、完了の案内文にも「顔・指紋でログインできるようにする」が含まれる。`text=…` で押すと案内文に当たって進まないので、`a:has-text("顔・指紋でログインできるようにする")` のように要素を指定する。
 
-画面写真は `page.screenshot({ path, fullPage: true })` で `$T` に撮り、Read で開いて見る。
+画面写真は `page.screenshot({ path, fullPage: true })` で撮り、Read で開いて見る。
 
 ## Evidence
 
@@ -170,7 +150,7 @@ PR の Verification に、実行したコマンドと、応答（ステータス
 
 ## Cleanup
 
-サーバーは Launch の `trap` が、スクリプトの終わりに止める。データは `.wrangler/isolated` に残る。消すときは `rm -rf .wrangler/isolated`（サーバーが動いていないときに）。
+`npm run dev:isolated -- --stop` で止める（バックグラウンドの起動は終了コード 143 で終わる。止めたときの正常な終わり方）。データは `.wrangler/isolated` に残る。消すときはサーバーを止めてから `rm -rf .wrangler/isolated`。
 
 ## 手順を直すとき
 
