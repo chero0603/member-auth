@@ -60,18 +60,31 @@
         "no-restricted-properties": [
           "error",
           { "property": "prepare", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" },
-          { "property": "batch", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" }
+          { "property": "batch", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）。正規表現は .test・.match を使う"
+          }
         ],
         "typescript/no-restricted-types": [
           "error",
-          { "types": { "D1Database": "D1 を直接扱うのは src/infra/ と入口（src/*.ts）だけ" } }
+          {
+            "types": {
+              "D1Database": "D1 を直接扱うのは src/infra/ と、入口で D1 を受け取る src/env.ts・src/config.ts だけ"
+            }
+          }
         ]
       }
     },
     {
-      "files": ["src/*.ts", "src/infra/**"],
+      "files": ["src/infra/db/**"],
       "rules": {
-        "no-restricted-properties": "off",
+        "no-restricted-properties": "off"
+      }
+    },
+    {
+      "files": ["src/env.ts", "src/config.ts", "src/infra/**"],
+      "rules": {
         "typescript/no-restricted-types": "off"
       }
     },
@@ -83,7 +96,7 @@
           {
             "patterns": [
               {
-                "group": ["hono", "hono/*", "better-auth", "better-auth/*", "@better-auth/*", "aws4fetch"],
+                "group": ["hono", "hono/**", "better-auth", "better-auth/**", "@better-auth/**", "aws4fetch"],
                 "message": "domain は純粋な規則と型だけにする（フレームワークや外部との接続は infra・http に置く）"
               },
               {
@@ -91,8 +104,8 @@
                 "message": "domain から import できるのは domain だけ"
               },
               {
-                "regex": "^\\.\\./(index|app|env|dev-origin)\\.ts$",
-                "message": "domain から import できるのは domain だけ"
+                "group": ["../*.ts", "!../config.ts"],
+                "message": "domain から import できるのは domain だけ（入口のファイルは config.ts の型だけ）"
               },
               {
                 "regex": "^\\.\\./config\\.ts$",
@@ -117,7 +130,7 @@
           {
             "patterns": [
               {
-                "group": ["hono", "hono/*"],
+                "group": ["hono", "hono/**"],
                 "message": "infra は Hono に依存しない（画面とリクエストの処理は http・features に置く）"
               },
               {
@@ -125,8 +138,8 @@
                 "message": "infra から import できるのは domain と infra だけ"
               },
               {
-                "regex": "^(\\.\\./)+(index|app)\\.ts$",
-                "message": "infra から入口は import しない"
+                "regex": "^(\\.\\./)+(index|app|env|dev-origin|views)\\.ts$",
+                "message": "infra から import できる入口のファイルは config.ts だけ"
               }
             ]
           }

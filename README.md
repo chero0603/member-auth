@@ -252,7 +252,7 @@ npm run deploy
 | `src/index.ts` | 画面とルーティング、セキュリティヘッダー、本人確認の流れ、定期処理 |
 | `src/config.ts` | 環境変数の検査。入口で1回だけ行い、秘密を含まない設定と秘密に分けて画面側に渡す |
 | `src/views.ts` | 画面の HTML と CSS |
-| `src/domain/` | 業務の規則と型（外部に依存しない）。`member.ts`（会員登録の状態、使えるログイン方法、最後のログイン方法を外せないこと）、`session.ts`（10分ルール）、`throttle.ts`（回数制限の判定。再送の間隔を延ばす）、`mail.ts`（メールの文面）、`phone.ts`（日本の携帯電話番号だけを受け付ける）、`email.ts`、`ua.ts`（端末名・地域名・日時の表示） |
+| `src/domain/` | 業務の規則と型（外部に依存しない）。`member.ts`（会員登録の状態、使えるログイン方法、最後のログイン方法を外せないこと）、`session.ts`（10分ルール）、`throttle.ts`（回数制限の判定。再送の間隔を延ばす）、`mail.ts`（メールの文面）、`phone.ts`（日本の携帯電話番号だけを受け付ける）、`email.ts`、`ua.ts`（端末名・地域名・日時の表示）、`hash.ts`（端末の識別子などを元の値のまま保存しないための SHA-256） |
 | `src/infra/` | 外部との接続。`auth.ts`（Better Auth の設定、10分ルールの確認、新しい端末の判定と通知）、`mail.ts`（メールの送信。本番は SES、ローカルは Mailpit かターミナル）、`sms.ts`（SMS の文面と送信。今は開発用の Mailpit かターミナルだけ）、`turnstile.ts`、`schema.ts`（追加テーブル `knownDevice`・`throttle` の定義） |
 | `src/infra/db/`、`src/infra/store.ts` | D1 の読み書き（SQL はここにだけ書き、行はスキーマで検査して返す）と、それをまとめて画面側に渡すもの |
 | `src/client/passkey.client.js` | パスキーのブラウザ側処理（自前の JavaScript はこれだけ。Turnstile を使う場合は、メールアドレスでのログイン画面だけ外部のものも読み込む） |

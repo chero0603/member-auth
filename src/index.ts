@@ -449,7 +449,7 @@ async function phoneWait(c: C, phone: string): Promise<number> {
 }
 
 /**
- * SMS で確認コードを送る（送信は Better Auth の電話番号プラグイン → src/sms.ts）。
+ * SMS で確認コードを送る（送信は Better Auth の電話番号プラグイン → src/infra/sms.ts）。
  * onlyRegistered なら、登録されていない番号には送らない（費用と迷惑の防止。画面の応答は同じにする）
  */
 async function sendSmsCode(c: C, phone: string, opts: { onlyRegistered?: boolean } = {}): Promise<SendResult> {
