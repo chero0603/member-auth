@@ -1,3 +1,4 @@
+// 端末名・地域名・日時の表示
 import { z } from "zod";
 
 // User-Agent を「iPhone・Safari」のような利用者が読める端末名に変換する
@@ -112,3 +113,9 @@ export function formatJst(date: Date): string {
     minute: "2-digit",
   }).format(date);
 }
+
+/** 今から sec 秒後の時刻（日本時間の HH:MM） */
+export const hhmm = (sec: number) =>
+  new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(
+    new Date(Date.now() + sec * 1000),
+  );

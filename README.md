@@ -161,7 +161,7 @@ npx wrangler d1 create member-auth
 | `BASE_URL` | 公開する URL（例 `https://member.example.jp`）。末尾の `/` は付けない |
 | `MAIL_TRANSPORT` | `ses`。空にするとメール機能（メールでのログイン・通知）を止める |
 | `MAIL_FROM` | 送信元アドレス（SES で認証済みのドメイン） |
-| `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/config.ts` の `SmsSettings` に種類を足し、`src/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |
+| `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/config.ts` の `SmsSettings` に種類を足し、`src/infra/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |
 | `SES_REGION` | SES のリージョン（既定 `ap-northeast-1`） |
 | `TURNSTILE_SITE_KEY` | Turnstile を使う場合のサイトキー。空なら使わない |
 | `TERMS_URL`、`PRIVACY_URL` | 利用規約・プライバシーポリシーの URL。ログイン画面に「ログインすると…に同意したものとみなします」と表示する。空なら表示しない |
@@ -251,16 +251,12 @@ npm run deploy
 | --- | --- |
 | `src/index.ts` | 画面とルーティング、セキュリティヘッダー、本人確認の流れ、定期処理 |
 | `src/config.ts` | 環境変数の検査。入口で1回だけ行い、秘密を含まない設定と秘密に分けて画面側に渡す |
-| `src/auth.ts` | Better Auth の設定、10分ルールの確認、新しい端末の判定と通知 |
 | `src/views.ts` | 画面の HTML と CSS |
+| `src/domain/` | 業務の規則と型（外部に依存しない）。`member.ts`（会員登録の状態、使えるログイン方法、最後のログイン方法を外せないこと）、`session.ts`（10分ルール）、`throttle.ts`（回数制限の判定。再送の間隔を延ばす）、`mail.ts`（メールの文面）、`phone.ts`（日本の携帯電話番号だけを受け付ける）、`email.ts`、`ua.ts`（端末名・地域名・日時の表示） |
+| `src/infra/` | 外部との接続。`auth.ts`（Better Auth の設定、10分ルールの確認、新しい端末の判定と通知）、`mail.ts`（メールの送信。本番は SES、ローカルは Mailpit かターミナル）、`sms.ts`（SMS の文面と送信。今は開発用の Mailpit かターミナルだけ）、`turnstile.ts`、`schema.ts`（追加テーブル `knownDevice`・`throttle` の定義） |
+| `src/infra/db/`、`src/infra/store.ts` | D1 の読み書き（SQL はここにだけ書き、行はスキーマで検査して返す）と、それをまとめて画面側に渡すもの |
 | `src/client/passkey.client.js` | パスキーのブラウザ側処理（自前の JavaScript はこれだけ。Turnstile を使う場合は、メールアドレスでのログイン画面だけ外部のものも読み込む） |
-| `src/mail.ts` | メールの文面と送信（本番は SES、ローカルは Mailpit かターミナル） |
-| `src/sms.ts` | SMS の文面と送信（今は開発用の Mailpit かターミナルだけ。本番の送信サービスは未定） |
-| `src/phone.ts` | 電話番号の正規化・表示（日本の携帯電話番号だけを受け付ける） |
-| `src/throttle.ts` | コード送信などの回数制限（再送の間隔を延ばす、次に送れるまでの秒数） |
 | `src/client/resend.client.js` | 再送ボタンの残り時間の表示 |
-| `src/ua.ts` | 端末名・地域名・日時の表示 |
-| `src/schema.ts` | 追加テーブル（`knownDevice`、`throttle`）の定義 |
 | `migrations/` | D1 のマイグレーション |
 | `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる |
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
@@ -276,7 +272,7 @@ npm run deploy
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
-Better Auth のプラグインや `src/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。
+Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。
 
 ## 開発の進め方
 

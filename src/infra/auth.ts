@@ -4,16 +4,20 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
-import type { AppConfig, Bindings } from "./config.ts";
+import type { Bindings } from "../config.ts";
+import { isPlaceholderEmail } from "../domain/email.ts";
+import { sha256 } from "../domain/hash.ts";
+import { newDeviceMail, otpMail } from "../domain/mail.ts";
+import { mailEnabled } from "../domain/member.ts";
+import { isJpMobileE164 } from "../domain/phone.ts";
+import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
+import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
+import { deviceStore } from "./db/devices.ts";
+import { throttleStore } from "./db/throttle.ts";
+import { sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
-import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail.ts";
-import { deviceLabel, formatJst, regionLabel } from "./ua.ts";
-import { hit, sha256 } from "./throttle.ts";
-import { isJpMobileE164 } from "./phone.ts";
 import { otpSms, sendSms } from "./sms.ts";
 
-/** 重要操作を受け付ける、ログインからの時間（秒） */
-export const FRESH_AGE_SEC = 600;
 const DAY = 24 * 60 * 60;
 
 /**
@@ -47,11 +51,6 @@ const DISABLED_PATHS = [
   "/phone-number/request-password-reset",
   "/phone-number/reset-password",
 ];
-
-export const deviceCookieName = (config: AppConfig) => (config.secure ? "__Host-mdev" : "mdev");
-
-export const isFresh = (createdAt: Date | string, now = Date.now()) =>
-  now - new Date(createdAt).getTime() < FRESH_AGE_SEC * 1000;
 
 export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
   return betterAuth({
@@ -165,38 +164,20 @@ export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pic
         const hash = await sha256(deviceId);
         const label = deviceLabel(ctx.headers?.get("user-agent"));
         const now = new Date();
-        const known = await DB.prepare('SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?')
-          .bind(user.id, hash)
-          .first<{ id: string }>();
+        const devices = deviceStore(DB);
+        const known = await devices.find(user.id, hash);
         if (known) {
-          await DB.prepare('UPDATE "knownDevice" SET "lastSeenAt" = ?, "label" = ? WHERE "id" = ?')
-            .bind(now.toISOString(), label, known.id)
-            .run();
+          await devices.touch(known, label, now);
           return;
         }
 
         // その会員の最初の端末（会員登録したとき）は通知しない
-        const seen = await DB.prepare('SELECT COUNT(*) AS "n" FROM "knownDevice" WHERE "userId" = ?')
-          .bind(user.id)
-          .first<{ n: number }>();
-        const isSignUp = (seen?.n ?? 0) === 0;
-        await DB.prepare(
-          'INSERT INTO "knownDevice" ("id", "userId", "deviceIdHash", "label", "firstSeenAt", "lastSeenAt", "notifiedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-        )
-          .bind(
-            crypto.randomUUID(),
-            user.id,
-            hash,
-            label,
-            now.toISOString(),
-            now.toISOString(),
-            isSignUp ? null : now.toISOString(),
-          )
-          .run();
+        const isSignUp = (await devices.count(user.id)) === 0;
+        await devices.add(user.id, hash, label, now, !isSignUp);
         if (isSignUp) return;
 
         if (mailEnabled(config) && user.emailVerified && !isPlaceholderEmail(user.email)) {
-          const allowed = await hit(DB, `notify:${user.id}`, { windowSec: 3600, max: 3 });
+          const allowed = await throttleStore(DB).hit(`notify:${user.id}`, { windowSec: 3600, max: 3 });
           if (!allowed.ok) return;
           // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
           const region =
@@ -225,7 +206,7 @@ export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pic
         otpLength: 6,
         expiresIn: 300,
         allowedAttempts: 3,
-        // 日本の携帯電話番号だけ（src/phone.ts。SMS ポンピング対策）
+        // 日本の携帯電話番号だけ（src/domain/phone.ts。SMS ポンピング対策）
         phoneNumberValidator: (phone) => isJpMobileE164(phone),
         async sendOTP({ phoneNumber: to, code }) {
           await sendSms(config, otpSms(config, to, code));

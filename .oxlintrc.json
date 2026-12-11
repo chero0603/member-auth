@@ -29,6 +29,7 @@
     "typescript/ban-ts-comment": "error",
     "typescript/switch-exhaustiveness-check": "error",
     "typescript/no-misused-promises": "error",
+    "import/no-cycle": "error",
     "typescript/no-floating-promises": [
       "error",
       {
@@ -51,6 +52,85 @@
         "typescript/no-unsafe-call": "error",
         "typescript/no-unsafe-member-access": "error",
         "typescript/no-unsafe-return": "error"
+      }
+    },
+    {
+      "files": ["src/**"],
+      "rules": {
+        "no-restricted-properties": [
+          "error",
+          { "property": "prepare", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" },
+          { "property": "batch", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" }
+        ],
+        "typescript/no-restricted-types": [
+          "error",
+          { "types": { "D1Database": "D1 を直接扱うのは src/infra/ と入口（src/*.ts）だけ" } }
+        ]
+      }
+    },
+    {
+      "files": ["src/*.ts", "src/infra/**"],
+      "rules": {
+        "no-restricted-properties": "off",
+        "typescript/no-restricted-types": "off"
+      }
+    },
+    {
+      "files": ["src/domain/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["hono", "hono/*", "better-auth", "better-auth/*", "@better-auth/*", "aws4fetch"],
+                "message": "domain は純粋な規則と型だけにする（フレームワークや外部との接続は infra・http に置く）"
+              },
+              {
+                "regex": "/(infra|usecases|http|features)/",
+                "message": "domain から import できるのは domain だけ"
+              },
+              {
+                "regex": "^\\.\\./(index|app|env|dev-origin)\\.ts$",
+                "message": "domain から import できるのは domain だけ"
+              },
+              {
+                "regex": "^\\.\\./config\\.ts$",
+                "allowTypeImports": true,
+                "message": "domain から config.ts は型だけ import できる"
+              },
+              {
+                "regex": "^\\.\\./config\\.ts$",
+                "importNames": ["Bindings", "Secrets", "loadBindings"],
+                "message": "domain に秘密と D1 を持ち込まない（AppConfig だけ使える）"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/infra/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": ["hono", "hono/*"],
+                "message": "infra は Hono に依存しない（画面とリクエストの処理は http・features に置く）"
+              },
+              {
+                "regex": "/(usecases|http|features)/",
+                "message": "infra から import できるのは domain と infra だけ"
+              },
+              {
+                "regex": "^(\\.\\./)+(index|app)\\.ts$",
+                "message": "infra から入口は import しない"
+              }
+            ]
+          }
+        ]
       }
     },
     {

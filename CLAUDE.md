@@ -24,7 +24,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 - `wrangler dev` に `--env-file` を渡すと `.dev.vars` は読まれない。`dev:isolated` と e2e はこれでダミーの設定を使う
 - `*.client.js` は wrangler の `rules` で文字列として取り込まれ、Worker から配信される
-- `src/schema.ts` は `scripts/generate-migration.mjs` から Node で直接読まれる
+- `src/infra/schema.ts` は `scripts/generate-migration.mjs` から Node で直接読まれる
 - 相対 import には `.ts` を付ける（Node から `src` を直接読むため）
 - 業務ルール（10 分ルール、新しい端末での追加確認、電話番号の付け替え、再送の間隔など）の正本は README の「設計書からの変更点・実装で決めたこと」。変えるのは、Issue にそう書かれているときだけ
 

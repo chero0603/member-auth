@@ -3,12 +3,10 @@
 //   console = 送らずにログへ出す（BASE_URL が localhost か LAN 内のアドレスのときだけ）
 //   空      = SMS 機能を止める（電話番号の登録・電話番号でのログインを出さない）
 // 本番の送信サービスを決めたら、src/config.ts の SmsSettings に種類を足し、sendSms に分岐を足す。
-import type { AppConfig } from "./config.ts";
-import { formatPhone } from "./phone.ts";
+import type { AppConfig } from "../config.ts";
+import { formatPhone } from "../domain/phone.ts";
 
-export type Sms = { to: string; text: string };
-
-export const smsEnabled = (config: AppConfig) => config.sms.transport !== "off";
+type Sms = { to: string; text: string };
 
 export async function sendSms(config: AppConfig, sms: Sms): Promise<void> {
   const settings = config.sms;
