@@ -1,0 +1,63 @@
+// 画面から Better Auth を呼ぶときの共通の処理（ヘッダー、応答の読み取り、エラーの文言）
+import { z } from "zod";
+import { regionLabel } from "../domain/ua.ts";
+import type { C } from "./context.ts";
+
+/**
+ * Better Auth の応答の Set-Cookie を引き継いでリダイレクトする。
+ * 別の Response を返すと、c に設定した Cookie と置き換わってしまうため c を通す。
+ */
+export function redirectWithCookies(c: C, location: string, from?: Headers) {
+  for (const cookie of from?.getSetCookie() ?? []) c.header("set-cookie", cookie, { append: true });
+  return c.redirect(location);
+}
+
+/** 画面から Better Auth を呼ぶときのヘッダー。通知メールの地域表示に使う位置情報を付ける */
+export function authHeaders(c: C) {
+  const headers = new Headers(c.req.raw.headers);
+  // ヘッダーには ASCII しか入れられないため、エンコードして渡す（src/infra/auth.ts で戻す）
+  headers.set("x-app-region", encodeURIComponent(regionLabel(c.req.raw.cf) ?? ""));
+  return headers;
+}
+
+/** 応答の JSON をスキーマで検査する。JSON でないときや形が違うときは null */
+async function readJson<T>(res: Response, schema: z.ZodType<T>): Promise<T | null> {
+  const parsed = schema.safeParse(await res.json().catch(() => null));
+  return parsed.success ? parsed.data : null;
+}
+
+/** Better Auth のエラー応答。項目ごとに、文字列でなければ無いものとして扱う */
+const apiErrorBody = z.object({
+  code: z.string().optional().catch(undefined),
+  message: z.string().optional().catch(undefined),
+});
+export const apiError = async (res: Response) => (await readJson(res.clone(), apiErrorBody)) ?? {};
+
+/** Better Auth が返す移動先（LINE・Google の画面）。失敗したときは null */
+const redirectBody = z.object({ url: z.string().min(1) });
+export const redirectUrl = async (res: Response) =>
+  res.ok ? ((await readJson(res.clone(), redirectBody))?.url ?? null) : null;
+
+const LOGIN_ERRORS: Record<string, string> = {
+  access_denied: "ログインがキャンセルされました。もう一度お試しください。",
+  account_not_linked: "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
+  "account not linked": "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
+  account_already_linked_to_different_user: "このアカウントは、すでに別の会員情報で使われています。",
+  unable_to_link_account: "ログイン方法を追加できませんでした。もう一度お試しください。",
+  session_expired: "ログインの有効期限が切れました。もう一度ログインしてください。",
+};
+export const loginError = (code?: string | null) =>
+  code ? (LOGIN_ERRORS[code] ?? "ログインできませんでした。もう一度お試しください。") : null;
+
+const INVALID_OTP = "コードが違います。もう一度入力してください。";
+const OTP_ERRORS: Record<string, string> = {
+  INVALID_OTP,
+  TOO_MANY_ATTEMPTS: "3回間違えたため、このコードは使えなくなりました。コードを再送してください。",
+  OTP_EXPIRED: "コードの有効期限（5分）が切れました。コードを再送してください。",
+};
+export const otpError = (code?: string) =>
+  (code && OTP_ERRORS[code]) || "確認できませんでした。コードを再送してください。";
+
+/** SMS のコードの誤り。登録されていない番号でも「コードが違います」と同じにする */
+export const smsOtpError = (code?: string) =>
+  code === "OTP_NOT_FOUND" || code === "PHONE_NUMBER_NOT_EXIST" ? INVALID_OTP : otpError(code);

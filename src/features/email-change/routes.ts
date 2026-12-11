@@ -1,0 +1,101 @@
+// メールアドレスの登録・変更
+import { Hono } from "hono";
+import { isEmail, maskEmail } from "../../domain/email.ts";
+import { mailEnabled } from "../../domain/member.ts";
+import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
+import type { AppEnv, C } from "../../http/context.ts";
+import { emailForm, otpForm, readForm } from "../../http/forms.ts";
+import { render } from "../../http/render.ts";
+import { emailWait, sendChangeCode } from "../../http/send-code.ts";
+import { requireFresh } from "../../http/session.ts";
+import { codeBody, emailEntryBody } from "../../http/views/pages.ts";
+import { resendNotice, sendError } from "../../usecases/send-code.ts";
+
+export const emailChange = new Hono<AppEnv>();
+
+const CHANGE_COOKIE = "change_email";
+
+const emailChangeEntry = (c: C, error?: string | null, email?: string) =>
+  render(
+    c,
+    "メールアドレスの登録・変更",
+    emailEntryBody({ heading: "メールアドレスの登録・変更", action: "/email/change", error, email }),
+    { status: error ? 400 : 200 },
+  );
+
+const emailChangeCode = async (c: C, email: string, error?: string | null, notice?: string | null) =>
+  render(
+    c,
+    "確認コードの入力",
+    codeBody({
+      heading: "確認コードの入力",
+      destination: maskEmail(email),
+      action: "/email/change/verify",
+      resendAction: "/email/change/resend",
+      resendWait: await emailWait(c, email),
+      backHref: "/email/change",
+      error,
+      notice,
+    }),
+    { status: error ? 400 : 200, resend: true },
+  );
+
+emailChange.get("/email/change", async (c) => {
+  if (!mailEnabled(c.env.config)) return c.redirect("/mypage");
+  const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
+  if (s instanceof Response) return s;
+  return emailChangeEntry(c);
+});
+
+emailChange.post("/email/change", async (c) => {
+  if (!mailEnabled(c.env.config)) return c.redirect("/mypage");
+  const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
+  if (s instanceof Response) return s;
+  const { email: newEmail } = await readForm(c, emailForm);
+  if (!isEmail(newEmail)) return emailChangeEntry(c, "メールアドレスの形式を確かめてください。", newEmail);
+  if (newEmail === s.user.email.toLowerCase()) return emailChangeEntry(c, "今と同じメールアドレスです。", newEmail);
+  const error = sendError(await sendChangeCode(c, newEmail));
+  if (error) return emailChangeEntry(c, error, newEmail);
+  await setCodeCookie(c, CHANGE_COOKIE, newEmail);
+  return c.redirect("/email/change/code");
+});
+
+emailChange.get("/email/change/code", async (c) => {
+  const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
+  if (s instanceof Response) return s;
+  const email = await cookieEmail(c, CHANGE_COOKIE);
+  if (!email) return c.redirect("/email/change");
+  return emailChangeCode(c, email);
+});
+
+emailChange.post("/email/change/resend", async (c) => {
+  const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
+  if (s instanceof Response) return s;
+  const email = await cookieEmail(c, CHANGE_COOKIE);
+  if (!email) return c.redirect("/email/change");
+  const r = await sendChangeCode(c, email);
+  return emailChangeCode(c, email, sendError(r), resendNotice(r));
+});
+
+emailChange.post("/email/change/verify", async (c) => {
+  const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
+  if (s instanceof Response) return s;
+  const newEmail = await cookieEmail(c, CHANGE_COOKIE);
+  if (!newEmail) return c.redirect("/email/change");
+  const { otp } = await readForm(c, otpForm);
+  if (!/^\d{6}$/.test(otp)) return emailChangeCode(c, newEmail, "6桁の数字を入力してください。");
+  const res = await c
+    .get("auth")
+    .api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true });
+  if (!res.ok) {
+    const err = await apiError(res);
+    const message =
+      err.message === "Email already in use"
+        ? "このメールアドレスは、すでに別の会員情報で使われています。"
+        : otpError(err.code);
+    return emailChangeCode(c, newEmail, message);
+  }
+  clearCookie(c, CHANGE_COOKIE);
+  return redirectWithCookies(c, "/mypage?done=email", res.headers);
+});

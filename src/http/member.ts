@@ -1,0 +1,31 @@
+// 会員の情報を、画面のために読む・変える共通の処理
+import { sha256 } from "../domain/hash.ts";
+import type { LinkedAccount, Member } from "../domain/member.ts";
+import { deviceCookieName } from "../domain/session.ts";
+import { assignPhone } from "../usecases/assign-phone.ts";
+import type { C } from "./context.ts";
+
+/** 登録済みのログイン方法（LINE・Google） */
+export async function loadAccounts(c: C): Promise<LinkedAccount[]> {
+  return c.get("auth").api.listUserAccounts({ headers: c.req.raw.headers });
+}
+
+/** この端末（端末の識別 Cookie）のハッシュ。Cookie が無ければ null */
+export async function currentDeviceHash(c: C): Promise<string | null> {
+  const raw = c.req.header("cookie")?.match(new RegExp(`(?:^|;\\s*)${deviceCookieName(c.env.config)}=([^;]+)`))?.[1];
+  return raw ? sha256(decodeURIComponent(raw)) : null;
+}
+
+/** SMS で確認できた電話番号を会員に登録する（src/usecases/assign-phone.ts）。通知のメールは後ろで送る */
+export const applyPhone = (c: C, user: Member, phone: string) =>
+  assignPhone(
+    {
+      users: c.var.store.users,
+      config: c.env.config,
+      // 失敗しても画面の操作は続ける
+      notify: (mail, what) =>
+        c.executionCtx.waitUntil(c.var.sendMail(mail).catch((e) => console.error(`${what}の送信に失敗しました`, e))),
+    },
+    user,
+    phone,
+  );

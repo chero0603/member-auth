@@ -1,0 +1,85 @@
+import { html } from "hono/html";
+import { alert, type Html, postButton } from "../../http/views/layout.ts";
+
+export type MethodRow = {
+  name: string;
+  status: string;
+  action?: { href: string; label: string; danger?: boolean } | undefined;
+};
+type PasskeyRow = { id: string; name: string; createdAt: string; singleDevice: boolean };
+type SessionRow = { label: string; lastUsed: string; current: boolean };
+type NewDeviceRow = { label: string; when: string };
+
+export type MypageView = {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  createdAt: string;
+  methods: MethodRow[];
+  passkeys: PasskeyRow[];
+  canAddPasskey: boolean;
+  sessions: SessionRow[];
+  newDevices: NewDeviceRow[];
+  notice?: string | null;
+  error?: string | null;
+};
+
+export function mypageBody(v: MypageView): Html {
+  return html`
+<h1>マイページ</h1>
+${alert(v.error)}${alert(v.notice, "info")}
+${
+  v.newDevices.length
+    ? html`<section class="alert warn" role="status">
+<h2>新しい端末からのログイン</h2>
+<ul>${v.newDevices.map((d) => html`<li>${d.when}　${d.label}</li>`)}</ul>
+<p>心当たりがなければ「ほかの端末をログアウト」を押し、LINE・Googleのパスワードも変更してください。</p>
+${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "btn btn-danger")}
+</section>`
+    : ""
+}
+
+<section>
+<h2>お客さま情報</h2>
+<dl>
+<dt>お名前</dt><dd>${v.name || "未設定"}</dd>
+<dt>メールアドレス</dt><dd>${v.email ?? "未登録"}</dd>
+<dt>電話番号</dt><dd>${v.phone ?? "未登録"}</dd>
+<dt>登録日</dt><dd>${v.createdAt}</dd>
+</dl>
+<a class="btn btn-small" href="/profile">お名前を変更</a>
+</section>
+
+<section>
+<h2>ログイン方法</h2>
+<ul class="rows">
+${v.methods.map(
+  (m) => html`<li><div><strong>${m.name}</strong><br><span class="sub">${m.status}</span></div>
+${m.action ? html`<a class="btn btn-small${m.action.danger ? " btn-danger-outline" : ""}" href="${m.action.href}">${m.action.label}</a>` : ""}</li>`,
+)}
+${v.passkeys.map(
+  (
+    p,
+  ) => html`<li><div><strong>顔・指紋（パスキー）</strong><br><span class="sub">${p.name}・${p.createdAt}登録${p.singleDevice ? "・この端末だけに保存" : ""}</span></div>
+<a class="btn btn-small btn-danger-outline" href="/passkeys/${p.id}/delete">削除</a></li>`,
+)}
+</ul>
+${v.canAddPasskey ? html`<a class="btn" href="/passkeys/add">顔・指紋でログインできるようにする</a>` : ""}
+</section>
+
+<section>
+<h2>ログイン中の端末</h2>
+<ul class="rows">
+${v.sessions.map(
+  (s) =>
+    html`<li><div><strong>${s.label}</strong>${s.current ? html`<span class="tag">この端末</span>` : ""}<br><span class="sub">最終利用 ${s.lastUsed}</span></div></li>`,
+)}
+</ul>
+${v.sessions.length > 1 ? postButton("/sessions/revoke-others", "ほかの端末をログアウト", "btn btn-plain") : ""}
+</section>
+
+<div class="stack">
+${postButton("/logout", "ログアウト", "btn btn-plain")}
+</div>
+<p class="small"><a href="/account/delete">退会する</a></p>`;
+}
