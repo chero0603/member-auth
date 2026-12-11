@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # ジョブ名 ci が、main の ruleset で必須にするステータスチェックの名前になる
+  # ジョブ名 ci が、マージの関門（.claude/hooks/merge-gate.mjs）が確かめるステータスチェックの名前になる
   ci:
     runs-on: ubuntu-latest
     timeout-minutes: 20

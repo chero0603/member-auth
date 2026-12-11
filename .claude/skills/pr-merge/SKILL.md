@@ -10,7 +10,7 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 ## 1. 準備
 
 - `gh pr view $ARGUMENTS --json number,headRefOid,headRefName,baseRefName,body,isDraft` を読む。下書きなら止まる。本文の `Closes #<番号>` から Issue 番号を読む。
-- PR のブランチをチェックアウトし、`git pull` で最新にする。レビューの対象は、このときの `headRefOid`（以下 SHA）。
+- `git fetch origin` のあと PR のブランチに切り替え（手元に無ければ `git switch --no-track -c <headRefName> origin/<headRefName>`）、`git merge --ff-only origin/<headRefName>` で最新にする（追跡の設定に頼らない。サンドボックスの中からは `.git/config` を書き換えられないため）。レビューの対象は、このときの `headRefOid`（以下 SHA）。
 - `gh pr checks $ARGUMENTS --watch` で CI（`ci`）を待つ。赤なら原因を直して push し、1 からやり直す。
 
 ## 2. レビュー

@@ -3,7 +3,8 @@
 //
 // 許す形は、単独で書いた次のコマンドだけ（ほかのコマンドとつなげたもの、ほかのオプションは止める）:
 //   gh pr merge <番号> --squash [--delete-branch] [--match-head-commit <SHA>]
-// シェルの書き方で文字列照合をすり抜けることは防ぎきれない。GitHub 側の ruleset が最後の守り。
+// シェルの書き方で文字列照合をすり抜けることは防ぎきれない。GitHub 側の ruleset は使っていない（非公開 × Free プランでは
+// 使えない）ので、GitHub の画面からのマージも止められない（README「main を守っているものと、その限界」）。
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 

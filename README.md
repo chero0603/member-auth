@@ -40,7 +40,7 @@ Node.js 22.13 以上と Docker Desktop（メール受信用の Mailpit を動か
 
 | いつ | コマンド | すること |
 | --- | --- | --- |
-| 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる |
+| 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージと、パスキーの確認に使う Chromium を入れる。git のフック（`.githooks/`）も有効にする |
 | 開発するとき | `npm run dev` | アプリとメール受信箱（Mailpit）を起動する |
 | 変更を確かめるとき | `npm test` | 整形・lint・型・単体テストと通しの確認（下の「確認」） |
 
@@ -133,7 +133,7 @@ npm test
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
-パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
+パスキーの確認に使う Chromium（Playwright）は、`npm install` のときに入ります（`package.json` の `prepare`。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。`npm test` は Chromium を入れず、起動できなければ `npm install` を実行するよう案内して止まります。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
 確認する項目：会員登録（お名前・電話番号が済むまでマイページを開けない、入力の誤りをまとめて知らせる）、LINE で登録した会員のメール・SMS のコードのまとめての確認と片方だけの再入力、登録済みのメールアドレスの通知と「登録をやめる」、Google のお名前の下書き、電話番号・お名前の入力チェックと API からの変更の拒否、電話番号でのログイン（以前の端末は SMS だけ、新しい端末はメールのコードも）、未登録の番号には SMS を送らないこと、ほかの会員の番号の付け替えと通知、SMS での本人確認、セキュリティヘッダー、他サイトからのフォーム送信の拒否（403）、画面専用 API の直接呼び出しの拒否（404）、LINE・Google への転送先、メールのコードでの会員登録とコード誤り、再送（送ったばかりなら前のコードを使う・間隔を30秒→60秒と延ばす・上限は時刻で案内・入力を直しても送り直さない）、新しい端末の通知メールとマイページの警告、同じ端末では通知しないこと、10分経過後の本人確認と元の操作への復帰、API を直接呼んだときの拒否、メールアドレスの変更、ほかの端末のログアウト、最後のログイン方法を外せないこと、本人確認中に別の会員でログインしたときの中止、パスキーの登録・ログイン・本人確認・削除、退会時の関連データの削除。
 
@@ -284,6 +284,48 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 - 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。
 - PR は CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとマージできません（`.claude/hooks/merge-gate.mjs`）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
+
+### `main` を守っているものと、その限界
+
+GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 3 つです。
+
+| 守り | すること |
+| --- | --- |
+| pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
+| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、PR の最新コミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格しているかを確かめる |
+| CI（`.github/workflows/ci.yml`） | PR と `main` への push で、`npm run check`・secretlint・e2e を実行する |
+
+限界:
+
+- GitHub の画面や、Claude Code を通さない端末からのマージは止められません。CI が赤でも、画面からはマージできます。
+- マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります。
+- pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを禁じていますが、人の操作は止めません。
+
+### Claude Code のサンドボックス
+
+Claude Code が実行するシェルのコマンドは、OS の仕組みで囲った中で動きます（`.claude/settings.json` の `sandbox`。Linux・WSL2 は bubblewrap、macOS は Seatbelt）。
+
+- 秘密のファイル（`.dev.vars`・`.dev.vars.*`・`.env`・`.env.*`。見本の `.dev.vars.example` は除く）を読めない。範囲は permissions の `Read` の拒否と同じ
+- 書き込めるのは、作業ディレクトリと一時ディレクトリだけ。作業ディレクトリの中でも、`.claude/settings.json`・スキル・フックと `.git/config` は書き換えられない
+- 囲いの外でのコマンドの実行し直しは禁止している（`allowUnsandboxedCommands: false`）。外で動くコマンドは無い
+
+PC ごとの準備:
+
+- Linux・WSL2: `sudo apt-get install bubblewrap socat`。macOS は不要
+- git は HTTPS と gh の認証で使う（`gh auth login` のあと `gh auth setup-git`）。囲いの中からは `~/.ssh` の鍵が見えないので、SSH では push できない
+
+囲いの中での注意:
+
+- コマンドごとに `localhost` が分かれます（Linux・WSL2）。サーバーの起動と、それを確かめる操作は 1 回のコマンドで行います（`npm test` と検証スキル `verify-member-auth` はこの形）。macOS では `network.allowLocalBinding` で待ち受けを許しています
+- `.git/config` を書けないので、追跡の設定を書く操作（`git switch -c … origin/main`、`git push -u`）は失敗します。`git switch --no-track -c`、`git push origin HEAD` を使います（`/issue-start`・`/pr-open`・`/pr-merge` はこの形）
+- 守るための仮のファイル（`.mcp.json`・`.bashrc`・`.vscode` など）が作業ディレクトリに置かれます。`git add -A` はせず、ファイル名を指定してステージします。biome はこれらを読めないという警告を出しますが、失敗にはなりません
+
+限界:
+
+- 許可している通信先は GitHub と npm の 3 つのドメインですが、一覧に無い通信を止めるかどうかは権限モードで変わり、auto mode では止まらないことがあります。厳しく止めるには、`sandbox.network.strictAllowlist` をユーザーか組織の設定に書きます（プロジェクトの設定には書けません）
+- gh と npm の認証情報は、囲いの中からも読めます（Issue・PR の操作に gh を使うため）
+- 囲いが守るのはシェルのコマンドだけです。Read・Edit などのツールは permissions で守っています
+- Claude Code が書き換えたコード（npm のスクリプト、git のフックなど）を人が囲いの外で実行すると、囲いの守りは及びません。差分を確かめてから実行してください
 
 ## 設計書からの変更点・実装で決めたこと
 

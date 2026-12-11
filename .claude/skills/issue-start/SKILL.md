@@ -15,6 +15,7 @@ Issue #$ARGUMENTS に着手する。
 3. 作業ツリーに未コミットの変更があれば、止まって扱いを聞く。
 4. 担当者を付ける: `gh issue edit $ARGUMENTS --add-assignee @me`
 5. ブランチを作る。名前は `<種類>/<番号>-<英小文字とハイフンの短い名前>`。種類は Issue type で決める（Bug → `fix`、Feature → `feat`、Task → `chore`）。
-   `git fetch origin && git switch -c <ブランチ名> origin/main`
+   `git fetch origin && git switch --no-track -c <ブランチ名> origin/main`
+   （`--no-track` を付ける。Claude Code のサンドボックスの中からは `.git/config` を書き換えられず、追跡の設定を書くと失敗するため。push や pull では remote とブランチを明示する）
 6. `node scripts/project-status.mjs $ARGUMENTS "In progress"`
 7. 完了条件と範囲外を箇条書きで復唱し、実装を始める。完了条件に無いことはしない。範囲外で見つけた問題は直さず、背景・完了条件・範囲外・確認方法の見出しで本文を書いて `gh issue create --type <Task|Bug|Feature> --project member-auth` で起票し、報告する。
