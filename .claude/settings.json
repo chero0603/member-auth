@@ -1,4 +1,8 @@
 {
+  "enabledPlugins": {
+    "pr-review-toolkit@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false
+  },
   "permissions": {
     "deny": [
       "Read(/.dev.vars)",
@@ -17,7 +21,86 @@
       "Bash(*wrangler deploy*)",
       "Bash(*wrangler secret*)",
       "Bash(*wrangler login*)",
-      "Bash(*wrangler* --remote*)"
+      "Bash(*wrangler* --remote*)",
+      "Bash(*--no-verify*)",
+      "Bash(git commit -n*)",
+      "Bash(git commit * -n*)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git push * +*)",
+      "Bash(*core.hooksPath*)"
+    ],
+    "ask": [
+      "Bash(npm install*)",
+      "Bash(npm i *)",
+      "Bash(npm uninstall*)",
+      "Bash(npm update*)",
+      "Edit(/package.json)",
+      "Edit(/package-lock.json)",
+      "Edit(/tsconfig.json)",
+      "Edit(/test/tsconfig.json)",
+      "Edit(/.oxlintrc.json)",
+      "Edit(/biome.json)",
+      "Edit(/knip.json)",
+      "Edit(/.gitignore)",
+      "Edit(/.claude/**)",
+      "Edit(/CLAUDE.md)",
+      "Edit(/.github/**)",
+      "Edit(/.githooks/**)",
+      "Edit(/scripts/check-bypass.mjs)",
+      "Edit(/migrations/**)",
+      "Edit(/wrangler.jsonc)"
+    ],
+    "allow": [
+      "Bash(npm run check)",
+      "Bash(npm test)",
+      "Bash(npm run format)",
+      "Bash(npm run check:secrets)",
+      "Bash(npm run dev:isolated*)",
+      "Bash(node --test *)",
+      "Bash(node scripts/project-status.mjs *)",
+      "Bash(git push -u origin *)",
+      "Bash(git push origin *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr view *)",
+      "Bash(gh pr diff *)",
+      "Bash(gh pr checks *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh issue view *)",
+      "Bash(gh issue create *)",
+      "Bash(gh api repos/chero0603/member-auth/statuses/*)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/merge-gate.mjs\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs\"", "timeout": 30 }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-check.mjs\"",
+            "timeout": 180
+          }
+        ]
+      }
     ]
   }
 }
