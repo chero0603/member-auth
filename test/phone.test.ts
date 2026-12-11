@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatPhone, isJpMobileE164, maskPhone, normalizePhone } from "../src/phone.ts";
+import { formatPhone, isJpMobileE164, maskPhone, normalizePhone } from "../src/domain/phone.ts";
 
 test("携帯電話の番号を E.164 にそろえる（ハイフン・全角・+81 を受け付ける）", () => {
   assert.equal(normalizePhone("090-1234-5678"), "+819012345678");
