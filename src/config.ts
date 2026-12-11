@@ -1,6 +1,6 @@
 // 環境変数（wrangler の vars と secrets）を、Workers の入口で 1 回だけ検査して型の付いた設定にする。
-// 秘密を含まない設定（AppConfig）と秘密（Secrets）に分ける。今はどちらも c.env から読めるので、
-// 秘密を読むのは認証・署名付き Cookie・送信・Turnstile の処理だけにする（画面の処理から隠すのは #7 の層の分割で行う）。
+// 秘密を含まない設定（AppConfig）と秘密（Secrets）に分ける。秘密と D1 を受け取るのは src/app.ts と src/infra/ だけで、
+// src/app.ts が秘密を閉じ込めた関数にして c.var に入れる。画面の処理（src/features/）の型には AppConfig しかない（src/http/context.ts）。
 // 必須（APP_NAME・BASE_URL・BETTER_AUTH_SECRET）が満たされないときだけ誤りにする。BETTER_AUTH_SECRET が空だと、
 // Better Auth は公開されている既定の鍵で動いてしまうため。
 // 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。

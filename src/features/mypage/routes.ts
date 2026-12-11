@@ -1,8 +1,17 @@
 // マイページ
 import { Hono } from "hono";
 import { isPlaceholderEmail } from "../../domain/email.ts";
-import { canRemove, canUseEmailLogin, mailEnabled, phoneOf, smsEnabled } from "../../domain/member.ts";
-import { formatPhone, maskPhone } from "../../domain/phone.ts";
+import type { AppConfig } from "../../config.ts";
+import {
+  canRemove,
+  canUseEmailLogin,
+  type LinkedAccount,
+  mailEnabled,
+  type Member,
+  phoneOf,
+  smsEnabled,
+} from "../../domain/member.ts";
+import { formatPhoneOrNull, maskPhone } from "../../domain/phone.ts";
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
@@ -12,8 +21,6 @@ import { getSession } from "../../http/session.ts";
 import { type MethodRow, mypageBody } from "./views.ts";
 
 export const mypage = new Hono<AppEnv>();
-
-const formatPhoneOrNull = (phone: string | null) => (phone ? formatPhone(phone) : null);
 
 const NOTICES: Record<string, string> = {
   linked: "ログイン方法を追加しました。",
@@ -28,20 +35,9 @@ const NOTICES: Record<string, string> = {
   revoked: "ほかの端末をログアウトしました。",
 };
 
-mypage.get("/mypage", async (c) => {
-  const s = await getSession(c);
-  if (!s) return c.redirect("/");
-  const { user, session } = s;
-  const enabled = c.env.config.providers;
-  const accounts = await loadAccounts(c);
-  const passkeys = await c.var.store.passkeys.list(user.id);
-  const sessions = await c.var.store.sessions.listActive(user.id, new Date());
-  const newDevices = await c.var.store.devices.recentNew(
-    user.id,
-    new Date(Date.now() - 7 * 864e5),
-    (await currentDeviceHash(c)) ?? "",
-  );
-
+/** ログイン方法の一覧（登録済みか、押せる操作） */
+function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]): MethodRow[] {
+  const enabled = config.providers;
   const methods: MethodRow[] = [];
   for (const [id, name] of [
     ["line", "LINE"],
@@ -54,22 +50,22 @@ mypage.get("/mypage", async (c) => {
         ? {
             name,
             status: "登録済み",
-            action: canRemove(c.env.config, user, accounts, id)
+            action: canRemove(config, user, accounts, id)
               ? { href: `/unlink/${id}`, label: "解除", danger: true }
               : undefined,
           }
         : { name, status: "未登録", action: enabled[id] ? { href: `/link/${id}`, label: "登録する" } : undefined },
     );
   }
-  if (mailEnabled(c.env.config)) {
+  if (mailEnabled(config)) {
     methods.push(
-      canUseEmailLogin(c.env.config, user)
+      canUseEmailLogin(config, user)
         ? { name: "メールアドレス", status: "登録済み", action: { href: "/email/change", label: "変更" } }
         : { name: "メールアドレス", status: "未登録", action: { href: "/email/change", label: "登録する" } },
     );
   }
   const phone = phoneOf(user);
-  if (smsEnabled(c.env.config)) {
+  if (smsEnabled(config)) {
     methods.push(
       phone
         ? {
@@ -80,6 +76,24 @@ mypage.get("/mypage", async (c) => {
         : { name: "電話番号（SMS）", status: "未登録", action: { href: "/phone/change", label: "登録する" } },
     );
   }
+  return methods;
+}
+
+mypage.get("/mypage", async (c) => {
+  const s = await getSession(c);
+  if (!s) return c.redirect("/");
+  const { user, session } = s;
+  const accounts = await loadAccounts(c);
+  const passkeys = await c.var.store.passkeys.list(user.id);
+  const sessions = await c.var.store.sessions.listActive(user.id, new Date());
+  const newDevices = await c.var.store.devices.recentNew(
+    user.id,
+    new Date(Date.now() - 7 * 864e5),
+    (await currentDeviceHash(c)) ?? "",
+  );
+
+  const phone = phoneOf(user);
+  const methods = methodRows(c.env.config, user, accounts);
 
   return render(
     c,

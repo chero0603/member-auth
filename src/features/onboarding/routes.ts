@@ -2,8 +2,16 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { isEmail, maskEmail } from "../../domain/email.ts";
-import { canUseEmailLogin, cleanName, isNewAccount, missing, onboarded, phoneOf } from "../../domain/member.ts";
-import { formatPhone, maskPhone, normalizePhone } from "../../domain/phone.ts";
+import {
+  canUseEmailLogin,
+  cleanName,
+  isNewAccount,
+  type Member,
+  missing,
+  onboarded,
+  phoneOf,
+} from "../../domain/member.ts";
+import { formatPhone, formatPhoneOrNull, maskPhone, normalizePhone } from "../../domain/phone.ts";
 import { apiError, otpError, redirectWithCookies, smsOtpError } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
@@ -17,8 +25,6 @@ import { resendNotice, sendError, type SendResult } from "../../usecases/send-co
 import { registerBody, registerVerifyBody, type RegisterView } from "./views.ts";
 
 export const onboarding = new Hono<AppEnv>();
-
-const formatPhoneOrNull = (phone: string | null) => (phone ? formatPhone(phone) : null);
 
 // LINE・Google・メールアドレスのどれで登録しても、ログインのあとにこの2画面で必須の情報をそろえる。
 //   /onboarding        足りない項目だけを1画面で入力する（Google のお名前は下書きとして入れる）
@@ -134,61 +140,89 @@ onboarding.get("/onboarding", async (c) => {
   return registerPage(c, s, { email: pending?.email, phone: pending?.phone ? formatPhone(pending.phone) : undefined });
 });
 
+const registerForm = nameForm.extend(emailForm.shape).extend(phoneForm.shape);
+type Missing = ReturnType<typeof missing>;
+
+/** 入力の誤りを、まとめて1回で知らせるために集める */
+async function registerErrors(
+  c: C,
+  s: Session,
+  m: Missing,
+  values: z.infer<typeof registerForm>,
+  phone: string | null,
+): Promise<string[]> {
+  const errors: string[] = [];
+  if (m.name && (!cleanName(values.familyName) || !cleanName(values.givenName))) {
+    errors.push("姓と名を、それぞれ30文字以内で入力してください。");
+  }
+  if (m.email) {
+    if (!isEmail(values.email)) errors.push("メールアドレスの形式を確かめてください。");
+    // ほかの会員が使っているアドレスには確認コードが送られないため、ここで知らせる
+    else if (await c.var.store.users.emailTaken(values.email, s.user.id)) {
+      errors.push(
+        isNewAccount(s.user)
+          ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
+          : "このメールアドレスは、すでに別の会員情報で使われています。",
+      );
+    }
+  }
+  if (m.phone && !phone) errors.push(PHONE_INVALID);
+  return errors;
+}
+
+/** まだ使えるコードがあれば、それを送った時刻を返す。なければ送って今の時刻を返す。送れなければ画面に出す文 */
+async function sendOrReuse(prevAt: number | undefined, send: () => Promise<SendResult>): Promise<number | string> {
+  const reuse = reusableAt(prevAt);
+  if (reuse !== undefined) return reuse;
+  return sendError(await send()) ?? Date.now();
+}
+
+/**
+ * 確認コードを送り、確認待ちの内容を返す（メールアドレスの登録は Better Auth のメールアドレス変更の仕組みを使う）。
+ * 「入力した内容を直す」から戻ってきて送り先が変わっていなければ、届いているコードをそのまま使う。
+ * 送れなかったときは画面に出す文を返す
+ */
+async function sendRegisterCodes(
+  c: C,
+  s: Session,
+  m: Missing,
+  email: string,
+  phone: string | null,
+): Promise<Pending | string> {
+  const prev = await readPending(c, s.user.id);
+  const pending: Pending = { uid: s.user.id };
+  if (m.email) {
+    const at = await sendOrReuse(prev?.email === email ? prev.emailAt : undefined, () => sendChangeCode(c, email));
+    if (typeof at === "string") return at;
+    pending.email = email;
+    pending.emailAt = at;
+  }
+  if (m.phone && phone) {
+    const at = await sendOrReuse(prev?.phone === phone ? prev.phoneAt : undefined, () => sendSmsCode(c, phone));
+    if (typeof at === "string") return at;
+    pending.phone = phone;
+    pending.phoneAt = at;
+    pending.phoneTaken = Boolean(await c.var.store.users.otherPhoneOwner(phone, s.user.id));
+  }
+  return pending;
+}
+
 onboarding.post("/onboarding", async (c) => {
   const s = await requireFresh(c, "/onboarding", "会員情報の登録");
   if (s instanceof Response) return s;
   const m = missing(c.env.config, s.user);
-  const values = await readForm(c, nameForm.extend(emailForm.shape).extend(phoneForm.shape));
-  // 入力の誤りは、まとめて1回で知らせる
-  const errors: string[] = [];
-  const familyName = cleanName(values.familyName);
-  const givenName = cleanName(values.givenName);
-  if (m.name && (!familyName || !givenName)) errors.push("姓と名を、それぞれ30文字以内で入力してください。");
-  if (m.email) {
-    if (!isEmail(values.email)) errors.push("メールアドレスの形式を確かめてください。");
-    else {
-      // ほかの会員が使っているアドレスには確認コードが送られないため、ここで知らせる
-      if (await c.var.store.users.emailTaken(values.email, s.user.id)) {
-        errors.push(
-          isNewAccount(s.user)
-            ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
-            : "このメールアドレスは、すでに別の会員情報で使われています。",
-        );
-      }
-    }
-  }
+  const values = await readForm(c, registerForm);
   const phone = m.phone ? normalizePhone(values.phone) : null;
-  if (m.phone && !phone) errors.push(PHONE_INVALID);
+  const errors = await registerErrors(c, s, m, values, phone);
   if (errors.length) return registerPage(c, s, values, errors);
 
   // お名前は確認コードがいらないので、先に保存する
+  const familyName = cleanName(values.familyName);
+  const givenName = cleanName(values.givenName);
   if (m.name && familyName && givenName) await c.var.store.users.saveName(s.user.id, familyName, givenName);
 
-  // 確認コードを送る（メールアドレスの登録は Better Auth のメールアドレス変更の仕組みを使う）。
-  // 「入力した内容を直す」から戻ってきて送り先が変わっていなければ、届いているコードをそのまま使う
-  const prev = await readPending(c, s.user.id);
-  const pending: Pending = { uid: s.user.id };
-  if (m.email) {
-    const reuse = prev?.email === values.email ? reusableAt(prev.emailAt) : undefined;
-    if (reuse !== undefined) pending.emailAt = reuse;
-    else {
-      const error = sendError(await sendChangeCode(c, values.email));
-      if (error) return registerPage(c, s, values, [error]);
-      pending.emailAt = Date.now();
-    }
-    pending.email = values.email;
-  }
-  if (m.phone && phone) {
-    const reuse = prev?.phone === phone ? reusableAt(prev.phoneAt) : undefined;
-    if (reuse !== undefined) pending.phoneAt = reuse;
-    else {
-      const error = sendError(await sendSmsCode(c, phone));
-      if (error) return registerPage(c, s, values, [error]);
-      pending.phoneAt = Date.now();
-    }
-    pending.phone = phone;
-    pending.phoneTaken = Boolean(await c.var.store.users.otherPhoneOwner(phone, s.user.id));
-  }
+  const pending = await sendRegisterCodes(c, s, m, values.email, phone);
+  if (typeof pending === "string") return registerPage(c, s, values, [pending]);
   if (!pending.email && !pending.phone) return c.redirect("/mypage?done=registered");
   await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   return c.redirect("/onboarding/verify");
@@ -222,6 +256,35 @@ onboarding.post("/onboarding/resend", async (c) => {
   return verifyPage(c, s, pending, error ? [error] : [], resendNotice(r));
 });
 
+/** SMS のコードを確かめ、電話番号を登録する（ほかの会員に登録されていれば付け替える）。誤りなら画面に出す文 */
+async function confirmPhone(c: C, user: Member, phone: string, otp: string): Promise<string | null> {
+  if (!/^\d{6}$/.test(otp)) return "SMS のコード（6桁の数字）を入力してください。";
+  const res = await c
+    .get("auth")
+    .api.consumePhoneNumberOTP({ body: { phoneNumber: phone, code: otp }, asResponse: true });
+  if (!res.ok) return `SMS のコード：${smsOtpError((await apiError(res)).code)}`;
+  await applyPhone(c, user, phone);
+  return null;
+}
+
+/** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
+async function confirmEmail(c: C, email: string, otp: string): Promise<string | null> {
+  if (!/^\d{6}$/.test(otp)) return "メールのコード（6桁の数字）を入力してください。";
+  const res = await c.get("auth").api.changeEmailEmailOTP({
+    body: { newEmail: email, otp },
+    headers: c.req.raw.headers,
+    asResponse: true,
+  });
+  if (res.ok) {
+    for (const cookie of res.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
+    return null;
+  }
+  const err = await apiError(res);
+  return err.message === "Email already in use"
+    ? "このメールアドレスは、すでに別の会員情報で使われています。"
+    : `メールのコード：${otpError(err.code)}`;
+}
+
 onboarding.post("/onboarding/verify", async (c) => {
   const s = await requireFresh(c, "/onboarding", "会員情報の登録");
   if (s instanceof Response) return s;
@@ -234,40 +297,15 @@ onboarding.post("/onboarding/verify", async (c) => {
 
   // 電話番号: コードを確かめ、ほかの会員に登録されていれば付け替える
   if (m.phone && pending.phone) {
-    const otp = form.smsOtp;
-    if (!/^\d{6}$/.test(otp)) errors.push("SMS のコード（6桁の数字）を入力してください。");
-    else {
-      const res = await c
-        .get("auth")
-        .api.consumePhoneNumberOTP({ body: { phoneNumber: pending.phone, code: otp }, asResponse: true });
-      if (res.ok) {
-        await applyPhone(c, s.user, pending.phone);
-        confirmed.push("電話番号");
-      } else errors.push(`SMS のコード：${smsOtpError((await apiError(res)).code)}`);
-    }
+    const error = await confirmPhone(c, s.user, pending.phone, form.smsOtp);
+    if (error) errors.push(error);
+    else confirmed.push("電話番号");
   }
   // メールアドレス: コードを確かめて登録する
   if (m.email && pending.email) {
-    const otp = form.emailOtp;
-    if (!/^\d{6}$/.test(otp)) errors.push("メールのコード（6桁の数字）を入力してください。");
-    else {
-      const res = await c.get("auth").api.changeEmailEmailOTP({
-        body: { newEmail: pending.email, otp },
-        headers: c.req.raw.headers,
-        asResponse: true,
-      });
-      if (res.ok) {
-        for (const cookie of res.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
-        confirmed.push("メールアドレス");
-      } else {
-        const err = await apiError(res);
-        errors.push(
-          err.message === "Email already in use"
-            ? "このメールアドレスは、すでに別の会員情報で使われています。"
-            : `メールのコード：${otpError(err.code)}`,
-        );
-      }
-    }
+    const error = await confirmEmail(c, pending.email, form.emailOtp);
+    if (error) errors.push(error);
+    else confirmed.push("メールアドレス");
   }
   if (errors.length) {
     // 確認できたほうは登録済みになるので、残りだけを入力し直してもらう

@@ -1,5 +1,5 @@
 // 認証設定（Better Auth）。リクエストごとに作る。
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { phoneNumber } from "better-auth/plugins/phone-number";
@@ -7,7 +7,7 @@ import { passkey } from "@better-auth/passkey";
 import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
 import { sha256 } from "../domain/hash.ts";
-import { newDeviceMail, otpMail } from "../domain/mail.ts";
+import { newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
 import { mailEnabled } from "../domain/member.ts";
 import { isJpMobileE164 } from "../domain/phone.ts";
 import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
@@ -52,6 +52,108 @@ const DISABLED_PATHS = [
   "/phone-number/reset-password",
 ];
 
+/** LINE・Google のログイン。鍵が設定されているものだけ使う */
+function socialProviders(secrets: Bindings["secrets"]) {
+  return {
+    ...(secrets.line
+      ? {
+          line: {
+            ...secrets.line,
+            // 新規登録はログイン画面のボタン（requestSignUp: true）からだけ受け付ける
+            disableImplicitSignUp: true,
+            // LINE からはメールアドレスを受け取らない（email 権限の申請も不要）。
+            // LINE のメールアドレスは「未確認」扱いになり、同じアドレスでメールのコードで
+            // ログインされると Better Auth が LINE の連携を消してしまうため。
+            // メールアドレスはマイページで確認コードを使って登録してもらう。
+            disableDefaultScope: true,
+            scope: ["openid", "profile"],
+            mapProfileToUser: (profile) => ({
+              email: `line-${profile.sub}@noemail.invalid`,
+              emailVerified: false,
+            }),
+          },
+        }
+      : {}),
+    ...(secrets.google
+      ? {
+          google: {
+            ...secrets.google,
+            disableImplicitSignUp: true,
+            prompt: "select_account" as const,
+          },
+        }
+      : {}),
+  } satisfies BetterAuthOptions["socialProviders"];
+}
+
+/** 認証の前後の処理: 重要な操作の前の確認（10分ルール）と、端末の記録・新しい端末の通知 */
+function authHooks({ DB, config, secrets }: Bindings) {
+  return {
+    before: createAuthMiddleware(async (ctx) => {
+      if (!FRESH_ONLY_PATHS.has(ctx.path)) return;
+      const current = await getSessionFromCtx(ctx);
+      if (current && !isFresh(current.session.createdAt)) {
+        throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Session is not fresh" });
+      }
+    }),
+    after: createAuthMiddleware(async (ctx) => {
+      const created = ctx.context.newSession;
+      // 新しくログインしたときだけ（セッションの延長では何もしない）
+      if (!created || Date.now() - new Date(created.session.createdAt).getTime() > 60_000) return;
+      const { user } = created;
+
+      const cookieName = deviceCookieName(config);
+      let deviceId = ctx.getCookie(cookieName);
+      if (!deviceId || !/^[A-Za-z0-9_-]{32,64}$/.test(deviceId)) deviceId = randomToken();
+      ctx.setCookie(cookieName, deviceId, {
+        httpOnly: true,
+        secure: config.secure,
+        sameSite: "lax",
+        path: "/",
+        maxAge: 400 * DAY,
+      });
+
+      const hash = await sha256(deviceId);
+      const label = deviceLabel(ctx.headers?.get("user-agent"));
+      const now = new Date();
+      const devices = deviceStore(DB);
+      const known = await devices.find(user.id, hash);
+      if (known) {
+        await devices.touch(known, label, now);
+        return;
+      }
+
+      // その会員の最初の端末（会員登録したとき）は通知しない
+      const isSignUp = (await devices.count(user.id)) === 0;
+      await devices.add(user.id, hash, label, now, !isSignUp);
+      if (isSignUp) return;
+
+      // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
+      const region =
+        regionLabel(ctx.request?.cf) ?? (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
+      await notifyNewDevice(
+        { DB, config, secrets },
+        user,
+        newDeviceMail(config, user.email, formatJst(now), label, region),
+        (p) => ctx.context.runInBackground(p),
+      );
+    }),
+  };
+}
+
+/** 新しい端末からのログインを、確認済みのメールアドレスに知らせる（会員ごとに1時間3通まで） */
+async function notifyNewDevice(
+  { DB, config, secrets }: Bindings,
+  user: { id: string; email: string; emailVerified: boolean },
+  mail: Mail,
+  runInBackground: (p: Promise<unknown>) => void,
+) {
+  if (!mailEnabled(config) || !user.emailVerified || isPlaceholderEmail(user.email)) return;
+  const allowed = await throttleStore(DB).hit(`notify:${user.id}`, { windowSec: 3600, max: 3 });
+  if (!allowed.ok) return;
+  runInBackground(sendMail(config, secrets, mail).catch((e) => console.error("通知メールの送信に失敗しました", e)));
+}
+
 export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
   return betterAuth({
     appName: config.appName,
@@ -61,37 +163,7 @@ export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pic
     telemetry: { enabled: false },
     trustedOrigins: [new URL(config.baseUrl).origin],
     disabledPaths: DISABLED_PATHS,
-
-    socialProviders: {
-      ...(secrets.line
-        ? {
-            line: {
-              ...secrets.line,
-              // 新規登録はログイン画面のボタン（requestSignUp: true）からだけ受け付ける
-              disableImplicitSignUp: true,
-              // LINE からはメールアドレスを受け取らない（email 権限の申請も不要）。
-              // LINE のメールアドレスは「未確認」扱いになり、同じアドレスでメールのコードで
-              // ログインされると Better Auth が LINE の連携を消してしまうため。
-              // メールアドレスはマイページで確認コードを使って登録してもらう。
-              disableDefaultScope: true,
-              scope: ["openid", "profile"],
-              mapProfileToUser: (profile) => ({
-                email: `line-${profile.sub}@noemail.invalid`,
-                emailVerified: false,
-              }),
-            },
-          }
-        : {}),
-      ...(secrets.google
-        ? {
-            google: {
-              ...secrets.google,
-              disableImplicitSignUp: true,
-              prompt: "select_account" as const,
-            },
-          }
-        : {}),
-    },
+    socialProviders: socialProviders(secrets),
 
     account: {
       encryptOAuthTokens: true,
@@ -136,60 +208,7 @@ export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pic
       ...(executionCtx ? { backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) } } : {}),
     },
 
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        if (!FRESH_ONLY_PATHS.has(ctx.path)) return;
-        const current = await getSessionFromCtx(ctx);
-        if (current && !isFresh(current.session.createdAt)) {
-          throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Session is not fresh" });
-        }
-      }),
-      after: createAuthMiddleware(async (ctx) => {
-        const created = ctx.context.newSession;
-        // 新しくログインしたときだけ（セッションの延長では何もしない）
-        if (!created || Date.now() - new Date(created.session.createdAt).getTime() > 60_000) return;
-        const { user } = created;
-
-        const cookieName = deviceCookieName(config);
-        let deviceId = ctx.getCookie(cookieName);
-        if (!deviceId || !/^[A-Za-z0-9_-]{32,64}$/.test(deviceId)) deviceId = randomToken();
-        ctx.setCookie(cookieName, deviceId, {
-          httpOnly: true,
-          secure: config.secure,
-          sameSite: "lax",
-          path: "/",
-          maxAge: 400 * DAY,
-        });
-
-        const hash = await sha256(deviceId);
-        const label = deviceLabel(ctx.headers?.get("user-agent"));
-        const now = new Date();
-        const devices = deviceStore(DB);
-        const known = await devices.find(user.id, hash);
-        if (known) {
-          await devices.touch(known, label, now);
-          return;
-        }
-
-        // その会員の最初の端末（会員登録したとき）は通知しない
-        const isSignUp = (await devices.count(user.id)) === 0;
-        await devices.add(user.id, hash, label, now, !isSignUp);
-        if (isSignUp) return;
-
-        if (mailEnabled(config) && user.emailVerified && !isPlaceholderEmail(user.email)) {
-          const allowed = await throttleStore(DB).hit(`notify:${user.id}`, { windowSec: 3600, max: 3 });
-          if (!allowed.ok) return;
-          // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
-          const region =
-            regionLabel(ctx.request?.cf) ?? (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
-          ctx.context.runInBackground(
-            sendMail(config, secrets, newDeviceMail(config, user.email, formatJst(now), label, region)).catch((e) =>
-              console.error("通知メールの送信に失敗しました", e),
-            ),
-          );
-        }
-      }),
-    },
+    hooks: authHooks({ DB, config, secrets }),
 
     plugins: [
       emailOTP({

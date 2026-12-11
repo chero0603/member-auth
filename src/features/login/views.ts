@@ -28,9 +28,11 @@ ${v.email ? html`<a class="btn btn-plain" href="/login/email">メールアドレ
 ${v.phone ? html`<a class="btn btn-plain" href="/login/phone">電話番号（SMS）でログイン</a>` : ""}
 ${!v.line && !v.google && !v.email ? html`<p class="alert error">ログイン方法が設定されていません（管理者向け：README の手順で認証情報を登録してください）。</p>` : ""}
 </div>
-${
-  v.termsUrl || v.privacyUrl
-    ? html`<p class="small">ログインすると、${v.termsUrl ? html`<a href="${v.termsUrl}">利用規約</a>` : ""}${v.termsUrl && v.privacyUrl ? "と" : ""}${v.privacyUrl ? html`<a href="${v.privacyUrl}">プライバシーポリシー</a>` : ""}に同意したものとみなします。</p>`
-    : ""
-}`;
+${termsNote(v)}`;
+}
+
+/** 利用規約・プライバシーポリシーへの同意の案内。どちらの URL もなければ出さない */
+function termsNote({ termsUrl, privacyUrl }: Pick<LoginView, "termsUrl" | "privacyUrl">): Html | string {
+  if (!termsUrl && !privacyUrl) return "";
+  return html`<p class="small">ログインすると、${termsUrl ? html`<a href="${termsUrl}">利用規約</a>` : ""}${termsUrl && privacyUrl ? "と" : ""}${privacyUrl ? html`<a href="${privacyUrl}">プライバシーポリシー</a>` : ""}に同意したものとみなします。</p>`;
 }

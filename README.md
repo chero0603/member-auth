@@ -249,9 +249,12 @@ npm run deploy
 
 | ファイル | 内容 |
 | --- | --- |
-| `src/index.ts` | 画面とルーティング、セキュリティヘッダー、本人確認の流れ、定期処理 |
-| `src/config.ts` | 環境変数の検査。入口で1回だけ行い、秘密を含まない設定と秘密に分けて画面側に渡す |
-| `src/views.ts` | 画面の HTML と CSS |
+| `src/index.ts` | Workers の入口（環境変数の検査、定期処理） |
+| `src/app.ts` | アプリの合成。セキュリティヘッダー、他サイトからのフォーム送信の拒否、会員登録が済むまでの転送、各機能のルートをつなぐ。秘密と D1 は、ここで秘密を閉じ込めた関数にして画面の処理に渡す |
+| `src/config.ts` | 環境変数の検査。入口で1回だけ行い、秘密を含まない設定と秘密に分ける |
+| `src/features/` | 機能ごとの画面とルート（`routes.ts` と `views.ts`）。`login`（LINE・Google・メールアドレス・電話番号でのログイン）、`onboarding`（会員登録）、`mypage`、`reauth`（重要な操作の前の本人確認）、`profile`、`link`、`passkeys`、`email-change`、`phone-change`、`account`（退会）、`api` |
+| `src/http/` | 画面の処理の共通部品。`context.ts`（画面の処理から見える型。秘密と D1 は含まない）、`session.ts`（ログイン中の会員、10分ルールの入口）、`send-code.ts`（確認コードの送信）、`views/`（共通の HTML と CSS）など |
+| `src/usecases/` | 複数の外部をまたぐ手順。`send-code.ts`（確認コードの送信と回数制限）、`assign-phone.ts`（電話番号の付け替えと通知）。外部は引数の関数で受け取る |
 | `src/domain/` | 業務の規則と型（外部に依存しない）。`member.ts`（会員登録の状態、使えるログイン方法、最後のログイン方法を外せないこと）、`session.ts`（10分ルール）、`throttle.ts`（回数制限の判定。再送の間隔を延ばす）、`mail.ts`（メールの文面）、`phone.ts`（日本の携帯電話番号だけを受け付ける）、`email.ts`、`ua.ts`（端末名・地域名・日時の表示）、`hash.ts`（端末の識別子などを元の値のまま保存しないための SHA-256） |
 | `src/infra/` | 外部との接続。`auth.ts`（Better Auth の設定、10分ルールの確認、新しい端末の判定と通知）、`mail.ts`（メールの送信。本番は SES、ローカルは Mailpit かターミナル）、`sms.ts`（SMS の文面と送信。今は開発用の Mailpit かターミナルだけ）、`turnstile.ts`、`schema.ts`（追加テーブル `knownDevice`・`throttle` の定義） |
 | `src/infra/db/`、`src/infra/store.ts` | D1 の読み書き（SQL はここにだけ書き、行はスキーマで検査して返す）と、それをまとめて画面側に渡すもの |
