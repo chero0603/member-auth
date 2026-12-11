@@ -1,4 +1,4 @@
-// 回数制限の判定（記録は src/infra/db/throttle.ts）
+// 回数制限の判定（記録は src/infra/db/throttle.ts。記録するときの判定は、同じ規則を SQL で行う）
 //
 // minGapSec に配列を渡すと、送るたびに間隔が延びる（例 [30, 60, 120]: 1回目の再送は30秒後、
 // 2回目は60秒後、3回目以降は120秒後）。ふつうの再送は待たせず、連打だけを抑える。
@@ -33,9 +33,3 @@ export function judge(row: ThrottleRow | null, limit: Limit, now: number): Verdi
   }
   return { ok: true };
 }
-
-/** 1 回送ったあとの回数と窓の始まり。窓が切れていれば数え直す */
-export const afterSend = (row: ThrottleRow | null, limit: Limit, now: number) =>
-  !row || windowExpired(row, limit, now)
-    ? { count: 1, windowStart: now }
-    : { count: row.count + 1, windowStart: row.windowStart };

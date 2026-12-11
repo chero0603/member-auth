@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { afterSend, judge, type Limit } from "../src/domain/throttle.ts";
+import { judge, type Limit } from "../src/domain/throttle.ts";
 
 // README「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
 const RESEND: Limit = { windowSec: 3600, max: 5, minGapSec: [30, 60, 120] };
@@ -32,13 +32,6 @@ test("上限に達したら、最初に送ってから 1 時間たつまで送�
   const row = { count: 5, windowStart: 0, lastAt: 330 * S };
   assert.deepEqual(judge(row, RESEND, 1000 * S), { ok: false, reason: "max", retryAfterSec: 2600 });
   assert.deepEqual(judge(row, RESEND, 3600 * S), { ok: true });
-});
-
-test("送った回数は 1 時間の窓の中で数え、窓が切れたら数え直す", () => {
-  assert.deepEqual(afterSend(null, RESEND, 5 * S), { count: 1, windowStart: 5 * S });
-  const row = { count: 2, windowStart: 5 * S, lastAt: 100 * S };
-  assert.deepEqual(afterSend(row, RESEND, 200 * S), { count: 3, windowStart: 5 * S });
-  assert.deepEqual(afterSend(row, RESEND, 3605 * S), { count: 1, windowStart: 3605 * S });
 });
 
 test("間隔を決めていない制限は、回数だけを見る", () => {

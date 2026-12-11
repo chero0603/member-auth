@@ -408,12 +408,59 @@ await step("コードの再送: 送ったばかりなら送らずに前のコー
   assert.match(resent.text, /コードを再送しました/);
   await waitMail((m) => m.to === EMAIL, mark);
   assert.ok(waitOf(resent.text) > 30 && waitOf(resent.text) <= 60, `2回目の再送は60秒（${waitOf(resent.text)}）`);
+  // 送るかどうかの判定（SQL）でも、2回目の再送は60秒、3回目以降は120秒あける（10 秒前には送らない）。
+  // 送った回数は、最初に送ってから 1 時間の窓の中で数える（窓の始まりは変えない）
+  const windowStart = () => one('SELECT "windowStart" FROM "throttle" WHERE "key" = ?', key).windowStart;
+  const start = windowStart();
+  for (const gap of [60, 120, 120]) {
+    rewindThrottle(key, gap - 10);
+    assert.match((await C1.post("/login/email/resend")).text, /少し前に送ったコードがまだ使えます/, `${gap}秒たつ前`);
+    rewindThrottle(key, 10);
+    mark = log.length;
+    assert.match((await C1.post("/login/email/resend")).text, /コードを再送しました/, `${gap}秒たったとき`);
+    await waitMail((m) => m.to === EMAIL, mark);
+  }
+  assert.equal(windowStart(), start);
   // 1時間の上限に達したら、いつから送れるかを時刻で知らせる
   db.prepare('UPDATE "throttle" SET "count" = 5, "lastAt" = "lastAt" - 600000 WHERE "key" = ?').run(key);
   const max = await C1.post("/login/email/resend");
   assert.equal(max.status, 400);
   assert.match(max.text, /送信回数の上限に達しました。\d{2}:\d{2}以降にお試しください。/);
   assert.ok(waitOf(max.text) > 120);
+
+  // 同時に送っても、回数制限をすり抜けない。同じ宛先へ同時に 10 件送っても、送るのは 1 通
+  // （ほかは送ったばかりとして扱い、コードの入力画面へ）
+  resetThrottle();
+  mark = log.length;
+  const same = await Promise.all(
+    Array.from({ length: 10 }, () => new Client(UA.iphone).post("/login/email", { email: "race@example.jp" })),
+  );
+  assert.deepEqual([...new Set(same.map((r) => r.location))], ["/login/email/code"]);
+  await sleep(1500);
+  assert.equal(mails(mark).filter((m) => m.to === "race@example.jp").length, 1, "同じ宛先へ送ったのは 1 通");
+  // 同じ IP から別々の宛先へ同時に 40 件送っても、送るのは 1 時間の上限の 30 通まで（残りの 10 件は上限の案内）
+  resetThrottle();
+  mark = log.length;
+  const many = await Promise.all(
+    Array.from({ length: 40 }, (_, i) => new Client(UA.iphone).post("/login/email", { email: `race${i}@example.jp` })),
+  );
+  assert.equal(many.filter((r) => r.status === 400 && /送信回数の上限に達しました/.test(r.text)).length, 10);
+  // 1 つでも制限にかかれば、どの記録にも数えない（止めた 10 件は、宛先ごとの記録にも残らない）
+  assert.equal(one(`SELECT count(*) AS "n" FROM "throttle" WHERE "key" LIKE 'otp:email:%'`).n, 30);
+  await sleep(1500);
+  assert.equal(
+    mails(mark).filter((m) => /^race\d+@example\.jp$/.test(m.to)).length,
+    30,
+    "同じ IP から送ったのは 30 通",
+  );
+  // 最初に送ってから 1 時間たてば、数え直す
+  db.prepare(`UPDATE "throttle" SET "windowStart" = "windowStart" - 3600000 WHERE "key" LIKE 'otp:ip:%'`).run();
+  const later = await new Client(UA.iphone).post("/login/email", { email: "race-later@example.jp" });
+  assert.equal(later.location, "/login/email/code");
+  assert.deepEqual(
+    q(`SELECT "count" FROM "throttle" WHERE "key" LIKE 'otp:ip:%'`).map((r) => r.count),
+    [1],
+  );
   resetThrottle();
 });
 
@@ -529,6 +576,20 @@ await step("電話番号でログイン（以前ログインした端末は SMS 
   const ok = await A.post("/login/phone/verify", { otp: smsCode(sms) });
   assert.equal(ok.location, "/mypage");
   assert.equal((await A.get("/mypage")).status, 200);
+  // SMS は同じ番号へ 1 日に 10 通まで。1 時間の上限が外れていても送らず、1 時間ごとの記録にも数えない
+  resetThrottle();
+  const twoHoursAgo = Date.now() - 7200_000;
+  db.prepare('INSERT INTO "throttle" ("id", "key", "count", "windowStart", "lastAt") VALUES (?, ?, 10, ?, ?)').run(
+    randomUUID(),
+    throttleKey("sms:phone-day:", PHONE_A.e164),
+    twoHoursAgo,
+    twoHoursAgo,
+  );
+  const day = await new Client(UA.iphone).post("/login/phone", { phone: PHONE_A.input });
+  assert.equal(day.status, 400);
+  assert.match(day.text, /送信回数の上限に達しました/);
+  assert.equal(one(`SELECT count(*) AS "n" FROM "throttle" WHERE "key" LIKE 'sms:phone:%'`).n, 0);
+  resetThrottle();
 });
 
 await step("電話番号でログイン（新しい端末は、メールのコードも確かめる。機種変更を想定）", async () => {

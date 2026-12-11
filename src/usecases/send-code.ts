@@ -14,10 +14,12 @@ const SMS_PHONE_LIMIT: Limit = { windowSec: 3600, max: 5, minGapSec: RESEND_GAPS
 const SMS_PHONE_DAY_LIMIT: Limit = { windowSec: 86400, max: 10 };
 const SMS_IP_LIMIT: Limit = { windowSec: 3600, max: 30 };
 
+type Check = { key: string; limit: Limit };
+
 /** 送信回数の記録（src/infra/db/throttle.ts） */
 type ThrottleStore = {
-  check(key: string, limit: Limit): Promise<Verdict>;
-  record(key: string, limit: Limit): Promise<void>;
+  /** 制限をまとめて確かめ、どれも制限内なら 1 回分を記録する。判定と記録は分けずに行う（同時に来ても数え漏れない） */
+  take(checks: readonly Check[]): Promise<Verdict>;
   waitSec(key: string, limit: Limit): Promise<number>;
 };
 
@@ -38,18 +40,12 @@ export const resendNotice = (r: SendResult) =>
       ? "少し前に送ったコードがまだ使えます。届いていなければ、再送ボタンが押せるようになってからお試しください。"
       : null;
 
-type Check = { key: string; limit: Limit };
-
 /** 送り先ごと・IPアドレスごとの回数制限をまとめて確かめ、送れるなら記録する */
 async function throttle(store: ThrottleStore, checks: Check[]): Promise<SendResult> {
-  for (const { key, limit } of checks) {
-    const v = await store.check(key, limit);
-    if (v.ok) continue;
-    if (v.reason === "gap") return { kind: "recent" };
-    return { kind: "error", error: `送信回数の上限に達しました。${hhmm(v.retryAfterSec)}以降にお試しください。` };
-  }
-  for (const { key, limit } of checks) await store.record(key, limit);
-  return SENT;
+  const v = await store.take(checks);
+  if (v.ok) return SENT;
+  if (v.reason === "gap") return { kind: "recent" };
+  return { kind: "error", error: `送信回数の上限に達しました。${hhmm(v.retryAfterSec)}以降にお試しください。` };
 }
 
 const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;
