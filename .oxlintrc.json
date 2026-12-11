@@ -298,6 +298,41 @@
               }
             ]
           }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "property": "secrets",
+            "message": "秘密は src/app.ts と src/infra/ だけで扱う（画面の処理には、秘密を閉じ込めた c.var の関数を渡す）"
+          },
+          {
+            "property": "DB",
+            "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
+          }
         ]
       }
     },
@@ -329,7 +364,7 @@
                 "message": "features から入口のファイルは import できない（設定は c.env.config、秘密は c.var の関数の中にある）"
               },
               {
-                "regex": "^(\\./)?\\.\\./[^./]",
+                "regex": "^(\\./)?\\.\\./[^./]|(^|/)features/",
                 "message": "features から別の機能は import できない（共通の部品は http・usecases・domain に置く）"
               },
               {
@@ -343,6 +378,41 @@
                 "message": "features に秘密と D1 を持ち込まない（AppConfig だけ使える）"
               }
             ]
+          }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "property": "secrets",
+            "message": "秘密は src/app.ts と src/infra/ だけで扱う（画面の処理には、秘密を閉じ込めた c.var の関数を渡す）"
+          },
+          {
+            "property": "DB",
+            "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
           }
         ]
       }

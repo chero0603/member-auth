@@ -4,7 +4,6 @@
 import { html } from "hono/html";
 import {
   alert,
-  errorList,
   type Html,
   mailHelp,
   nameFields,
@@ -13,6 +12,12 @@ import {
   resendButton,
   smsHelp,
 } from "../../http/views/layout.ts";
+
+/** 入力の誤りをまとめて出す */
+const errorList = (errors: string[]) =>
+  errors.length
+    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
+    : "";
 
 export type RegisterView = {
   /** 入力が必要な項目（false なら登録済み） */

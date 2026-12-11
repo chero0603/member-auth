@@ -82,8 +82,3 @@ export const nameFields = (v: NameValues) => html`
 <div><label for="givenName">名</label>
 <input id="givenName" name="givenName" type="text" autocomplete="given-name" maxlength="30" required value="${v.givenName ?? ""}"></div>
 </div>`;
-
-export const errorList = (errors: string[]) =>
-  errors.length
-    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
-    : "";

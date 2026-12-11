@@ -14,6 +14,8 @@ export async function getSession(c: C): Promise<Session | null> {
 }
 
 // ---------- 再認証（重要操作の前の本人確認） ----------
+// 続きの操作（intent）を読むのは本人確認の画面（src/features/reauth）だけだが、Cookie の形と戻り先の一覧は
+// 書く側の requireFresh（各機能から呼ぶ）と同じものでなければならないので、ここにまとめて置く
 
 const INTENT_COOKIE = "reauth_intent";
 const intentSchema = z.object({
