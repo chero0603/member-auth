@@ -10,10 +10,20 @@ export async function loadAccounts(c: C): Promise<LinkedAccount[]> {
   return c.get("auth").api.listUserAccounts({ headers: c.req.raw.headers });
 }
 
-/** この端末（端末の識別 Cookie）のハッシュ。Cookie が無ければ null */
+/** この端末（端末の識別 Cookie）のハッシュ。Cookie が無いか、壊れていて読めなければ null */
 export async function currentDeviceHash(c: C): Promise<string | null> {
   const raw = c.req.header("cookie")?.match(new RegExp(`(?:^|;\\s*)${deviceCookieName(c.env.config)}=([^;]+)`))?.[1];
-  return raw ? sha256(decodeURIComponent(raw)) : null;
+  const id = raw ? decodeCookieValue(raw) : null;
+  return id ? sha256(id) : null;
+}
+
+/** Cookie の値のパーセントエンコードを戻す。戻せない値（書き換えられて壊れた Cookie など）は null */
+function decodeCookieValue(raw: string): string | null {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return null;
+  }
 }
 
 /** SMS で確認できた電話番号を会員に登録する（src/usecases/assign-phone.ts）。通知のメールは後ろで送る */
