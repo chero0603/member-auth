@@ -22,18 +22,21 @@ import { type MethodRow, mypageBody } from "./views.ts";
 
 export const mypage = new Hono<AppEnv>();
 
-const NOTICES: Record<string, string> = {
-  linked: "ログイン方法を追加しました。",
-  unlinked: "ログイン方法を解除しました。",
-  passkey: "顔・指紋でログインできるようにしました。",
-  "passkey-deleted": "パスキーを削除しました。",
-  email: "メールアドレスを登録しました。",
-  phone: "電話番号を登録しました。",
-  profile: "お名前を変更しました。",
-  registered:
-    "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
-  revoked: "ほかの端末をログアウトしました。",
-};
+// クエリのコードで引くので、Object.prototype の名前（constructor など）が当たらないよう Map にする
+const NOTICES = new Map(
+  Object.entries({
+    linked: "ログイン方法を追加しました。",
+    unlinked: "ログイン方法を解除しました。",
+    passkey: "顔・指紋でログインできるようにしました。",
+    "passkey-deleted": "パスキーを削除しました。",
+    email: "メールアドレスを登録しました。",
+    phone: "電話番号を登録しました。",
+    profile: "お名前を変更しました。",
+    registered:
+      "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
+    revoked: "ほかの端末をログアウトしました。",
+  }),
+);
 
 /** ログイン方法の一覧（登録済みか、押せる操作） */
 function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]): MethodRow[] {
@@ -117,7 +120,7 @@ mypage.get("/mypage", async (c) => {
         current: r.id === session.id,
       })),
       newDevices: newDevices.map((d) => ({ label: d.label, when: formatJst(new Date(d.notifiedAt)) })),
-      notice: NOTICES[c.req.query("done") ?? ""] ?? null,
+      notice: NOTICES.get(c.req.query("done") ?? "") ?? null,
       error: c.req.query("error") ? loginError(c.req.query("error")) : null,
     }),
   );

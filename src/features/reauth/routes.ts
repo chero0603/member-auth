@@ -37,12 +37,15 @@ async function reauthMethods(c: C, s: Session) {
   };
 }
 
-const REAUTH_ERRORS: Record<string, string> = {
-  access_denied: "本人確認がキャンセルされました。",
-  signup_disabled: "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
-  "signup disabled": "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
-  stale: "本人確認が完了していません。もう一度お試しください。",
-};
+// クエリのコードで引くので、Object.prototype の名前（constructor など）が当たらないよう Map にする
+const REAUTH_ERRORS = new Map(
+  Object.entries({
+    access_denied: "本人確認がキャンセルされました。",
+    signup_disabled: "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
+    "signup disabled": "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
+    stale: "本人確認が完了していません。もう一度お試しください。",
+  }),
+);
 
 reauth.get("/reauth", async (c) => {
   const s = await getSession(c);
@@ -56,7 +59,7 @@ reauth.get("/reauth", async (c) => {
     reauthBody({
       purpose: intent.purpose,
       ...(await reauthMethods(c, s)),
-      error: code ? (REAUTH_ERRORS[code] ?? "本人確認ができませんでした。もう一度お試しください。") : null,
+      error: code ? (REAUTH_ERRORS.get(code) ?? "本人確認ができませんでした。もう一度お試しください。") : null,
     }),
     { passkey: true },
   );
