@@ -28,23 +28,29 @@ import { sendMail } from "./infra/mail.ts";
 import { createStore } from "./infra/store.ts";
 import { verifyTurnstile } from "./infra/turnstile.ts";
 
-/** 秘密と D1 を閉じ込めた関数を、リクエストごとに作る */
-const createServices = ({ DB, config, secrets }: Bindings, req: Request, executionCtx: ExecutionContext): Services => ({
-  auth: createAuth({ DB, config, secrets }, executionCtx),
-  store: createStore(DB),
-  cookies: signedCookies(secrets.authSecret),
-  verifyTurnstile: (token) =>
-    verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
-  sendMail: (mail) => sendMail(config, secrets, mail),
-});
+type CreateServices = (req: Request, executionCtx: Pick<ExecutionContext, "waitUntil">) => Services;
 
-/** Hono が受け取る値。秘密の値と D1 そのものは含めない */
-type AppBindings = { config: AppConfig; services: Services };
+/** 秘密と D1 を閉じ込めた関数（Services）を、リクエストごとに作る関数を返す */
+const servicesFor =
+  ({ DB, config, secrets }: Bindings): CreateServices =>
+  (req, executionCtx) => ({
+    auth: createAuth({ DB, config, secrets }, executionCtx),
+    store: createStore(DB),
+    cookies: signedCookies(secrets.authSecret),
+    verifyTurnstile: (token) =>
+      verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
+    sendMail: (mail) => sendMail(config, secrets, mail),
+  });
+
+/** Hono が受け取る値。秘密の値と D1 そのものは含めず、それを閉じ込めた関数を作る関数だけを渡す */
+type AppBindings = { config: AppConfig; createServices: CreateServices };
 
 const app = new Hono<{ Bindings: AppBindings; Variables: AppEnv["Variables"] }>();
 
 app.use("*", async (c, next) => {
-  const { config, services } = c.env;
+  const { config } = c.env;
+  // Hono の中で作る（ここで出た例外も app.onError が受ける）
+  const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
   c.set("store", services.store);
   c.set("cookies", services.cookies);
@@ -146,6 +152,6 @@ app.onError((err, c) => {
   );
 });
 
-/** Workers の入口（src/index.ts）から呼ぶ。Hono には設定と、秘密と D1 を閉じ込めた関数だけを渡す */
+/** Workers の入口（src/index.ts）から呼ぶ。Hono には設定と、秘密と D1 を閉じ込めた関数を作る関数だけを渡す */
 export const handle = (req: Request, bindings: Bindings, executionCtx: ExecutionContext) =>
-  app.fetch(req, { config: bindings.config, services: createServices(bindings, req, executionCtx) }, executionCtx);
+  app.fetch(req, { config: bindings.config, createServices: servicesFor(bindings) }, executionCtx);

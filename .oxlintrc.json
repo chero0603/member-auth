@@ -184,41 +184,14 @@
           {
             "name": "caches",
             "message": "外部との接続は infra に置く"
-          }
-        ],
-        "no-restricted-properties": [
-          "error",
-          {
-            "property": "prepare",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
           },
           {
-            "property": "batch",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+            "name": "globalThis",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
           },
           {
-            "property": "exec",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
-          },
-          {
-            "object": "globalThis",
-            "property": "fetch",
-            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
-          },
-          {
-            "object": "globalThis",
-            "property": "caches",
-            "message": "外部との接続は infra に置く"
-          },
-          {
-            "object": "self",
-            "property": "fetch",
-            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
-          },
-          {
-            "object": "self",
-            "property": "caches",
-            "message": "外部との接続は infra に置く"
+            "name": "self",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
           }
         ]
       }
@@ -280,41 +253,14 @@
           {
             "name": "caches",
             "message": "外部との接続は infra に置く"
-          }
-        ],
-        "no-restricted-properties": [
-          "error",
-          {
-            "property": "prepare",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
           },
           {
-            "property": "batch",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+            "name": "globalThis",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
           },
           {
-            "property": "exec",
-            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
-          },
-          {
-            "object": "globalThis",
-            "property": "fetch",
-            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
-          },
-          {
-            "object": "globalThis",
-            "property": "caches",
-            "message": "外部との接続は infra に置く"
-          },
-          {
-            "object": "self",
-            "property": "fetch",
-            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
-          },
-          {
-            "object": "self",
-            "property": "caches",
-            "message": "外部との接続は infra に置く"
+            "name": "self",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
           }
         ]
       }
@@ -406,6 +352,14 @@
           {
             "name": "caches",
             "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "globalThis",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+          },
+          {
+            "name": "self",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           }
         ],
         "no-restricted-properties": [
@@ -429,26 +383,6 @@
           {
             "property": "DB",
             "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
-          },
-          {
-            "object": "globalThis",
-            "property": "fetch",
-            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "globalThis",
-            "property": "caches",
-            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "self",
-            "property": "fetch",
-            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "self",
-            "property": "caches",
-            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
           }
         ]
       }
@@ -511,6 +445,14 @@
           {
             "name": "caches",
             "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "globalThis",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+          },
+          {
+            "name": "self",
+            "message": "globalThis・self を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           }
         ],
         "no-restricted-properties": [
@@ -534,26 +476,6 @@
           {
             "property": "DB",
             "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
-          },
-          {
-            "object": "globalThis",
-            "property": "fetch",
-            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "globalThis",
-            "property": "caches",
-            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "self",
-            "property": "fetch",
-            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
-          },
-          {
-            "object": "self",
-            "property": "caches",
-            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
           }
         ]
       }

@@ -1,6 +1,7 @@
 // features と http が使う Hono の型。
-// c.env には秘密を含まない設定だけを持たせ、D1・秘密・Better Auth は、src/app.ts が秘密を閉じ込めた関数（Services）として c.var に入れる。
-// 秘密の値と D1 そのものは、型の上だけでなく実行時にも c.env・c.var に入らない（src/app.ts の handle）。
+// c.env の型には秘密を含まない設定（config）だけを見せ、D1・秘密・Better Auth は、src/app.ts が秘密を閉じ込めた関数（Services）として c.var に入れる。
+// 秘密の値と D1 そのものは、型の上だけでなく実行時にも c.env・c.var に入らない。実行時の c.env には、型に出ない
+// Services を作る関数も入る（src/app.ts の handle）。
 import type { Context } from "hono";
 import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
