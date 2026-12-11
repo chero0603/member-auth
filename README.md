@@ -267,11 +267,21 @@ npm run deploy
 | `test/` | 単体テスト（`node --test`） |
 | `.githooks/` | コミット前の確認（`npm run check` と秘密の値の検査）と、`main` への直接 push の拒否。`npm install` で有効になる |
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
+| `scripts/project-status.mjs` | Issue の Project での Status を表示する・動かす（Claude Code のスキルが使う） |
+| `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`rules/`）、権限とフック（`settings.json`、`hooks/`）、作業手順のスキル（`skills/`）、レビュアー（`agents/reviewer.md`） |
 | `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
 Better Auth のプラグインや `src/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。
+
+## 開発の進め方
+
+作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
+
+- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。
+- PR は CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとマージできません（`.claude/hooks/merge-gate.mjs`）。
+- 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
 
 ## 設計書からの変更点・実装で決めたこと
 
