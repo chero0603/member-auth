@@ -285,6 +285,11 @@ await step("ログイン画面とセキュリティヘッダー", async () => {
   ]) {
     assert.ok(r.text.includes(label), label);
   }
+  // エラーのコードは、文言の表が自分で持つものだけを引く（constructor などは、知らないコードと同じ表示）
+  for (const code of ["constructor", "toString", "__proto__", "unknown"]) {
+    const page = await anon.get(`/?error=${code}`);
+    assert.match(page.text, /role="alert">ログインできませんでした。もう一度お試しください。</, code);
+  }
 });
 
 await step("他サイトからのフォーム送信は 403", async () => {
@@ -492,6 +497,13 @@ await step("同じ端末でログインし直しても通知しない", async ()
 
 await step("ログインから10分以内なら、本人確認なしで重要操作の画面を開ける", async () => {
   assert.equal((await A.get("/email/change")).status, 200);
+  // マイページのお知らせのコードも、表が自分で持つものだけを引く（constructor などは何も出さない）
+  assert.match((await A.get("/mypage?done=profile")).text, /class="alert info"/);
+  for (const code of ["constructor", "toString", "__proto__", "unknown"]) {
+    const page = await A.get(`/mypage?done=${code}`);
+    assert.equal(page.status, 200, code);
+    assert.doesNotMatch(page.text, /class="alert info"/, code);
+  }
 });
 
 await step("10分たつと、重要操作は本人確認画面に回される（API の直接呼び出しも拒否）", async () => {
@@ -502,6 +514,11 @@ await step("10分たつと、重要操作は本人確認画面に回される（
   assert.match(page.text, /メールアドレスの登録・変更/);
   assert.match(page.text, /メール（taro@example\.com）にコードを送る/);
   assert.doesNotMatch(page.text, /LINEで確認/, "未登録の方法は出さない");
+  // 本人確認のエラーのコードも、表が自分で持つものだけを引く
+  for (const code of ["constructor", "toString", "__proto__", "unknown"]) {
+    const p = await A.get(`/reauth?error=${code}`);
+    assert.match(p.text, /role="alert">本人確認ができませんでした。もう一度お試しください。</, code);
+  }
   const api = await A.json("/api/auth/link-social", { provider: "google" });
   assert.equal(api.status, 403);
   assert.equal(JSON.parse(api.text).code, "SESSION_NOT_FRESH");

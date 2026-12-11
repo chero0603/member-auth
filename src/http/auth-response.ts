@@ -38,25 +38,30 @@ const redirectBody = z.object({ url: z.string().min(1) });
 export const redirectUrl = async (res: Response) =>
   res.ok ? ((await readJson(res.clone(), redirectBody))?.url ?? null) : null;
 
-const LOGIN_ERRORS: Record<string, string> = {
-  access_denied: "ログインがキャンセルされました。もう一度お試しください。",
-  account_not_linked: "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
-  "account not linked": "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
-  account_already_linked_to_different_user: "このアカウントは、すでに別の会員情報で使われています。",
-  unable_to_link_account: "ログイン方法を追加できませんでした。もう一度お試しください。",
-  session_expired: "ログインの有効期限が切れました。もう一度ログインしてください。",
-};
+// クエリや応答のコードで引くので、Object.prototype の名前（constructor など）が当たらないよう Map にする
+const LOGIN_ERRORS = new Map(
+  Object.entries({
+    access_denied: "ログインがキャンセルされました。もう一度お試しください。",
+    account_not_linked: "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
+    "account not linked": "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。",
+    account_already_linked_to_different_user: "このアカウントは、すでに別の会員情報で使われています。",
+    unable_to_link_account: "ログイン方法を追加できませんでした。もう一度お試しください。",
+    session_expired: "ログインの有効期限が切れました。もう一度ログインしてください。",
+  }),
+);
 export const loginError = (code?: string | null) =>
-  code ? (LOGIN_ERRORS[code] ?? "ログインできませんでした。もう一度お試しください。") : null;
+  code ? (LOGIN_ERRORS.get(code) ?? "ログインできませんでした。もう一度お試しください。") : null;
 
 const INVALID_OTP = "コードが違います。もう一度入力してください。";
-const OTP_ERRORS: Record<string, string> = {
-  INVALID_OTP,
-  TOO_MANY_ATTEMPTS: "3回間違えたため、このコードは使えなくなりました。コードを再送してください。",
-  OTP_EXPIRED: "コードの有効期限（5分）が切れました。コードを再送してください。",
-};
+const OTP_ERRORS = new Map(
+  Object.entries({
+    INVALID_OTP,
+    TOO_MANY_ATTEMPTS: "3回間違えたため、このコードは使えなくなりました。コードを再送してください。",
+    OTP_EXPIRED: "コードの有効期限（5分）が切れました。コードを再送してください。",
+  }),
+);
 export const otpError = (code?: string) =>
-  (code && OTP_ERRORS[code]) || "確認できませんでした。コードを再送してください。";
+  (code && OTP_ERRORS.get(code)) || "確認できませんでした。コードを再送してください。";
 
 /** SMS のコードの誤り。登録されていない番号でも「コードが違います」と同じにする */
 export const smsOtpError = (code?: string) =>
