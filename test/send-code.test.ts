@@ -1,7 +1,7 @@
 // 確認コードの送信と回数制限（README「確認コードの再送」）。回数の記録（D1）と送信（メール・SMS）、時刻を差し替える
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { judge, type Limit, type ThrottleRow, type Verdict } from "../src/domain/throttle.ts";
+import { judge, judgeAll, type Limit, type ThrottleRow, type Verdict } from "../src/domain/throttle.ts";
 import {
   emailWait,
   phoneWait,
@@ -21,10 +21,8 @@ function memoryThrottle() {
   const check = (key: string, limit: Limit) => judge(rows.get(key) ?? null, limit, Date.now());
   return {
     async take(checks: readonly { key: string; limit: Limit }[]): Promise<Verdict> {
-      for (const { key, limit } of checks) {
-        const v = check(key, limit);
-        if (!v.ok) return v;
-      }
+      const v = judgeAll(checks.map(({ key, limit }) => check(key, limit)));
+      if (!v.ok) return v;
       const now = Date.now();
       for (const { key, limit } of checks) {
         const row = rows.get(key);
@@ -190,6 +188,9 @@ test("SMS は同じ番号へ 1 時間に 5 通まで、1 日に 10 通まで", a
     assert.equal((await sendNow()).kind, "error", `${hour / 3600 + 1} 時間目の 6 通目`);
   }
   assert.equal(outbox.length, 10);
+  // 10:07:30。1 時間の上限（11:00 に外れる）と 1 日の上限（明日 09:00 に外れる）の両方にかかっているときは、
+  // どちらも外れる時刻で案内する
+  assert.equal(sendError(await sendNow()), "送信回数の上限に達しました。明日 09:00以降にお試しください。");
 
   at(7200); // 11:00。1 時間の上限は外れたが、1 日の上限が残る
   assert.equal(sendError(await sendNow()), "送信回数の上限に達しました。明日 09:00以降にお試しください。");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { judge, type Limit } from "../src/domain/throttle.ts";
+import { judge, judgeAll, type Limit } from "../src/domain/throttle.ts";
 
 // README「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
 const RESEND: Limit = { windowSec: 3600, max: 5, minGapSec: [30, 60, 120] };
@@ -38,4 +38,25 @@ test("間隔を決めていない制限は、回数だけを見る", () => {
   const ip: Limit = { windowSec: 3600, max: 30 };
   assert.deepEqual(judge({ count: 29, windowStart: 0, lastAt: 10 * S }, ip, 10 * S), { ok: true });
   assert.equal(judge({ count: 30, windowStart: 0, lastAt: 10 * S }, ip, 10 * S).ok, false);
+});
+
+test("いくつかの制限をまとめて判定する: 理由は並べた順で最初にかかった制限、あと何秒かは、かかった制限がすべて外れるまで", () => {
+  assert.deepEqual(judgeAll([{ ok: true }, { ok: true }]), { ok: true });
+  // 1 時間の上限（あと 3150 秒）と 1 日の上限（あと 82350 秒）
+  assert.deepEqual(
+    judgeAll([
+      { ok: false, reason: "max", retryAfterSec: 3150 },
+      { ok: false, reason: "max", retryAfterSec: 82350 },
+      { ok: true },
+    ]),
+    { ok: false, reason: "max", retryAfterSec: 82350 },
+  );
+  // 送ったばかり（間隔）が先なら、理由は間隔のまま
+  assert.deepEqual(
+    judgeAll([
+      { ok: false, reason: "gap", retryAfterSec: 20 },
+      { ok: false, reason: "max", retryAfterSec: 600 },
+    ]),
+    { ok: false, reason: "gap", retryAfterSec: 600 },
+  );
 });
