@@ -59,7 +59,7 @@ npm run dev
 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 4. 開く URL を表示し、アプリを起動する
 
-以前の `.dev.vars` を使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。表示に従って `.dev.vars` を直し、起動し直してください。
+以前の `.dev.vars` を使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `.dev.vars` を直し、起動し直してください。
 
 - アプリ：http://localhost:8787
 - 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
@@ -261,7 +261,7 @@ npm run deploy
 | `src/client/passkey.client.js` | パスキーのブラウザ側処理（自前の JavaScript はこれだけ。Turnstile を使う場合は、メールアドレスでのログイン画面だけ外部のものも読み込む） |
 | `src/client/resend.client.js` | 再送ボタンの残り時間の表示 |
 | `migrations/` | D1 のマイグレーション |
-| `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる |
+| `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる。`npm run dev` の起動時の、送信方法が `console` のときの案内も作る |
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |

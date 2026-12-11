@@ -11,6 +11,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { hostname, networkInterfaces } from "node:os";
+import { consoleTransportNotice } from "../src/dev-origin.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 const VARS = ".dev.vars";
@@ -51,11 +52,11 @@ if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
   process.exit(1);
 }
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
-const transportOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
+const varOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
 // メールか SMS のどちらかが Mailpit に届く設定なら、Mailpit を起動する
-const transport = [transportOf("MAIL_TRANSPORT"), transportOf("SMS_TRANSPORT")].includes("mailpit")
+const transport = [varOf("MAIL_TRANSPORT"), varOf("SMS_TRANSPORT")].includes("mailpit")
   ? "mailpit"
-  : transportOf("MAIL_TRANSPORT");
+  : varOf("MAIL_TRANSPORT");
 
 // 以前の .dev.vars を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
 const warnings = [];
@@ -63,14 +64,11 @@ const missingKeys = Object.keys(readVars(`${VARS}.example`)).filter((k) => !(k i
 if (missingKeys.length) {
   warnings.push(`${VARS} に次の設定がありません。${VARS}.example を見て書き足してください: ${missingKeys.join(", ")}`);
 }
-if (!noDocker) {
-  for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
-    if (transportOf(name) === "console") {
-      warnings.push(
-        `${name}=console のため、${name.startsWith("MAIL") ? "メール" : "SMS"}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${VARS} を ${name}=mailpit にしてください。`,
-      );
-    }
-  }
+// 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
+for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
+  if (varOf(name) !== "console") continue;
+  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS, port: PORT, noDocker });
+  if (notice) warnings.push(notice);
 }
 
 // ---------- 2. Mailpit ----------
