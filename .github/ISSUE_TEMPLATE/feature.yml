@@ -1,0 +1,42 @@
+name: 機能
+description: 会員が使える機能の追加・変更
+type: Feature
+projects: ["chero0603/2"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: 誰が、何に困っているか。この機能で何ができるようになるか
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      description: 画面や振る舞いで確かめられる条件をチェックリストで書く。ここに無いことはしない
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: rules
+    attributes:
+      label: 業務ルールへの影響
+      description: README「設計書からの変更点・実装で決めたこと」のどれを変えるか。変えないなら「なし」
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 範囲外
+      description: この Issue ではしないこと。見つけた別の問題は、直さずに別の Issue にする
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: 確認方法
+      description: 完了をどう確かめるか（追加・変更する e2e の項目、開く画面など）
+    validations:
+      required: true
