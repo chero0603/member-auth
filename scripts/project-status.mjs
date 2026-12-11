@@ -18,7 +18,7 @@ const issue = Number(issueArg);
 
 const gh = (args) => execFileSync("gh", args, { encoding: "utf8" });
 const graphql = (query) => JSON.parse(gh(["api", "graphql", "-f", `query=${query}`])).data;
-// 欄ごとの今の値を、欄の名前で引けるようにする（例: values.Priority）
+// 欄ごとの今の値を、欄の名前の別名で項目に入れる（例: item.Priority。下の current() で読む）
 const valueSelections = FIELDS.map(
   (f) => `${f}: fieldValueByName(name: "${f}") { ... on ProjectV2ItemFieldSingleSelectValue { name } }`,
 ).join(" ");
@@ -59,15 +59,20 @@ if (!value) {
 
 // ---------- 動かす ----------
 
-const project = graphql(`query {
+// 欄は名前を指定せず一覧から探す（field(name:) は無い名前で API がエラーを返し、Status まで動かせなくなるため）。
+// 単一選択の欄として見つかったもの（無い・名前が違う・種類が違う欄は除く）だけから探し、
+// Priority の欄が無くても Status は今までどおり動かせるようにする
+const fields = graphql(`query {
   user(login: "${OWNER}") { projectV2(number: ${PROJECT_NUMBER}) {
-    ${FIELDS.map((f) => `${f}: field(name: "${f}") { ... on ProjectV2SingleSelectField { id name options { id name } } }`).join(" ")}
+    fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
   } }
-}`).user.projectV2;
-const field = FIELDS.map((f) => project[f]).find((f) => f.options.some((o) => o.name === value));
+}`).user.projectV2.fields.nodes.filter((f) => FIELDS.includes(f.name) && Array.isArray(f.options));
+const field = fields.find((f) => f.options.some((o) => o.name === value));
 if (!field) {
-  const choices = FIELDS.map((f) => `${f}: ${project[f].options.map((o) => o.name).join(" / ")}`).join("、");
-  console.error(`「${value}」は Status にも Priority にもありません（${choices}）。`);
+  const choices = fields.map((f) => `${f.name}: ${f.options.map((o) => o.name).join(" / ")}`).join("、");
+  const missing = FIELDS.filter((name) => !fields.some((f) => f.name === name));
+  const note = missing.length ? `。Project に単一選択の欄「${missing.join("」「")}」が見つかりません` : "";
+  console.error(`「${value}」は ${FIELDS.join(" にも ")} にもありません（${choices}）${note}。`);
   process.exit(1);
 }
 const option = field.options.find((o) => o.name === value);

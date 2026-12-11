@@ -281,7 +281,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
-- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。
+- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。人はコードをレビューしません。`/pr-merge` の審査に合格したら、Claude Code がマージします。
 - Claude Code からのマージは、CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとできません（`.claude/hooks/merge-gate.mjs`）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
 
@@ -327,7 +327,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は PR の Scope に記録するだけです。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
+作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は起票せず、PR に 1 行で記録するだけです（作業中に見つけたものは本文の Scope に、審査で見つけたものは PR コメントに）。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
