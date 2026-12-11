@@ -14,6 +14,14 @@ test("携帯電話以外の番号は受け付けない", () => {
   assert.equal(isJpMobileE164("+81312345678"), false);
 });
 
+test("海外の番号・IP 電話（050）・フリーダイヤルには SMS を送らない（SMS ポンピング対策）", () => {
+  assert.equal(normalizePhone("+1 415 555 0100"), null);
+  assert.equal(normalizePhone("+44 7911 123456"), null);
+  assert.equal(normalizePhone("050-1234-5678"), null);
+  assert.equal(normalizePhone("0120-123-456"), null);
+  assert.equal(normalizePhone("81 90 1234 5678"), "+819012345678", "先頭の + が無い 81 も日本の番号として扱う");
+});
+
 test("表示用に整え、伏せ字にする", () => {
   assert.equal(formatPhone("+819012345678"), "090-1234-5678");
   assert.match(maskPhone("+819012345678"), /^090-\*{4}-5678$/);

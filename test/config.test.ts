@@ -1,0 +1,147 @@
+// 環境変数の検査（src/config.ts の loadBindings）。D1 は受け取って渡すだけなので、使われたら失敗させる
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { loadBindings } from "../src/config.ts";
+import type { Env } from "../src/env.ts";
+
+const unused = () => {
+  throw new Error("loadBindings は D1 を使わない");
+};
+const DB: D1Database = { prepare: unused, batch: unused, exec: unused, withSession: unused, dump: unused };
+
+const PROD = "https://member.example.jp";
+const REQUIRED: Env = { DB, APP_NAME: "テスト会員", BASE_URL: PROD, BETTER_AUTH_SECRET: "auth-secret-value" };
+
+/** 必須の項目に env を足して読む。url はリクエストの URL（既定は BASE_URL） */
+function load(env: Partial<Env>, url = `${env.BASE_URL ?? PROD}/`) {
+  const r = loadBindings(new Request(url), { ...REQUIRED, ...env });
+  if (!r.ok) throw new Error(r.error);
+  return r.bindings;
+}
+
+const SES = {
+  MAIL_TRANSPORT: "ses",
+  MAIL_FROM: "no-reply@example.jp",
+  SES_REGION: "ap-northeast-1",
+  SES_ACCESS_KEY_ID: "ses-key-id",
+  SES_SECRET_ACCESS_KEY: "ses-secret-value",
+};
+
+test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を使わずに動く", () => {
+  const b = load({});
+  assert.equal(b.DB, DB);
+  assert.deepEqual(b.config, {
+    appName: "テスト会員",
+    baseUrl: PROD,
+    secure: true,
+    termsUrl: undefined,
+    privacyUrl: undefined,
+    mail: { transport: "off" },
+    sms: { transport: "off" },
+    turnstileSiteKey: undefined,
+    providers: { line: false, google: false },
+  });
+  assert.deepEqual(b.secrets, {
+    authSecret: "auth-secret-value",
+    line: undefined,
+    google: undefined,
+    ses: undefined,
+    turnstileSecretKey: undefined,
+  });
+});
+
+test("コードをターミナルに出す送信方法（console）は、開発用の URL のときだけ使う", () => {
+  const consoleEnv = { MAIL_TRANSPORT: "console", SMS_TRANSPORT: "console" };
+  for (const BASE_URL of ["http://localhost:8787", "http://127.0.0.1:8787"]) {
+    const { config } = load({ ...consoleEnv, BASE_URL });
+    assert.deepEqual([config.mail, config.sms], [{ transport: "console" }, { transport: "console" }], BASE_URL);
+    assert.equal(config.secure, false);
+  }
+  for (const BASE_URL of [PROD, "http://member.example.jp", "http://localhost.example.jp"]) {
+    const { config } = load({ ...consoleEnv, BASE_URL });
+    assert.deepEqual([config.mail, config.sms], [{ transport: "off" }, { transport: "off" }], BASE_URL);
+  }
+});
+
+test("BASE_URL が localhost のときだけ、LAN のアドレスで来たリクエストもそのアドレスで開発用として扱う", () => {
+  const consoleEnv = { MAIL_TRANSPORT: "console", SMS_TRANSPORT: "console" };
+  const dev = load({ ...consoleEnv, BASE_URL: "http://localhost:8787" }, "http://192.168.1.10:8787/login");
+  assert.equal(dev.config.baseUrl, "http://192.168.1.10:8787");
+  assert.equal(dev.config.mail.transport, "console");
+
+  const prod = load(consoleEnv, "http://192.168.1.10:8787/login");
+  assert.equal(prod.config.baseUrl, PROD, "本番の BASE_URL は、リクエストの宛先で変わらない");
+  assert.equal(prod.config.mail.transport, "off");
+});
+
+test("SES は、送信元・リージョン・鍵の 2 つがそろったときだけ使う", () => {
+  const b = load(SES);
+  assert.deepEqual(b.config.mail, { transport: "ses", region: "ap-northeast-1", from: "no-reply@example.jp" });
+  assert.deepEqual(b.secrets.ses, { accessKeyId: "ses-key-id", secretAccessKey: "ses-secret-value" });
+  assert.ok(!JSON.stringify(b.config).includes("ses-secret-value"), "鍵は秘密の側にだけ置く");
+
+  for (const key of ["MAIL_FROM", "SES_REGION", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"] as const) {
+    assert.equal(load({ ...SES, [key]: "" }).config.mail.transport, "off", `${key} が空`);
+  }
+  assert.equal(load({ ...SES, MAIL_TRANSPORT: "smtp" }).config.mail.transport, "off", "知らない送信方法");
+});
+
+test("LINE・Google は、ID と秘密の値の両方がそろったときだけ使う", () => {
+  const both = load({
+    LINE_CHANNEL_ID: "line-id",
+    LINE_CHANNEL_SECRET: "line-secret-value",
+    GOOGLE_CLIENT_ID: "google-id",
+    GOOGLE_CLIENT_SECRET: "google-secret-value",
+  });
+  assert.deepEqual(both.config.providers, { line: true, google: true });
+  assert.deepEqual(both.secrets.line, { clientId: "line-id", clientSecret: "line-secret-value" });
+  assert.deepEqual(both.secrets.google, { clientId: "google-id", clientSecret: "google-secret-value" });
+
+  const half = load({ LINE_CHANNEL_ID: "line-id", GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "google-secret-value" });
+  assert.deepEqual(half.config.providers, { line: false, google: false });
+  assert.equal(half.secrets.line, undefined);
+  assert.equal(half.secrets.google, undefined);
+});
+
+test("Turnstile は、サイトキーと秘密鍵の両方がそろったときだけ使う", () => {
+  const both = load({ TURNSTILE_SITE_KEY: "site-key", TURNSTILE_SECRET_KEY: "turnstile-secret-value" });
+  assert.equal(both.config.turnstileSiteKey, "site-key");
+  assert.equal(both.secrets.turnstileSecretKey, "turnstile-secret-value");
+
+  for (const env of [{ TURNSTILE_SITE_KEY: "site-key" }, { TURNSTILE_SECRET_KEY: "turnstile-secret-value" }]) {
+    const b = load(env);
+    assert.equal(b.config.turnstileSiteKey, undefined, Object.keys(env).join());
+    assert.equal(b.secrets.turnstileSecretKey, undefined, Object.keys(env).join());
+  }
+});
+
+test("利用規約・プライバシーポリシーの URL は http(s) のときだけ画面に出す", () => {
+  const b = load({ TERMS_URL: "https://example.jp/terms", PRIVACY_URL: "javascript:alert(1)" });
+  assert.equal(b.config.termsUrl, "https://example.jp/terms");
+  assert.equal(b.config.privacyUrl, undefined);
+});
+
+test("必須の項目が無いか誤っているときは、項目名だけを知らせ、値は含めない", () => {
+  const secrets = {
+    LINE_CHANNEL_SECRET: "leak-line-secret",
+    GOOGLE_CLIENT_SECRET: "leak-google-secret",
+    SES_SECRET_ACCESS_KEY: "leak-ses-secret",
+    TURNSTILE_SECRET_KEY: "leak-turnstile-secret",
+  };
+  const cases: { env: Partial<Env>; keys: string[] }[] = [
+    {
+      env: { APP_NAME: "", BASE_URL: "", BETTER_AUTH_SECRET: "" },
+      keys: ["APP_NAME", "BASE_URL", "BETTER_AUTH_SECRET"],
+    },
+    { env: { BASE_URL: "ftp://leak-base-url.example.jp", BETTER_AUTH_SECRET: "leak-auth-secret" }, keys: ["BASE_URL"] },
+    { env: { BASE_URL: "leak base url", BETTER_AUTH_SECRET: "leak-auth-secret" }, keys: ["BASE_URL"] },
+    { env: { APP_NAME: "", BETTER_AUTH_SECRET: "leak-auth-secret" }, keys: ["APP_NAME"] },
+  ];
+  for (const { env, keys } of cases) {
+    const r = loadBindings(new Request(`${PROD}/`), { ...REQUIRED, ...secrets, ...env });
+    assert.equal(r.ok, false);
+    const error = r.ok ? "" : r.error;
+    assert.equal(error, `環境変数の設定に誤りがあります: ${keys.join(", ")}`);
+    assert.doesNotMatch(error, /leak|secret-value/);
+  }
+});

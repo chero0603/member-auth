@@ -3,11 +3,11 @@ name: verify-member-auth
 description: member-auth の変更を、実シークレットを使わない開発サーバー（npm run dev:isolated）で実際に動かして確かめ、コマンドと出力を証拠として残す。画面やログインの流れを変えたとき、PR を出す前に使う。
 ---
 
-テストが通ることとは別に、変えた振る舞いを実際に動かして確かめる。ここで残したコマンドと出力を PR の Verification に貼る。
+テストが通ることとは別に、変えた振る舞いを実際に動かして確かめる。ここで残したコマンドと出力を PR の Verification に貼る。下の流れのうち、変えた振る舞いに関わるものを選んで動かす（流れの土台を変えたときは全部）。
 
 ## Launch
 
-`npm run dev:isolated` をバックグラウンドで起動する（Bash の `run_in_background`）。http://localhost:8790 で開く。`.dev.vars` は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこのコマンドの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
+`npm run dev:isolated` を、出力をファイルに書き出してバックグラウンドで起動する（Bash の `run_in_background`。例 `npm run dev:isolated > <一時ディレクトリ>/dev.log 2>&1`）。http://localhost:8790 で開く。`.dev.vars` は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
 
 起動を待つ: `for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done`
 
@@ -15,28 +15,119 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 - 出力に `Using secrets defined in .wrangler/isolated/isolated.env` があること（`.dev.vars` を読んでいないこと）
 - `curl -s -o /dev/null -w '%{http_code}' http://localhost:8790/` が 200
+- `Origin` を付けずにフォームを送ると 403（CSRF の保護）
 - ポートが使われていると言われたら、`npm run dev:isolated -- --stop` で前のものを止めてから起動し直す
 - LINE・Google はダミーの設定なので、転送先の URL までしか確かめられない
 
 ## Drive
 
-フォームは curl で送る。Cookie を保存し、`Origin` を付ける（付けないと CSRF の保護で 403 になる。これ自体も確かめられる）。
+フォームは curl で送る。端末ごとに Cookie のファイルを分け（`J1`・`J2`…）、`Origin` を付ける。ほかの画面のルートは `src/features/<機能>/` のファイルの `.get`・`.post` を見る（どの機能があるかは `src/app.ts`。login は、メールアドレスでのログインが `email.ts`、電話番号でのログインが `phone.ts` に分かれている）。
 
-メールのコードでのログイン（確かめた手順）:
+### 準備
+
+リポジトリの直下で、最初に定義する。
 
 ```bash
-B=http://localhost:8790; J=<一時ディレクトリ>/jar.txt; LOG=<dev:isolated の出力ファイル>
-EMAIL="verify-$(date +%s)@example.jp"
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $J -b $J -H "Origin: $B" --data-urlencode "email=$EMAIL" $B/login/email
-# → 302 http://localhost:8790/login/email/code
-CODE=$(grep -A6 "\[mail\] to=$EMAIL" $LOG | grep -oE '\b[0-9]{6}\b' | head -1)
-curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $J -b $J -H "Origin: $B" --data-urlencode "otp=$CODE" $B/login/email/verify
-# → 302 http://localhost:8790/mypage（新しい会員は /mypage から /onboarding へ）
+B=http://localhost:8790; T=<一時ディレクトリ>; LOG=$T/dev.log
+J1=$T/jar1.txt; J2=$T/jar2.txt; J3=$T/jar3.txt; rm -f $J1 $J2 $J3
+# 本文が無くても POST にする（curl は --data が無いと GET を送り、/logout などが 404 になる）
+post() { local j=$1 p=$2; shift 2; [ $# -eq 0 ] && set -- --data-raw ''; curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $j -b $j -H "Origin: $B" "$@" "$B$p"; }
+get() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $1 -b $1 "$B$2"; }
+body() { curl -s -c $1 -b $1 "$B$2"; }
+h1() { body $1 "$2" | grep -oE '<h1[^>]*>[^<]*' | sed 's/<h1[^>]*>//' | head -1; }
+# 宛先に最後に届いたコード（PR には貼らない）
+mailcode() { grep -A8 "\[mail\] to=$1" $LOG | grep -oE '\b[0-9]{6}\b' | tail -1; }
+smscode() { grep -A3 "\[sms\] to=$1" $LOG | grep -oE '\b[0-9]{6}\b' | tail -1; }
+# .wrangler/isolated の D1 を読み書きする（時間の経過の再現。scripts/e2e.mjs が .wrangler/e2e に行うのと同じ）
+DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite | grep -v metadata)
+sql() { node -e 'const { DatabaseSync } = require("node:sqlite"); const [f, q, ...a] = process.argv.slice(1); const s = new DatabaseSync(f).prepare(q); console.log(JSON.stringify(/^\s*select/i.test(q) ? s.all(...a) : s.run(...a)));' "$DB" "$@"; }
+# 再送の間隔を待ったことにする。同じ宛先へ 30 秒以内に送り直すと、画面の応答は同じでもコードは送られない
+rewind() { sql 'UPDATE "throttle" SET "lastAt" = "lastAt" - 600000' >/dev/null; }
+STAMP=$(date +%s); EMAIL="verify-$STAMP@example.jp"
+PHONE="090$(printf '%08d' $((STAMP % 100000000)))"; E164="+81${PHONE:1}"
+UNREG="080$(printf '%08d' $(((STAMP + 7) % 100000000)))"
 ```
 
-ほかの画面のルートは `src/features/<機能>/` のファイルの `.get`・`.post` を見る（どの機能があるかは `src/app.ts`。login は、メールアドレスでのログインが `email.ts`、電話番号でのログインが `phone.ts` に分かれている）。10 分ルールなど時間の経過が要る振る舞いは、`scripts/e2e.mjs` が `node:sqlite` で `.wrangler/e2e` の D1 を書き換えて再現している。同じことを `.wrangler/isolated` に対して行う。
+### 流れと、期待する応答
 
-画面の見た目やパスキーは、Playwright（`scripts/e2e.mjs` の使い方を参照）で開いて確かめる。
+コメントの `→` が、2026-12-11 に実行したときの応答。
+
+```bash
+# 1. メールのコードでのログイン（新しい会員）
+post $J1 /login/email --data-urlencode "email=$EMAIL"                    # → 302 http://localhost:8790/login/email/code
+post $J1 /login/email/verify --data-urlencode "otp=$(mailcode $EMAIL)"   # → 302 http://localhost:8790/mypage
+get $J1 /mypage                                                          # → 302 http://localhost:8790/onboarding
+h1 $J1 /onboarding                                                       # → 会員情報の登録
+
+# 2. 会員登録（お名前と電話番号。メールアドレスは 1 で確認済み）
+post $J1 /onboarding --data-urlencode familyName=検証 --data-urlencode givenName=太郎 --data-urlencode phone=03-1234-5678  # → 400
+post $J1 /onboarding --data-urlencode familyName=検証 --data-urlencode givenName=太郎 --data-urlencode phone=$PHONE        # → 302 …/onboarding/verify
+post $J1 /onboarding/verify --data-urlencode "smsOtp=$(smscode $E164)" --data-urlencode emailOtp=   # → 302 …/mypage?done=registered
+body $J1 '/mypage?done=registered' | grep -c '会員登録が完了しました'      # → 1
+
+# 3. 電話番号でのログイン: 以前ログインした端末は SMS のコードだけで入れる
+post $J1 /logout                                                         # → 302 http://localhost:8790/
+rewind
+post $J1 /login/phone --data-urlencode phone=$PHONE                      # → 302 …/login/phone/code
+post $J1 /login/phone/verify --data-urlencode "otp=$(smscode $E164)"     # → 302 …/mypage
+
+# 4. 電話番号でのログイン: 新しい端末は、登録済みのメールアドレスのコードも求める
+rewind
+post $J2 /login/phone --data-urlencode phone=$PHONE                      # → 302 …/login/phone/code
+post $J2 /login/phone/verify --data-urlencode "otp=$(smscode $E164)"     # → 302 …/login/email/code?from=phone
+body $J2 '/login/email/code?from=phone' | grep -o '新しい端末からのログインのため'   # → 新しい端末からのログインのため
+post $J2 /login/email/verify --data-urlencode "otp=$(mailcode $EMAIL)"   # → 302 …/mypage
+grep -A1 "\[mail\] to=$EMAIL" $LOG | grep -o 'subject=.*新しい端末.*'    # → subject=【会員サービス】新しい端末またはブラウザからログインがありました
+body $J1 /mypage | grep -o '新しい端末からのログイン' | head -1           # → 新しい端末からのログイン（以前の端末への警告）
+
+# 5. 登録されていない番号には SMS を送らない（画面の応答は登録済みの番号と同じ）
+post $J3 /login/phone --data-urlencode phone=$UNREG                      # → 302 …/login/phone/code
+grep -c "\[sms\] to=+81${UNREG:1}" $LOG                                  # → 0
+
+# 6. 10 分ルール: ログインから 1 時間たったことにする → 本人確認 → 元の操作に戻る
+USER_ID=$(sql 'SELECT "id" FROM "user" WHERE "email" = ?' "$EMAIL" | grep -oE '"id":"[^"]+"' | cut -d'"' -f4)
+sql 'UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?' "$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%S.000Z)" "$USER_ID"
+get $J1 /profile                                                         # → 302 …/reauth
+h1 $J1 /reauth                                                           # → 本人確認
+rewind
+post $J1 /reauth/email                                                   # → 200
+post $J1 /reauth/email/verify --data-urlencode "otp=$(mailcode $EMAIL)"  # → 302 …/reauth/done
+get $J1 /reauth/done                                                     # → 302 …/profile
+post $J1 /profile --data-urlencode familyName=検証 --data-urlencode givenName=花子   # → 302 …/mypage?done=profile
+
+# 7. LINE・Google への転送先
+post $J3 /login/line      # → 302 https://access.line.me/oauth2/v2.1/authorize?…
+post $J3 /login/google    # → 302 https://accounts.google.com/o/oauth2/v2/auth?…
+
+# 8. ほかの端末のログアウト
+post $J1 /sessions/revoke-others                                         # → 302 …/mypage?done=revoked
+get $J2 /mypage                                                          # → 302 http://localhost:8790/
+
+# 9. 退会
+h1 $J1 /account/delete                                                   # → 退会する
+post $J1 /account/delete                                                 # → 302 …/?done=deleted
+sql 'SELECT count(*) AS n FROM "user" WHERE "email" = ?' "$EMAIL"        # → [{"n":0}]
+
+# 10. セキュリティヘッダー
+curl -sI $B/ | grep -iE '^(content-security-policy|x-frame-options|x-content-type-options|referrer-policy):'
+# → Content-Security-Policy: default-src 'none'; …／X-Frame-Options: DENY／X-Content-Type-Options: nosniff／Referrer-Policy: strict-origin-when-cross-origin
+```
+
+### 画面（Playwright）
+
+見た目、ブラウザで動くスクリプト（`src/client/*.client.js`）、パスキーは Playwright（Chromium）で確かめる。台本はリポジトリの外（一時ディレクトリ）に置き、`import { chromium } from "<リポジトリ>/node_modules/playwright/index.mjs"` のように絶対パスで読み込む。パスキーは、`scripts/e2e.mjs` の「パスキーの登録・ログイン・本人確認・削除」と同じ仮想認証器（CDP の `WebAuthn.addVirtualAuthenticator`）を使う。コードは `$LOG` から、操作の前に控えた位置より後で探す。
+
+2026-12-11 に確かめたこと:
+
+- `/` の見出しが「ログイン・会員登録」
+- `/login/email/code` の再送ボタンが押せず、「あと30秒で再送できます」と出る（`resend.client.js`）
+- 画面から会員登録（`#familyName`・`#givenName`・`#phone` → 「確認コードを送る」→ `#smsOtp`）→ `/mypage?done=registered`
+- 「顔・指紋でログインできるようにする」→「この端末に保存する」→ `/mypage?done=passkey`。ログアウト →「顔・指紋でログイン」→ `/mypage`
+- `console` のエラーと `pageerror`（CSP 違反を含む）が 0 件
+
+`?done=registered` のマイページでは、完了の案内文にも「顔・指紋でログインできるようにする」が含まれる。`text=…` で押すと案内文に当たって進まないので、`a:has-text("顔・指紋でログインできるようにする")` のように要素を指定する。
+
+画面写真は `page.screenshot({ path, fullPage: true })` で撮り、Read で開いて見る。
 
 ## Evidence
 
@@ -44,8 +135,8 @@ PR の Verification に、実行したコマンドと、応答（ステータス
 
 ## Cleanup
 
-`npm run dev:isolated -- --stop` で止める。データは `.wrangler/isolated` に残る。消すときはサーバーを止めてから `rm -rf .wrangler/isolated`。
+`npm run dev:isolated -- --stop` で止める（バックグラウンドの起動は終了コード 143 で終わる。止めたときの正常な終わり方）。データは `.wrangler/isolated` に残る。消すときはサーバーを止めてから `rm -rf .wrangler/isolated`。
 
 ## 状態
 
-下書き。メールのコードでのログインは 2026-12-11 に上の手順で確かめた。ほかの流れは #8 で通しで実行して書き足す。
+2026-12-11 に #8 で、Drive の 1〜10 と画面の確認を通しで実行し、すべて上の応答どおりだった。ルートや応答を変えたときは、ここの手順と期待する応答も直す。

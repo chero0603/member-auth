@@ -1,0 +1,175 @@
+// 確認コードの送信と回数制限（README「確認コードの再送」）。回数の記録（D1）と送信（メール・SMS）、時刻を差し替える
+import assert from "node:assert/strict";
+import { type TestContext, test } from "node:test";
+import { afterSend, judge, type Limit, type ThrottleRow } from "../src/domain/throttle.ts";
+import {
+  emailWait,
+  phoneWait,
+  resendNotice,
+  sendEmailCode,
+  sendError,
+  sendSmsCode,
+} from "../src/usecases/send-code.ts";
+import { T0 } from "./helpers.ts";
+
+/** 回数の記録（src/infra/db/throttle.ts）の代わり。D1 の代わりに Map に持ち、時刻は Date.now（テストで進める） */
+function memoryThrottle() {
+  const rows = new Map<string, ThrottleRow>();
+  const check = async (key: string, limit: Limit) => judge(rows.get(key) ?? null, limit, Date.now());
+  return {
+    check,
+    async record(key: string, limit: Limit) {
+      const now = Date.now();
+      rows.set(key, { ...afterSend(rows.get(key) ?? null, limit, now), lastAt: now });
+    },
+    async waitSec(key: string, limit: Limit) {
+      const v = await check(key, limit);
+      return v.ok ? 0 : v.retryAfterSec;
+    },
+  };
+}
+
+/** 2026-12-11 09:00（日本時間）から始め、送った宛先を控える。at(秒) で、始めてからその秒数の時刻にする */
+function setup(t: TestContext) {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  const outbox: string[] = [];
+  return {
+    store: memoryThrottle(),
+    outbox,
+    send: (to: string) => async () => {
+      outbox.push(to);
+    },
+    at: (sec: number) => t.mock.timers.setTime(T0 + sec * 1000),
+  };
+}
+
+/** 再送の間隔（30 秒 → 60 秒 → 120 秒 → 120 秒）どおりに 5 回送る時刻（秒） */
+const FIVE_SENDS = [0, 30, 90, 210, 330];
+
+const EMAIL = "taro@example.jp";
+const PHONE = "+819012345678";
+const IP = "203.0.113.1";
+
+test("最初は送る。送ったばかりで押し直したときは送らず、前のコードを使ってもらう（赤いエラーにしない）", async (t) => {
+  const { store, outbox, send } = setup(t);
+  const first = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  assert.deepEqual(first, { kind: "sent" });
+  assert.equal(resendNotice(first), "コードを再送しました。");
+
+  const again = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  assert.deepEqual(again, { kind: "recent" });
+  assert.equal(sendError(again), null);
+  assert.match(resendNotice(again) ?? "", /少し前に送ったコードがまだ使えます/);
+  assert.equal(outbox.length, 1);
+});
+
+test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 秒", async (t) => {
+  const { store, outbox, send, at } = setup(t);
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  await sendNow();
+  const steps: [number, "recent" | "sent"][] = [
+    [29, "recent"],
+    [30, "sent"],
+    [89, "recent"],
+    [90, "sent"],
+    [209, "recent"],
+    [210, "sent"],
+    [329, "recent"],
+    [330, "sent"],
+  ];
+  for (const [sec, kind] of steps) {
+    at(sec);
+    assert.equal((await sendNow()).kind, kind, `${sec} 秒`);
+  }
+  assert.equal(outbox.length, 5);
+});
+
+test("同じメールアドレスへは 1 時間に 5 回まで。上限に達したら再開できる時刻を案内する", async (t) => {
+  const { store, outbox, send, at } = setup(t);
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  for (const sec of FIVE_SENDS) {
+    at(sec);
+    assert.equal((await sendNow()).kind, "sent");
+  }
+  at(450);
+  const over = await sendNow();
+  assert.equal(sendError(over), "送信回数の上限に達しました。10:00以降にお試しください。");
+  assert.equal(resendNotice(over), null);
+  assert.equal(outbox.length, 5);
+
+  at(3600); // 最初に送ってから 1 時間（10:00）
+  assert.equal((await sendNow()).kind, "sent");
+});
+
+test("同じ IP アドレスからは、宛先を変えても 1 時間に 30 回まで", async (t) => {
+  const { store, outbox, send } = setup(t);
+  for (let i = 0; i < 30; i++) {
+    const to = `user${i}@example.jp`;
+    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗")).kind, "sent");
+  }
+  const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗");
+  assert.equal(over.kind, "error");
+  assert.equal(outbox.length, 30);
+  assert.equal((await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send(EMAIL), "失敗")).kind, "sent");
+});
+
+test("メールを送れなかったら、画面で知らせ、渡された見出しでログに出す", async (t) => {
+  const { store } = setup(t);
+  const log = t.mock.method(console, "error", () => {});
+  const r = await sendEmailCode(
+    store,
+    EMAIL,
+    IP,
+    async () => {
+      throw new Error("SES が応答しない");
+    },
+    "コード送信に失敗しました",
+  );
+  assert.equal(sendError(r), "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。");
+  assert.equal(log.mock.calls[0]?.arguments[0], "コード送信に失敗しました");
+});
+
+test("再送ボタンには、次に送れるまでの秒数を出す", async (t) => {
+  const { store, send, at } = setup(t);
+  assert.equal(await emailWait(store, EMAIL), 0);
+  await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  assert.equal(await emailWait(store, EMAIL), 30);
+  at(10);
+  assert.equal(await emailWait(store, EMAIL), 20);
+
+  await sendSmsCode(store, PHONE, IP, send(PHONE));
+  assert.equal(await phoneWait(store, PHONE), 30);
+});
+
+test("SMS は同じ番号へ 1 時間に 5 通まで、1 日に 10 通まで", async (t) => {
+  const { store, outbox, send, at } = setup(t);
+  const sendNow = () => sendSmsCode(store, PHONE, IP, send(PHONE));
+  for (const hour of [0, 3600]) {
+    for (const sec of FIVE_SENDS) {
+      at(hour + sec);
+      assert.equal((await sendNow()).kind, "sent");
+    }
+    at(hour + 450);
+    assert.equal((await sendNow()).kind, "error", `${hour / 3600 + 1} 時間目の 6 通目`);
+  }
+  assert.equal(outbox.length, 10);
+
+  at(7200); // 11:00。1 時間の上限は外れたが、1 日の上限が残る
+  assert.equal(sendError(await sendNow()), "送信回数の上限に達しました。09:00以降にお試しください。");
+  assert.equal(await phoneWait(store, PHONE), 24 * 3600 - 7200);
+  assert.equal(outbox.length, 10);
+});
+
+test("登録されていない番号には SMS を送らないが、画面の応答は登録済みの番号と同じにする", async (t) => {
+  const { store, outbox, send } = setup(t);
+  const notRegistered = async () => false;
+  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), notRegistered), { kind: "sent" });
+  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), notRegistered), { kind: "recent" });
+  assert.equal(outbox.length, 0);
+
+  const registered = async () => true;
+  assert.deepEqual(await sendSmsCode(store, "+819011112222", IP, send("+819011112222"), registered), {
+    kind: "sent",
+  });
+  assert.deepEqual(outbox, ["+819011112222"]);
+});
