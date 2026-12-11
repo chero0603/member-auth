@@ -6,12 +6,13 @@ import { maskPhone, normalizePhone } from "../../domain/phone.ts";
 import { apiError, authHeaders, redirectWithCookies, smsOtpError } from "../../http/auth-response.ts";
 import { clearCookie, cookiePhone, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { otpForm, PHONE_INVALID, phoneForm, readForm, turnstileToken } from "../../http/forms.ts";
+import { otpForm, PHONE_INVALID, phoneForm, readForm } from "../../http/forms.ts";
 import { currentDeviceHash } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { phoneWait, sendLoginCode, sendSmsCode } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { codeBody, messageBody, phoneEntryBody } from "../../http/views/pages.ts";
+import { turnstileToken } from "./forms.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 import { loginCodePage, OTP_COOKIE } from "./email.ts";
 
