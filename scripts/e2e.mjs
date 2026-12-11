@@ -414,6 +414,38 @@ await step("コードの再送: 送ったばかりなら送らずに前のコー
   assert.equal(max.status, 400);
   assert.match(max.text, /送信回数の上限に達しました。\d{2}:\d{2}以降にお試しください。/);
   assert.ok(waitOf(max.text) > 120);
+
+  // 同時に送っても、回数制限をすり抜けない。同じ宛先へ同時に 10 件送っても、送るのは 1 通
+  // （ほかは送ったばかりとして扱い、コードの入力画面へ）
+  resetThrottle();
+  mark = log.length;
+  const same = await Promise.all(
+    Array.from({ length: 10 }, () => new Client(UA.iphone).post("/login/email", { email: "race@example.jp" })),
+  );
+  assert.deepEqual([...new Set(same.map((r) => r.location))], ["/login/email/code"]);
+  await sleep(1500);
+  assert.equal(mails(mark).filter((m) => m.to === "race@example.jp").length, 1, "同じ宛先へ送ったのは 1 通");
+  // 同じ IP から別々の宛先へ同時に 40 件送っても、送るのは 1 時間の上限の 30 通まで（残りの 10 件は上限の案内）
+  resetThrottle();
+  mark = log.length;
+  const many = await Promise.all(
+    Array.from({ length: 40 }, (_, i) => new Client(UA.iphone).post("/login/email", { email: `race${i}@example.jp` })),
+  );
+  assert.equal(many.filter((r) => r.status === 400 && /送信回数の上限に達しました/.test(r.text)).length, 10);
+  await sleep(1500);
+  assert.equal(
+    mails(mark).filter((m) => /^race\d+@example\.jp$/.test(m.to)).length,
+    30,
+    "同じ IP から送ったのは 30 通",
+  );
+  // 最初に送ってから 1 時間たてば、数え直す
+  db.prepare(`UPDATE "throttle" SET "windowStart" = "windowStart" - 3600000 WHERE "key" LIKE 'otp:ip:%'`).run();
+  const later = await new Client(UA.iphone).post("/login/email", { email: "race-later@example.jp" });
+  assert.equal(later.location, "/login/email/code");
+  assert.deepEqual(
+    q(`SELECT "count" FROM "throttle" WHERE "key" LIKE 'otp:ip:%'`).map((r) => r.count),
+    [1],
+  );
   resetThrottle();
 });
 

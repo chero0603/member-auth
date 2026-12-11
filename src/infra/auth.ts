@@ -149,7 +149,7 @@ async function notifyNewDevice(
   runInBackground: (p: Promise<unknown>) => void,
 ) {
   if (!mailEnabled(config) || !user.emailVerified || isPlaceholderEmail(user.email)) return;
-  const allowed = await throttleStore(DB).hit(`notify:${user.id}`, { windowSec: 3600, max: 3 });
+  const allowed = await throttleStore(DB).take([{ key: `notify:${user.id}`, limit: { windowSec: 3600, max: 3 } }]);
   if (!allowed.ok) return;
   runInBackground(sendMail(config, secrets, mail).catch((e) => console.error("通知メールの送信に失敗しました", e)));
 }

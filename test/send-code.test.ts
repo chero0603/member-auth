@@ -1,7 +1,7 @@
 // 確認コードの送信と回数制限（README「確認コードの再送」）。回数の記録（D1）と送信（メール・SMS）、時刻を差し替える
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
-import { afterSend, judge, type Limit, type ThrottleRow } from "../src/domain/throttle.ts";
+import { judge, type Limit, type ThrottleRow, type Verdict } from "../src/domain/throttle.ts";
 import {
   emailWait,
   phoneWait,
@@ -12,18 +12,33 @@ import {
 } from "../src/usecases/send-code.ts";
 import { T0 } from "./helpers.ts";
 
-/** 回数の記録（src/infra/db/throttle.ts）の代わり。D1 の代わりに Map に持ち、時刻は Date.now（テストで進める） */
+/**
+ * 回数の記録（src/infra/db/throttle.ts）の代わり。D1 の代わりに Map に持ち、時刻は Date.now（テストで進める）。
+ * 制限をまとめて確かめ、どれも制限内なら、どの記録にも 1 回分を足す（最初に送ってから窓の長さがたっていれば数え直す）
+ */
 function memoryThrottle() {
   const rows = new Map<string, ThrottleRow>();
-  const check = async (key: string, limit: Limit) => judge(rows.get(key) ?? null, limit, Date.now());
+  const check = (key: string, limit: Limit) => judge(rows.get(key) ?? null, limit, Date.now());
   return {
-    check,
-    async record(key: string, limit: Limit) {
+    async take(checks: readonly { key: string; limit: Limit }[]): Promise<Verdict> {
+      for (const { key, limit } of checks) {
+        const v = check(key, limit);
+        if (!v.ok) return v;
+      }
       const now = Date.now();
-      rows.set(key, { ...afterSend(rows.get(key) ?? null, limit, now), lastAt: now });
+      for (const { key, limit } of checks) {
+        const row = rows.get(key);
+        rows.set(
+          key,
+          !row || now - row.windowStart >= limit.windowSec * 1000
+            ? { count: 1, windowStart: now, lastAt: now }
+            : { count: row.count + 1, windowStart: row.windowStart, lastAt: now },
+        );
+      }
+      return { ok: true };
     },
     async waitSec(key: string, limit: Limit) {
-      const v = await check(key, limit);
+      const v = check(key, limit);
       return v.ok ? 0 : v.retryAfterSec;
     },
   };
