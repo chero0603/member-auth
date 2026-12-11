@@ -7,7 +7,7 @@
 - `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・単体テスト（数秒）。作業を終える前に通す。Stop フックも同じものを実行する
 - `npm test`: `npm run check` と e2e 29 項目（約 1 分）。PR を出す前に通す
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
-- 画面で動きを確かめる: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力に出る）。止める: `npm run dev:isolated -- --stop`
+- 画面で動きを確かめる: `verify-member-auth` スキルの手順で、`npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力に出る）の起動・確認・停止を 1 回の実行で行う（サンドボックスの中では、コマンドごとに `localhost` が分かれる）
 
 lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
 
