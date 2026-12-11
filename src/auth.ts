@@ -4,13 +4,13 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
-import type { Env } from "./env";
-import { appTables } from "./schema";
-import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail";
-import { deviceLabel, formatJst, regionLabel } from "./ua";
-import { hit, sha256 } from "./throttle";
-import { isJpMobileE164 } from "./phone";
-import { otpSms, sendSms } from "./sms";
+import type { Env } from "./env.ts";
+import { appTables } from "./schema.ts";
+import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail.ts";
+import { deviceLabel, formatJst, regionLabel } from "./ua.ts";
+import { hit, sha256 } from "./throttle.ts";
+import { isJpMobileE164 } from "./phone.ts";
+import { otpSms, sendSms } from "./sms.ts";
 
 /** 重要操作を受け付ける、ログインからの時間（秒） */
 export const FRESH_AGE_SEC = 600;
@@ -144,7 +144,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
     advanced: {
       useSecureCookies: isSecure(env),
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      backgroundTasks: executionCtx ? { handler: (p) => executionCtx.waitUntil(p) } : undefined,
+      ...(executionCtx ? { backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) } } : {}),
     },
 
     hooks: {

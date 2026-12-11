@@ -8,9 +8,9 @@ export type Page = {
   title: string;
   app: string;
   body: Html;
-  passkeyScript?: boolean;
-  turnstile?: boolean;
-  resendScript?: boolean;
+  passkeyScript?: boolean | undefined;
+  turnstile?: boolean | undefined;
+  resendScript?: boolean | undefined;
 };
 
 export function layout({ title, app, body, passkeyScript, turnstile, resendScript }: Page): Html {
@@ -70,8 +70,8 @@ export type LoginView = {
   phone: boolean;
   error?: string | null;
   notice?: string | null;
-  termsUrl?: string;
-  privacyUrl?: string;
+  termsUrl?: string | undefined;
+  privacyUrl?: string | undefined;
 };
 
 export function loginBody(v: LoginView): Html {
@@ -96,9 +96,9 @@ ${
 }
 
 export function emailEntryBody(v: {
-  error?: string | null;
-  email?: string;
-  turnstileSiteKey?: string;
+  error?: string | null | undefined;
+  email?: string | undefined;
+  turnstileSiteKey?: string | undefined;
   action?: string;
   heading?: string;
 }): Html {
@@ -133,9 +133,9 @@ export function phoneEntryBody(v: {
   lead: string;
   action: string;
   backHref: string;
-  error?: string | null;
-  phone?: string;
-  turnstileSiteKey?: string;
+  error?: string | null | undefined;
+  phone?: string | undefined;
+  turnstileSiteKey?: string | undefined;
 }): Html {
   return html`
 <h1>${v.heading}</h1>
@@ -160,8 +160,8 @@ export function codeBody(v: {
   resendAction: string;
   /** 再送できるまでの秒数 */
   resendWait?: number;
-  error?: string | null;
-  notice?: string | null;
+  error?: string | null | undefined;
+  notice?: string | null | undefined;
   backHref: string;
 }): Html {
   return html`
@@ -204,7 +204,7 @@ export type RegisterView = {
   needName: boolean;
   needEmail: boolean;
   needPhone: boolean;
-  values: NameValues & { email?: string; phone?: string };
+  values: NameValues & { email?: string | undefined; phone?: string | undefined };
   /** 登録済みの項目の表示（確認済みのメールアドレス・電話番号） */
   verifiedEmail?: string | null;
   verifiedPhone?: string | null;
@@ -258,7 +258,7 @@ export type RegisterVerifyView = {
   emailWait: number;
   phoneWait: number;
   /** 電話番号が別の会員情報に登録されている */
-  phoneTaken?: boolean;
+  phoneTaken?: boolean | undefined;
   errors?: string[];
   notice?: string | null;
   canCancel: boolean;
@@ -307,11 +307,11 @@ ${nameFields(v.values)}
 export type MethodRow = {
   name: string;
   status: string;
-  action?: { href: string; label: string; danger?: boolean };
+  action?: { href: string; label: string; danger?: boolean } | undefined;
 };
-export type PasskeyRow = { id: string; name: string; createdAt: string; singleDevice: boolean };
-export type SessionRow = { label: string; lastUsed: string; current: boolean };
-export type NewDeviceRow = { label: string; when: string };
+type PasskeyRow = { id: string; name: string; createdAt: string; singleDevice: boolean };
+type SessionRow = { label: string; lastUsed: string; current: boolean };
+type NewDeviceRow = { label: string; when: string };
 
 export type MypageView = {
   name: string;

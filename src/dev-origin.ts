@@ -5,7 +5,7 @@
 // BASE_URL が http://localhost / 127.0.0.1 のとき（= ローカル開発）に限り、
 // LAN 内のアドレスで来たリクエストは、その Origin を BASE_URL として扱う。
 // 本番（BASE_URL が https://...）では何もしない。
-import type { Env } from "./env";
+import type { Env } from "./env.ts";
 
 /** 自分の PC を指すホスト名か */
 const isLoopbackHost = (hostname: string) => hostname === "localhost" || /^127(\.\d{1,3}){3}$/.test(hostname);
@@ -20,7 +20,7 @@ function isLanHost(hostname: string): boolean {
 }
 
 /** BASE_URL がローカル開発用（http://localhost:xxxx など）か */
-export function isLocalBaseUrl(baseUrl: string): boolean {
+function isLocalBaseUrl(baseUrl: string): boolean {
   try {
     const u = new URL(baseUrl);
     return /^https?:$/.test(u.protocol) && isLoopbackHost(u.hostname);
