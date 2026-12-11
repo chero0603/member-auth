@@ -177,8 +177,7 @@ const nameFields = (v: NameValues) => html`
 <input id="familyName" name="familyName" type="text" autocomplete="family-name" maxlength="30" required value="${v.familyName ?? ""}"></div>
 <div><label for="givenName">名</label>
 <input id="givenName" name="givenName" type="text" autocomplete="given-name" maxlength="30" required value="${v.givenName ?? ""}"></div>
-</div>
-<p class="hint">戸籍・住民票と同じお名前を入力してください。</p>`;
+</div>`;
 
 const errorList = (errors: string[]) =>
   errors.length ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>` : "";
@@ -215,8 +214,7 @@ ${v.needEmail
     : ""}
 ${v.needPhone
   ? html`<label for="phone">携帯電話番号</label>
-<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="090-1234-5678" required value="${v.values.phone ?? ""}">
-<p class="hint">SMS を受け取れる番号（070・080・090）。スマホを買い替えたときのログインや、ご連絡に使います。</p>`
+<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="090-1234-5678" required value="${v.values.phone ?? ""}">`
   : v.verifiedPhone
     ? html`<p class="sub">電話番号：${v.verifiedPhone}（確認済み）</p>`
     : ""}
@@ -229,8 +227,7 @@ const registerFooter = (canCancel: boolean) => html`
 <div class="stack">
 ${canCancel ? postButton("/onboarding/cancel", "登録をやめる", "btn btn-plain") : ""}
 ${postButton("/logout", "ログアウト", "btn btn-plain")}
-</div>
-${canCancel ? html`<p class="small">「登録をやめる」を押すと、作った会員情報を削除します。間違えて別の方法で登録したときに使ってください。</p>` : ""}`;
+</div>`;
 
 export type RegisterVerifyView = {
   /** 確認待ちの送り先（伏せ字）。null なら確認済み */
