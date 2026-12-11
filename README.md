@@ -131,7 +131,7 @@ npm test
 | 5 | 使われていないファイル・export・依存 | knip（`knip.json`） |
 | 6 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
 
-単体テストのファイルは `test/` に置き、`<対象>.test.ts` という名前にします。単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
+単体テストのファイルは `test/` に置き、テストする対象に合わせて `<対象>.test.ts` という名前にします。単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
 パスキーの確認に使う Chromium（Playwright）は、`npm install` のときに入ります（`package.json` の `prepare`。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。`npm test` は Chromium を入れず、起動できなければ `npm install` を実行するよう案内して止まります。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
