@@ -1,0 +1,44 @@
+name: 不具合
+description: 期待どおりに動かないこと
+type: Bug
+projects: ["chero0603/2"]
+body:
+  - type: textarea
+    id: steps
+    attributes:
+      label: 再現手順
+      description: どの画面で何をしたか。npm run dev:isolated で再現できるなら、その手順
+      value: |
+        1. 
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 期待する動作
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 実際の動作
+      description: エラーの表示やログ。秘密の値（キー、トークン、会員の個人情報）は貼らない
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      description: 直ったと判断できる条件。失敗する再現テストを先に足し、それが通ることを含める
+      value: |
+        - [ ] 再現テストを追加し、修正前に失敗することを確かめた
+        - [ ] 修正後に再現テストと npm test が通る
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 範囲外
+      description: この Issue ではしないこと。見つけた別の問題は、直さずに別の Issue にする
+    validations:
+      required: true
