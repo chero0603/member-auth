@@ -1,0 +1,100 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import {
+  canRemove,
+  canUseEmailLogin,
+  cleanName,
+  isNewAccount,
+  type LinkedAccount,
+  missing,
+  onboarded,
+  phoneOf,
+} from "../src/domain/member.ts";
+import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
+
+const OFF = { transport: "off" } as const;
+
+test("お名前・確認済みのメールアドレス・SMS で確認した電話番号がそろうと、会員登録が済んでいる", () => {
+  assert.deepEqual(missing(appConfig(), member()), { name: false, email: false, phone: false });
+  assert.equal(onboarded(appConfig(), member()), true);
+});
+
+test("姓か名が無ければ、お名前の登録を求める", () => {
+  assert.equal(missing(appConfig(), member({ givenName: null })).name, true);
+  assert.equal(missing(appConfig(), member({ familyName: "" })).name, true);
+  assert.equal(onboarded(appConfig(), member({ givenName: null })), false);
+});
+
+test("メールアドレスが未確認か、LINE で登録したときの内部用アドレスなら、メールアドレスの登録を求める", () => {
+  assert.equal(missing(appConfig(), member({ emailVerified: false })).email, true);
+  assert.equal(missing(appConfig(), member({ email: PLACEHOLDER_EMAIL })).email, true);
+  assert.equal(onboarded(appConfig(), member({ email: PLACEHOLDER_EMAIL })), false);
+});
+
+test("電話番号は SMS で確認したものだけを登録済みとみなす", () => {
+  assert.equal(phoneOf(member({ phoneNumberVerified: false })), null);
+  assert.equal(phoneOf(member({ phoneNumber: null })), null);
+  assert.equal(phoneOf(member()), "+819011112222");
+  assert.equal(missing(appConfig(), member({ phoneNumberVerified: false })).phone, true);
+});
+
+test("SMS の送信方法が無い環境では、電話番号の登録を求めない（本番の送信サービスが決まるまで）", () => {
+  const config = appConfig({ sms: OFF });
+  assert.equal(missing(config, member({ phoneNumber: null })).phone, false);
+  assert.equal(onboarded(config, member({ phoneNumber: null })), true);
+});
+
+test("メールの送信方法が無い環境では、メールアドレスを求めず、メールのコードでのログインも使わない", () => {
+  const config = appConfig({ mail: OFF });
+  assert.equal(missing(config, member({ email: PLACEHOLDER_EMAIL, emailVerified: false })).email, false);
+  assert.equal(canUseEmailLogin(config, member()), false);
+});
+
+test("メールのコードでログインできるのは、確認済みの実際のアドレスがあるときだけ", () => {
+  assert.equal(canUseEmailLogin(appConfig(), member()), true);
+  assert.equal(canUseEmailLogin(appConfig(), member({ emailVerified: false })), false);
+  assert.equal(canUseEmailLogin(appConfig(), member({ email: PLACEHOLDER_EMAIL })), false);
+});
+
+test("最後のログイン方法は外せない", () => {
+  const line: LinkedAccount = { id: "a1", providerId: "line", accountId: "L1" };
+  const google: LinkedAccount = { id: "a2", providerId: "google", accountId: "G1" };
+  const lineOnly = member({ email: PLACEHOLDER_EMAIL });
+
+  assert.equal(canRemove(appConfig(), lineOnly, [line], "line"), false, "LINE だけの会員は LINE を外せない");
+  assert.equal(canRemove(appConfig(), lineOnly, [line, google], "line"), true, "Google が残れば外せる");
+  assert.equal(canRemove(appConfig(), member(), [line], "line"), true, "メールのコードでログインできれば外せる");
+  assert.equal(
+    canRemove(appConfig({ mail: OFF }), member(), [line], "line"),
+    false,
+    "メールを送れない環境では、メールアドレスはログイン方法に数えない",
+  );
+  assert.equal(
+    canRemove(appConfig({ providers: { line: true, google: false } }), lineOnly, [line, google], "line"),
+    false,
+    "設定から外した Google は、残るログイン方法に数えない",
+  );
+});
+
+test("お名前は全角英数・空白をそろえ、空・31 文字以上・制御文字・<> は受け付けない", () => {
+  assert.equal(cleanName("  山田  "), "山田");
+  assert.equal(cleanName("ＴＡＲＯ"), "TARO");
+  assert.equal(cleanName("山田　 \t太郎"), "山田 太郎");
+  assert.equal(cleanName("あ".repeat(30)), "あ".repeat(30));
+  assert.equal(cleanName("あ".repeat(31)), null);
+  assert.equal(cleanName(""), null);
+  assert.equal(cleanName("　"), null);
+  assert.equal(cleanName("山\u0000田"), null);
+  assert.equal(cleanName("<b>山田</b>"), null);
+  assert.equal(cleanName(undefined), null);
+  assert.equal(cleanName(123), null);
+});
+
+test("「登録をやめる」で削除してよいのは、作ってから 24 時間以内の会員だけ", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  // ちょうど 24 時間を含むかは README の「24時間以内」から決まらないので、その前後 1 分で確かめる
+  const DAY = 24 * 3600_000;
+  const MIN = 60_000;
+  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY + MIN) })), true);
+  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY - MIN) })), false);
+});
