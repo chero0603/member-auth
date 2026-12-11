@@ -1,6 +1,14 @@
 node_modules/
 .wrangler/
-.dev.vars
 dist/
 *.log
 .DS_Store
+
+# 秘密の値を入れるファイル（見本の .dev.vars.example だけをコミットする）
+.dev.vars*
+!.dev.vars.example
+.env*
+
+# Claude Code の個人設定
+CLAUDE.local.md
+.claude/settings.local.json

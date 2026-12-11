@@ -1,0 +1,17 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(/.dev.vars)",
+      "Read(/.env)",
+      "Read(/.env.*)",
+      "Bash(npm run dev)",
+      "Bash(npm run dev *)",
+      "Bash(npm run dev:nodocker*)",
+      "Bash(npm run deploy*)",
+      "Bash(*wrangler deploy*)",
+      "Bash(*wrangler secret*)",
+      "Bash(*wrangler login*)",
+      "Bash(*wrangler* --remote*)"
+    ]
+  }
+}
