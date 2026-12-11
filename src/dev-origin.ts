@@ -43,7 +43,7 @@ export function baseUrlForRequest(req: Request, baseUrl: string): string {
  * npm run dev の起動時に出す、送信方法が console のときの案内（scripts/dev.mjs）。console は BASE_URL が localhost の
  * ときだけ使える（src/config.ts。同じ isLocalBaseUrl で判断する）。そうでなければ off になり、メールでのログインや SMS の
  * 機能が画面に出ないので、そのことと直し方を伝える。Docker を使わない起動（npm run dev:nodocker）は、送信方法を
- * --var で console にし、Mailpit も起動しないので、直し方は BASE_URL だけを伝える。
+ * --var で console にし、Mailpit も起動しないので、Mailpit を使うには Docker を使う npm run dev で起動すると伝える。
  * localhost なら、ターミナルに出ることを伝える（Docker を使わない起動は、ターミナルに出すための設定なので伝えない）
  */
 export function consoleTransportNotice(
@@ -55,7 +55,7 @@ export function consoleTransportNotice(
   if (!isLocalBaseUrl(baseUrl)) {
     const feature = name === "MAIL_TRANSPORT" ? "メールでのログイン" : "SMS";
     const fix = opts.noDocker
-      ? `BASE_URL を http://localhost:${opts.port} にしてください。`
+      ? `BASE_URL を http://localhost:${opts.port} にするか、Docker を使う npm run dev で起動して ${opts.varsFile} を ${name}=mailpit にしてください。`
       : `BASE_URL を http://localhost:${opts.port} にするか、${opts.varsFile} を ${name}=mailpit にしてください。`;
     return (
       `${name}=console ですが、BASE_URL（${baseUrl || "未設定"}）が localhost ではないため、${what}の送信方法は off になり、` +

@@ -16,10 +16,11 @@ test("BASE_URL が localhost でなければ、送信方法が off になり、�
       consoleTransportNotice("SMS_TRANSPORT", baseUrl, { ...opts, noDocker: false }),
       `SMS_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、SMSの送信方法は off になり、SMSの機能は画面に出ません。BASE_URL を http://localhost:8787 にするか、.dev.vars を SMS_TRANSPORT=mailpit にしてください。`,
     );
-    // Docker を使わない起動は、送信方法を --var で console にし、Mailpit も起動しないので、直し方は BASE_URL だけ
+    // Docker を使わない起動は、送信方法を --var で console にし、Mailpit も起動しないので、Mailpit を使うには
+    // Docker を使う npm run dev で起動すると伝える
     assert.equal(
       consoleTransportNotice("SMS_TRANSPORT", baseUrl, { ...opts, noDocker: true }),
-      `SMS_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、SMSの送信方法は off になり、SMSの機能は画面に出ません。BASE_URL を http://localhost:8787 にしてください。`,
+      `SMS_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、SMSの送信方法は off になり、SMSの機能は画面に出ません。BASE_URL を http://localhost:8787 にするか、Docker を使う npm run dev で起動して .dev.vars を SMS_TRANSPORT=mailpit にしてください。`,
     );
   }
   // BASE_URL を設定していない（wrangler.jsonc の値が使われる）
