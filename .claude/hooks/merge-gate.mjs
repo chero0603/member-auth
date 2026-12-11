@@ -7,21 +7,26 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-const command = JSON.parse(readFileSync(0, "utf8")).tool_input?.command;
-if (typeof command !== "string") process.exit(0);
-
 const block = (reason) => {
   console.error(`マージを止めました: ${reason}`);
   process.exit(2);
 };
+// このフックが落ちたときにコマンドが素通りしないよう、想定外の例外でも止める（終了コード 1 では止まらない）
+process.on("uncaughtException", (e) => block(`関門の検査に失敗しました（${e.message}）。`));
 
-// gh pr merge 以外の経路（API）でのマージは認めない
-const viaApi = /\bgh\s+api\b|api\.github\.com/.test(command);
-if (viaApi && /\/merge\b|mergePullRequest|enablePullRequestAutoMerge/.test(command)) {
-  block("API からのマージはできません。/pr-merge の手順で gh pr merge を使ってください。");
+const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+const command = JSON.parse(readFileSync(0, "utf8")).tool_input?.command;
+if (typeof command !== "string") process.exit(0);
+// 引用符やバックスラッシュで語を分けた書き方（g"h" pr mer\ge など）も同じものとして判定する
+const plain = command.replace(/["'\\]/g, "");
+
+// gh pr merge 以外の経路（API）でのマージは認めない。手で GraphQL の更新やファイル入力を送ることも止める
+if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
+  if (/\/merge\b|mergePullRequest|AutoMerge|\bmutation\b|--input\b|=@/.test(plain)) {
+    block("API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。");
+  }
 }
-if (!/\bpr\s+merge\b/.test(command)) process.exit(0);
+if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 
 const FORM = "gh pr merge <番号> --squash --delete-branch --match-head-commit <SHA>";
 const tokens = command.trim().split(/\s+/);
