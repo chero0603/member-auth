@@ -92,7 +92,9 @@ test("お名前は全角英数・空白をそろえ、空・31 文字以上・�
 
 test("「登録をやめる」で削除してよいのは、作ってから 24 時間以内の会員だけ", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
+  // ちょうど 24 時間を含むかは README の「24時間以内」から決まらないので、その前後 1 分で確かめる
   const DAY = 24 * 3600_000;
-  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY + 1) })), true);
-  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY) })), false);
+  const MIN = 60_000;
+  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY + MIN) })), true);
+  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY - MIN) })), false);
 });

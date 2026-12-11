@@ -25,7 +25,7 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 ### 準備
 
-リポジトリの直下で、サーバーが起動してから定義する。
+リポジトリの直下で、サーバーが起動してから実行する。準備と流れは 1 つのファイル（例 `$T/run.sh`）に書いて `bash $T/run.sh` で実行する。Bash ツールは呼び出しをまたいで関数と変数（`snap` が控えた位置も）を残さないため、別々に実行すると `post: command not found` になる。流れの一部だけを動かすときも、準備と一緒に書く。
 
 ```bash
 B=http://localhost:8790; T=<一時ディレクトリ>; LOG=$T/dev.log
@@ -35,16 +35,22 @@ post() { local j=$1 p=$2; shift 2; [ $# -eq 0 ] && set -- --data-raw ''; curl -s
 get() { curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $1 -b $1 "$B$2"; }
 body() { curl -s -c $1 -b $1 "$B$2"; }
 h1() { body $1 "$2" | grep -oE '<h1[^>]*>[^<]*' | sed 's/<h1[^>]*>//' | head -1; }
-# 送る操作の前に snap でログの位置を控え、そのあとに届いたコードだけを取る（PR には貼らない）。
-# 送信が間隔の制限で止まると画面の応答は同じでもコードは届かないので、そのときは「届いていない」と出す
+# 送る操作の前に snap でログの位置を控え、そのあとに出たものだけを見る
 snap() { M=$(wc -l < $LOG); }
 since() { tail -n +$((M + 1)) $LOG; }
-code_of() { local c; c=$(since | grep -A8 "\[$1\] to=$2" | grep -oE '\b[0-9]{6}\b' | tail -1); [ -n "$c" ] || echo "!! $2 への [$1] が届いていない" >&2; echo "$c"; }
-mailcode() { code_of mail "$1"; }
-smscode() { code_of sms "$1"; }
+# 出力が空でなくなるまで、0.2 秒おきに最大 8 秒やり直す（ログへの書き出しは応答より遅れる。scripts/e2e.mjs の waitMail・waitSms と同じ）
+retry() { local i out; for i in $(seq 1 40); do out=$("$@"); [ -n "$out" ] && { echo "$out"; return; }; sleep 0.2; done; echo "!! 8 秒待ってもログに出ない: $*" >&2; }
+# 宛先に届いたコード（PR には貼らない）。メールは件名、SMS は [sms] to=… から [sms] end までの本文に入る。
+# 送信が間隔の制限で止まると、画面の応答は同じでもコードは届かず、retry が「ログに出ない」と知らせる
+mail_code() { since | grep -A1 -F "[mail] to=$1" | grep -F '[mail] subject=' | grep -oE '\b[0-9]{6}\b' | tail -1; }
+sms_code() { since | sed -n "/\[sms\] to=$1\$/,/\[sms\] end/p" | grep -oE '\b[0-9]{6}\b' | tail -1; }
+mailcode() { retry mail_code "$1"; }
+smscode() { retry sms_code "$1"; }
+# 宛先への、新しい端末の通知メールの件名
+newdevice_subject() { since | grep -A1 -F "[mail] to=$1" | grep -o 'subject=.*新しい端末.*' | head -1; }
 # .wrangler/isolated の D1 を読み書きする（時間の経過の再現。scripts/e2e.mjs が .wrangler/e2e に行うのと同じ）
-DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite | grep -v metadata)
-[ "$(printf '%s\n' "$DB" | wc -l)" -eq 1 ] || echo "!! D1 のファイルが 1 つではない。サーバーを止め、rm -rf .wrangler/isolated してから起動し直す: $DB" >&2
+DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite 2>/dev/null | grep -v metadata)
+[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || echo "!! D1 のファイルが 1 つではない（サーバーの起動前か、古いデータが残っている）。サーバーを止め、rm -rf .wrangler/isolated してから起動し直す: $DB" >&2
 sql() { node -e 'const { DatabaseSync } = require("node:sqlite"); const [f, q, ...a] = process.argv.slice(1); const s = new DatabaseSync(f).prepare(q); console.log(JSON.stringify(/^\s*select/i.test(q) ? s.all(...a) : s.run(...a)));' "$DB" "$@"; }
 # 前に通したときの回数の記録を消す（同じ IP からの送信は 1 時間に 30 回までなので、何度も通すと上限にかかる）
 sql 'DELETE FROM "throttle"' >/dev/null
@@ -84,17 +90,18 @@ post $J2 /login/phone --data-urlencode phone=$PHONE                      # → 3
 post $J2 /login/phone/verify --data-urlencode "otp=$(smscode $E164)"     # → 302 …/login/email/code?from=phone
 body $J2 '/login/email/code?from=phone' | grep -o '新しい端末からのログインのため'   # → 新しい端末からのログインのため
 post $J2 /login/email/verify --data-urlencode "otp=$(mailcode $EMAIL)"   # → 302 …/mypage
-since | grep -A1 "\[mail\] to=$EMAIL" | grep -o 'subject=.*新しい端末.*'  # → subject=【会員サービス】新しい端末またはブラウザからログインがありました
+retry newdevice_subject $EMAIL                                           # → subject=【会員サービス】新しい端末またはブラウザからログインがありました
 # 以前の端末（J1）のマイページに出る警告
 body $J1 /mypage | grep -o '新しい端末からのログイン' | head -1           # → 新しい端末からのログイン
 
 # 5. 登録されていない番号には SMS を送らない（画面の応答は登録済みの番号と同じ）
 snap; post $J3 /login/phone --data-urlencode phone=$UNREG                # → 302 …/login/phone/code
-since | grep -c "\[sms\] to=+81${UNREG:1}"                               # → 0
+# 届かないことは待っても分からないので、e2e と同じく 1 秒待ってから数える
+sleep 1; since | grep -c "\[sms\] to=+81${UNREG:1}"                      # → 0
 
 # 6. 10 分ルール: ログインから 1 時間たったことにする → 本人確認 → 元の操作に戻る
 USER_ID=$(sql 'SELECT "id" FROM "user" WHERE "email" = ?' "$EMAIL" | grep -oE '"id":"[^"]+"' | cut -d'"' -f4)
-sql 'UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?' "$(date -u -d '-1 hour' +%Y-%m-%dT%H:%M:%S.000Z)" "$USER_ID"
+sql 'UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?' "$(node -p 'new Date(Date.now() - 3600_000).toISOString()')" "$USER_ID"
 get $J1 /profile                                                         # → 302 …/reauth
 h1 $J1 /reauth                                                           # → 本人確認
 rewind; snap
