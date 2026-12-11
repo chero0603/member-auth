@@ -6,9 +6,12 @@
   "sandbox": {
     "enabled": true,
     "allowUnsandboxedCommands": false,
-    "excludedCommands": ["git push *", "git fetch *", "git pull *"],
+    "filesystem": {
+      "allowRead": ["./.dev.vars.example"]
+    },
     "network": {
-      "allowedDomains": ["github.com", "api.github.com", "registry.npmjs.org"]
+      "allowedDomains": ["github.com", "api.github.com", "registry.npmjs.org"],
+      "allowLocalBinding": true
     }
   },
   "permissions": {

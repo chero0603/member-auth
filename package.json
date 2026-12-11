@@ -12,7 +12,7 @@
     "mail:stop": "docker compose down",
     "migration:generate": "node --no-warnings scripts/generate-migration.mjs",
     "check:secrets": "secretlint \"**/*\"",
-    "prepare": "git config core.hooksPath .githooks",
+    "prepare": "git config core.hooksPath .githooks && playwright install --only-shell chromium",
     "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
   },
   "dependencies": {

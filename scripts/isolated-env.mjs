@@ -32,3 +32,14 @@ export function writeIsolatedEnv(dir, baseUrl, { keep = false } = {}) {
   );
   return file;
 }
+
+/**
+ * dir を保存先にして wrangler を動かすための環境変数。ログとローカルの登録情報（dev registry）も dir の下に置き、
+ * ユーザー全体の ~/.config/.wrangler（npm run dev と共有）に書かない
+ */
+export const isolatedWranglerEnv = (dir) => ({
+  ...process.env,
+  WRANGLER_SEND_METRICS: "false",
+  WRANGLER_LOG_PATH: join(dir, "logs"),
+  WRANGLER_REGISTRY_PATH: join(dir, "registry"),
+});
