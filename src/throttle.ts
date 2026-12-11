@@ -21,7 +21,11 @@ const readRow = (db: D1Database, key: string) =>
 function judge(row: Row | null, limit: Limit, now: number): Verdict {
   if (!row || now - row.windowStart >= limit.windowSec * 1000) return { ok: true };
   if (row.count >= limit.max) {
-    return { ok: false, reason: "max", retryAfterSec: Math.ceil((row.windowStart + limit.windowSec * 1000 - now) / 1000) };
+    return {
+      ok: false,
+      reason: "max",
+      retryAfterSec: Math.ceil((row.windowStart + limit.windowSec * 1000 - now) / 1000),
+    };
   }
   const gap = gapAfter(limit, row.count) * 1000;
   if (gap && now - row.lastAt < gap) {
@@ -41,10 +45,7 @@ export async function waitSec(db: D1Database, key: string, limit: Limit, now = D
 }
 
 export async function record(db: D1Database, key: string, limit: Limit, now = Date.now()): Promise<void> {
-  const row = await db
-    .prepare('SELECT "count", "windowStart" FROM "throttle" WHERE "key" = ?')
-    .bind(key)
-    .first<Row>();
+  const row = await db.prepare('SELECT "count", "windowStart" FROM "throttle" WHERE "key" = ?').bind(key).first<Row>();
   const fresh = !row || now - row.windowStart >= limit.windowSec * 1000;
   await db
     .prepare(

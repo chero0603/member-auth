@@ -175,9 +175,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         const hash = await sha256(deviceId);
         const label = deviceLabel(ctx.headers?.get("user-agent"));
         const now = new Date();
-        const known = await env.DB.prepare(
-          'SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?',
-        )
+        const known = await env.DB.prepare('SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?')
           .bind(user.id, hash)
           .first<{ id: string }>();
         if (known) {
@@ -195,7 +193,15 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         await env.DB.prepare(
           'INSERT INTO "knownDevice" ("id", "userId", "deviceIdHash", "label", "firstSeenAt", "lastSeenAt", "notifiedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
-          .bind(crypto.randomUUID(), user.id, hash, label, now.toISOString(), now.toISOString(), isSignUp ? null : now.toISOString())
+          .bind(
+            crypto.randomUUID(),
+            user.id,
+            hash,
+            label,
+            now.toISOString(),
+            now.toISOString(),
+            isSignUp ? null : now.toISOString(),
+          )
           .run();
         if (isSignUp) return;
 
@@ -252,7 +258,10 @@ export type Auth = ReturnType<typeof createAuth>;
 
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 function decodeRegion(value: string | null | undefined): string | null {

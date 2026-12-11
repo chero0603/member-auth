@@ -4,7 +4,14 @@ import type { HtmlEscapedString } from "hono/utils/html";
 
 type Html = HtmlEscapedString | Promise<HtmlEscapedString>;
 
-export type Page = { title: string; app: string; body: Html; passkeyScript?: boolean; turnstile?: boolean; resendScript?: boolean };
+export type Page = {
+  title: string;
+  app: string;
+  body: Html;
+  passkeyScript?: boolean;
+  turnstile?: boolean;
+  resendScript?: boolean;
+};
 
 export function layout({ title, app, body, passkeyScript, turnstile, resendScript }: Page): Html {
   return html`<!doctype html>
@@ -81,12 +88,20 @@ ${v.email ? html`<a class="btn btn-plain" href="/login/email">メールアドレ
 ${v.phone ? html`<a class="btn btn-plain" href="/login/phone">電話番号（SMS）でログイン</a>` : ""}
 ${!v.line && !v.google && !v.email ? html`<p class="alert error">ログイン方法が設定されていません（管理者向け：README の手順で認証情報を登録してください）。</p>` : ""}
 </div>
-${v.termsUrl || v.privacyUrl
-  ? html`<p class="small">ログインすると、${v.termsUrl ? html`<a href="${v.termsUrl}">利用規約</a>` : ""}${v.termsUrl && v.privacyUrl ? "と" : ""}${v.privacyUrl ? html`<a href="${v.privacyUrl}">プライバシーポリシー</a>` : ""}に同意したものとみなします。</p>`
-  : ""}`;
+${
+  v.termsUrl || v.privacyUrl
+    ? html`<p class="small">ログインすると、${v.termsUrl ? html`<a href="${v.termsUrl}">利用規約</a>` : ""}${v.termsUrl && v.privacyUrl ? "と" : ""}${v.privacyUrl ? html`<a href="${v.privacyUrl}">プライバシーポリシー</a>` : ""}に同意したものとみなします。</p>`
+    : ""
+}`;
 }
 
-export function emailEntryBody(v: { error?: string | null; email?: string; turnstileSiteKey?: string; action?: string; heading?: string }): Html {
+export function emailEntryBody(v: {
+  error?: string | null;
+  email?: string;
+  turnstileSiteKey?: string;
+  action?: string;
+  heading?: string;
+}): Html {
   return html`
 <h1>${v.heading ?? "メールアドレスでログイン"}</h1>
 <p>入力したメールアドレスに、6桁のログインコードを送ります。パスワードは使いません。</p>
@@ -180,7 +195,9 @@ const nameFields = (v: NameValues) => html`
 </div>`;
 
 const errorList = (errors: string[]) =>
-  errors.length ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>` : "";
+  errors.length
+    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
+    : "";
 
 export type RegisterView = {
   /** 入力が必要な項目（false なら登録済み） */
@@ -206,18 +223,22 @@ export function registerBody(v: RegisterView): Html {
 ${errorList(v.errors ?? [])}
 <form method="post" action="/onboarding" class="stack">
 ${v.needName ? html`${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}${nameFields(v.values)}` : ""}
-${v.needEmail
-  ? html`<label for="email">メールアドレス</label>
+${
+  v.needEmail
+    ? html`<label for="email">メールアドレス</label>
 <input id="email" name="email" type="email" inputmode="email" autocomplete="email" required value="${v.values.email ?? ""}">`
-  : v.verifiedEmail
-    ? html`<p class="sub">メールアドレス：${v.verifiedEmail}（確認済み）</p>`
-    : ""}
-${v.needPhone
-  ? html`<label for="phone">携帯電話番号</label>
+    : v.verifiedEmail
+      ? html`<p class="sub">メールアドレス：${v.verifiedEmail}（確認済み）</p>`
+      : ""
+}
+${
+  v.needPhone
+    ? html`<label for="phone">携帯電話番号</label>
 <input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="090-1234-5678" required value="${v.values.phone ?? ""}">`
-  : v.verifiedPhone
-    ? html`<p class="sub">電話番号：${v.verifiedPhone}（確認済み）</p>`
-    : ""}
+    : v.verifiedPhone
+      ? html`<p class="sub">電話番号：${v.verifiedPhone}（確認済み）</p>`
+      : ""
+}
 <button type="submit" class="btn">${sendsCode ? "確認コードを送る" : "登録する"}</button>
 </form>
 ${registerFooter(v.canCancel)}`;
@@ -251,9 +272,11 @@ export function registerVerifyBody(v: RegisterVerifyView): Html {
 <h1>確認コードの入力</h1>
 <p>${[v.email && "メール", v.phone && "SMS"].filter(Boolean).join("と")}で6桁のコードを送りました。5分以内に入力してください。</p>
 ${errorList(v.errors ?? [])}${alert(v.notice, "info")}
-${v.phoneTaken
-  ? html`<p class="alert warn">この電話番号は、別の会員情報に登録されています。確認すると、そちらの会員情報からは外れます。以前に会員登録したことがある場合は、「登録をやめる」を押して、以前の方法でログインしてください。</p>`
-  : ""}
+${
+  v.phoneTaken
+    ? html`<p class="alert warn">この電話番号は、別の会員情報に登録されています。確認すると、そちらの会員情報からは外れます。以前に会員登録したことがある場合は、「登録をやめる」を押して、以前の方法でログインしてください。</p>`
+    : ""
+}
 <form method="post" action="/onboarding/verify" class="stack">
 ${v.email ? codeInput("emailOtp", `メール（${v.email}）のコード`) : ""}
 ${v.phone ? codeInput("smsOtp", `SMS（${v.phone}）のコード`) : ""}
@@ -308,14 +331,16 @@ export function mypageBody(v: MypageView): Html {
   return html`
 <h1>マイページ</h1>
 ${alert(v.error)}${alert(v.notice, "info")}
-${v.newDevices.length
-  ? html`<section class="alert warn" role="status">
+${
+  v.newDevices.length
+    ? html`<section class="alert warn" role="status">
 <h2>新しい端末からのログイン</h2>
 <ul>${v.newDevices.map((d) => html`<li>${d.when}　${d.label}</li>`)}</ul>
 <p>心当たりがなければ「ほかの端末をログアウト」を押し、LINE・Googleのパスワードも変更してください。</p>
 ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "btn btn-danger")}
 </section>`
-  : ""}
+    : ""
+}
 
 <section>
 <h2>お客さま情報</h2>
@@ -336,7 +361,9 @@ ${v.methods.map(
 ${m.action ? html`<a class="btn btn-small${m.action.danger ? " btn-danger-outline" : ""}" href="${m.action.href}">${m.action.label}</a>` : ""}</li>`,
 )}
 ${v.passkeys.map(
-  (p) => html`<li><div><strong>顔・指紋（パスキー）</strong><br><span class="sub">${p.name}・${p.createdAt}登録${p.singleDevice ? "・この端末だけに保存" : ""}</span></div>
+  (
+    p,
+  ) => html`<li><div><strong>顔・指紋（パスキー）</strong><br><span class="sub">${p.name}・${p.createdAt}登録${p.singleDevice ? "・この端末だけに保存" : ""}</span></div>
 <a class="btn btn-small btn-danger-outline" href="/passkeys/${p.id}/delete">削除</a></li>`,
 )}
 </ul>
@@ -347,7 +374,8 @@ ${v.canAddPasskey ? html`<a class="btn" href="/passkeys/add">顔・指紋でロ�
 <h2>ログイン中の端末</h2>
 <ul class="rows">
 ${v.sessions.map(
-  (s) => html`<li><div><strong>${s.label}</strong>${s.current ? html`<span class="tag">この端末</span>` : ""}<br><span class="sub">最終利用 ${s.lastUsed}</span></div></li>`,
+  (s) =>
+    html`<li><div><strong>${s.label}</strong>${s.current ? html`<span class="tag">この端末</span>` : ""}<br><span class="sub">最終利用 ${s.lastUsed}</span></div></li>`,
 )}
 </ul>
 ${v.sessions.length > 1 ? postButton("/sessions/revoke-others", "ほかの端末をログアウト", "btn btn-plain") : ""}

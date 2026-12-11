@@ -85,7 +85,8 @@
   function message(err, mode) {
     if (err && err.name === "NotAllowedError") return "キャンセルされました。もう一度お試しください。";
     if (err && err.name === "InvalidStateError") return "この端末には、すでにパスキーが保存されています。";
-    if (err && err.code === "SESSION_NOT_FRESH") return "時間がたったため、もう一度本人確認が必要です。マイページからやり直してください。";
+    if (err && err.code === "SESSION_NOT_FRESH")
+      return "時間がたったため、もう一度本人確認が必要です。マイページからやり直してください。";
     if (err && err.status === 429) return "操作が多すぎます。しばらく待ってからお試しください。";
     if (mode === "register") return "保存できませんでした。もう一度お試しください。";
     return "このパスキーではログインできませんでした。ほかの方法でログインしてください。";
