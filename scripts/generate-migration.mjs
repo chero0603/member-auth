@@ -14,7 +14,9 @@ const dir = new URL("../migrations/", import.meta.url).pathname;
 const name = (process.argv[2] ?? "update").replace(/[^a-z0-9_]/gi, "_");
 
 const db = new DatabaseSync(":memory:");
-const files = readdirSync(dir).filter((f) => /^\d{4}_.*\.sql$/.test(f)).sort();
+const files = readdirSync(dir)
+  .filter((f) => /^\d{4}_.*\.sql$/.test(f))
+  .sort();
 for (const f of files) db.exec(readFileSync(join(dir, f), "utf8"));
 
 const { compileMigrations, toBeCreated, toBeAdded } = await getMigrations({
@@ -22,7 +24,12 @@ const { compileMigrations, toBeCreated, toBeAdded } = await getMigrations({
   telemetry: { enabled: false },
   rateLimit: { storage: "database" },
   // スキーマに関わる設定は src/auth.ts と揃える
-  plugins: [emailOTP({ sendVerificationOTP: async () => {} }), phoneNumber({ sendOTP: async () => {} }), passkey(), appTables],
+  plugins: [
+    emailOTP({ sendVerificationOTP: async () => {} }),
+    phoneNumber({ sendOTP: async () => {} }),
+    passkey(),
+    appTables,
+  ],
 });
 
 if (toBeCreated.length === 0 && toBeAdded.length === 0) {

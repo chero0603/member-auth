@@ -59,7 +59,19 @@ console.log(`\n  http://localhost:${PORT}（ダミーの設定。確認コード
 
 const dev = spawn(
   "npx",
-  ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", PERSIST, "--env-file", envFile, "--show-interactive-dev-session=false"],
+  [
+    "wrangler",
+    "dev",
+    "--port",
+    String(PORT),
+    "--ip",
+    "127.0.0.1",
+    "--persist-to",
+    PERSIST,
+    "--env-file",
+    envFile,
+    "--show-interactive-dev-session=false",
+  ],
   // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する（scripts/e2e.mjs と同じ）
   { env, stdio: ["ignore", "inherit", "inherit"], shell: isWin, detached: !isWin },
 );

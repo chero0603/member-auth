@@ -3,9 +3,9 @@
 //   console = 送らずにログへ出す（BASE_URL が localhost か LAN 内のアドレスのときだけ）
 //   空      = SMS 機能を止める（電話番号の登録・電話番号でのログインを出さない）
 // 本番の送信サービスを決めたら、sendSms に分岐を足し、smsEnabled で有効にする。
-import type { Env } from "./env";
-import { isDevUrl } from "./dev-origin";
-import { formatPhone } from "./phone";
+import type { Env } from "./env.ts";
+import { isDevUrl } from "./dev-origin.ts";
+import { formatPhone } from "./phone.ts";
 
 export type Sms = { to: string; text: string };
 

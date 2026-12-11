@@ -1,8 +1,8 @@
 // メール送信。MAIL_TRANSPORT=ses は Amazon SES（API v2）。開発用に mailpit（ローカルの受信箱へ送る）と
 // console（ログに出すだけ。BASE_URL が localhost か LAN 内のアドレスのときだけ）がある
 import { AwsClient } from "aws4fetch";
-import type { Env } from "./env";
-import { isDevUrl } from "./dev-origin";
+import type { Env } from "./env.ts";
+import { isDevUrl } from "./dev-origin.ts";
 
 export type Mail = { to: string; subject: string; text: string };
 

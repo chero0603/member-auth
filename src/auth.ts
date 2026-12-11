@@ -4,13 +4,13 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
-import type { Env } from "./env";
-import { appTables } from "./schema";
-import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail";
-import { deviceLabel, formatJst, regionLabel } from "./ua";
-import { hit, sha256 } from "./throttle";
-import { isJpMobileE164 } from "./phone";
-import { otpSms, sendSms } from "./sms";
+import type { Env } from "./env.ts";
+import { appTables } from "./schema.ts";
+import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail.ts";
+import { deviceLabel, formatJst, regionLabel } from "./ua.ts";
+import { hit, sha256 } from "./throttle.ts";
+import { isJpMobileE164 } from "./phone.ts";
+import { otpSms, sendSms } from "./sms.ts";
 
 /** 重要操作を受け付ける、ログインからの時間（秒） */
 export const FRESH_AGE_SEC = 600;
@@ -144,7 +144,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
     advanced: {
       useSecureCookies: isSecure(env),
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      backgroundTasks: executionCtx ? { handler: (p) => executionCtx.waitUntil(p) } : undefined,
+      ...(executionCtx ? { backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) } } : {}),
     },
 
     hooks: {
@@ -175,9 +175,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         const hash = await sha256(deviceId);
         const label = deviceLabel(ctx.headers?.get("user-agent"));
         const now = new Date();
-        const known = await env.DB.prepare(
-          'SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?',
-        )
+        const known = await env.DB.prepare('SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?')
           .bind(user.id, hash)
           .first<{ id: string }>();
         if (known) {
@@ -195,7 +193,15 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         await env.DB.prepare(
           'INSERT INTO "knownDevice" ("id", "userId", "deviceIdHash", "label", "firstSeenAt", "lastSeenAt", "notifiedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
-          .bind(crypto.randomUUID(), user.id, hash, label, now.toISOString(), now.toISOString(), isSignUp ? null : now.toISOString())
+          .bind(
+            crypto.randomUUID(),
+            user.id,
+            hash,
+            label,
+            now.toISOString(),
+            now.toISOString(),
+            isSignUp ? null : now.toISOString(),
+          )
           .run();
         if (isSignUp) return;
 
@@ -252,7 +258,10 @@ export type Auth = ReturnType<typeof createAuth>;
 
 function randomToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return btoa(String.fromCharCode(...bytes))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
 }
 
 function decodeRegion(value: string | null | undefined): string | null {

@@ -1,0 +1,32 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # ジョブ名 ci が、main の ruleset で必須にするステータスチェックの名前になる
+  ci:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      # 整形・lint・型・迂回・未使用・単体テスト
+      - run: npm run check
+      - run: npm run check:secrets
+      # e2e はダミーの設定で動くので、シークレットは要らない
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: node --no-warnings scripts/e2e.mjs

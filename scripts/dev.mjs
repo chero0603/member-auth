@@ -33,7 +33,9 @@ if (!existsSync(VARS)) {
   copyFileSync(`${VARS}.example`, VARS);
   const secret = randomBytes(32).toString("base64");
   writeFileSync(VARS, readFileSync(VARS, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`));
-  console.log(`${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`);
+  console.log(
+    `${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
+  );
 }
 const readVars = (file) =>
   Object.fromEntries(
@@ -51,7 +53,9 @@ if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
 const transportOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
 // メールか SMS のどちらかが Mailpit に届く設定なら、Mailpit を起動する
-const transport = [transportOf("MAIL_TRANSPORT"), transportOf("SMS_TRANSPORT")].includes("mailpit") ? "mailpit" : transportOf("MAIL_TRANSPORT");
+const transport = [transportOf("MAIL_TRANSPORT"), transportOf("SMS_TRANSPORT")].includes("mailpit")
+  ? "mailpit"
+  : transportOf("MAIL_TRANSPORT");
 
 // 以前の .dev.vars を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
 const warnings = [];
@@ -62,7 +66,9 @@ if (missingKeys.length) {
 if (!noDocker) {
   for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
     if (transportOf(name) === "console") {
-      warnings.push(`${name}=console のため、${name.startsWith("MAIL") ? "メール" : "SMS"}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${VARS} を ${name}=mailpit にしてください。`);
+      warnings.push(
+        `${name}=console のため、${name.startsWith("MAIL") ? "メール" : "SMS"}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${VARS} を ${name}=mailpit にしてください。`,
+      );
     }
   }
 }
@@ -121,7 +127,9 @@ const lines = [
 if (transport === "mailpit" && !noDocker) lines.push("  メール・SMS: http://localhost:8025（Mac で開く）");
 console.log(`\n${lines.join("\n")}\n`);
 for (const w of warnings) console.warn(`  ⚠ ${w}\n`);
-console.log("  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n");
+console.log(
+  "  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n",
+);
 
 // ---------- 5. wrangler dev ----------
 

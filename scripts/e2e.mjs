@@ -38,9 +38,14 @@ if (migrate.status !== 0) {
 }
 
 // パスキーの確認に使う Chromium。ダウンロード済みなら何もしない（Playwright を更新したときは新しい版を入れる）
-const browserInstall = spawnSync("npx", ["playwright", "install", "--only-shell", "chromium"], { stdio: "inherit", shell: isWin });
+const browserInstall = spawnSync("npx", ["playwright", "install", "--only-shell", "chromium"], {
+  stdio: "inherit",
+  shell: isWin,
+});
 if (browserInstall.status !== 0) {
-  console.error("Chromium のダウンロードに失敗しました。ネットワークを確かめて、もう一度 npm test を実行してください。");
+  console.error(
+    "Chromium のダウンロードに失敗しました。ネットワークを確かめて、もう一度 npm test を実行してください。",
+  );
   process.exit(1);
 }
 
@@ -53,7 +58,19 @@ try {
 let log = "";
 const dev = spawn(
   "npx",
-  ["wrangler", "dev", "--port", String(PORT), "--ip", "127.0.0.1", "--persist-to", PERSIST, "--env-file", ENV_FILE, "--show-interactive-dev-session=false"],
+  [
+    "wrangler",
+    "dev",
+    "--port",
+    String(PORT),
+    "--ip",
+    "127.0.0.1",
+    "--persist-to",
+    PERSIST,
+    "--env-file",
+    ENV_FILE,
+    "--show-interactive-dev-session=false",
+  ],
   // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する
   { env: wranglerEnv, shell: isWin, detached: !isWin },
 );
@@ -97,12 +114,15 @@ const one = (sql, ...args) => db.prepare(sql).get(...args);
 const userId = (email) => one('SELECT "id" FROM "user" WHERE "email" = ?', email)?.id;
 /** セッションを「ログインから1時間たった」状態にする */
 const ageSessions = (uid) =>
-  db.prepare('UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?').run(new Date(Date.now() - 3600_000).toISOString(), uid);
+  db
+    .prepare('UPDATE "session" SET "createdAt" = ? WHERE "userId" = ?')
+    .run(new Date(Date.now() - 3600_000).toISOString(), uid);
 /** コード送信の回数制限（再送の間隔・回数の上限）をテストのために消す */
 const resetThrottle = () => db.exec('DELETE FROM "throttle"');
 /** 送り先の回数制限の記録を、sec 秒前に送ったことにする（待ち時間を早送りする） */
 const throttleKey = (prefix, value) => `${prefix}${createHash("sha256").update(value).digest("hex")}`;
-const rewindThrottle = (key, sec) => db.prepare('UPDATE "throttle" SET "lastAt" = "lastAt" - ? WHERE "key" = ?').run(sec * 1000, key);
+const rewindThrottle = (key, sec) =>
+  db.prepare('UPDATE "throttle" SET "lastAt" = "lastAt" - ? WHERE "key" = ?').run(sec * 1000, key);
 const waitOf = (html) => Number(html.match(/data-wait="(\d+)"/)?.[1] ?? 0);
 /** SMS の回数制限だけを消す（メールの制限は残す） */
 const resetSmsThrottle = () => db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'sms:%'`);
@@ -127,7 +147,10 @@ const codeOf = (mail) => mail.subject.match(/\d{6}/)[0];
 // ---------- SMS（ログ）----------
 
 function smses(since = 0) {
-  return [...log.slice(since).matchAll(/\[sms\] to=(\S+)\n([\s\S]*?)\n\[sms\] end/g)].map((m) => ({ to: m[1], text: m[2] }));
+  return [...log.slice(since).matchAll(/\[sms\] to=(\S+)\n([\s\S]*?)\n\[sms\] end/g)].map((m) => ({
+    to: m[1],
+    text: m[2],
+  }));
 }
 async function waitSms(to, since, timeout = 8000) {
   for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
@@ -143,7 +166,8 @@ const smsCode = (sms) => sms.text.match(/確認コード (\d{6})/)[1];
 const UA = {
   iphone:
     "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  windows:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 };
 
 class Client {
@@ -246,10 +270,19 @@ await step("ログイン画面とセキュリティヘッダー", async () => {
   const r = await anon.get("/");
   assert.equal(r.status, 200);
   assert.match(r.headers.get("content-security-policy"), /frame-ancestors 'none'/);
-  assert.match(r.headers.get("content-security-policy"), /form-action 'self' https:\/\/access\.line\.me https:\/\/accounts\.google\.com/);
+  assert.match(
+    r.headers.get("content-security-policy"),
+    /form-action 'self' https:\/\/access\.line\.me https:\/\/accounts\.google\.com/,
+  );
   assert.equal(r.headers.get("x-frame-options"), "DENY");
   assert.equal(r.headers.get("cache-control"), "no-store");
-  for (const label of ["LINEでログイン", "Googleでログイン", "メールアドレスでログイン", "電話番号（SMS）でログイン", "顔・指紋でログイン"]) {
+  for (const label of [
+    "LINEでログイン",
+    "Googleでログイン",
+    "メールアドレスでログイン",
+    "電話番号（SMS）でログイン",
+    "顔・指紋でログイン",
+  ]) {
     assert.ok(r.text.includes(label), label);
   }
 });
@@ -274,7 +307,12 @@ await step("画面から呼ぶ API は /api/auth から直接は呼べない（4
     "/phone-number/verify",
     "/sign-in/phone-number",
   ]) {
-    const r = await anon.json(`/api/auth${path}`, { email: "a@example.com", type: "sign-in", phoneNumber: "+819011112222", code: "123456" });
+    const r = await anon.json(`/api/auth${path}`, {
+      email: "a@example.com",
+      type: "sign-in",
+      phoneNumber: "+819011112222",
+      code: "123456",
+    });
     assert.equal(r.status, 404, path);
   }
 });
@@ -553,7 +591,10 @@ await step("SMS のコードで本人確認する", async () => {
 async function lineLikeUser(tmpEmail) {
   const L = new Client(UA.iphone);
   await L.loginByEmail(tmpEmail);
-  db.prepare('UPDATE "user" SET "email" = ?, "emailVerified" = 0 WHERE "email" = ?').run(`line-${randomUUID()}@noemail.invalid`, tmpEmail);
+  db.prepare('UPDATE "user" SET "email" = ?, "emailVerified" = 0 WHERE "email" = ?').run(
+    `line-${randomUUID()}@noemail.invalid`,
+    tmpEmail,
+  );
   return L;
 }
 
@@ -565,7 +606,12 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   resetThrottle();
   const mark = log.length;
   const LINE_EMAIL = "line.user@example.com";
-  const sent = await L.post("/onboarding", { familyName: "鈴木", givenName: "一郎", email: LINE_EMAIL, phone: "070-1234-0000" });
+  const sent = await L.post("/onboarding", {
+    familyName: "鈴木",
+    givenName: "一郎",
+    email: LINE_EMAIL,
+    phone: "070-1234-0000",
+  });
   assert.equal(sent.location, "/onboarding/verify");
   const page = await L.get("/onboarding/verify");
   assert.match(page.text, /id="emailOtp"/);
@@ -576,11 +622,17 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   const mark2 = log.length;
   const back = await L.get("/onboarding");
   assert.match(back.text, /value="line\.user@example\.com"/, "前の入力を残す");
-  assert.equal((await L.post("/onboarding", { email: LINE_EMAIL, phone: "070-1234-0000" })).location, "/onboarding/verify");
+  assert.equal(
+    (await L.post("/onboarding", { email: LINE_EMAIL, phone: "070-1234-0000" })).location,
+    "/onboarding/verify",
+  );
   await sleep(300);
   assert.equal(mails(mark2).length + smses(mark2).length, 0, "送り直していない");
   // メールのコードを間違えても、確認できた電話番号は登録され、メールのコードだけを入力し直す
-  const partial = await L.post("/onboarding/verify", { smsOtp: sms, emailOtp: mail === "000000" ? "111111" : "000000" });
+  const partial = await L.post("/onboarding/verify", {
+    smsOtp: sms,
+    emailOtp: mail === "000000" ? "111111" : "000000",
+  });
   assert.equal(partial.status, 400);
   assert.match(partial.text, /電話番号を確認しました/);
   assert.match(partial.text, /メールのコード：コードが違います/);
@@ -589,19 +641,37 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   assert.equal(done.location, "/mypage?done=registered");
   const me = JSON.parse((await L.get("/api/me")).text);
   assert.deepEqual(
-    { email: me.email, emailVerified: me.emailVerified, phone: me.phoneNumber, name: `${me.familyName} ${me.givenName}`, onboarded: me.onboarded },
+    {
+      email: me.email,
+      emailVerified: me.emailVerified,
+      phone: me.phoneNumber,
+      name: `${me.familyName} ${me.givenName}`,
+      onboarded: me.onboarded,
+    },
     { email: LINE_EMAIL, emailVerified: true, phone: "+817012340000", name: "鈴木 一郎", onboarded: true },
   );
 });
 
 await step("すでに登録済みのメールアドレスはその場で知らせ、「登録をやめる」で作った会員情報を消せる", async () => {
   const L = await lineLikeUser("line-tmp2@example.com");
-  const uid = one('SELECT "id" FROM "user" WHERE "email" LIKE ? ORDER BY "createdAt" DESC', "line-%@noemail.invalid").id;
+  const uid = one(
+    'SELECT "id" FROM "user" WHERE "email" LIKE ? ORDER BY "createdAt" DESC',
+    "line-%@noemail.invalid",
+  ).id;
   resetThrottle();
-  const r = await L.post("/onboarding", { familyName: "山田", givenName: "太郎", email: NEW_EMAIL, phone: "070-1234-0001" });
+  const r = await L.post("/onboarding", {
+    familyName: "山田",
+    givenName: "太郎",
+    email: NEW_EMAIL,
+    phone: "070-1234-0001",
+  });
   assert.equal(r.status, 400);
   assert.match(r.text, /すでに会員登録されています/);
-  assert.equal(one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName, null, "誤りがあれば何も保存しない");
+  assert.equal(
+    one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName,
+    null,
+    "誤りがあれば何も保存しない",
+  );
   assert.equal((await L.post("/onboarding/cancel")).location, "/?done=cancelled");
   assert.equal(one('SELECT 1 AS "ok" FROM "user" WHERE "id" = ?', uid), undefined);
   assert.match((await L.get("/?done=cancelled")).text, /会員登録を取り消しました/);
@@ -617,15 +687,9 @@ await step("Google で登録した会員は、Google のお名前を下書きと
   const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
   const idToken = `${b64({ alg: "none" })}.${b64({ family_name: "高橋", given_name: "花子", email: "google.user@example.com" })}.x`;
   const now = new Date().toISOString();
-  db.prepare('INSERT INTO "account" ("id", "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    randomUUID(),
-    "google-sub-2",
-    "google",
-    uid,
-    idToken,
-    now,
-    now,
-  );
+  db.prepare(
+    'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(randomUUID(), "google-sub-2", "google", uid, idToken, now, now);
   const form = await G.get("/onboarding");
   assert.match(form.text, /Google に登録されたお名前を入れています/);
   assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
@@ -638,7 +702,9 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
   const now = new Date().toISOString();
   const addGoogle = () =>
     db
-      .prepare('INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)')
+      .prepare(
+        'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+      )
       .run(randomUUID(), "google-sub-1", "google", uid, now, now);
   addGoogle();
   assert.match((await A.get("/mypage")).text, /href="\/unlink\/google"/);

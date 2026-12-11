@@ -1,0 +1,6 @@
+#!/bin/sh
+# コミットの前に、整形・lint・型・迂回・未使用・単体テストと、秘密の値の混入を確かめる
+set -e
+npm run -s check
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] || printf '%s\n' "$staged" | xargs npx secretlint --no-glob

@@ -2,23 +2,15 @@ import { Hono, type Context } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
 import { deleteCookie, getSignedCookie, setSignedCookie } from "hono/cookie";
-import type { Env } from "./env";
-import { envForRequest } from "./dev-origin";
-import {
-  createAuth,
-  deviceCookieName,
-  isFresh,
-  isSecure,
-  providersEnabled,
-  FRESH_AGE_SEC,
-  type Auth,
-} from "./auth";
-import { isPlaceholderEmail, mailEnabled, phoneChangedMail, phoneReleasedMail, sendMail, type Mail } from "./mail";
-import { formatPhone, maskPhone, normalizePhone } from "./phone";
-import { smsEnabled } from "./sms";
-import { check, record, sha256, waitSec, type Limit } from "./throttle";
-import { deviceLabel, formatJst, regionLabel } from "./ua";
-import * as v from "./views";
+import type { Env } from "./env.ts";
+import { envForRequest } from "./dev-origin.ts";
+import { createAuth, deviceCookieName, isFresh, isSecure, providersEnabled, FRESH_AGE_SEC, type Auth } from "./auth.ts";
+import { isPlaceholderEmail, mailEnabled, phoneChangedMail, phoneReleasedMail, sendMail, type Mail } from "./mail.ts";
+import { formatPhone, maskPhone, normalizePhone } from "./phone.ts";
+import { smsEnabled } from "./sms.ts";
+import { check, record, sha256, waitSec, type Limit } from "./throttle.ts";
+import { deviceLabel, formatJst, regionLabel } from "./ua.ts";
+import * as v from "./views.ts";
 import passkeyScript from "./client/passkey.client.js";
 import resendScript from "./client/resend.client.js";
 
@@ -76,7 +68,14 @@ function render(
   if (opts.passkey) c.set("csp", CSP_PASSKEY);
   if (opts.turnstile) c.set("csp", CSP_TURNSTILE);
   return c.html(
-    v.layout({ title, app: c.env.APP_NAME, body, passkeyScript: opts.passkey, turnstile: opts.turnstile, resendScript: opts.resend }),
+    v.layout({
+      title,
+      app: c.env.APP_NAME,
+      body,
+      passkeyScript: opts.passkey,
+      turnstile: opts.turnstile,
+      resendScript: opts.resend,
+    }),
     opts.status ?? 200,
   );
 }
@@ -122,7 +121,12 @@ const hasName = (user: Session["user"]) => {
 };
 
 async function apiError(res: Response): Promise<{ code?: string; message?: string }> {
-  return ((await res.clone().json().catch(() => null)) as { code?: string; message?: string } | null) ?? {};
+  return (
+    ((await res
+      .clone()
+      .json()
+      .catch(() => null)) as { code?: string; message?: string } | null) ?? {}
+  );
 }
 
 const LOGIN_ERRORS: Record<string, string> = {
@@ -133,15 +137,22 @@ const LOGIN_ERRORS: Record<string, string> = {
   unable_to_link_account: "ログイン方法を追加できませんでした。もう一度お試しください。",
   session_expired: "ログインの有効期限が切れました。もう一度ログインしてください。",
 };
-const loginError = (code?: string | null) => (code ? LOGIN_ERRORS[code] ?? "ログインできませんでした。もう一度お試しください。" : null);
+const loginError = (code?: string | null) =>
+  code ? (LOGIN_ERRORS[code] ?? "ログインできませんでした。もう一度お試しください。") : null;
 
 const maskEmail = (email: string) => {
-  const [local, domain] = email.split("@");
+  const [local = "", domain = ""] = email.split("@");
   return `${local.slice(0, 2)}${"*".repeat(Math.max(1, local.length - 2))}@${domain}`;
 };
 
 /** 設定された URL のうち https:// と http:// だけを使う */
 const safeUrl = (s?: string) => (s && /^https?:\/\//.test(s) ? s : undefined);
+
+/** フォームの文字列の値。無いときや、文字列でないとき（ファイルなど）は空文字 */
+const formText = (form: Record<string, unknown>, name: string) => {
+  const value = form[name];
+  return typeof value === "string" ? value : "";
+};
 
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 254;
 
@@ -220,7 +231,10 @@ app.post("/login/:provider{line|google}", async (c) => {
     headers: c.req.raw.headers,
     asResponse: true,
   });
-  const data = (await res.clone().json().catch(() => null)) as { url?: string } | null;
+  const data = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { url?: string } | null;
   if (!res.ok || !data?.url) return c.redirect("/?error=unknown");
   return redirectWithCookies(c, data.url, res.headers);
 });
@@ -258,7 +272,9 @@ const resendNotice = (r: SendResult) =>
 
 /** 時刻（日本時間の HH:MM） */
 const hhmm = (sec: number) =>
-  new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(new Date(Date.now() + sec * 1000));
+  new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(
+    new Date(Date.now() + sec * 1000),
+  );
 
 /** 送り先ごと・IPアドレスごとの回数制限をまとめて確かめ、送れるなら記録する */
 async function throttle(c: C, checks: { key: string; limit: Limit }[]): Promise<SendResult> {
@@ -276,7 +292,7 @@ const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;
 /** そのメールアドレスに次のコードを送れるまでの秒数（再送ボタンに出す） */
 const emailWait = async (c: C, email: string) => waitSec(c.env.DB, await emailKey(email), OTP_EMAIL_LIMIT);
 
-async function verifyTurnstile(c: C, token: string | undefined): Promise<boolean> {
+async function verifyTurnstile(c: C, token: string): Promise<boolean> {
   if (!c.env.TURNSTILE_SECRET_KEY || !c.env.TURNSTILE_SITE_KEY) return true;
   if (!token) return false;
   const body = new FormData();
@@ -316,18 +332,28 @@ app.get("/login/email", async (c) => {
   if (!mailEnabled(c.env)) return c.redirect("/");
   if (await getSession(c)) return c.redirect("/mypage");
   const turnstile = Boolean(c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET_KEY);
-  return render(c, "メールアドレスでログイン", v.emailEntryBody({ turnstileSiteKey: turnstile ? c.env.TURNSTILE_SITE_KEY : undefined }), { turnstile });
+  return render(
+    c,
+    "メールアドレスでログイン",
+    v.emailEntryBody({ turnstileSiteKey: turnstile ? c.env.TURNSTILE_SITE_KEY : undefined }),
+    { turnstile },
+  );
 });
 
 app.post("/login/email", async (c) => {
   if (!mailEnabled(c.env)) return c.redirect("/");
   const form = await c.req.parseBody();
-  const email = String(form.email ?? "").trim().toLowerCase();
+  const email = formText(form, "email").trim().toLowerCase();
   const turnstile = Boolean(c.env.TURNSTILE_SITE_KEY && c.env.TURNSTILE_SECRET_KEY);
   const again = (error: string) =>
-    render(c, "メールアドレスでログイン", v.emailEntryBody({ error, email, turnstileSiteKey: turnstile ? c.env.TURNSTILE_SITE_KEY : undefined }), { turnstile, status: 400 });
+    render(
+      c,
+      "メールアドレスでログイン",
+      v.emailEntryBody({ error, email, turnstileSiteKey: turnstile ? c.env.TURNSTILE_SITE_KEY : undefined }),
+      { turnstile, status: 400 },
+    );
   if (!isEmail(email)) return again("メールアドレスの形式を確かめてください。");
-  if (!(await verifyTurnstile(c, form["cf-turnstile-response"] as string | undefined))) {
+  if (!(await verifyTurnstile(c, formText(form, "cf-turnstile-response")))) {
     return again("確認が完了しませんでした。もう一度お試しください。");
   }
   // 少し前に送ったばかりなら送り直さず、そのコードを入力してもらう
@@ -363,7 +389,9 @@ app.get("/login/email/code", async (c) => {
   const email = await otpEmail(c);
   if (!email) return c.redirect("/login/email");
   const notice =
-    c.req.query("from") === "phone" ? "電話番号を確認しました。新しい端末からのログインのため、登録済みのメールアドレスにも確認コードを送りました。" : null;
+    c.req.query("from") === "phone"
+      ? "電話番号を確認しました。新しい端末からのログインのため、登録済みのメールアドレスにも確認コードを送りました。"
+      : null;
   return loginCodePage(c, email, null, notice);
 });
 
@@ -374,8 +402,9 @@ app.post("/login/email/resend", async (c) => {
   return loginCodePage(c, email, sendError(r), resendNotice(r));
 });
 
+const INVALID_OTP = "コードが違います。もう一度入力してください。";
 const OTP_ERRORS: Record<string, string> = {
-  INVALID_OTP: "コードが違います。もう一度入力してください。",
+  INVALID_OTP,
   TOO_MANY_ATTEMPTS: "3回間違えたため、このコードは使えなくなりました。コードを再送してください。",
   OTP_EXPIRED: "コードの有効期限（5分）が切れました。コードを再送してください。",
 };
@@ -384,9 +413,11 @@ const otpError = (code?: string) => (code && OTP_ERRORS[code]) || "確認でき�
 app.post("/login/email/verify", async (c) => {
   const email = await otpEmail(c);
   if (!email) return c.redirect("/login/email");
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return loginCodePage(c, email, "6桁の数字を入力してください。");
-  const res = await c.get("auth").api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
+  const res = await c
+    .get("auth")
+    .api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
   if (!res.ok) return loginCodePage(c, email, otpError((await apiError(res)).code));
   deleteCookie(c, OTP_COOKIE, { path: "/", secure: isSecure(c.env) });
   return redirectWithCookies(c, "/mypage", res.headers);
@@ -427,7 +458,9 @@ type PhoneOwner = { id: string; email: string; emailVerified: number };
 
 /** その電話番号を確認済みで登録している会員 */
 const phoneOwner = (c: C, phone: string) =>
-  c.env.DB.prepare('SELECT "id", "email", "emailVerified" FROM "user" WHERE "phoneNumber" = ? AND "phoneNumberVerified" = 1')
+  c.env.DB.prepare(
+    'SELECT "id", "email", "emailVerified" FROM "user" WHERE "phoneNumber" = ? AND "phoneNumberVerified" = 1',
+  )
     .bind(phone)
     .first<PhoneOwner>();
 
@@ -450,7 +483,7 @@ async function sendSmsCode(c: C, phone: string, opts: { onlyRegistered?: boolean
 
 /** SMS のコードの誤り。登録されていない番号でも「コードが違います」と同じにする */
 const smsOtpError = (code?: string) =>
-  code === "OTP_NOT_FOUND" || code === "PHONE_NUMBER_NOT_EXIST" ? OTP_ERRORS.INVALID_OTP : otpError(code);
+  code === "OTP_NOT_FOUND" || code === "PHONE_NUMBER_NOT_EXIST" ? INVALID_OTP : otpError(code);
 
 async function cookiePhone(c: C, name: string): Promise<string | null> {
   const value = await getSignedCookie(c, c.env.BETTER_AUTH_SECRET, name);
@@ -514,10 +547,10 @@ app.get("/login/phone", async (c) => {
 app.post("/login/phone", async (c) => {
   if (!smsEnabled(c.env)) return c.redirect("/");
   const form = await c.req.parseBody();
-  const input = String(form.phone ?? "");
+  const input = formText(form, "phone");
   const phone = normalizePhone(input);
   if (!phone) return phoneLoginEntry(c, PHONE_INVALID, input);
-  if (!(await verifyTurnstile(c, form["cf-turnstile-response"] as string | undefined))) {
+  if (!(await verifyTurnstile(c, formText(form, "cf-turnstile-response")))) {
     return phoneLoginEntry(c, "確認が完了しませんでした。もう一度お試しください。", input);
   }
   const error = sendError(await sendSmsCode(c, phone, { onlyRegistered: true }));
@@ -542,7 +575,7 @@ app.post("/login/phone/resend", async (c) => {
 app.post("/login/phone/verify", async (c) => {
   const phone = await cookiePhone(c, PHONE_COOKIE);
   if (!phone) return c.redirect("/login/phone");
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return phoneLoginCode(c, phone, "6桁の数字を入力してください。");
   const owner = await phoneOwner(c, phone);
   const known = owner ? await isKnownDevice(c, owner.id) : false;
@@ -603,11 +636,19 @@ const isNewAccount = (user: Session["user"]) => Date.now() - new Date(user.creat
 
 /** 確認待ちのメールアドレス・電話番号（入力画面から確認画面へ渡す） */
 const ONBOARD_COOKIE = "onboard";
-type Pending = { uid: string; email?: string; phone?: string; phoneTaken?: boolean; emailAt?: number; phoneAt?: number };
+type Pending = {
+  uid: string;
+  email?: string;
+  phone?: string;
+  phoneTaken?: boolean;
+  emailAt?: number;
+  phoneAt?: number;
+};
 
 /** 入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら送り直さない（有効期限5分のうち4分まで） */
 const REUSE_CODE_MS = 4 * 60_000;
-const codeStillValid = (at?: number) => at !== undefined && Date.now() - at < REUSE_CODE_MS;
+/** まだ使えるコードを送った時刻。使えなければ undefined */
+const reusableAt = (at: number | undefined) => (at !== undefined && Date.now() - at < REUSE_CODE_MS ? at : undefined);
 
 async function readPending(c: C, uid: string): Promise<Pending | null> {
   const raw = await getSignedCookie(c, c.env.BETTER_AUTH_SECRET, ONBOARD_COOKIE);
@@ -622,13 +663,19 @@ async function readPending(c: C, uid: string): Promise<Pending | null> {
 
 /** Google の ID トークン（ログイン時に保存したもの）から、お名前の下書きを取り出す */
 async function googleNameHint(c: C, userId: string): Promise<v.NameValues | null> {
-  const row = await c.env.DB.prepare('SELECT "idToken" FROM "account" WHERE "userId" = ? AND "providerId" = ? AND "idToken" IS NOT NULL')
+  const row = await c.env.DB.prepare(
+    'SELECT "idToken" FROM "account" WHERE "userId" = ? AND "providerId" = ? AND "idToken" IS NOT NULL',
+  )
     .bind(userId, "google")
     .first<{ idToken: string }>();
   const payload = row?.idToken.split(".")[1];
   if (!payload) return null;
   try {
-    const json = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0))));
+    const json = JSON.parse(
+      new TextDecoder().decode(
+        Uint8Array.from(atob(payload.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0)),
+      ),
+    );
     const familyName = cleanName(json.family_name);
     const givenName = cleanName(json.given_name);
     return familyName && givenName ? { familyName, givenName } : null;
@@ -700,10 +747,10 @@ app.post("/onboarding", async (c) => {
   const m = missing(c.env, s.user);
   const form = await c.req.parseBody();
   const values = {
-    familyName: String(form.familyName ?? ""),
-    givenName: String(form.givenName ?? ""),
-    email: String(form.email ?? "").trim().toLowerCase(),
-    phone: String(form.phone ?? ""),
+    familyName: formText(form, "familyName"),
+    givenName: formText(form, "givenName"),
+    email: formText(form, "email").trim().toLowerCase(),
+    phone: formText(form, "phone"),
   };
   // 入力の誤りは、まとめて1回で知らせる
   const errors: string[] = [];
@@ -738,7 +785,8 @@ app.post("/onboarding", async (c) => {
   const prev = await readPending(c, s.user.id);
   const pending: Pending = { uid: s.user.id };
   if (m.email) {
-    if (prev?.email === values.email && codeStillValid(prev.emailAt)) pending.emailAt = prev.emailAt;
+    const reuse = prev?.email === values.email ? reusableAt(prev.emailAt) : undefined;
+    if (reuse !== undefined) pending.emailAt = reuse;
     else {
       const error = sendError(await sendChangeCode(c, values.email));
       if (error) return registerPage(c, s, values, [error]);
@@ -747,7 +795,8 @@ app.post("/onboarding", async (c) => {
     pending.email = values.email;
   }
   if (m.phone && phone) {
-    if (prev?.phone === phone && codeStillValid(prev.phoneAt)) pending.phoneAt = prev.phoneAt;
+    const reuse = prev?.phone === phone ? reusableAt(prev.phoneAt) : undefined;
+    if (reuse !== undefined) pending.phoneAt = reuse;
     else {
       const error = sendError(await sendSmsCode(c, phone));
       if (error) return registerPage(c, s, values, [error]);
@@ -755,7 +804,9 @@ app.post("/onboarding", async (c) => {
     }
     pending.phone = phone;
     pending.phoneTaken = Boolean(
-      await c.env.DB.prepare('SELECT 1 AS "ok" FROM "user" WHERE "phoneNumber" = ? AND "id" != ?').bind(phone, s.user.id).first(),
+      await c.env.DB.prepare('SELECT 1 AS "ok" FROM "user" WHERE "phoneNumber" = ? AND "id" != ?')
+        .bind(phone, s.user.id)
+        .first(),
     );
   }
   if (!pending.email && !pending.phone) return c.redirect("/mypage?done=registered");
@@ -776,7 +827,7 @@ app.post("/onboarding/resend", async (c) => {
   if (s instanceof Response) return s;
   const pending = await readPending(c, s.user.id);
   if (!pending) return c.redirect("/onboarding");
-  const target = String((await c.req.parseBody()).target ?? "");
+  const target = formText(await c.req.parseBody(), "target");
   let r: SendResult | null = null;
   if (target === "email" && pending.email) r = await sendChangeCode(c, pending.email);
   if (target === "phone" && pending.phone) r = await sendSmsCode(c, pending.phone);
@@ -803,10 +854,12 @@ app.post("/onboarding/verify", async (c) => {
 
   // 電話番号: コードを確かめ、ほかの会員に登録されていれば付け替える
   if (m.phone && pending.phone) {
-    const otp = String(form.smsOtp ?? "").trim();
+    const otp = formText(form, "smsOtp").trim();
     if (!/^\d{6}$/.test(otp)) errors.push("SMS のコード（6桁の数字）を入力してください。");
     else {
-      const res = await c.get("auth").api.consumePhoneNumberOTP({ body: { phoneNumber: pending.phone, code: otp }, asResponse: true });
+      const res = await c
+        .get("auth")
+        .api.consumePhoneNumberOTP({ body: { phoneNumber: pending.phone, code: otp }, asResponse: true });
       if (res.ok) {
         await applyPhone(c, s.user, pending.phone);
         confirmed.push("電話番号");
@@ -815,16 +868,24 @@ app.post("/onboarding/verify", async (c) => {
   }
   // メールアドレス: コードを確かめて登録する
   if (m.email && pending.email) {
-    const otp = String(form.emailOtp ?? "").trim();
+    const otp = formText(form, "emailOtp").trim();
     if (!/^\d{6}$/.test(otp)) errors.push("メールのコード（6桁の数字）を入力してください。");
     else {
-      const res = await c.get("auth").api.changeEmailEmailOTP({ body: { newEmail: pending.email, otp }, headers: c.req.raw.headers, asResponse: true });
+      const res = await c.get("auth").api.changeEmailEmailOTP({
+        body: { newEmail: pending.email, otp },
+        headers: c.req.raw.headers,
+        asResponse: true,
+      });
       if (res.ok) {
         for (const cookie of res.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
         confirmed.push("メールアドレス");
       } else {
         const err = await apiError(res);
-        errors.push(err.message === "Email already in use" ? "このメールアドレスは、すでに別の会員情報で使われています。" : `メールのコード：${otpError(err.code)}`);
+        errors.push(
+          err.message === "Email already in use"
+            ? "このメールアドレスは、すでに別の会員情報で使われています。"
+            : `メールのコード：${otpError(err.code)}`,
+        );
       }
     }
   }
@@ -856,13 +917,15 @@ app.post("/onboarding/cancel", async (c) => {
 
 /** 姓・名。全角英数などは NFKC でそろえ、制御文字は受け付けない */
 function cleanName(value: unknown): string | null {
-  const s = String(value ?? "").normalize("NFKC").trim().replace(/\s+/g, " ");
-  if (!s || s.length > 30 || /[\u0000-\u001f\u007f<>]/.test(s)) return null;
+  const s = (typeof value === "string" ? value : "").normalize("NFKC").trim().replace(/\s+/g, " ");
+  if (!s || s.length > 30 || /[\p{Cc}<>]/u.test(s)) return null;
   return s;
 }
 
 async function saveName(c: C, userId: string, familyName: string, givenName: string) {
-  await c.env.DB.prepare('UPDATE "user" SET "familyName" = ?, "givenName" = ?, "name" = ?, "updatedAt" = ? WHERE "id" = ?')
+  await c.env.DB.prepare(
+    'UPDATE "user" SET "familyName" = ?, "givenName" = ?, "name" = ?, "updatedAt" = ? WHERE "id" = ?',
+  )
     .bind(familyName, givenName, `${familyName} ${givenName}`, new Date().toISOString(), userId)
     .run();
 }
@@ -871,18 +934,27 @@ app.get("/profile", async (c) => {
   const s = await requireFresh(c, "/profile", "お名前の変更");
   if (s instanceof Response) return s;
   const u = extra(s.user);
-  return render(c, "お名前の変更", v.profileBody({ values: { familyName: u.familyName ?? "", givenName: u.givenName ?? "" }, backHref: "/mypage" }));
+  return render(
+    c,
+    "お名前の変更",
+    v.profileBody({ values: { familyName: u.familyName ?? "", givenName: u.givenName ?? "" }, backHref: "/mypage" }),
+  );
 });
 
 app.post("/profile", async (c) => {
   const s = await requireFresh(c, "/profile", "お名前の変更");
   if (s instanceof Response) return s;
   const form = await c.req.parseBody();
-  const raw = { familyName: String(form.familyName ?? ""), givenName: String(form.givenName ?? "") };
+  const raw = { familyName: formText(form, "familyName"), givenName: formText(form, "givenName") };
   const familyName = cleanName(raw.familyName);
   const givenName = cleanName(raw.givenName);
   if (!familyName || !givenName) {
-    return render(c, "お名前の変更", v.profileBody({ values: raw, error: "姓と名を、それぞれ30文字以内で入力してください。", backHref: "/mypage" }), { status: 400 });
+    return render(
+      c,
+      "お名前の変更",
+      v.profileBody({ values: raw, error: "姓と名を、それぞれ30文字以内で入力してください。", backHref: "/mypage" }),
+      { status: 400 },
+    );
   }
   await saveName(c, s.user.id, familyName, givenName);
   return c.redirect("/mypage?done=profile");
@@ -915,7 +987,8 @@ const NOTICES: Record<string, string> = {
   email: "メールアドレスを登録しました。",
   phone: "電話番号を登録しました。",
   profile: "お名前を変更しました。",
-  registered: "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
+  registered:
+    "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
   revoked: "ほかの端末をログアウトしました。",
 };
 
@@ -956,7 +1029,9 @@ app.get("/mypage", async (c) => {
         ? {
             name,
             status: "登録済み",
-            action: canRemove(c.env, user, accounts, id) ? { href: `/unlink/${id}`, label: "解除", danger: true } : undefined,
+            action: canRemove(c.env, user, accounts, id)
+              ? { href: `/unlink/${id}`, label: "解除", danger: true }
+              : undefined,
           }
         : { name, status: "未登録", action: enabled[id] ? { href: `/link/${id}`, label: "登録する" } : undefined },
     );
@@ -971,7 +1046,11 @@ app.get("/mypage", async (c) => {
   if (smsEnabled(c.env)) {
     methods.push(
       hasPhone(user)
-        ? { name: "電話番号（SMS）", status: `登録済み（${maskPhone(extra(user).phoneNumber!)}）`, action: { href: "/phone/change", label: "変更" } }
+        ? {
+            name: "電話番号（SMS）",
+            status: `登録済み（${maskPhone(extra(user).phoneNumber!)}）`,
+            action: { href: "/phone/change", label: "変更" },
+          }
         : { name: "電話番号（SMS）", status: "未登録", action: { href: "/phone/change", label: "登録する" } },
     );
   }
@@ -1095,7 +1174,7 @@ app.get("/reauth", async (c) => {
     v.reauthBody({
       purpose: intent.purpose,
       ...(await reauthMethods(c, s)),
-      error: code ? REAUTH_ERRORS[code] ?? "本人確認ができませんでした。もう一度お試しください。" : null,
+      error: code ? (REAUTH_ERRORS[code] ?? "本人確認ができませんでした。もう一度お試しください。") : null,
     }),
     { passkey: true },
   );
@@ -1123,7 +1202,10 @@ app.post("/reauth/:provider{line|google}", async (c) => {
     headers: c.req.raw.headers,
     asResponse: true,
   });
-  const data = (await res.clone().json().catch(() => null)) as { url?: string } | null;
+  const data = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { url?: string } | null;
   if (!res.ok || !data?.url) return c.redirect("/reauth?error=unknown");
   return redirectWithCookies(c, data.url, res.headers);
 });
@@ -1159,9 +1241,11 @@ app.post("/reauth/email/verify", async (c) => {
   if (!s || !(await readIntent(c))) return c.redirect("/mypage");
   const email = (await reauthMethods(c, s)).email;
   if (!email) return c.redirect("/reauth");
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return reauthCodePage(c, email, "6桁の数字を入力してください。");
-  const res = await c.get("auth").api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
+  const res = await c
+    .get("auth")
+    .api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
   if (!res.ok) return reauthCodePage(c, email, otpError((await apiError(res)).code));
   return redirectWithCookies(c, "/reauth/done", res.headers);
 });
@@ -1198,10 +1282,12 @@ app.post("/reauth/phone/verify", async (c) => {
   if (!s || !(await readIntent(c))) return c.redirect("/mypage");
   if (!(await reauthMethods(c, s)).phone) return c.redirect("/reauth");
   const phone = extra(s.user).phoneNumber!;
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return reauthPhoneCode(c, phone, "6桁の数字を入力してください。");
   // 端末はログイン中のものなので、SMS のコードだけで本人確認する（新しいセッションができる）
-  const res = await c.get("auth").api.verifyPhoneNumber({ body: { phoneNumber: phone, code: otp }, headers: authHeaders(c), asResponse: true });
+  const res = await c
+    .get("auth")
+    .api.verifyPhoneNumber({ body: { phoneNumber: phone, code: otp }, headers: authHeaders(c), asResponse: true });
   if (!res.ok) return reauthPhoneCode(c, phone, smsOtpError((await apiError(res)).code));
   return redirectWithCookies(c, "/reauth/done", res.headers);
 });
@@ -1247,7 +1333,9 @@ app.get("/link/:provider{line|google}", async (c) => {
     `${PROVIDER_NAME[provider]}を登録する`,
     v.confirmBody({
       heading: `${PROVIDER_NAME[provider]}を登録する`,
-      lines: [`${PROVIDER_NAME[provider]}の画面に移動します。登録すると、次回から${PROVIDER_NAME[provider]}でもログインできます。`],
+      lines: [
+        `${PROVIDER_NAME[provider]}の画面に移動します。登録すると、次回から${PROVIDER_NAME[provider]}でもログインできます。`,
+      ],
       action: `/link/${provider}`,
       button: `${PROVIDER_NAME[provider]}の画面へ進む`,
     }),
@@ -1264,7 +1352,10 @@ app.post("/link/:provider{line|google}", async (c) => {
     headers: c.req.raw.headers,
     asResponse: true,
   });
-  const data = (await res.clone().json().catch(() => null)) as { url?: string } | null;
+  const data = (await res
+    .clone()
+    .json()
+    .catch(() => null)) as { url?: string } | null;
   if (!res.ok || !data?.url) return c.redirect("/mypage?error=unable_to_link_account");
   return redirectWithCookies(c, data.url, res.headers);
 });
@@ -1278,7 +1369,9 @@ app.get("/unlink/:provider{line|google}", async (c) => {
     `${PROVIDER_NAME[provider]}を解除する`,
     v.confirmBody({
       heading: `${PROVIDER_NAME[provider]}を解除する`,
-      lines: [`解除すると、${PROVIDER_NAME[provider]}ではログインできなくなります。ほかの登録済みの方法でログインしてください。`],
+      lines: [
+        `解除すると、${PROVIDER_NAME[provider]}ではログインできなくなります。ほかの登録済みの方法でログインしてください。`,
+      ],
       action: `/unlink/${provider}`,
       button: "解除する",
       danger: true,
@@ -1302,21 +1395,27 @@ app.post("/unlink/:provider{line|google}", async (c) => {
 app.get("/passkeys/add", async (c) => {
   const s = await requireFresh(c, "/passkeys/add", "顔・指紋でのログインの登録");
   if (s instanceof Response) return s;
-  return render(c, "顔・指紋でログインできるようにする", v.passkeyAddBody(deviceLabel(c.req.header("user-agent"))), { passkey: true });
+  return render(c, "顔・指紋でログインできるようにする", v.passkeyAddBody(deviceLabel(c.req.header("user-agent"))), {
+    passkey: true,
+  });
 });
 
 app.get("/passkeys/:id{[A-Za-z0-9_-]+}/delete", async (c) => {
   const id = c.req.param("id");
   const s = await requireFresh(c, `/passkeys/${id}/delete`, "パスキーの削除");
   if (s instanceof Response) return s;
-  const pk = await c.env.DB.prepare('SELECT "name" FROM "passkey" WHERE "id" = ? AND "userId" = ?').bind(id, s.user.id).first<{ name: string | null }>();
+  const pk = await c.env.DB.prepare('SELECT "name" FROM "passkey" WHERE "id" = ? AND "userId" = ?')
+    .bind(id, s.user.id)
+    .first<{ name: string | null }>();
   if (!pk) return c.redirect("/mypage");
   return render(
     c,
     "パスキーを削除する",
     v.confirmBody({
       heading: "パスキーを削除する",
-      lines: [`「${pk.name || "パスキー"}」を削除します。端末側に残ったパスキーも、スマホやパソコンの設定から削除してください。`],
+      lines: [
+        `「${pk.name || "パスキー"}」を削除します。端末側に残ったパスキーも、スマホやパソコンの設定から削除してください。`,
+      ],
       action: `/passkeys/${id}/delete`,
       button: "削除する",
       danger: true,
@@ -1385,7 +1484,9 @@ app.post("/email/change", async (c) => {
   if (!mailEnabled(c.env)) return c.redirect("/mypage");
   const s = await requireFresh(c, "/email/change", "メールアドレスの登録・変更");
   if (s instanceof Response) return s;
-  const newEmail = String((await c.req.parseBody()).email ?? "").trim().toLowerCase();
+  const newEmail = formText(await c.req.parseBody(), "email")
+    .trim()
+    .toLowerCase();
   if (!isEmail(newEmail)) return emailChangeEntry(c, "メールアドレスの形式を確かめてください。", newEmail);
   if (newEmail === s.user.email.toLowerCase()) return emailChangeEntry(c, "今と同じメールアドレスです。", newEmail);
   const error = sendError(await sendChangeCode(c, newEmail));
@@ -1421,12 +1522,17 @@ app.post("/email/change/verify", async (c) => {
   if (s instanceof Response) return s;
   const newEmail = await changeEmailFromCookie(c);
   if (!newEmail) return c.redirect("/email/change");
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return emailChangeCode(c, newEmail, "6桁の数字を入力してください。");
-  const res = await c.get("auth").api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true });
+  const res = await c
+    .get("auth")
+    .api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true });
   if (!res.ok) {
     const err = await apiError(res);
-    const message = err.message === "Email already in use" ? "このメールアドレスは、すでに別の会員情報で使われています。" : otpError(err.code);
+    const message =
+      err.message === "Email already in use"
+        ? "このメールアドレスは、すでに別の会員情報で使われています。"
+        : otpError(err.code);
     return emailChangeCode(c, newEmail, message);
   }
   deleteCookie(c, CHANGE_COOKIE, { path: "/", secure: isSecure(c.env) });
@@ -1481,23 +1587,33 @@ function mailInBackground(c: C, mail: Mail, what: string) {
  * 本人と、番号を外された会員にメールで知らせる。
  */
 async function applyPhone(c: C, user: Session["user"], phone: string) {
-  const previous = await c.env.DB.prepare('SELECT "id", "email", "emailVerified" FROM "user" WHERE "phoneNumber" = ? AND "id" != ?')
+  const previous = await c.env.DB.prepare(
+    'SELECT "id", "email", "emailVerified" FROM "user" WHERE "phoneNumber" = ? AND "id" != ?',
+  )
     .bind(phone, user.id)
     .first<PhoneOwner>();
   const now = new Date();
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE "user" SET "phoneNumber" = NULL, "phoneNumberVerified" = 0, "updatedAt" = ? WHERE "phoneNumber" = ? AND "id" != ?').bind(
-      now.toISOString(),
-      phone,
-      user.id,
-    ),
-    c.env.DB.prepare('UPDATE "user" SET "phoneNumber" = ?, "phoneNumberVerified" = 1, "updatedAt" = ? WHERE "id" = ?').bind(phone, now.toISOString(), user.id),
+    c.env.DB.prepare(
+      'UPDATE "user" SET "phoneNumber" = NULL, "phoneNumberVerified" = 0, "updatedAt" = ? WHERE "phoneNumber" = ? AND "id" != ?',
+    ).bind(now.toISOString(), phone, user.id),
+    c.env.DB.prepare(
+      'UPDATE "user" SET "phoneNumber" = ?, "phoneNumberVerified" = 1, "updatedAt" = ? WHERE "id" = ?',
+    ).bind(phone, now.toISOString(), user.id),
   ]);
   if (canUseEmailLogin(c.env, user)) {
-    mailInBackground(c, phoneChangedMail(c.env, user.email, formatJst(now), maskPhone(phone), !hasPhone(user)), "電話番号の変更通知");
+    mailInBackground(
+      c,
+      phoneChangedMail(c.env, user.email, formatJst(now), maskPhone(phone), !hasPhone(user)),
+      "電話番号の変更通知",
+    );
   }
   if (previous && mailEnabled(c.env) && previous.emailVerified && !isPlaceholderEmail(previous.email)) {
-    mailInBackground(c, phoneReleasedMail(c.env, previous.email, formatJst(now), maskPhone(phone)), "電話番号の解除通知");
+    mailInBackground(
+      c,
+      phoneReleasedMail(c.env, previous.email, formatJst(now), maskPhone(phone)),
+      "電話番号の解除通知",
+    );
   }
 }
 
@@ -1512,10 +1628,11 @@ app.post("/phone/change", async (c) => {
   if (!smsEnabled(c.env)) return c.redirect("/mypage");
   const s = await requireFresh(c, "/phone/change", "電話番号の登録・変更");
   if (s instanceof Response) return s;
-  const input = String((await c.req.parseBody()).phone ?? "");
+  const input = formText(await c.req.parseBody(), "phone");
   const phone = normalizePhone(input);
   if (!phone) return phoneChangeEntry(c, PHONE_INVALID, input);
-  if (hasPhone(s.user) && extra(s.user).phoneNumber === phone) return phoneChangeEntry(c, "今と同じ電話番号です。", input);
+  if (hasPhone(s.user) && extra(s.user).phoneNumber === phone)
+    return phoneChangeEntry(c, "今と同じ電話番号です。", input);
   // ほかの会員が登録している番号にも送る（解約後に割り当て直された番号を、今の持ち主が登録できるように）
   const error = sendError(await sendSmsCode(c, phone));
   if (error) return phoneChangeEntry(c, error, input);
@@ -1545,10 +1662,12 @@ app.post("/phone/change/verify", async (c) => {
   if (s instanceof Response) return s;
   const phone = await cookiePhone(c, CHANGE_PHONE_COOKIE);
   if (!phone) return c.redirect("/phone/change");
-  const otp = String((await c.req.parseBody()).otp ?? "").trim();
+  const otp = formText(await c.req.parseBody(), "otp").trim();
   if (!/^\d{6}$/.test(otp)) return phoneChangeCode(c, phone, "6桁の数字を入力してください。");
   // コードだけを確かめる（会員の更新は下で行う。Better Auth の更新は、ほかの会員が使っている番号を拒否するため）
-  const res = await c.get("auth").api.consumePhoneNumberOTP({ body: { phoneNumber: phone, code: otp }, asResponse: true });
+  const res = await c
+    .get("auth")
+    .api.consumePhoneNumberOTP({ body: { phoneNumber: phone, code: otp }, asResponse: true });
   if (!res.ok) return phoneChangeCode(c, phone, smsOtpError((await apiError(res)).code));
 
   await applyPhone(c, s.user, phone);
@@ -1590,7 +1709,12 @@ app.post("/account/delete", async (c) => {
 });
 
 app.notFound((c) =>
-  render(c, "ページが見つかりません", v.messageBody({ heading: "ページが見つかりません", text: "URLを確かめてください。", href: "/", link: "トップへ" }), { status: 404 }),
+  render(
+    c,
+    "ページが見つかりません",
+    v.messageBody({ heading: "ページが見つかりません", text: "URLを確かめてください。", href: "/", link: "トップへ" }),
+    { status: 404 },
+  ),
 );
 
 app.onError((err, c) => {
@@ -1615,7 +1739,12 @@ app.onError((err, c) => {
     v.layout({
       title: "エラー",
       app: c.env.APP_NAME,
-      body: v.messageBody({ heading: "エラーが発生しました", text: "時間をおいて、もう一度お試しください。", href: "/", link: "トップへ" }),
+      body: v.messageBody({
+        heading: "エラーが発生しました",
+        text: "時間をおいて、もう一度お試しください。",
+        href: "/",
+        link: "トップへ",
+      }),
     }),
     500,
   );
@@ -1633,7 +1762,10 @@ async function cleanup(env: Env) {
     // 端末の Cookie の有効期限（400日）を過ぎた記録
     env.DB.prepare('DELETE FROM "knownDevice" WHERE "lastSeenAt" < ?').bind(iso(now - 400 * 864e5)),
   ]);
-  console.log("cleanup", results.map((r) => r.meta.changes));
+  console.log(
+    "cleanup",
+    results.map((r) => r.meta.changes),
+  );
 }
 
 export default {

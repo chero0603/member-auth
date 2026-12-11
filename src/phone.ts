@@ -8,7 +8,11 @@ export function normalizePhone(input: string): string | null {
   const digits = input
     .replace(/[０-９]/g, (d) => String.fromCharCode(d.charCodeAt(0) - 0xfee0))
     .replace(/[\s\-‐－ー−()（）]/g, "");
-  const national = digits.startsWith("+81") ? `0${digits.slice(3)}` : digits.startsWith("81") && digits.length === 12 ? `0${digits.slice(2)}` : digits;
+  const national = digits.startsWith("+81")
+    ? `0${digits.slice(3)}`
+    : digits.startsWith("81") && digits.length === 12
+      ? `0${digits.slice(2)}`
+      : digits;
   if (!/^0[789]0\d{8}$/.test(national)) return null;
   return `+81${national.slice(1)}`;
 }
