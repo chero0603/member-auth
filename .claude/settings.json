@@ -3,6 +3,14 @@
     "pr-review-toolkit@claude-plugins-official": false,
     "code-review@claude-plugins-official": false
   },
+  "sandbox": {
+    "enabled": true,
+    "allowUnsandboxedCommands": false,
+    "excludedCommands": ["git push *", "git fetch *", "git pull *"],
+    "network": {
+      "allowedDomains": ["github.com", "api.github.com", "registry.npmjs.org"]
+    }
+  },
   "permissions": {
     "deny": [
       "Read(/.dev.vars)",
