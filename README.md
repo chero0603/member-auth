@@ -158,7 +158,7 @@ npx wrangler d1 create member-auth
 | 名前 | 内容 |
 | --- | --- |
 | `APP_NAME` | 画面とメールに出すサービス名 |
-| `BASE_URL` | 公開する URL（例 `https://member.example.jp`）。末尾の `/` は付けない |
+| `BASE_URL` | 公開する URL の Origin（例 `https://member.example.jp`）。大文字や末尾の `/` は直して使う。パス・クエリ・`#` を付けると設定の誤り（下のとおり 500 になる） |
 | `MAIL_TRANSPORT` | `ses`。空にするとメール機能（メールでのログイン・通知）を止める |
 | `MAIL_FROM` | 送信元アドレス（SES で認証済みのドメイン） |
 | `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/config.ts` の `SmsSettings` に種類を足し、`src/infra/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |

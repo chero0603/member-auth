@@ -68,7 +68,15 @@ const choice = <T extends string>(...values: T[]) =>
 
 const envSchema = z.object({
   APP_NAME: z.string().min(1),
-  BASE_URL: z.url({ protocol: /^https?$/ }),
+  // 公開する URL は Origin（スキーム・ホスト・ポート）だけにする。パスなどが付いていると、Better Auth の baseURL と、
+  // 画面が比べる Origin や戻り先の URL が食い違うので、設定の誤りにする。スキーム・ホストの大文字と末尾の / は直す
+  BASE_URL: z
+    .url({ protocol: /^https?$/, abort: true })
+    .refine((v) => {
+      const u = new URL(v);
+      return u.pathname === "/" && !u.search && !u.hash;
+    })
+    .transform((v) => new URL(v).origin),
   BETTER_AUTH_SECRET: z.string().min(1),
   LINE_CHANNEL_ID: text,
   LINE_CHANNEL_SECRET: text,
