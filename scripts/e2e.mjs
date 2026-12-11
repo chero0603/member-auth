@@ -425,7 +425,7 @@ await step("コードの再送: 送ったばかりなら送らずに前のコー
   db.prepare('UPDATE "throttle" SET "count" = 5, "lastAt" = "lastAt" - 600000 WHERE "key" = ?').run(key);
   const max = await C1.post("/login/email/resend");
   assert.equal(max.status, 400);
-  assert.match(max.text, /送信回数の上限に達しました。\d{2}:\d{2}以降にお試しください。/);
+  assert.match(max.text, /送信回数の上限に達しました。(明日 )?\d{2}:\d{2}以降にお試しください。/);
   assert.ok(waitOf(max.text) > 120);
 
   // 同時に送っても、回数制限をすり抜けない。同じ宛先へ同時に 10 件送っても、送るのは 1 通

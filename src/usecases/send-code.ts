@@ -2,7 +2,7 @@
 // 外部（回数の記録と実際の送信）は引数で受け取る。画面からの呼び出しは src/http/send-code.ts
 import { sha256 } from "../domain/hash.ts";
 import type { Limit, Verdict } from "../domain/throttle.ts";
-import { hhmm } from "../domain/ua.ts";
+import { resumeTime } from "../domain/ua.ts";
 
 // 確認コードの再送の間隔は、送るたびに延ばす（1回目の再送は30秒後、2回目は60秒後、それ以降は120秒後）。
 // ふつうの再送は待たせず、連打だけを抑える。送信回数の上限（費用と迷惑の防止）は別に設ける。
@@ -45,7 +45,7 @@ async function throttle(store: ThrottleStore, checks: Check[]): Promise<SendResu
   const v = await store.take(checks);
   if (v.ok) return SENT;
   if (v.reason === "gap") return { kind: "recent" };
-  return { kind: "error", error: `送信回数の上限に達しました。${hhmm(v.retryAfterSec)}以降にお試しください。` };
+  return { kind: "error", error: `送信回数の上限に達しました。${resumeTime(v.retryAfterSec)}以降にお試しください。` };
 }
 
 const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;

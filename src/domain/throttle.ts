@@ -33,3 +33,15 @@ export function judge(row: ThrottleRow | null, limit: Limit, now: number): Verdi
   }
   return { ok: true };
 }
+
+/**
+ * いくつかの制限をまとめて判定する。どれかにかかれば、理由（上限か間隔か）は並べた順で最初にかかった制限のもの、
+ * あと何秒かは、かかった制限がすべて外れるまで（例 1 時間の上限は 11:00、1 日の上限は明日 09:00 に外れるなら、
+ * 明日 09:00 まで。早いほうを案内すると、その時刻に押してもまた断られる）
+ */
+export function judgeAll(verdicts: Verdict[]): Verdict {
+  const denied = verdicts.flatMap((v) => (v.ok ? [] : [v]));
+  const [first] = denied;
+  if (!first) return { ok: true };
+  return { ...first, retryAfterSec: Math.max(...denied.map((v) => v.retryAfterSec)) };
+}

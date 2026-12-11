@@ -1,6 +1,6 @@
 // D1 の throttle テーブルを使った回数制限の記録（判定の規則は src/domain/throttle.ts）
 import { z } from "zod";
-import { judge, type Limit, type Verdict } from "../../domain/throttle.ts";
+import { judge, judgeAll, type Limit, type Verdict } from "../../domain/throttle.ts";
 import { one } from "./rows.ts";
 
 const throttleRow = z.object({ count: z.number(), windowStart: z.number(), lastAt: z.number() });
@@ -59,8 +59,8 @@ export function throttleStore(db: D1Database) {
     },
     /**
      * 制限をまとめて確かめ、どれも制限内なら 1 回分を記録して ok を返す。制限にかかったら、並べた順で最初にかかった
-     * 制限の理由（上限か間隔か）と、あと何秒かを返す。理由は、加算と同じバッチ（D1 のトランザクション）で
-     * 加算の直前に読んだ記録から判定するので、加算の SQL が見た記録と同じ
+     * 制限の理由（上限か間隔か）と、かかった制限がすべて外れるまでの秒数を返す（src/domain/throttle.ts の judgeAll）。
+     * 理由は、加算と同じバッチ（D1 のトランザクション）で加算の直前に読んだ記録から判定するので、加算の SQL が見た記録と同じ
      */
     async take(checks: readonly ThrottleCheck[], now = Date.now()): Promise<Verdict> {
       const keys = checks.map((c) => c.key);
@@ -85,10 +85,8 @@ export function throttleStore(db: D1Database) {
       ]);
       if (taken && taken.results.length > 0) return { ok: true };
       const rows = z.array(keyedRow).parse(before?.results ?? []);
-      for (const { key, limit } of checks) {
-        const v = judge(rows.find((r) => r.key === key) ?? null, limit, now);
-        if (!v.ok) return v;
-      }
+      const v = judgeAll(checks.map(({ key, limit }) => judge(rows.find((r) => r.key === key) ?? null, limit, now)));
+      if (!v.ok) return v;
       throw new Error("回数制限の SQL と判定（src/domain/throttle.ts の judge）が食い違っています");
     },
   };
