@@ -7,41 +7,25 @@
 // - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium がなければ最初に自動でダウンロードする。
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { readdirSync, rmSync } from "node:fs";
+import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
+import { writeIsolatedEnv } from "./isolated-env.mjs";
 
 const PORT = Number(process.env.E2E_PORT ?? 8788);
 const B = `http://localhost:${PORT}`;
 const PERSIST = ".wrangler/e2e";
-const ENV_FILE = join(PERSIST, "e2e.env");
 const isWin = process.platform === "win32";
 const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
 
 // ---------- 準備 ----------
 
 rmSync(PERSIST, { recursive: true, force: true });
-mkdirSync(PERSIST, { recursive: true });
-writeFileSync(
-  ENV_FILE,
-  [
-    `BASE_URL=${B}`,
-    `BETTER_AUTH_SECRET=${randomBytes(32).toString("base64")}`,
-    "MAIL_TRANSPORT=console",
-    "SMS_TRANSPORT=console",
-    "MAIL_FROM=no-reply@example.jp",
-    // 転送先URLの確認だけに使うダミー値
-    "LINE_CHANNEL_ID=1234567890",
-    "LINE_CHANNEL_SECRET=e2e-dummy",
-    "GOOGLE_CLIENT_ID=e2e-dummy.apps.googleusercontent.com",
-    "GOOGLE_CLIENT_SECRET=e2e-dummy",
-    "TURNSTILE_SITE_KEY=",
-    "TURNSTILE_SECRET_KEY=",
-  ].join("\n") + "\n",
-);
+// 実際の秘密の値（.dev.vars）は使わない。ダミー値の env ファイルを --env-file で渡す
+const ENV_FILE = writeIsolatedEnv(PERSIST, B);
 
 const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", PERSIST], {
   env: wranglerEnv,

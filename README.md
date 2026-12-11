@@ -97,6 +97,14 @@ npm run dev:nodocker
 
 Mailpit を起動せず、ログインコード・通知メール・SMS の本文をターミナルに出します（`BASE_URL` が localhost のときだけ有効。iPhone から開いた場合も同じくターミナルに出ます）。
 
+#### 実際の秘密の値を使わずに動かす
+
+```bash
+npm run dev:isolated
+```
+
+`.dev.vars` を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メール・SMS は送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+
 #### パスキーを試す
 
 1. メールアドレスなどでログインし、マイページの「顔・指紋でログインできるようにする」で登録します。PC の Windows Hello（顔・指紋・PIN）や Mac の Touch ID がそのまま使えます。
@@ -110,7 +118,7 @@ Mailpit を起動せず、ログインコード・通知メール・SMS の本�
 npm test
 ```
 
-型チェック（`tsc`）のあと、別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。
+型チェック（`tsc`）のあと、別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。`.dev.vars` の値は使わず、ダミーの設定で動かします。
 
 パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
@@ -242,6 +250,8 @@ npm run deploy
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
+| `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
+| `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
 Better Auth のプラグインや `src/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。
