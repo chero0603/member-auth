@@ -37,3 +37,27 @@ export function baseUrlForRequest(req: Request, baseUrl: string): string {
   if (url.protocol !== "http:" || !isLanHost(url.hostname)) return baseUrl;
   return url.origin;
 }
+
+/**
+ * npm run dev の起動時に出す、送信方法が console のときの案内（scripts/dev.mjs）。console は BASE_URL が localhost の
+ * ときだけ使える（src/config.ts。同じ isLocalBaseUrl で判断する）。そうでなければ off になり、メールでのログインや SMS の
+ * 機能が画面に出ないので、そのことと直し方を伝える。localhost なら、ターミナルに出ることを伝える（Docker を使わない起動
+ * npm run dev:nodocker は、ターミナルに出すための設定なので伝えない）
+ */
+export function consoleTransportNotice(
+  name: "MAIL_TRANSPORT" | "SMS_TRANSPORT",
+  baseUrl: string,
+  opts: { varsFile: string; port: number; noDocker: boolean },
+): string | null {
+  const what = name === "MAIL_TRANSPORT" ? "メール" : "SMS";
+  if (!isLocalBaseUrl(baseUrl)) {
+    const feature = name === "MAIL_TRANSPORT" ? "メールでのログイン" : "SMS";
+    return (
+      `${name}=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、${what}の送信方法は off になり、` +
+      `${feature}の機能は画面に出ません。BASE_URL を http://localhost:${opts.port} にするか、` +
+      `${opts.varsFile} を ${name}=mailpit にしてください。`
+    );
+  }
+  if (opts.noDocker) return null;
+  return `${name}=console のため、${what}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${opts.varsFile} を ${name}=mailpit にしてください。`;
+}
