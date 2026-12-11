@@ -1,6 +1,6 @@
 // features と http が使う Hono の型。
-// Bindings には秘密を含まない設定だけを持たせる。D1・秘密・Better Auth は、src/app.ts が秘密を閉じ込めた関数として c.var に入れる。
-// そのため features からは、秘密の値と D1 は型の上で見えない。
+// c.env には秘密を含まない設定だけを持たせ、D1・秘密・Better Auth は、src/app.ts が秘密を閉じ込めた関数（Services）として c.var に入れる。
+// 秘密の値と D1 そのものは、型の上だけでなく実行時にも c.env・c.var に入らない（src/app.ts の handle）。
 import type { Context } from "hono";
 import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
@@ -10,9 +10,10 @@ import type { SignedCookies } from "./cookies.ts";
 
 export type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 
-type Vars = {
-  /** Better Auth の API。options（秘密を含む）には触れさせない */
-  auth: Pick<Auth, "api" | "handler">;
+/** 秘密と D1 を閉じ込めた関数。src/app.ts がリクエストごとに作る */
+export type Services = {
+  /** Better Auth の API とリクエストの処理（options は src/infra/auth.ts の外に出さない） */
+  auth: Auth;
   /** D1 の読み書き（src/infra/store.ts） */
   store: Store;
   /** 署名付き Cookie の読み書き（鍵は中に閉じ込めてある） */
@@ -20,6 +21,9 @@ type Vars = {
   /** Turnstile（ボット対策）の確認。秘密鍵が無ければ常に通す */
   verifyTurnstile: (token: string) => Promise<boolean>;
   sendMail: (mail: Mail) => Promise<void>;
+};
+
+type Vars = Services & {
   csp: string;
   session: Session | null | undefined;
 };

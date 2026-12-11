@@ -57,6 +57,17 @@
     {
       "files": ["src/**"],
       "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              }
+            ]
+          }
+        ],
         "no-restricted-properties": [
           "error",
           {
@@ -124,6 +135,10 @@
           {
             "patterns": [
               {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              },
+              {
                 "group": [
                   "hono",
                   "hono/**",
@@ -170,6 +185,41 @@
             "name": "caches",
             "message": "外部との接続は infra に置く"
           }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "object": "globalThis",
+            "property": "caches",
+            "message": "外部との接続は infra に置く"
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "object": "self",
+            "property": "caches",
+            "message": "外部との接続は infra に置く"
+          }
         ]
       }
     },
@@ -180,6 +230,10 @@
           "error",
           {
             "patterns": [
+              {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              },
               {
                 "group": [
                   "hono",
@@ -227,6 +281,41 @@
             "name": "caches",
             "message": "外部との接続は infra に置く"
           }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "object": "globalThis",
+            "property": "caches",
+            "message": "外部との接続は infra に置く"
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "object": "self",
+            "property": "caches",
+            "message": "外部との接続は infra に置く"
+          }
         ]
       }
     },
@@ -237,6 +326,10 @@
           "error",
           {
             "patterns": [
+              {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              },
               {
                 "group": ["hono", "hono/**", "@hono/**"],
                 "message": "infra は Hono に依存しない（画面とリクエストの処理は http・features に置く）"
@@ -261,6 +354,10 @@
           "error",
           {
             "patterns": [
+              {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              },
               {
                 "group": [
                   "better-auth",
@@ -332,6 +429,26 @@
           {
             "property": "DB",
             "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
+          },
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "globalThis",
+            "property": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "self",
+            "property": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
           }
         ]
       }
@@ -343,6 +460,10 @@
           "error",
           {
             "patterns": [
+              {
+                "regex": "^\\.(.*//|.*/\\./|/\\.|.*/([^./][^/]*|\\.[^./][^/]*|\\.\\.[^/]+)/\\.\\./)",
+                "message": "相対の指定は正規化した形で書く（//・/./・<名前>/../・./../ を含めない）。層の規則は指定の文字列で判定するため"
+              },
               {
                 "group": [
                   "better-auth",
@@ -413,6 +534,26 @@
           {
             "property": "DB",
             "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
+          },
+          {
+            "object": "globalThis",
+            "property": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "globalThis",
+            "property": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "self",
+            "property": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "object": "self",
+            "property": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
           }
         ]
       }

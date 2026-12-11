@@ -2,7 +2,7 @@
 // 秘密を含まない設定（AppConfig）と秘密（Secrets）に分ける。秘密と D1 をそのまま扱うのは、入口（src/index.ts。定期処理の D1）、
 // 合成（src/app.ts）、src/infra/ だけ。src/app.ts は、秘密と D1 を閉じ込めた関数（認証、D1 の読み書き、署名付き Cookie
 // （src/http/cookies.ts）、送信、Turnstile）を c.var に入れる。画面の処理（src/features/・src/http/）の型には AppConfig しかなく
-// （src/http/context.ts）、.secrets・.DB の読み出しは lint で止める。
+// （src/http/context.ts）、.secrets・.DB の読み出しは lint で止める。秘密の値と D1 そのものは、実行時にも Hono に渡さない。
 // 必須（APP_NAME・BASE_URL・BETTER_AUTH_SECRET）が満たされないときだけ誤りにする。BETTER_AUTH_SECRET が空だと、
 // Better Auth は公開されている既定の鍵で動いてしまうため。
 // 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
@@ -49,7 +49,7 @@ export type Secrets = {
   turnstileSecretKey: string | undefined;
 };
 
-/** Hono のアプリが受け取る値（検査済みの設定と秘密、D1） */
+/** 入口から合成（src/app.ts の handle）に渡す値（検査済みの設定と秘密、D1）。Hono には渡さない */
 export type Bindings = { DB: D1Database; config: AppConfig; secrets: Secrets };
 
 /** 任意の項目。空文字や文字列以外（数値・null など）は設定なしとして扱う */

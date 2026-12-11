@@ -1,9 +1,9 @@
 // アプリの合成。外部との接続（D1・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
-// features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
+// 秘密の値と D1 そのものは Hono に渡さない（handle）。features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
 import { Hono, type MiddlewareHandler } from "hono";
 import { csrf } from "hono/csrf";
 import { HTTPException } from "hono/http-exception";
-import type { Bindings } from "./config.ts";
+import type { AppConfig, Bindings } from "./config.ts";
 import { onboarded } from "./domain/member.ts";
 import { account } from "./features/account/routes.ts";
 import { api } from "./features/api/routes.ts";
@@ -17,7 +17,7 @@ import { phoneChange } from "./features/phone-change/routes.ts";
 import { profile } from "./features/profile/routes.ts";
 import { reauth } from "./features/reauth/routes.ts";
 import { assets } from "./http/assets.ts";
-import type { AppEnv } from "./http/context.ts";
+import type { AppEnv, Services } from "./http/context.ts";
 import { signedCookies } from "./http/cookies.ts";
 import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { getSession } from "./http/session.ts";
@@ -28,17 +28,28 @@ import { sendMail } from "./infra/mail.ts";
 import { createStore } from "./infra/store.ts";
 import { verifyTurnstile } from "./infra/turnstile.ts";
 
-export const app = new Hono<{ Bindings: Bindings; Variables: AppEnv["Variables"] }>();
+/** 秘密と D1 を閉じ込めた関数を、リクエストごとに作る */
+const createServices = ({ DB, config, secrets }: Bindings, req: Request, executionCtx: ExecutionContext): Services => ({
+  auth: createAuth({ DB, config, secrets }, executionCtx),
+  store: createStore(DB),
+  cookies: signedCookies(secrets.authSecret),
+  verifyTurnstile: (token) =>
+    verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
+  sendMail: (mail) => sendMail(config, secrets, mail),
+});
+
+/** Hono が受け取る値。秘密の値と D1 そのものは含めない */
+type AppBindings = { config: AppConfig; services: Services };
+
+const app = new Hono<{ Bindings: AppBindings; Variables: AppEnv["Variables"] }>();
 
 app.use("*", async (c, next) => {
-  const { DB, config, secrets } = c.env;
-  c.set("auth", createAuth(c.env, c.executionCtx));
-  c.set("store", createStore(DB));
-  c.set("cookies", signedCookies(secrets.authSecret));
-  c.set("verifyTurnstile", (token) =>
-    verifyTurnstile(secrets.turnstileSecretKey, token, c.req.header("cf-connecting-ip")),
-  );
-  c.set("sendMail", (mail) => sendMail(config, secrets, mail));
+  const { config, services } = c.env;
+  c.set("auth", services.auth);
+  c.set("store", services.store);
+  c.set("cookies", services.cookies);
+  c.set("verifyTurnstile", services.verifyTurnstile);
+  c.set("sendMail", services.sendMail);
   c.set("csp", CSP_BASE);
   await next();
   // c.header は、ヘッダーを変更できない Response でも作り直して設定する
@@ -134,3 +145,7 @@ app.onError((err, c) => {
     500,
   );
 });
+
+/** Workers の入口（src/index.ts）から呼ぶ。Hono には設定と、秘密と D1 を閉じ込めた関数だけを渡す */
+export const handle = (req: Request, bindings: Bindings, executionCtx: ExecutionContext) =>
+  app.fetch(req, { config: bindings.config, services: createServices(bindings, req, executionCtx) }, executionCtx);

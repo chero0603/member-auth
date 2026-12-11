@@ -5,11 +5,12 @@ import { mailEnabled } from "../../domain/member.ts";
 import { apiError, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { emailForm, otpForm, readForm, turnstileToken } from "../../http/forms.ts";
+import { emailForm, otpForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { codeBody, emailEntryBody } from "../../http/views/pages.ts";
+import { turnstileToken } from "./forms.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
 export const emailLogin = new Hono<AppEnv>();

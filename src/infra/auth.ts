@@ -154,7 +154,7 @@ async function notifyNewDevice(
   runInBackground(sendMail(config, secrets, mail).catch((e) => console.error("通知メールの送信に失敗しました", e)));
 }
 
-export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
+function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
   return betterAuth({
     appName: config.appName,
     baseURL: config.baseUrl,
@@ -241,6 +241,15 @@ export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pic
       appTables,
     ],
   });
+}
+
+/**
+ * 画面の処理に渡す Better Auth。API とリクエストの処理だけを返す。
+ * Better Auth のインスタンスは options（秘密と D1）を持つので、そのまま渡すと console.log などで実行時に秘密が出る
+ */
+export function createAuth(bindings: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
+  const { api, handler } = betterAuthFor(bindings, executionCtx);
+  return { api, handler };
 }
 
 export type Auth = ReturnType<typeof createAuth>;

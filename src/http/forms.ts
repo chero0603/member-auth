@@ -4,7 +4,6 @@ import type { C } from "./context.ts";
 export const field = z.string().catch("");
 export const code = z.string().trim().catch("");
 const emailField = z.string().trim().toLowerCase().catch("");
-export const turnstileToken = { "cf-turnstile-response": field };
 export const otpForm = z.object({ otp: code });
 export const emailForm = z.object({ email: emailField });
 export const phoneForm = z.object({ phone: field });
