@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { deviceLabel, formatJst, hhmm, regionLabel } from "../src/domain/ua.ts";
+import { deviceLabel, formatJst, regionLabel, resumeTime } from "../src/domain/ua.ts";
 import { T0 } from "./helpers.ts";
 
 test("User-Agent を、会員が読める端末名にする", () => {
@@ -55,5 +55,14 @@ test("位置情報が無いか形が違えば、地域を書かない（使え�
 test("日時は日本時間で書く", (t) => {
   assert.equal(formatJst(new Date("2026-12-11T15:05:00Z")), "2026年12月12日 00:05");
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
-  assert.equal(hhmm(3600), "10:00", "今（9:00）から 1 時間後");
+  assert.equal(resumeTime(3600), "10:00", "今（9:00）から 1 時間後");
+});
+
+test("再開できる時刻は、今日なら時刻だけ、明日なら「明日」を付ける（日本時間の日付で分ける）", (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 }); // 2026-12-11 09:00（日本時間）
+  assert.equal(resumeTime(14 * 3600 + 59 * 60), "23:59", "同じ日の 23:59");
+  assert.equal(resumeTime(15 * 3600), "明日 00:00", "次の日の 00:00");
+  assert.equal(resumeTime(24 * 3600), "明日 09:00", "1 日の上限（24 時間後）");
+  t.mock.timers.setTime(T0 + (14 * 3600 + 30 * 60) * 1000); // 23:30
+  assert.equal(resumeTime(3600), "明日 00:30");
 });

@@ -192,7 +192,7 @@ test("SMS は同じ番号へ 1 時間に 5 通まで、1 日に 10 通まで", a
   assert.equal(outbox.length, 10);
 
   at(7200); // 11:00。1 時間の上限は外れたが、1 日の上限が残る
-  assert.equal(sendError(await sendNow()), "送信回数の上限に達しました。09:00以降にお試しください。");
+  assert.equal(sendError(await sendNow()), "送信回数の上限に達しました。明日 09:00以降にお試しください。");
   assert.equal(await phoneWait(store, PHONE), 24 * 3600 - 7200);
   assert.equal(outbox.length, 10);
 });
