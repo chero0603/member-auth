@@ -121,12 +121,7 @@ const hasName = (user: Session["user"]) => Boolean(user.familyName && user.given
 
 /** 応答の JSON をスキーマで検査する。JSON でないときや形が違うときは null */
 async function readJson<T>(res: Response, schema: z.ZodType<T>): Promise<T | null> {
-  const parsed = schema.safeParse(
-    await res
-      .clone()
-      .json()
-      .catch(() => null),
-  );
+  const parsed = schema.safeParse(await res.json().catch(() => null));
   return parsed.success ? parsed.data : null;
 }
 
@@ -135,11 +130,12 @@ const apiErrorBody = z.object({
   code: z.string().optional().catch(undefined),
   message: z.string().optional().catch(undefined),
 });
-const apiError = async (res: Response) => (await readJson(res, apiErrorBody)) ?? {};
+const apiError = async (res: Response) => (await readJson(res.clone(), apiErrorBody)) ?? {};
 
 /** Better Auth が返す移動先（LINE・Google の画面）。失敗したときは null */
 const redirectBody = z.object({ url: z.string().min(1) });
-const redirectUrl = async (res: Response) => (res.ok ? ((await readJson(res, redirectBody))?.url ?? null) : null);
+const redirectUrl = async (res: Response) =>
+  res.ok ? ((await readJson(res.clone(), redirectBody))?.url ?? null) : null;
 
 /** ルートの :provider{line|google} */
 const providerSchema = z.enum(["line", "google"]);

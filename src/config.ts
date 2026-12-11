@@ -1,6 +1,9 @@
 // 環境変数（wrangler の vars と secrets）を、Workers の入口で 1 回だけ検査して型の付いた設定にする。
-// 秘密を含まない設定（AppConfig）と秘密（Secrets）に分け、秘密は使う処理（認証・署名・送信・Turnstile）にだけ渡す。
-// 値の解釈は従来どおり: 空文字は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
+// 秘密を含まない設定（AppConfig）と秘密（Secrets）に分ける。今はどちらも c.env から読めるので、
+// 秘密を読むのは認証・署名付き Cookie・送信・Turnstile の処理だけにする（画面の処理から隠すのは #7 の層の分割で行う）。
+// 必須（APP_NAME・BASE_URL・BETTER_AUTH_SECRET）が満たされないときだけ誤りにする。BETTER_AUTH_SECRET が空だと、
+// Better Auth は公開されている既定の鍵で動いてしまうため。
+// 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
 import { z } from "zod";
 import { baseUrlForRequest, isDevUrl } from "./dev-origin.ts";
 import type { Env } from "./env.ts";
@@ -47,18 +50,18 @@ export type Secrets = {
 /** Hono のアプリが受け取る値（検査済みの設定と秘密、D1） */
 export type Bindings = { DB: D1Database; config: AppConfig; secrets: Secrets };
 
-/** 空文字は設定なしとして扱う */
+/** 任意の項目。空文字や文字列以外（数値・null など）は設定なしとして扱う */
 const text = z
-  .string()
+  .unknown()
   .optional()
-  .transform((s) => (s === "" ? undefined : s));
+  .transform((v) => (typeof v === "string" && v !== "" ? v : undefined));
 
 /** 決まった値のどれか。空や未知の値は "off"（その機能を使わない） */
 const choice = <T extends string>(...values: T[]) =>
   z
-    .string()
+    .unknown()
     .optional()
-    .transform((s): T | "off" => values.find((v) => v === s) ?? "off");
+    .transform((v): T | "off" => values.find((c) => c === v) ?? "off");
 
 const envSchema = z.object({
   APP_NAME: z.string().min(1),

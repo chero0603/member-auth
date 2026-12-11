@@ -166,7 +166,7 @@ npx wrangler d1 create member-auth
 | `TURNSTILE_SITE_KEY` | Turnstile を使う場合のサイトキー。空なら使わない |
 | `TERMS_URL`、`PRIVACY_URL` | 利用規約・プライバシーポリシーの URL。ログイン画面に「ログインすると…に同意したものとみなします」と表示する。空なら表示しない |
 
-`APP_NAME`・`BASE_URL`・`BETTER_AUTH_SECRET`（手順 3）が無いか誤っているとき、または `vars` に文字列以外の値（数値・`null` など）を書いたときは、すべての画面がエラー（500）になり、ログに項目名が出ます（`src/config.ts`）。
+`APP_NAME`・`BASE_URL`・`BETTER_AUTH_SECRET`（手順 3）が無いか誤っていると、すべての画面がエラー（500）になり、ログに項目名が出ます（`src/config.ts`）。ほかの項目は、空や文字列以外の値なら設定なしとして扱います。
 
 独自ドメインで公開する場合は、`wrangler.jsonc` に `"routes": [{ "pattern": "member.example.jp", "custom_domain": true }]` を足します。パスキーは `BASE_URL` のホスト名に結び付くため、公開後にドメインを変えると登録済みのパスキーが使えなくなります。
 
