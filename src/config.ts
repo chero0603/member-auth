@@ -7,12 +7,13 @@
 // Better Auth は公開されている既定の鍵で動いてしまうため。
 // 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
 import { z } from "zod";
-import { baseUrlForRequest, isDevUrl } from "./dev-origin.ts";
+import { baseUrlForRequest, isLocalBaseUrl } from "./dev-origin.ts";
 import type { Env } from "./env.ts";
 
 type MailSettings =
   | { transport: "off" }
-  // ログインコードをログに出すだけ。BASE_URL が localhost か LAN 内のアドレスのときだけ
+  // ログインコードをログに出すだけ。BASE_URL が localhost のときだけ（LAN の端末から開いたときも含む。src/dev-origin.ts）。
+  // BASE_URL そのものが LAN のアドレスや *.local のときは使わない
   | { transport: "console" }
   // 手元の受信箱（compose.yaml の Mailpit）
   | { transport: "mailpit"; url: string; from: string }
@@ -96,10 +97,10 @@ const webUrl = (s: string | undefined) => (s && /^https?:\/\//.test(s) ? s : und
 
 const mailpitUrl = (e: ParsedEnv) => (e.MAILPIT_URL ?? "http://localhost:8025").replace(/\/+$/, "");
 
-function mailSettings(e: ParsedEnv, baseUrl: string): MailSettings {
+function mailSettings(e: ParsedEnv): MailSettings {
   switch (e.MAIL_TRANSPORT) {
     case "console":
-      return isDevUrl(baseUrl) ? { transport: "console" } : OFF;
+      return isLocalBaseUrl(e.BASE_URL) ? { transport: "console" } : OFF;
     // Mailpit は手元の PC でしか届かないので、本番で選んでも外へは送られない
     case "mailpit":
       return { transport: "mailpit", url: mailpitUrl(e), from: e.MAIL_FROM ?? "no-reply@localhost" };
@@ -112,10 +113,10 @@ function mailSettings(e: ParsedEnv, baseUrl: string): MailSettings {
   }
 }
 
-function smsSettings(e: ParsedEnv, baseUrl: string): SmsSettings {
+function smsSettings(e: ParsedEnv): SmsSettings {
   switch (e.SMS_TRANSPORT) {
     case "console":
-      return isDevUrl(baseUrl) ? { transport: "console" } : OFF;
+      return isLocalBaseUrl(e.BASE_URL) ? { transport: "console" } : OFF;
     case "mailpit":
       return { transport: "mailpit", url: mailpitUrl(e) };
     case "off":
@@ -149,8 +150,8 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
       secure: baseUrl.startsWith("https://"),
       termsUrl: webUrl(e.TERMS_URL),
       privacyUrl: webUrl(e.PRIVACY_URL),
-      mail: mailSettings(e, baseUrl),
-      sms: smsSettings(e, baseUrl),
+      mail: mailSettings(e),
+      sms: smsSettings(e),
       turnstileSiteKey: turnstile ? e.TURNSTILE_SITE_KEY : undefined,
       providers: { line: Boolean(line), google: Boolean(google) },
     },

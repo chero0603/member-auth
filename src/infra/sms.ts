@@ -1,6 +1,6 @@
 // SMS の送信。本番の送信サービスはまだ決めていないため、開発用の送り先だけを持つ。
 //   mailpit = 手元の受信箱（http://localhost:8025）に「SMS」として届ける
-//   console = 送らずにログへ出す（BASE_URL が localhost か LAN 内のアドレスのときだけ）
+//   console = 送らずにログへ出す（BASE_URL が localhost のときだけ。src/config.ts）
 //   空      = SMS 機能を止める（電話番号の登録・電話番号でのログインを出さない）
 // 本番の送信サービスを決めたら、src/config.ts の SmsSettings に種類を足し、sendSms に分岐を足す。
 import type { AppConfig } from "../config.ts";

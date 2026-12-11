@@ -17,21 +17,14 @@ function isLanHost(hostname: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
 }
 
-/** BASE_URL がローカル開発用（http://localhost:xxxx など）か */
-function isLocalBaseUrl(baseUrl: string): boolean {
+/**
+ * BASE_URL がローカル開発用（http://localhost:xxxx など）か。LAN のアドレスに差し替える前の BASE_URL を渡す。
+ * BASE_URL そのものが LAN のアドレスや *.local のときは、ローカル開発として扱わない
+ */
+export function isLocalBaseUrl(baseUrl: string): boolean {
   try {
     const u = new URL(baseUrl);
     return /^https?:$/.test(u.protocol) && isLoopbackHost(u.hostname);
-  } catch {
-    return false;
-  }
-}
-
-/** 開発中の URL か（localhost、または baseUrlForRequest で差し替えた LAN のアドレス） */
-export function isDevUrl(baseUrl: string): boolean {
-  try {
-    const u = new URL(baseUrl);
-    return /^https?:$/.test(u.protocol) && (isLoopbackHost(u.hostname) || isLanHost(u.hostname));
   } catch {
     return false;
   }

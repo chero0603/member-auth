@@ -50,14 +50,24 @@ test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を
   });
 });
 
-test("コードをターミナルに出す送信方法（console）は、開発用の URL のときだけ使う", () => {
+test("コードをターミナルに出す送信方法（console）は、BASE_URL が localhost のときだけ使う", () => {
   const consoleEnv = { MAIL_TRANSPORT: "console", SMS_TRANSPORT: "console" };
   for (const BASE_URL of ["http://localhost:8787", "http://127.0.0.1:8787"]) {
     const { config } = load({ ...consoleEnv, BASE_URL });
     assert.deepEqual([config.mail, config.sms], [{ transport: "console" }, { transport: "console" }], BASE_URL);
     assert.equal(config.secure, false);
   }
-  for (const BASE_URL of [PROD, "http://member.example.jp", "http://localhost.example.jp"]) {
+  // BASE_URL そのものが LAN のアドレスや *.local のときも使わない（社内の検証サーバーなどでコードがログに出ないように）
+  for (const BASE_URL of [
+    PROD,
+    "http://member.example.jp",
+    "http://localhost.example.jp",
+    "http://192.168.1.10:8787",
+    "http://10.0.0.5:8787",
+    "http://172.16.0.5:8787",
+    "https://member.local",
+    "http://mac.local:8787",
+  ]) {
     const { config } = load({ ...consoleEnv, BASE_URL });
     assert.deepEqual([config.mail, config.sms], [{ transport: "off" }, { transport: "off" }], BASE_URL);
   }
