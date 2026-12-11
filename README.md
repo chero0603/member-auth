@@ -269,7 +269,7 @@ npm run deploy
 | `test/` | 単体テスト（`node --test`） |
 | `.githooks/` | コミット前の確認（`npm run check` と秘密の値の検査）と、`main` への直接 push の拒否。`npm install` で有効になる |
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
-| `scripts/project-status.mjs` | Issue の Project での Status を表示する・動かす（Claude Code のスキルが使う） |
+| `scripts/project-status.mjs` | Issue の Project での Status と Priority を表示する・動かす（Claude Code のスキルが使う） |
 | `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`rules/`）、権限とフック（`settings.json`、`hooks/`）、作業手順のスキル（`skills/`）、レビュアー（`agents/reviewer.md`） |
 | `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
@@ -327,14 +327,14 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中やレビューで見つけた範囲外の問題は、CLAUDE.md「範囲外で見つけた問題」の基準（本番で会員に影響する不具合、セキュリティ、秘密・個人情報の漏れ、データの破損や費用の悪用）に当たるものだけを起票します。それ以外は PR の Scope に記録するだけです。Claude は起票した Issue を Backlog に置き、本文に Priority の案を書きます。Priority を付けて Todo に動かすのは人です。
+作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は PR の Scope に記録するだけです。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
 | Priority | 色 | 当てはまるもの | いつ直すか |
 | --- | --- | --- | --- |
 | critical | 赤 | セキュリティの穴、秘密・確認コード・個人情報の漏れ、データの破損・消失、費用の悪用 | 本番に出す前に必ず（出ていれば最優先） |
-| high | 橙 | 会員が使えない・困る不具合（500、ログインできない）、影響が限られる個人情報の表示、開発の流れや守りが正しく働かない問題 | 次に出すまでに |
+| high | 橙 | 会員が使えない・困る不具合（500、ログインできない）、影響が限られる個人情報の表示、開発の流れや守りがふだんの使い方で正しく働かない問題（意図的なすり抜け方は除く。「ガードの目的」） | 次に出すまでに |
 | middle | 黄 | 会員への影響が小さい不具合、開発環境の不具合 | 計画して |
 | low | 青 | 表示・文言の小さな改善、念のための整備、閉じてよいもの | 余裕があるときに |
 
