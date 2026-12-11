@@ -1,18 +1,18 @@
-// ローカルでの通し確認。使い方: npm run test:e2e
+// ローカルでの通し確認。使い方: npm test（型チェックのあとに実行する）
 //
 // - 別ポート（8788）・別の保存先（.wrangler/e2e）で wrangler dev を起動するので、
 //   ふだんの npm run dev のデータには触れない。
 // - メール・SMS は送らず（MAIL_TRANSPORT=console・SMS_TRANSPORT=console）、ログに出たコードを読み取る。
 // - 「10分たったセッション」は、ローカル D1 の SQLite ファイルを直接書き換えて作る。
-// - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Playwright がなければ省く。
+// - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium がなければ最初に自動でダウンロードする。
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
+import { chromium } from "playwright";
 
 const PORT = Number(process.env.E2E_PORT ?? 8788);
 const B = `http://localhost:${PORT}`;
@@ -53,9 +53,16 @@ if (migrate.status !== 0) {
   process.exit(1);
 }
 
+// パスキーの確認に使う Chromium。ダウンロード済みなら何もしない（Playwright を更新したときは新しい版を入れる）
+const browserInstall = spawnSync("npx", ["playwright", "install", "--only-shell", "chromium"], { stdio: "inherit", shell: isWin });
+if (browserInstall.status !== 0) {
+  console.error("Chromium のダウンロードに失敗しました。ネットワークを確かめて、もう一度 npm test を実行してください。");
+  process.exit(1);
+}
+
 try {
   await fetch(`${B}/`);
-  console.error(`ポート ${PORT} がすでに使われています。E2E_PORT=8790 npm run test:e2e のように別のポートを指定してください。`);
+  console.error(`ポート ${PORT} がすでに使われています。E2E_PORT=8790 npm test のように別のポートを指定してください。`);
   process.exit(1);
 } catch {}
 
@@ -675,13 +682,6 @@ await step("本人確認の途中で別の会員としてログインすると�
 });
 
 await step("パスキーの登録・ログイン・本人確認・削除（Playwright の仮想認証器）", async () => {
-  let chromium;
-  try {
-    ({ chromium } = createRequire(import.meta.url)("playwright"));
-  } catch {
-    console.log("  （Playwright がないため省略。npm i -D playwright && npx playwright install chromium で確認できます）");
-    return;
-  }
   const PK_EMAIL = "hanako@example.com";
   const browser = await chromium.launch();
   try {

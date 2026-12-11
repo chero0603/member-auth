@@ -1,6 +1,6 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
-// 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）
+// 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）。古い .dev.vars なら知らせる
 // 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
@@ -35,13 +35,15 @@ if (!existsSync(VARS)) {
   writeFileSync(VARS, readFileSync(VARS, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`));
   console.log(`${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`);
 }
-const vars = Object.fromEntries(
-  readFileSync(VARS, "utf8")
-    .split(/\r?\n/)
-    .map((l) => l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/))
-    .filter(Boolean)
-    .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]),
-);
+const readVars = (file) =>
+  Object.fromEntries(
+    readFileSync(file, "utf8")
+      .split(/\r?\n/)
+      .map((l) => l.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*?)\s*$/))
+      .filter(Boolean)
+      .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]),
+  );
+const vars = readVars(VARS);
 if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
   console.error(`${VARS} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`);
   process.exit(1);
@@ -50,6 +52,20 @@ if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
 const transportOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
 // メールか SMS のどちらかが Mailpit に届く設定なら、Mailpit を起動する
 const transport = [transportOf("MAIL_TRANSPORT"), transportOf("SMS_TRANSPORT")].includes("mailpit") ? "mailpit" : transportOf("MAIL_TRANSPORT");
+
+// 以前の .dev.vars を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
+const warnings = [];
+const missingKeys = Object.keys(readVars(`${VARS}.example`)).filter((k) => !(k in vars));
+if (missingKeys.length) {
+  warnings.push(`${VARS} に次の設定がありません。${VARS}.example を見て書き足してください: ${missingKeys.join(", ")}`);
+}
+if (!noDocker) {
+  for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
+    if (transportOf(name) === "console") {
+      warnings.push(`${name}=console のため、${name.startsWith("MAIL") ? "メール" : "SMS"}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${VARS} を ${name}=mailpit にしてください。`);
+    }
+  }
+}
 
 // ---------- 2. Mailpit ----------
 
@@ -104,6 +120,7 @@ const lines = [
 ];
 if (transport === "mailpit" && !noDocker) lines.push("  メール・SMS: http://localhost:8025（Mac で開く）");
 console.log(`\n${lines.join("\n")}\n`);
+for (const w of warnings) console.warn(`  ⚠ ${w}\n`);
 console.log("  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n");
 
 // ---------- 5. wrangler dev ----------

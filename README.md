@@ -36,18 +36,16 @@
 
 Node.js 22.13 以上と Docker Desktop（メール受信用の Mailpit を動かすため）が必要です。Docker を使わない方法は「Docker を使わない場合」を見てください。
 
+ふだん使うコマンドは次の3つです。
+
+| いつ | コマンド | すること |
+| --- | --- | --- |
+| 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる |
+| 開発するとき | `npm run dev` | アプリとメール受信箱（Mailpit）を起動する |
+| 変更を確かめるとき | `npm test` | 型チェックと通しの確認（下の「確認」） |
+
 ```bash
 npm install
-```
-
-```bash
-cp .dev.vars.example .dev.vars
-```
-
-`.dev.vars` の `BETTER_AUTH_SECRET` に、次のコマンドの出力を入れます（`.dev.vars` がないまま `npm run dev` を実行した場合は、自動で作って値も入れます）。
-
-```bash
-openssl rand -base64 32
 ```
 
 ```bash
@@ -56,9 +54,12 @@ npm run dev
 
 `npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
 
-1. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
-2. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない。`npm run migrate:local` と同じ）
-3. 開く URL を表示し、アプリを起動する
+1. `.dev.vars` がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）
+2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
+3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
+4. 開く URL を表示し、アプリを起動する
+
+以前の `.dev.vars` を使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。表示に従って `.dev.vars` を直し、起動し直してください。
 
 - アプリ：http://localhost:8787
 - 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
@@ -86,8 +87,6 @@ iPhone の Safari で `.local` か IP アドレスの URL を開きます（`loc
 npm run mail:stop
 ```
 
-以前の `.dev.vars` を使い回す場合は、`MAIL_TRANSPORT=mailpit` に書き換えてください（`console` のままだと Mailpit には届かず、ターミナルに出ます）。
-
 LINE・Google は、`.dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
 
 #### Docker を使わない場合
@@ -108,22 +107,12 @@ Mailpit を起動せず、ログインコード・通知メール・SMS の本�
 ### 確認
 
 ```bash
-npm run typecheck
+npm test
 ```
 
-```bash
-npm run test:e2e
-```
+型チェック（`tsc`）のあと、別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。
 
-`test:e2e` は、別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れません。パスキーの確認には Playwright（Chromium）を使います。入っていなければその項目だけ省きます。入れる場合は次のとおりです。
-
-```bash
-npm i -D playwright
-```
-
-```bash
-npx playwright install-deps chromium
-```
+パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
 確認する項目：会員登録（お名前・電話番号が済むまでマイページを開けない、入力の誤りをまとめて知らせる）、LINE で登録した会員のメール・SMS のコードのまとめての確認と片方だけの再入力、登録済みのメールアドレスの通知と「登録をやめる」、Google のお名前の下書き、電話番号・お名前の入力チェックと API からの変更の拒否、電話番号でのログイン（以前の端末は SMS だけ、新しい端末はメールのコードも）、未登録の番号には SMS を送らないこと、ほかの会員の番号の付け替えと通知、SMS での本人確認、セキュリティヘッダー、他サイトからのフォーム送信の拒否（403）、画面専用 API の直接呼び出しの拒否（404）、LINE・Google への転送先、メールのコードでの会員登録とコード誤り、再送（送ったばかりなら前のコードを使う・間隔を30秒→60秒と延ばす・上限は時刻で案内・入力を直しても送り直さない）、新しい端末の通知メールとマイページの警告、同じ端末では通知しないこと、10分経過後の本人確認と元の操作への復帰、API を直接呼んだときの拒否、メールアドレスの変更、ほかの端末のログアウト、最後のログイン方法を外せないこと、本人確認中に別の会員でログインしたときの中止、パスキーの登録・ログイン・本人確認・削除、退会時の関連データの削除。
 
@@ -252,10 +241,10 @@ npm run deploy
 | `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる |
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
-| `scripts/e2e.mjs` | ローカルでの通し確認 |
+| `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
-Better Auth のプラグインや `src/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作り、`npm run migrate:local` で適用します。
+Better Auth のプラグインや `src/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。
 
 ## 設計書からの変更点・実装で決めたこと
 
