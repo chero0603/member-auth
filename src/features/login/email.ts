@@ -27,6 +27,7 @@ emailLogin.get("/login/email", async (c) => {
 emailLogin.post("/login/email", async (c) => {
   if (!mailEnabled(c.env.config)) return c.redirect("/");
   const { email, "cf-turnstile-response": token } = await readForm(c, emailForm.extend(turnstileToken));
+  console.log("メールアドレスでのログインを受け付けました", email);
   const turnstileSiteKey = c.env.config.turnstileSiteKey;
   const turnstile = Boolean(turnstileSiteKey);
   const again = (error: string) =>
