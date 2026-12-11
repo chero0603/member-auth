@@ -33,7 +33,7 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 1. PR の最新コミットが、レビューした SHA と同じことを確かめる（`gh pr view $ARGUMENTS --json headRefOid`）。違えば 1 からやり直す。
 2. 合格をそのコミットに記録する:
    `gh api repos/chero0603/member-auth/statuses/<SHA> -f state=success -f context=agent-review -f description="reviewer と /code-review の指摘を解消"`
-3. `gh pr merge $ARGUMENTS --squash --delete-branch`（マージの関門のフックが、最新コミットの `ci` と `agent-review` を確かめる）
+3. `gh pr merge $ARGUMENTS --squash --delete-branch --match-head-commit <SHA>` を、ほかのコマンドとつなげずに単独で実行する（マージの関門のフックが、最新コミットの `ci` と `agent-review` を確かめる。ほかの形は止められる）
 4. `git switch main && git pull`。Issue が閉じ、Status が Done になったことを `node scripts/project-status.mjs <Issue 番号>` で確かめる。
 
 ## マージせずに止まる条件

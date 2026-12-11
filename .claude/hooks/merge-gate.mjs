@@ -1,5 +1,9 @@
 // PreToolUse（Bash）: PR のマージは、最新コミットで CI（ci）とエージェントレビュー（agent-review）が
 // 合格しているときだけ通す。合格の後に push すると新しいコミットには agent-review が無いので止まる。
+//
+// 許す形は、単独で書いた次のコマンドだけ（ほかのコマンドとつなげたもの、ほかのオプションは止める）:
+//   gh pr merge <番号> --squash [--delete-branch] [--match-head-commit <SHA>]
+// シェルの書き方で文字列照合をすり抜けることは防ぎきれない。GitHub 側の ruleset が最後の守り。
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
@@ -13,23 +17,30 @@ const block = (reason) => {
 };
 
 // gh pr merge 以外の経路（API）でのマージは認めない
-if (/\bgh\s+api\b/.test(command) && /\/merge\b|mergePullRequest|enablePullRequestAutoMerge/.test(command)) {
+const viaApi = /\bgh\s+api\b|api\.github\.com/.test(command);
+if (viaApi && /\/merge\b|mergePullRequest|enablePullRequestAutoMerge/.test(command)) {
   block("API からのマージはできません。/pr-merge の手順で gh pr merge を使ってください。");
 }
-const m = command.match(/\bgh\s+pr\s+merge\b([^;&|]*)/);
-if (!m) process.exit(0);
+if (!/\bpr\s+merge\b/.test(command)) process.exit(0);
 
-const args = m[1].trim().split(/\s+/).filter(Boolean);
-if (!args.includes("--squash") && !args.includes("-s")) block("squash マージ（--squash）だけを使います。");
-for (const flag of ["--admin", "--auto", "--disable-auto"]) {
-  if (args.includes(flag)) block(`${flag} は使えません。`);
+const FORM = "gh pr merge <番号> --squash --delete-branch --match-head-commit <SHA>";
+const tokens = command.trim().split(/\s+/);
+if (tokens[0] !== "gh" || tokens[1] !== "pr" || tokens[2] !== "merge") {
+  block(`ほかのコマンドとつなげずに、単独で ${FORM} の形で実行してください。`);
 }
-if (args.some((a) => a === "-R" || a.startsWith("--repo")))
-  block("--repo は使えません（このリポジトリの PR だけをマージする）。");
-// 対象の PR は番号で明示させる（オプションの値を PR と取り違えないため）
-const target = args[0];
-if (!target || !/^\d+$/.test(target))
-  block("gh pr merge <番号> --squash --delete-branch の形で、PR の番号を最初に書いてください。");
+const target = tokens[3] ?? "";
+if (!/^\d+$/.test(target)) block(`PR の番号を最初に書いてください（${FORM}）。`);
+
+let squash = false;
+let headCommit = null;
+for (let i = 4; i < tokens.length; i++) {
+  const t = tokens[i];
+  if (t === "--squash" || t === "-s") squash = true;
+  else if (t === "--delete-branch" || t === "-d") continue;
+  else if (t === "--match-head-commit" && /^[0-9a-f]{7,40}$/.test(tokens[i + 1] ?? "")) headCommit = tokens[++i];
+  else block(`「${t}」は使えません。使えるのは ${FORM} だけです。`);
+}
+if (!squash) block("squash マージ（--squash）だけを使います。");
 
 const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft,statusCheckRollup"], {
   cwd: root,
@@ -39,16 +50,22 @@ if (view.status !== 0) block(`PR の状態を取得できませんでした（${
 const pr = JSON.parse(view.stdout);
 if (pr.isDraft) block(`#${pr.number} は下書きです。`);
 
+const sha = String(pr.headRefOid);
+if (headCommit && !sha.startsWith(headCommit)) {
+  block(
+    `#${pr.number} の最新コミット（${sha.slice(0, 7)}）が、レビューしたコミット（${headCommit.slice(0, 7)}）と違います。`,
+  );
+}
+
 const rollup = pr.statusCheckRollup ?? [];
 const ci = rollup.filter((c) => c.__typename === "CheckRun" && c.name === "ci");
 const review = rollup.filter((c) => c.__typename === "StatusContext" && c.context === "agent-review");
-const sha = String(pr.headRefOid).slice(0, 7);
 
 if (!ci.length || !ci.every((c) => c.conclusion === "SUCCESS")) {
-  block(`#${pr.number} の最新コミット（${sha}）で CI（ci）が合格していません。`);
+  block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}）で CI（ci）が合格していません。`);
 }
 if (!review.length || !review.every((c) => c.state === "SUCCESS")) {
   block(
-    `#${pr.number} の最新コミット（${sha}）に agent-review の合格がありません。/pr-merge の手順でレビューを通してください。`,
+    `#${pr.number} の最新コミット（${sha.slice(0, 7)}）に agent-review の合格がありません。/pr-merge の手順でレビューを通してください。`,
   );
 }
