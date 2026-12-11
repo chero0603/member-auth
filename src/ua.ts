@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 // User-Agent を「iPhone・Safari」のような利用者が読める端末名に変換する
 export function deviceLabel(ua: string | null | undefined): string {
   if (!ua) return "不明な端末";
@@ -82,10 +84,13 @@ const PREFECTURES = [
   "沖縄県",
 ];
 
+const cfSchema = z.object({ country: z.string().optional(), regionCode: z.string().optional() });
+
 // Cloudflare がリクエストに付ける位置情報から、都道府県（国外は国コード）を返す
 export function regionLabel(cf: unknown): string | null {
-  if (!cf || typeof cf !== "object") return null;
-  const { country, regionCode } = cf as { country?: string; regionCode?: string };
+  const parsed = cfSchema.safeParse(cf);
+  if (!parsed.success) return null;
+  const { country, regionCode } = parsed.data;
   if (country === "JP") {
     const n = Number(regionCode);
     return Number.isInteger(n) && n >= 1 && n <= 47 ? (PREFECTURES[n - 1] ?? "日本国内") : "日本国内";

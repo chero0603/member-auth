@@ -46,13 +46,17 @@ export async function waitSec(db: D1Database, key: string, limit: Limit, now = D
 
 export async function record(db: D1Database, key: string, limit: Limit, now = Date.now()): Promise<void> {
   const row = await db.prepare('SELECT "count", "windowStart" FROM "throttle" WHERE "key" = ?').bind(key).first<Row>();
-  const fresh = !row || now - row.windowStart >= limit.windowSec * 1000;
+  // 窓が切れていれば数え直す
+  const next =
+    !row || now - row.windowStart >= limit.windowSec * 1000
+      ? { count: 1, windowStart: now }
+      : { count: row.count + 1, windowStart: row.windowStart };
   await db
     .prepare(
       'INSERT INTO "throttle" ("id", "key", "count", "windowStart", "lastAt") VALUES (?, ?, ?, ?, ?) ' +
         'ON CONFLICT("key") DO UPDATE SET "count" = excluded."count", "windowStart" = excluded."windowStart", "lastAt" = excluded."lastAt"',
     )
-    .bind(crypto.randomUUID(), key, fresh ? 1 : row!.count + 1, fresh ? now : row!.windowStart, now)
+    .bind(crypto.randomUUID(), key, next.count, next.windowStart, now)
     .run();
 }
 
