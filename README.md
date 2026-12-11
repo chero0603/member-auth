@@ -269,7 +269,7 @@ npm run deploy
 | `test/` | 単体テスト（`node --test`） |
 | `.githooks/` | コミット前の確認（`npm run check` と秘密の値の検査）と、`main` への直接 push の拒否。`npm install` で有効になる |
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
-| `scripts/project-status.mjs` | Issue の Project での Status を表示する・動かす（Claude Code のスキルが使う） |
+| `scripts/project-status.mjs` | Issue の Project での Status と Priority を表示する・動かす（Claude Code のスキルが使う） |
 | `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`rules/`）、権限とフック（`settings.json`、`hooks/`）、作業手順のスキル（`skills/`）、レビュアー（`agents/reviewer.md`） |
 | `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
@@ -281,7 +281,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
-- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。
+- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。人はコードをレビューしません。`/pr-merge` の審査に合格したら、Claude Code がマージします。
 - Claude Code からのマージは、CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとできません（`.claude/hooks/merge-gate.mjs`）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
 
@@ -312,6 +312,31 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
 - Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
 - Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。秘密の値をリポジトリの外に移すことは #37 で行います。
+
+### ガードの目的
+
+lint の層の規則、permissions、フック、マージの関門は、人や Claude のうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
+
+破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。
+
+| 守るもの | 守り方 | 今の状態 |
+| --- | --- | --- |
+| 実際の秘密の値 | 作業ディレクトリの外に置く | まだリポジトリの直下にあり、permissions の拒否（柵）だけで止めている。#37 で移す |
+| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | permissions の拒否（柵）だけ。`wrangler login` した端末では、認証情報は Claude と同じユーザーの権限で読める |
+| `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
+
+### Issue の優先度
+
+作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は起票せず、PR に 1 行で記録するだけです（作業中に見つけたものは本文の Scope に、審査で見つけたものは PR コメントに）。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
+
+Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
+
+| Priority | 色 | 当てはまるもの | いつ直すか |
+| --- | --- | --- | --- |
+| critical | 赤 | セキュリティの穴、秘密・確認コード・個人情報の漏れ、データの破損・消失、費用の悪用 | 本番に出す前に必ず（出ていれば最優先） |
+| high | 橙 | 会員が使えない・困る不具合（500、ログインできない）、影響が限られる個人情報の表示、開発の流れや守りがふだんの使い方で正しく働かない問題（意図的なすり抜け方は除く。「ガードの目的」） | 次に出すまでに |
+| middle | 黄 | 会員への影響が小さい不具合、開発環境の不具合 | 計画して |
+| low | 青 | 表示・文言の小さな改善、念のための整備、閉じてよいもの | 余裕があるときに |
 
 ## 設計書からの変更点・実装で決めたこと
 

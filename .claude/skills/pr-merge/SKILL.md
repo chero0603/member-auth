@@ -15,20 +15,23 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 
 ## 2. レビュー
 
-1. 差分と Issue を、PR の説明とは別にファイルへ書き出す。
-   `d=$(git rev-parse --git-dir)/agent-review; mkdir -p $d; gh pr diff $ARGUMENTS > $d/pr-$ARGUMENTS.diff; gh issue view <Issue 番号> > $d/issue-<Issue 番号>.md`
+1. 差分と Issue を、PR の説明とは別にファイルへ書き出す。Issue は本文とコメントの両方を入れる（着手のときに人が決めたことはコメントにある。`gh issue view` は `--comments` を付けるとコメントだけを出す）。
+   `d=$(git rev-parse --git-dir)/agent-review; mkdir -p $d; gh pr diff $ARGUMENTS > $d/pr-$ARGUMENTS.diff`
+   `d=$(git rev-parse --git-dir)/agent-review; { gh issue view <Issue 番号>; printf '\n## コメント\n\n'; gh issue view <Issue 番号> --comments; } > $d/issue-<Issue 番号>.md`（Bash の呼び出しをまたぐと変数が消えるので、`d` をこの行でも決める）
 2. `reviewer` サブエージェントに、この 2 つのファイルのパスと「このリポジトリの作業ツリーは PR のブランチ」であることだけを渡して審査させる。自分の説明や意図は渡さない。
-3. 組み込みの `/code-review` を、この PR を対象に既定の深さで実行する。
-4. 両方の指摘を 1 つの PR コメントにまとめる（`gh pr comment $ARGUMENTS --body-file …`）。指摘ごとに、対応（直す／直さない）を書く。確度が低い指摘も省かない。
+3. 組み込みの `/code-review` を、深さを明記して `/code-review medium $ARGUMENTS` で実行する（深さを省くと、前に入力した深さで動く）。medium は差分が持ち込んだ問題を見て、以前からの問題は出さない。以前からの問題は reviewer の報告から拾う。
+4. 両方の指摘を 1 つの PR コメントにまとめる（`gh pr comment $ARGUMENTS --body-file …`）。指摘ごとに、由来（この差分で入った／以前から。reviewer と同じ基準で分ける）と対応を書く。確度が低い指摘も省かない。
 
 ## 3. 修正と再審査
 
-- 直す指摘は直し、`npm test` を通して push する。新しいコミットで 1 からやり直す。
+- 「この差分で入った」指摘のうち直すものは直し、`npm test` を通して push する。新しいコミットで 1 からやり直す。
 - 直さない指摘には、実行で示した根拠（コマンドと出力）を PR コメントに書く。言い分だけで退けない。
+- 指摘を「以前から」に分けるときは、PR の前の main でも同じ振る舞いだったことを、`git show origin/main:<ファイル>` の該当箇所などで PR コメントに示す。示せないものは「この差分で入った」として扱う（PR を書いた側が自分で分けるため）。
+- 「以前から」の指摘（Issue の完了条件に含まれないもの）は、この PR では直さない（Issue の範囲外）。完了条件を満たしていないことは、main と同じ振る舞いでも「この差分で入った」として直す。CLAUDE.md「範囲外で見つけた問題」に沿って、Priority が high 以上（critical・high）のものは重複を確かめてから起票して Priority を付け、PR コメントに番号を書く。middle・low は PR コメントに 1 行で残すだけにする。
 
 ## 4. 合格の記録とマージ
 
-未解決の指摘が 0 になったら:
+「この差分で入った」指摘で未解決のものが 0 になり、high 以上の「以前から」の指摘の起票が済んで PR コメントに番号を書いたら:
 
 1. PR の最新コミットが、レビューした SHA と同じことを確かめる（`gh pr view $ARGUMENTS --json headRefOid`）。違えば 1 からやり直す。
 2. 合格をそのコミットに記録する:
@@ -40,8 +43,9 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 
 次のときは、Status を In review のままにし、理由を PR コメントに書いて、人に判断を求める。
 
-- 3 往復しても指摘が解消しない
-- reviewer と意見が割れ、実行で決着をつけられない
+- 3 往復しても「この差分で入った」指摘が解消しない
+- reviewer と意見が割れ（由来の分け方を含む）、実行で決着をつけられない
 - README の業務ルールを変える差分があり、Issue にその旨が書かれていない
 - Issue の完了条件に無い差分が残っている
+- Issue の完了条件を満たしていない
 - CI が赤のまま直せない

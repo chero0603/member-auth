@@ -12,7 +12,7 @@ disable-model-invocation: true
    - 1 行目は `Closes #<Issue 番号>`
    - Why: Issue の背景を 1〜3 文で
    - What changed: 振る舞いや仕組みの単位で
-   - Scope: やらなかったことと、範囲外として起票した Issue
+   - Scope: やらなかったこと、範囲外として起票した Issue（high 以上）、起票せずに記録だけにした問題（middle・low と、確かめられなかった疑いを 1 行ずつ。疑いには Priority の案と足りなかった情報を添える。CLAUDE.md「範囲外で見つけた問題」）
    - Verification: 手順 2 と 3 のコマンドと出力（抜粋）。バグ修正なら、直す前に再現テストが失敗した出力も
    - 最後の行: `🤖 Generated with [Claude Code](https://claude.com/claude-code)`
 6. `node scripts/project-status.mjs <Issue 番号> "In review"`
