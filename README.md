@@ -42,7 +42,7 @@ Node.js 22.13 以上と Docker Desktop（メール受信用の Mailpit を動か
 | --- | --- | --- |
 | 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる |
 | 開発するとき | `npm run dev` | アプリとメール受信箱（Mailpit）を起動する |
-| 変更を確かめるとき | `npm test` | 型チェックと通しの確認（下の「確認」） |
+| 変更を確かめるとき | `npm test` | 整形・lint・型・単体テストと通しの確認（下の「確認」） |
 
 ```bash
 npm install
@@ -118,7 +118,20 @@ npm run dev:isolated
 npm test
 ```
 
-型チェック（`tsc`）のあと、別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。`.dev.vars` の値は使わず、ダミーの設定で動かします。
+最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、29項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。`.dev.vars` の値は使わず、ダミーの設定で動かします。
+
+`npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
+
+| 順 | 確かめること | ツール・設定 |
+| --- | --- | --- |
+| 1 | 整形 | Biome（`biome.json`）。直すときは `npm run format` |
+| 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
+| 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
+| 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
+| 5 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 6 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+
+単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
 パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
@@ -250,6 +263,10 @@ npm run deploy
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
+| `scripts/check-bypass.mjs` | チェックを迂回する書き方がないか確かめる（`npm run check`） |
+| `test/` | 単体テスト（`node --test`） |
+| `.githooks/` | コミット前の確認（`npm run check` と秘密の値の検査）と、`main` への直接 push の拒否。`npm install` で有効になる |
+| `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
 | `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |

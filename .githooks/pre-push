@@ -1,0 +1,9 @@
+#!/bin/sh
+# main へは直接 push しない（PR を作り、CI とエージェントレビューを通してからマージする）
+while read -r local_ref local_sha remote_ref remote_sha; do
+  if [ "$remote_ref" = "refs/heads/main" ]; then
+    echo "main へは直接 push できません。ブランチを作り、PR を出してください。" >&2
+    exit 1
+  fi
+done
+exit 0
