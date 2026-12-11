@@ -51,18 +51,24 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
   }
 }
 
-// SES の誤りの応答の本文。エラーの種類は __type か code に入ることがある
-const sesErrorBody = z.object({ __type: z.string().optional(), code: z.string().optional() });
+// SES の誤りの応答の本文。エラーの種類は code か __type に入ることがある（文字列でなければ、無いものとして扱う）
+const sesErrorBody = z.object({
+  code: z.string().optional().catch(undefined),
+  __type: z.string().optional().catch(undefined),
+});
 
 /**
  * SES の誤りの応答から、エラーの種類（MessageRejected など）だけを取り出す。本文の message には宛先のメールアドレスが
  * 入りうるので（サンドボックスで未確認の宛先に送ったときなど）、ログに出る誤りの文には使わない。
- * 種類は X-Amzn-Errortype ヘッダーか本文の __type・code に入り、「名前空間#種類:URL」の形のこともあるので、
- * : より前の、# より後ろを取る（AWS の restJson1: https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html）
+ * 種類は X-Amzn-Errortype ヘッダー、本文の code、__type の順に探す。ヘッダーが複数あれば（カンマでつながる）先頭を使う。
+ * 「名前空間#種類:URL」の形のこともあるので、: より前の、# より後ろを取る
+ * （AWS の restJson1: https://smithy.io/2.0/aws/protocols/aws-restjson1-protocol.html）
  */
 async function sesErrorType(res: Response): Promise<string> {
   const body = sesErrorBody.safeParse(await res.json().catch(() => null));
-  const raw = res.headers.get("x-amzn-errortype") ?? (body.success ? (body.data.__type ?? body.data.code) : undefined);
+  const raw =
+    res.headers.get("x-amzn-errortype")?.split(",", 1)[0]?.trim() ??
+    (body.success ? (body.data.code ?? body.data.__type) : undefined);
   const beforeColon = raw?.split(":", 1)[0] ?? "";
   const name = beforeColon.slice(beforeColon.indexOf("#") + 1);
   return /^[A-Za-z0-9]+$/.test(name) ? name : "種類は不明";

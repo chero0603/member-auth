@@ -48,17 +48,27 @@ test("SES の失敗: 誤りの文には状態コードとエラーの種類だ�
   assert.doesNotMatch(message, /coral/);
 });
 
-test("SES の失敗: エラーの種類がヘッダーに無ければ本文の __type から取る（名前空間は除く）", async () => {
+test("SES の失敗: エラーの種類がヘッダーに無ければ本文の __type から取る（名前空間は除く。code が文字列でなければ使わない）", async () => {
   const message = await failureOf(
-    new Response(JSON.stringify({ __type: "com.amazonaws.sesv2#BadRequestException", message: REJECTED_MESSAGE }), {
-      status: 400,
-      headers: { "content-type": "application/json" },
-    }),
+    new Response(
+      JSON.stringify({ code: 400, __type: "com.amazonaws.sesv2#BadRequestException", message: REJECTED_MESSAGE }),
+      {
+        status: 400,
+        headers: { "content-type": "application/json" },
+      },
+    ),
   );
   assert.doesNotMatch(message, /taro@example\.jp/);
   assert.match(message, /400/);
   assert.match(message, /BadRequestException/);
   assert.doesNotMatch(message, /com\.amazonaws/);
+});
+
+test("SES の失敗: エラーの種類のヘッダーが複数あれば（カンマでつながる）、先頭を使う", async () => {
+  const message = await failureOf(
+    new Response("{}", { status: 400, headers: { "x-amzn-errortype": "MessageRejected, BadRequestException" } }),
+  );
+  assert.match(message, /（400 MessageRejected）/);
 });
 
 // 429 と 5xx は aws4fetch が待ちながら送り直すので、テストでは送り直さない 4xx で確かめる
