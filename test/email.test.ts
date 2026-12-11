@@ -14,6 +14,14 @@ test("メールアドレスの形を確かめる（254 文字まで）", () => {
 
 test("画面に出すときは、先頭の 2 文字とドメインだけを残して伏せる", () => {
   assert.equal(maskEmail("taro@example.jp"), "ta**@example.jp");
+  assert.equal(maskEmail("abc@example.jp"), "ab*@example.jp");
+});
+
+test("@ より前が短いアドレスも、丸ごとは見せない（1 文字は全部伏せ、2 文字は先頭 1 文字だけ残す）", () => {
+  assert.equal(maskEmail("a@example.jp"), "*@example.jp");
+  assert.equal(maskEmail("ab@example.jp"), "a*@example.jp");
+  // 見た目の 1 文字がいくつかの単位でできていても（𠮷、異体字セレクタ付きの ❤️、国旗）、1 文字として数える
+  for (const c of ["𠮷", "❤️", "🇯🇵"]) assert.equal(maskEmail(`${c}@example.jp`), "*@example.jp", c);
 });
 
 test("LINE で登録した会員の内部用アドレスを見分ける", () => {
