@@ -282,8 +282,36 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
 - 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。
-- PR は CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとマージできません（`.claude/hooks/merge-gate.mjs`）。
+- Claude Code からのマージは、CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとできません（`.claude/hooks/merge-gate.mjs`）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
+
+### `main` を守っているものと、その限界
+
+GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 3 つです。
+
+| 守り | すること |
+| --- | --- |
+| pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
+| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、PR の最新コミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格しているかを確かめる |
+| CI（`.github/workflows/ci.yml`） | PR と `main` への push で、`npm run check`・secretlint・e2e を実行する |
+
+限界:
+
+- GitHub の画面や、Claude Code を通さない端末からのマージは止められません。CI が赤でも、画面からはマージできます。画面でファイルを直接編集して `main` にコミットすることも止められません。
+- マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります。`--match-head-commit` を付けずにマージすると、関門が確かめた後に push されたコミットがマージされることがあります。
+- `gh api` で `main` を直接書き換える経路は、関門では止めていません。auto mode の判定に任せています。
+- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。
+- pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
+
+### 秘密の値とガードの設定を守っているものと、その限界
+
+実際の秘密の値（`.dev.vars`）を読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions で止めています（読み込みは deny、編集は ask で人の承認）。
+
+限界:
+
+- permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
+- Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
+- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。秘密の値をリポジトリの外に移すことは #37 で行います。
 
 ## 設計書からの変更点・実装で決めたこと
 
