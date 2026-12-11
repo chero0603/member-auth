@@ -84,7 +84,11 @@ const PREFECTURES = [
   "沖縄県",
 ];
 
-const cfSchema = z.object({ country: z.string().optional(), regionCode: z.string().optional() });
+// 項目ごとに、文字列でなければ無いものとして扱う（ほかの項目は使う）
+const cfSchema = z.object({
+  country: z.string().optional().catch(undefined),
+  regionCode: z.string().optional().catch(undefined),
+});
 
 // Cloudflare がリクエストに付ける位置情報から、都道府県（国外は国コード）を返す
 export function regionLabel(cf: unknown): string | null {

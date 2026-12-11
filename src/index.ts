@@ -30,17 +30,22 @@ const CSP_PASSKEY = `${CSP_BASE}; script-src 'self'; connect-src 'self'`;
 const CSP_SCRIPT = `${CSP_BASE}; script-src 'self'`;
 const CSP_TURNSTILE = `${CSP_BASE}; script-src https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com`;
 
+/** すべての応答に付けるヘッダー（CSP・HSTS・Cache-Control は応答ごとに決める） */
+const SECURITY_HEADERS = {
+  "X-Content-Type-Options": "nosniff",
+  "X-Frame-Options": "DENY",
+  "Referrer-Policy": "strict-origin-when-cross-origin",
+  "Cross-Origin-Opener-Policy": "same-origin",
+  "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=()",
+};
+
 app.use("*", async (c, next) => {
   c.set("auth", createAuth(c.env, c.executionCtx));
   c.set("csp", CSP_BASE);
   await next();
   // c.header は、ヘッダーを変更できない Response でも作り直して設定する
   c.header("Content-Security-Policy", c.get("csp"));
-  c.header("X-Content-Type-Options", "nosniff");
-  c.header("X-Frame-Options", "DENY");
-  c.header("Referrer-Policy", "strict-origin-when-cross-origin");
-  c.header("Cross-Origin-Opener-Policy", "same-origin");
-  c.header("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()");
+  for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
   if (c.env.config.secure) c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   if ((c.res.headers.get("content-type") ?? "").startsWith("text/html")) c.header("Cache-Control", "no-store");
 });
@@ -168,7 +173,6 @@ const nameForm = z.object({ familyName: field, givenName: field });
 const readForm = async <T>(c: C, schema: z.ZodType<T>) => schema.parse(await c.req.parseBody());
 
 const formatPhoneOrNull = (phone: string | null) => (phone ? formatPhone(phone) : null);
-const maskPhoneOrNull = (phone: string | null) => (phone ? maskPhone(phone) : null);
 
 const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 254;
 
@@ -670,8 +674,8 @@ async function readPending(c: C, uid: string): Promise<Pending | null> {
   }
 }
 
-/** Google の ID トークンのお名前。cleanName が文字列かどうかも確かめるので、ここでは形を問わない */
-const idTokenNames = z.object({ family_name: z.unknown(), given_name: z.unknown() });
+/** Google の ID トークンのお名前。文字列かどうかは cleanName が確かめるので、ここでは値を問わない（無くてもよい） */
+const idTokenNames = z.object({ family_name: z.unknown().optional(), given_name: z.unknown().optional() });
 
 /** Google の ID トークン（ログイン時に保存したもの）から、お名前の下書きを取り出す */
 async function googleNameHint(c: C, userId: string): Promise<v.NameValues | null> {
@@ -1166,6 +1170,7 @@ const clearIntent = (c: C) => deleteCookie(c, INTENT_COOKIE, { path: "/", secure
 
 async function reauthMethods(c: C, s: Session) {
   const enabled = c.env.config.providers;
+  const phone = phoneOf(s.user);
   const accounts = await loadAccounts(c);
   const passkeys = await c.env.DB.prepare('SELECT COUNT(*) AS "n" FROM "passkey" WHERE "userId" = ?')
     .bind(s.user.id)
@@ -1175,7 +1180,7 @@ async function reauthMethods(c: C, s: Session) {
     line: enabled.line && accounts.some((a) => a.providerId === "line"),
     google: enabled.google && accounts.some((a) => a.providerId === "google"),
     email: canUseEmailLogin(c.env.config, s.user) ? s.user.email : null,
-    phone: smsEnabled(c.env.config) ? maskPhoneOrNull(phoneOf(s.user)) : null,
+    phone: smsEnabled(c.env.config) && phone ? maskPhone(phone) : null,
   };
 }
 
@@ -1791,9 +1796,15 @@ export default {
     const loaded = loadBindings(req, env);
     if (loaded.ok) return app.fetch(req, loaded.bindings, ctx);
     console.error(loaded.error);
+    // 設定を読めないので HSTS は付けない（BASE_URL が https かどうか分からないため）
     return new Response("エラーが発生しました。時間をおいて、もう一度お試しください。", {
       status: 500,
-      headers: { "content-type": "text/plain; charset=utf-8" },
+      headers: {
+        ...SECURITY_HEADERS,
+        "Content-Security-Policy": CSP_BASE,
+        "Cache-Control": "no-store",
+        "content-type": "text/plain; charset=utf-8",
+      },
     });
   },
   scheduled: (_controller, env, ctx) => ctx.waitUntil(cleanup(env)),

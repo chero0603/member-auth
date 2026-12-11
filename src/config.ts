@@ -61,7 +61,7 @@ const choice = <T extends string>(...values: T[]) =>
     .transform((s): T | "off" => values.find((v) => v === s) ?? "off");
 
 const envSchema = z.object({
-  APP_NAME: z.string(),
+  APP_NAME: z.string().min(1),
   BASE_URL: z.url({ protocol: /^https?$/ }),
   BETTER_AUTH_SECRET: z.string().min(1),
   LINE_CHANNEL_ID: text,
