@@ -39,10 +39,12 @@ const readPid = (file = PID_FILE) => {
  * 動いているかに加えてコマンドラインも確かめる（Windows では手軽に読めないので、動いているかだけで判断する）
  */
 const isDevIsolated = (pid) => {
-  if (!pid || !alive(pid)) return false;
+  if (!pid || pid === process.pid || !alive(pid)) return false;
   if (isWin) return true;
   const ps = spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
-  return ps.status === 0 && ps.stdout.includes("dev-isolated.mjs");
+  // ps が無い・この使い方を受け付けない環境では確かめられないので、動いているかだけで判断する
+  if (ps.status !== 0) return true;
+  return ps.stdout.includes("dev-isolated.mjs");
 };
 
 // ---------- 止める ----------
@@ -71,14 +73,26 @@ function claimPidFile() {
   mkdirSync(PERSIST, { recursive: true });
   const mine = `${PID_FILE}.${process.pid}`;
   writeFileSync(mine, String(process.pid));
+  // PID ファイルを置く。置き先があれば false。ハードリンクを作れない場所（一部のネットワークドライブなど）では、
+  // 無いときだけ作る（wx）で置く
+  const place = () => {
+    try {
+      linkSync(mine, PID_FILE);
+      return true;
+    } catch (e) {
+      if (e?.code === "EEXIST") return false;
+    }
+    try {
+      writeFileSync(PID_FILE, String(process.pid), { flag: "wx" });
+      return true;
+    } catch (e) {
+      if (e?.code === "EEXIST") return false;
+      throw e;
+    }
+  };
   try {
     for (;;) {
-      try {
-        linkSync(mine, PID_FILE);
-        return 0;
-      } catch (e) {
-        if (e?.code !== "EEXIST") throw e;
-      }
+      if (place()) return 0;
       const running = readPid();
       if (isDevIsolated(running)) return running;
       const aside = `${PID_FILE}.stale.${process.pid}`;
