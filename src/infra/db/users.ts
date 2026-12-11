@@ -1,7 +1,7 @@
 // 会員（Better Auth の user・account テーブル）のうち、Better Auth の API では扱えない読み書き
 import { z } from "zod";
 import type { PhoneOwner } from "../../domain/member.ts";
-import { exists, flag, one } from "./rows.ts";
+import { flag, one } from "./rows.ts";
 
 const phoneOwnerRow = z.object({ id: z.string(), email: z.string(), emailVerified: flag });
 
@@ -27,8 +27,11 @@ export const userStore = (db: D1Database) => ({
     ),
 
   /** そのメールアドレスを、ほかの会員が使っているか */
-  emailTaken: (email: string, userId: string) =>
-    exists(db.prepare('SELECT 1 AS "ok" FROM "user" WHERE lower("email") = ? AND "id" != ?').bind(email, userId)),
+  emailTaken: async (email: string, userId: string) =>
+    (await db
+      .prepare('SELECT 1 AS "ok" FROM "user" WHERE lower("email") = ? AND "id" != ?')
+      .bind(email, userId)
+      .first()) !== null,
 
   saveName: async (userId: string, familyName: string, givenName: string) => {
     await db

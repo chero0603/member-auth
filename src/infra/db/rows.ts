@@ -13,8 +13,5 @@ export async function all<T>(stmt: D1PreparedStatement, schema: z.ZodType<T>): P
   return z.array(schema).parse(results);
 }
 
-/** 行があるか */
-export const exists = async (stmt: D1PreparedStatement) => (await stmt.first()) !== null;
-
 /** SQLite の真偽値（0 / 1） */
 export const flag = z.number().transform((n) => n !== 0);

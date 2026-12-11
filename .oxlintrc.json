@@ -59,11 +59,17 @@
       "rules": {
         "no-restricted-properties": [
           "error",
-          { "property": "prepare", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" },
-          { "property": "batch", "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）" },
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
           {
             "property": "exec",
-            "message": "SQL は src/infra/db/ にだけ書く（src/infra/store.ts の関数を使う）。正規表現は .test・.match を使う"
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
           }
         ],
         "typescript/no-restricted-types": [
@@ -96,7 +102,18 @@
           {
             "patterns": [
               {
-                "group": ["hono", "hono/**", "better-auth", "better-auth/**", "@better-auth/**", "aws4fetch"],
+                "group": [
+                  "hono",
+                  "hono/**",
+                  "@hono/**",
+                  "better-auth",
+                  "better-auth/**",
+                  "@better-auth/**",
+                  "aws4fetch",
+                  "cloudflare:*",
+                  "@cloudflare/**",
+                  "node:*"
+                ],
                 "message": "domain は純粋な規則と型だけにする（フレームワークや外部との接続は infra・http に置く）"
               },
               {
@@ -104,16 +121,16 @@
                 "message": "domain から import できるのは domain だけ"
               },
               {
-                "group": ["../*.ts", "!../config.ts"],
+                "regex": "^(\\.\\./)+(index|app|env|dev-origin|views)\\.ts$",
                 "message": "domain から import できるのは domain だけ（入口のファイルは config.ts の型だけ）"
               },
               {
-                "regex": "^\\.\\./config\\.ts$",
+                "regex": "^(\\.\\./)+config\\.ts$",
                 "allowTypeImports": true,
                 "message": "domain から config.ts は型だけ import できる"
               },
               {
-                "regex": "^\\.\\./config\\.ts$",
+                "regex": "^(\\.\\./)+config\\.ts$",
                 "importNames": ["Bindings", "Secrets", "loadBindings"],
                 "message": "domain に秘密と D1 を持ち込まない（AppConfig だけ使える）"
               }
@@ -130,7 +147,7 @@
           {
             "patterns": [
               {
-                "group": ["hono", "hono/**"],
+                "group": ["hono", "hono/**", "@hono/**"],
                 "message": "infra は Hono に依存しない（画面とリクエストの処理は http・features に置く）"
               },
               {
