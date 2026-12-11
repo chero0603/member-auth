@@ -110,7 +110,10 @@ test("同じ IP アドレスからは、宛先を変えても 1 時間に 30 回
   const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗");
   assert.equal(over.kind, "error");
   assert.equal(outbox.length, 30);
-  assert.equal((await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send(EMAIL), "失敗")).kind, "sent");
+  assert.equal(
+    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗")).kind,
+    "sent",
+  );
 });
 
 test("メールを送れなかったら、画面で知らせ、渡された見出しでログに出す", async (t) => {
@@ -127,6 +130,25 @@ test("メールを送れなかったら、画面で知らせ、渡された見�
   );
   assert.equal(sendError(r), "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。");
   assert.equal(log.mock.calls[0]?.arguments[0], "コード送信に失敗しました");
+});
+
+test("SMS を送れなかったら、画面で知らせ、ログに出す", async (t) => {
+  const { store } = setup(t);
+  const log = t.mock.method(console, "error", () => {});
+  const r = await sendSmsCode(store, PHONE, IP, async () => {
+    throw new Error("SMS の送信サービスが応答しない");
+  });
+  assert.equal(sendError(r), "コードを送れませんでした。電話番号を確かめて、もう一度お試しください。");
+  assert.equal(log.mock.calls[0]?.arguments[0], "SMS の送信に失敗しました");
+});
+
+test("SMS も、同じ IP アドレスからは番号を変えても 1 時間に 30 通まで", async (t) => {
+  const { store, outbox, send } = setup(t);
+  const phone = (i: number) => `+8190${String(10000000 + i)}`;
+  for (let i = 0; i < 30; i++) assert.equal((await sendSmsCode(store, phone(i), IP, send(phone(i)))).kind, "sent");
+  assert.equal((await sendSmsCode(store, phone(30), IP, send(phone(30)))).kind, "error");
+  assert.equal(outbox.length, 30);
+  assert.equal((await sendSmsCode(store, phone(30), "203.0.113.2", send(phone(30)))).kind, "sent");
 });
 
 test("再送ボタンには、次に送れるまでの秒数を出す", async (t) => {
