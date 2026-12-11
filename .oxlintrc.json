@@ -327,7 +327,7 @@
           },
           {
             "property": "secrets",
-            "message": "秘密は src/app.ts と src/infra/ だけで扱う（画面の処理には、秘密を閉じ込めた c.var の関数を渡す）"
+            "message": "画面の処理では秘密を読まない（秘密は src/app.ts が、それを閉じ込めた関数にして c.var に入れる）"
           },
           {
             "property": "DB",
@@ -364,7 +364,7 @@
                 "message": "features から入口のファイルは import できない（設定は c.env.config、秘密は c.var の関数の中にある）"
               },
               {
-                "regex": "^(\\./)?\\.\\./[^./]|(^|/)features/",
+                "regex": "^(\\./)*\\.\\./(\\./)*[^./]|(^|/)features/",
                 "message": "features から別の機能は import できない（共通の部品は http・usecases・domain に置く）"
               },
               {
@@ -408,7 +408,7 @@
           },
           {
             "property": "secrets",
-            "message": "秘密は src/app.ts と src/infra/ だけで扱う（画面の処理には、秘密を閉じ込めた c.var の関数を渡す）"
+            "message": "画面の処理では秘密を読まない（秘密は src/app.ts が、それを閉じ込めた関数にして c.var に入れる）"
           },
           {
             "property": "DB",
