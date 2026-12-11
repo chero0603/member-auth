@@ -7,7 +7,7 @@
 // - このマシンからだけ開ける（127.0.0.1）
 // LINE・Google はダミー値なので、ボタンは出るがログインはできない。
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeIsolatedEnv } from "./isolated-env.mjs";
@@ -26,14 +26,30 @@ const alive = (pid) => {
     return false;
   }
 };
-/** PID ファイルが指すプロセス。ファイルが無ければ 0 */
-const readPid = () => (existsSync(PID_FILE) ? Number(readFileSync(PID_FILE, "utf8")) : 0);
+/** PID ファイルが指すプロセス。ファイルが無いか読めなければ 0 */
+const readPid = (file = PID_FILE) => {
+  try {
+    return Number(readFileSync(file, "utf8")) || 0;
+  } catch {
+    return 0;
+  }
+};
+/**
+ * pid が動いている dev:isolated か。前の残りの PID ファイルの PID が、ほかのプロセスに使い回されていることがあるので、
+ * 動いているかに加えてコマンドラインも確かめる（Windows では手軽に読めないので、動いているかだけで判断する）
+ */
+const isDevIsolated = (pid) => {
+  if (!pid || !alive(pid)) return false;
+  if (isWin) return true;
+  const ps = spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+  return ps.status === 0 && ps.stdout.includes("dev-isolated.mjs");
+};
 
 // ---------- 止める ----------
 
 if (process.argv.includes("--stop")) {
   const pid = readPid();
-  if (!pid || !alive(pid)) {
+  if (!isDevIsolated(pid)) {
     console.log("起動していません。");
     process.exit(0);
   }
@@ -47,28 +63,55 @@ if (process.argv.includes("--stop")) {
 
 // すでに動いているものがあれば、2 つ目は起動しない。2 つ目はポートと .wrangler/isolated の D1 を取り合い、
 // PID ファイルを上書きしたり消したりして、1 つ目を --stop で止められなくするため。
-// PID ファイルは無いときだけ作る（wx）。残っていても、指すプロセスが動いていなければ前の残りとして作り直す
-mkdirSync(PERSIST, { recursive: true });
-for (;;) {
+// PID ファイルは、無いときだけ置く。中身を書いた自分用のファイルを link で置くので（置き先があれば失敗する）、
+// 書きかけの空のファイルをほかの起動に見せない。残っていても、指すプロセスが dev:isolated でなければ前の残りとして
+// 片付ける。片付けは別の名前に移してから行い（rename は 1 つの起動しか成功しない）、移したものが見たものと違えば
+// （その間にほかの起動が置いたもの）元に戻す。同時に起動したほかの起動の PID ファイルを消さないため
+function claimPidFile() {
+  mkdirSync(PERSIST, { recursive: true });
+  const mine = `${PID_FILE}.${process.pid}`;
+  writeFileSync(mine, String(process.pid));
   try {
-    writeFileSync(PID_FILE, String(process.pid), { flag: "wx" });
-    break;
-  } catch (e) {
-    if (e?.code !== "EEXIST") throw e;
+    for (;;) {
+      try {
+        linkSync(mine, PID_FILE);
+        return 0;
+      } catch (e) {
+        if (e?.code !== "EEXIST") throw e;
+      }
+      const running = readPid();
+      if (isDevIsolated(running)) return running;
+      const aside = `${PID_FILE}.stale.${process.pid}`;
+      try {
+        renameSync(PID_FILE, aside);
+      } catch (e) {
+        if (e?.code !== "ENOENT") throw e;
+        continue; // ほかの起動が先に片付けた
+      }
+      if (readPid(aside) !== running) {
+        try {
+          linkSync(aside, PID_FILE);
+        } catch {}
+      }
+      rmSync(aside, { force: true });
+    }
+  } finally {
+    rmSync(mine, { force: true });
   }
-  const running = readPid();
-  if (running && alive(running)) {
-    console.error(
-      `dev:isolated はすでに動いています（PID ${running}）。止めるときは npm run dev:isolated -- --stop を実行してください。`,
-    );
-    process.exit(1);
-  }
-  rmSync(PID_FILE, { force: true });
 }
-// 終わるときは、PID ファイルが自分を指しているときだけ消す
+const running = claimPidFile();
+if (running) {
+  console.error(
+    `dev:isolated はすでに動いています（PID ${running}）。止めるときは npm run dev:isolated -- --stop を実行してください。`,
+  );
+  process.exit(1);
+}
+// 終わるときは、PID ファイルが自分を指しているときだけ消す。マイグレーション中に止められても消すよう、ここで受け取る
 process.on("exit", () => {
   if (readPid() === process.pid) rmSync(PID_FILE, { force: true });
 });
+process.on("SIGINT", () => process.exit(130));
+process.on("SIGTERM", () => process.exit(143));
 
 const envFile = writeIsolatedEnv(PERSIST, `http://localhost:${PORT}`, { keep: true });
 
@@ -110,6 +153,4 @@ const stopDev = () => {
   } catch {}
 };
 process.on("exit", stopDev);
-process.on("SIGINT", () => process.exit(130));
-process.on("SIGTERM", () => process.exit(143));
 dev.on("exit", (code, signal) => process.exit(code ?? (signal ? 0 : 1)));
