@@ -7,7 +7,7 @@
 // - このマシンからだけ開ける（127.0.0.1）
 // LINE・Google はダミー値なので、ボタンは出るがログインはできない。
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { writeIsolatedEnv } from "./isolated-env.mjs";
@@ -26,11 +26,13 @@ const alive = (pid) => {
     return false;
   }
 };
+/** PID ファイルが指すプロセス。ファイルが無ければ 0 */
+const readPid = () => (existsSync(PID_FILE) ? Number(readFileSync(PID_FILE, "utf8")) : 0);
 
 // ---------- 止める ----------
 
 if (process.argv.includes("--stop")) {
-  const pid = existsSync(PID_FILE) ? Number(readFileSync(PID_FILE, "utf8")) : 0;
+  const pid = readPid();
   if (!pid || !alive(pid)) {
     console.log("起動していません。");
     process.exit(0);
@@ -42,6 +44,31 @@ if (process.argv.includes("--stop")) {
 }
 
 // ---------- 起動する ----------
+
+// すでに動いているものがあれば、2 つ目は起動しない。2 つ目はポートと .wrangler/isolated の D1 を取り合い、
+// PID ファイルを上書きしたり消したりして、1 つ目を --stop で止められなくするため。
+// PID ファイルは無いときだけ作る（wx）。残っていても、指すプロセスが動いていなければ前の残りとして作り直す
+mkdirSync(PERSIST, { recursive: true });
+for (;;) {
+  try {
+    writeFileSync(PID_FILE, String(process.pid), { flag: "wx" });
+    break;
+  } catch (e) {
+    if (e?.code !== "EEXIST") throw e;
+  }
+  const running = readPid();
+  if (running && alive(running)) {
+    console.error(
+      `dev:isolated はすでに動いています（PID ${running}）。止めるときは npm run dev:isolated -- --stop を実行してください。`,
+    );
+    process.exit(1);
+  }
+  rmSync(PID_FILE, { force: true });
+}
+// 終わるときは、PID ファイルが自分を指しているときだけ消す
+process.on("exit", () => {
+  if (readPid() === process.pid) rmSync(PID_FILE, { force: true });
+});
 
 const envFile = writeIsolatedEnv(PERSIST, `http://localhost:${PORT}`, { keep: true });
 
@@ -75,10 +102,7 @@ const dev = spawn(
   // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する（scripts/e2e.mjs と同じ）
   { env, stdio: ["ignore", "inherit", "inherit"], shell: isWin, detached: !isWin },
 );
-writeFileSync(PID_FILE, String(process.pid));
-
 const stopDev = () => {
-  rmSync(PID_FILE, { force: true });
   if (dev.exitCode !== null) return;
   try {
     if (isWin) spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
