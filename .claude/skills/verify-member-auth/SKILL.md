@@ -7,7 +7,7 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 ## Launch
 
-サーバーの起動、確かめる流れ、停止を 1 つのスクリプト（例 `$T/run.sh`）に書き、1 回の `bash $T/run.sh` で実行する。
+サーバーの起動、確かめる流れ、停止を 1 つのスクリプトに書き、1 回の `bash` で実行する。スクリプトと Playwright の台本は `$TMPDIR/verify-member-auth/` に置く（サンドボックスの中で書ける一時ディレクトリ。実際のパスは `echo $TMPDIR` で確かめ、Write ツールにはそのパスを渡す）。全部を流すと数分かかるので、Bash ツールの時間制限を長め（例 600000 ミリ秒）にする。
 
 - Claude Code のサンドボックスの中（Linux・WSL2）では、コマンドごとに `localhost` が分かれる。別の Bash の呼び出しで起動したサーバーには、`curl` もブラウザーも届かない（macOS は `.claude/settings.json` の `network.allowLocalBinding` で待ち受けを許している）
 - Bash ツールは、呼び出しをまたいで関数と変数を残さない
@@ -16,7 +16,7 @@ description: member-auth の変更を、実シークレットを使わない開�
 `npm run dev:isolated` は `.dev.vars` を読まず、ダミーの設定で http://localhost:8790 に起動する。メール・SMS は送られず、本文が出力に `[mail] to=…`・`[sms] to=…` の形で出る。スクリプトの最初に書く:
 
 ```bash
-T=$(mktemp -d); LOG=$T/dev.log
+T=${TMPDIR:-/tmp}/verify-member-auth; mkdir -p $T; LOG=$T/dev.log; rm -f $T/jar*.txt
 npm run dev:isolated > $LOG 2>&1 &
 # スクリプトが終わるとき（途中で失敗しても）サーバーを止める
 trap 'npm run dev:isolated -- --stop > /dev/null 2>&1' EXIT
@@ -148,7 +148,7 @@ curl -sI $B/ | grep -iE '^(content-security-policy|x-frame-options|x-content-typ
 
 - 台本は `$T` に置き、`import { chromium } from "<リポジトリ>/node_modules/playwright/index.mjs"` のように絶対パスで読み込む
 - 台本も Launch と同じスクリプトの中で `node $T/browser.mjs` として実行する（別の呼び出しからはサーバーに届かない）
-- Chromium は `npm install`（`prepare`）で入っている。起動できなければ `npm install` を実行する
+- Chromium は `npm install`（`prepare`）で入っている。起動できなければ、人に `npm install` を頼む（サンドボックスの中では実行できない）
 - パスキーは、`scripts/e2e.mjs` の「パスキーの登録・ログイン・本人確認・削除」と同じ仮想認証器（CDP の `WebAuthn.addVirtualAuthenticator`）を使う
 - コードは `$LOG` から、操作の前に控えた位置より後で探す
 

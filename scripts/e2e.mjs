@@ -44,7 +44,7 @@ try {
   await (await chromium.launch()).close();
 } catch (e) {
   console.error(
-    "パスキーの確認に使う Chromium を起動できません。npm install を実行してください（prepare で Chromium を入れます）。",
+    "パスキーの確認に使う Chromium を起動できません。npm install を実行してください（prepare で Chromium を入れます。Claude Code のサンドボックスの中では実行できないので、人が囲いの外で実行します）。OS のライブラリが足りないと出た場合は、エラーに表示されるコマンドを実行してください。",
     e,
   );
   process.exit(1);

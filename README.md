@@ -299,19 +299,20 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 - GitHub の画面や、Claude Code を通さない端末からのマージは止められません。CI が赤でも、画面からはマージできます。
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります。
-- pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを禁じていますが、人の操作は止めません。
+- pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられ、人の操作は止めません。
 
 ### Claude Code のサンドボックス
 
 Claude Code が実行するシェルのコマンドは、OS の仕組みで囲った中で動きます（`.claude/settings.json` の `sandbox`。Linux・WSL2 は bubblewrap、macOS は Seatbelt）。
 
-- 秘密のファイル（`.dev.vars`・`.dev.vars.*`・`.env`・`.env.*`。見本の `.dev.vars.example` は除く）を読めない。範囲は permissions の `Read` の拒否と同じ
-- 書き込めるのは、作業ディレクトリと一時ディレクトリだけ。作業ディレクトリの中でも、`.claude/settings.json`・スキル・フックと `.git/config` は書き換えられない
-- 囲いの外でのコマンドの実行し直しは禁止している（`allowUnsandboxedCommands: false`）。外で動くコマンドは無い
+- 秘密のファイル（`.dev.vars`・`.dev.vars.*`・`.env`・`.env.*`）を読めない。範囲は permissions の `Read` の拒否から加わる。見本の `.dev.vars.example` だけは、`.gitignore` と同じく、囲いの中のコマンドがファイルをたどるとき（biome・secretlint など）に読める（Read ツールと、名前を書いたコマンドは permissions で拒否されたまま）
+- 書き込めるのは、作業ディレクトリと一時ディレクトリだけ。作業ディレクトリの中でも、`.claude/settings.json`・`.claude/skills/`・`.claude/hooks/`（Claude Code のフック）と `.git/config` は書き換えられない。git のフック（`.githooks/`）は書き換えられる
+- 囲いの外でのコマンドの実行し直しは禁止している（`allowUnsandboxedCommands: false`）。ただし、Claude Code のフックは囲いの外で動く（下の「限界」）
 
 PC ごとの準備:
 
 - Linux・WSL2: `sudo apt-get install bubblewrap socat`。macOS は不要
+- `npm install`（パッケージ・Chromium・git のフックの設定）は、人が囲いの外で実行する。囲いの中では `.git/config` とブラウザーのキャッシュに書けず、Playwright の配布元にも通信できないため
 - git は HTTPS と gh の認証で使う（`gh auth login` のあと `gh auth setup-git`）。囲いの中からは `~/.ssh` の鍵が見えないので、SSH では push できない
 - gh のトークンに `workflow` の権限は付けない。CI の定義（`.github/workflows/`）を変えるコミットは、GitHub が gh のトークンからの push を拒否するので、人が自分の認証（SSH など）で push する。Claude Code が CI を書き換えて push することを、GitHub の側でも防ぐため
 
@@ -326,6 +327,7 @@ PC ごとの準備:
 - 許可している通信先は GitHub と npm の 3 つのドメインですが、一覧に無い通信を止めるかどうかは権限モードで変わり、auto mode では止まらないことがあります。厳しく止めるには、`sandbox.network.strictAllowlist` をユーザーか組織の設定に書きます（プロジェクトの設定には書けません）
 - gh と npm の認証情報は、囲いの中からも読めます（Issue・PR の操作に gh を使うため）
 - 囲いが守るのはシェルのコマンドだけです。Read・Edit などのツールは permissions で守っています
+- Claude Code のフックは囲いの外で動きます。`.claude/hooks/stop-check.mjs` は `npm run check`（テストを含む）を、`format.mjs` は `node_modules` の biome を実行するので、囲いの中から書き換えられるコード（テストのファイル、`node_modules`）が、フックを通じて囲いの外で動く余地があります
 - Claude Code が書き換えたコード（npm のスクリプト、git のフックなど）を人が囲いの外で実行すると、囲いの守りは及びません。差分を確かめてから実行してください
 
 ## 設計書からの変更点・実装で決めたこと
