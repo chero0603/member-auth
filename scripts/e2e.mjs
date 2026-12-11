@@ -408,15 +408,19 @@ await step("コードの再送: 送ったばかりなら送らずに前のコー
   assert.match(resent.text, /コードを再送しました/);
   await waitMail((m) => m.to === EMAIL, mark);
   assert.ok(waitOf(resent.text) > 30 && waitOf(resent.text) <= 60, `2回目の再送は60秒（${waitOf(resent.text)}）`);
-  // 送るかどうかの判定（SQL）でも、2回目の再送は60秒、3回目以降は120秒あける（1 秒前には送らない）
+  // 送るかどうかの判定（SQL）でも、2回目の再送は60秒、3回目以降は120秒あける（10 秒前には送らない）。
+  // 送った回数は、最初に送ってから 1 時間の窓の中で数える（窓の始まりは変えない）
+  const windowStart = () => one('SELECT "windowStart" FROM "throttle" WHERE "key" = ?', key).windowStart;
+  const start = windowStart();
   for (const gap of [60, 120, 120]) {
-    rewindThrottle(key, gap - 1);
+    rewindThrottle(key, gap - 10);
     assert.match((await C1.post("/login/email/resend")).text, /少し前に送ったコードがまだ使えます/, `${gap}秒たつ前`);
-    rewindThrottle(key, 1);
+    rewindThrottle(key, 10);
     mark = log.length;
     assert.match((await C1.post("/login/email/resend")).text, /コードを再送しました/, `${gap}秒たったとき`);
     await waitMail((m) => m.to === EMAIL, mark);
   }
+  assert.equal(windowStart(), start);
   // 1時間の上限に達したら、いつから送れるかを時刻で知らせる
   db.prepare('UPDATE "throttle" SET "count" = 5, "lastAt" = "lastAt" - 600000 WHERE "key" = ?').run(key);
   const max = await C1.post("/login/email/resend");
