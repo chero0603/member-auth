@@ -155,3 +155,30 @@ test("必須の項目が無いか誤っているときは、項目名だけを�
     assert.doesNotMatch(error, /leak|secret-value/);
   }
 });
+
+test("BASE_URL は Origin にそろえる（スキーム・ホストの大文字と末尾の / は直す）。Secure の判定も、そろえた値で行う", () => {
+  for (const BASE_URL of [
+    "HTTPS://Member.Example.JP",
+    "https://member.example.jp/",
+    "HTTPS://MEMBER.EXAMPLE.JP:443/",
+  ]) {
+    const { config } = load({ BASE_URL });
+    assert.equal(config.baseUrl, PROD, BASE_URL);
+    assert.equal(config.secure, true, BASE_URL);
+  }
+  const dev = load({ BASE_URL: "HTTP://LOCALHOST:8787/" });
+  assert.equal(dev.config.baseUrl, "http://localhost:8787");
+  assert.equal(dev.config.secure, false);
+});
+
+test("BASE_URL にパス・クエリ・ハッシュが付いていれば、設定の誤りにする", () => {
+  for (const BASE_URL of [
+    "https://member.example.jp/member",
+    "https://member.example.jp/member/",
+    "https://member.example.jp/?from=x",
+    "https://member.example.jp/#top",
+  ]) {
+    const r = loadBindings(new Request(`${PROD}/`), { ...REQUIRED, BASE_URL });
+    assert.equal(r.ok ? "" : r.error, "環境変数の設定に誤りがあります: BASE_URL", BASE_URL);
+  }
+});
