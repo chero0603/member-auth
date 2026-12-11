@@ -1,0 +1,158 @@
+// 環境変数（wrangler の vars と secrets）を、Workers の入口で 1 回だけ検査して型の付いた設定にする。
+// 秘密を含まない設定（AppConfig）と秘密（Secrets）に分ける。今はどちらも c.env から読めるので、
+// 秘密を読むのは認証・署名付き Cookie・送信・Turnstile の処理だけにする（画面の処理から隠すのは #7 の層の分割で行う）。
+// 必須（APP_NAME・BASE_URL・BETTER_AUTH_SECRET）が満たされないときだけ誤りにする。BETTER_AUTH_SECRET が空だと、
+// Better Auth は公開されている既定の鍵で動いてしまうため。
+// 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
+import { z } from "zod";
+import { baseUrlForRequest, isDevUrl } from "./dev-origin.ts";
+import type { Env } from "./env.ts";
+
+type MailSettings =
+  | { transport: "off" }
+  // ログインコードをログに出すだけ。BASE_URL が localhost か LAN 内のアドレスのときだけ
+  | { transport: "console" }
+  // 手元の受信箱（compose.yaml の Mailpit）
+  | { transport: "mailpit"; url: string; from: string }
+  // Amazon SES（API v2）。鍵は Secrets.ses
+  | { transport: "ses"; region: string; from: string };
+
+type SmsSettings = { transport: "off" } | { transport: "console" } | { transport: "mailpit"; url: string };
+
+export type AppConfig = {
+  appName: string;
+  baseUrl: string;
+  /** HTTPS で公開しているか（Cookie の Secure・HSTS） */
+  secure: boolean;
+  /** ログイン画面に出す利用規約・プライバシーポリシーの URL（https:// か http:// のときだけ） */
+  termsUrl: string | undefined;
+  privacyUrl: string | undefined;
+  mail: MailSettings;
+  sms: SmsSettings;
+  /** Turnstile のサイトキー（秘密鍵もあるときだけ。無ければ Turnstile を使わない） */
+  turnstileSiteKey: string | undefined;
+  /** 設定済みのログイン方法 */
+  providers: { line: boolean; google: boolean };
+};
+
+type OAuthClient = { clientId: string; clientSecret: string };
+
+export type Secrets = {
+  /** Better Auth と署名付き Cookie の鍵 */
+  authSecret: string;
+  line: OAuthClient | undefined;
+  google: OAuthClient | undefined;
+  /** メールの送信方法が ses のときの鍵 */
+  ses: { accessKeyId: string; secretAccessKey: string } | undefined;
+  turnstileSecretKey: string | undefined;
+};
+
+/** Hono のアプリが受け取る値（検査済みの設定と秘密、D1） */
+export type Bindings = { DB: D1Database; config: AppConfig; secrets: Secrets };
+
+/** 任意の項目。空文字や文字列以外（数値・null など）は設定なしとして扱う */
+const text = z
+  .unknown()
+  .optional()
+  .transform((v) => (typeof v === "string" && v !== "" ? v : undefined));
+
+/** 決まった値のどれか。空や未知の値は "off"（その機能を使わない） */
+const choice = <T extends string>(...values: T[]) =>
+  z
+    .unknown()
+    .optional()
+    .transform((v): T | "off" => values.find((c) => c === v) ?? "off");
+
+const envSchema = z.object({
+  APP_NAME: z.string().min(1),
+  BASE_URL: z.url({ protocol: /^https?$/ }),
+  BETTER_AUTH_SECRET: z.string().min(1),
+  LINE_CHANNEL_ID: text,
+  LINE_CHANNEL_SECRET: text,
+  GOOGLE_CLIENT_ID: text,
+  GOOGLE_CLIENT_SECRET: text,
+  MAIL_TRANSPORT: choice("ses", "mailpit", "console"),
+  MAIL_FROM: text,
+  SMS_TRANSPORT: choice("mailpit", "console"),
+  MAILPIT_URL: text,
+  SES_REGION: text,
+  SES_ACCESS_KEY_ID: text,
+  SES_SECRET_ACCESS_KEY: text,
+  TURNSTILE_SITE_KEY: text,
+  TURNSTILE_SECRET_KEY: text,
+  TERMS_URL: text,
+  PRIVACY_URL: text,
+});
+type ParsedEnv = z.infer<typeof envSchema>;
+
+const OFF = { transport: "off" } as const;
+
+const oauthClient = (clientId: string | undefined, clientSecret: string | undefined) =>
+  clientId && clientSecret ? { clientId, clientSecret } : undefined;
+
+const webUrl = (s: string | undefined) => (s && /^https?:\/\//.test(s) ? s : undefined);
+
+const mailpitUrl = (e: ParsedEnv) => (e.MAILPIT_URL ?? "http://localhost:8025").replace(/\/+$/, "");
+
+function mailSettings(e: ParsedEnv, baseUrl: string): MailSettings {
+  switch (e.MAIL_TRANSPORT) {
+    case "console":
+      return isDevUrl(baseUrl) ? { transport: "console" } : OFF;
+    // Mailpit は手元の PC でしか届かないので、本番で選んでも外へは送られない
+    case "mailpit":
+      return { transport: "mailpit", url: mailpitUrl(e), from: e.MAIL_FROM ?? "no-reply@localhost" };
+    case "ses":
+      return e.MAIL_FROM && e.SES_REGION && e.SES_ACCESS_KEY_ID && e.SES_SECRET_ACCESS_KEY
+        ? { transport: "ses", region: e.SES_REGION, from: e.MAIL_FROM }
+        : OFF;
+    case "off":
+      return OFF;
+  }
+}
+
+function smsSettings(e: ParsedEnv, baseUrl: string): SmsSettings {
+  switch (e.SMS_TRANSPORT) {
+    case "console":
+      return isDevUrl(baseUrl) ? { transport: "console" } : OFF;
+    case "mailpit":
+      return { transport: "mailpit", url: mailpitUrl(e) };
+    case "off":
+      return OFF;
+  }
+}
+
+/** 設定が足りない・誤っているときは error を返す。値は秘密を含みうるので、error には項目名だけを入れる */
+export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bindings } | { ok: false; error: string } {
+  const parsed = envSchema.safeParse(env);
+  if (!parsed.success) {
+    const keys = [...new Set(parsed.error.issues.map((i) => i.path.join(".")))].join(", ");
+    return { ok: false, error: `環境変数の設定に誤りがあります: ${keys}` };
+  }
+  const e = parsed.data;
+  // ローカル開発で LAN のアドレスから開いたときは、そのアドレスを使う（src/dev-origin.ts）
+  const baseUrl = baseUrlForRequest(req, e.BASE_URL);
+  const line = oauthClient(e.LINE_CHANNEL_ID, e.LINE_CHANNEL_SECRET);
+  const google = oauthClient(e.GOOGLE_CLIENT_ID, e.GOOGLE_CLIENT_SECRET);
+  const turnstile = e.TURNSTILE_SITE_KEY && e.TURNSTILE_SECRET_KEY ? e.TURNSTILE_SECRET_KEY : undefined;
+  const ses =
+    e.SES_ACCESS_KEY_ID && e.SES_SECRET_ACCESS_KEY
+      ? { accessKeyId: e.SES_ACCESS_KEY_ID, secretAccessKey: e.SES_SECRET_ACCESS_KEY }
+      : undefined;
+
+  const bindings: Bindings = {
+    DB: env.DB,
+    config: {
+      appName: e.APP_NAME,
+      baseUrl,
+      secure: baseUrl.startsWith("https://"),
+      termsUrl: webUrl(e.TERMS_URL),
+      privacyUrl: webUrl(e.PRIVACY_URL),
+      mail: mailSettings(e, baseUrl),
+      sms: smsSettings(e, baseUrl),
+      turnstileSiteKey: turnstile ? e.TURNSTILE_SITE_KEY : undefined,
+      providers: { line: Boolean(line), google: Boolean(google) },
+    },
+    secrets: { authSecret: e.BETTER_AUTH_SECRET, line, google, ses, turnstileSecretKey: turnstile },
+  };
+  return { ok: true, bindings };
+}

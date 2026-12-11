@@ -5,8 +5,6 @@
 // BASE_URL が http://localhost / 127.0.0.1 のとき（= ローカル開発）に限り、
 // LAN 内のアドレスで来たリクエストは、その Origin を BASE_URL として扱う。
 // 本番（BASE_URL が https://...）では何もしない。
-import type { Env } from "./env.ts";
-
 /** 自分の PC を指すホスト名か */
 const isLoopbackHost = (hostname: string) => hostname === "localhost" || /^127(\.\d{1,3}){3}$/.test(hostname);
 
@@ -29,7 +27,7 @@ function isLocalBaseUrl(baseUrl: string): boolean {
   }
 }
 
-/** 開発中の URL か（localhost、または envForRequest で差し替えた LAN のアドレス） */
+/** 開発中の URL か（localhost、または baseUrlForRequest で差し替えた LAN のアドレス） */
 export function isDevUrl(baseUrl: string): boolean {
   try {
     const u = new URL(baseUrl);
@@ -39,10 +37,10 @@ export function isDevUrl(baseUrl: string): boolean {
   }
 }
 
-/** ローカル開発中に LAN のアドレスで来たリクエストなら、BASE_URL をそのアドレスに差し替えた env を返す */
-export function envForRequest(req: Request, env: Env): Env {
-  if (!isLocalBaseUrl(env.BASE_URL)) return env;
+/** ローカル開発中に LAN のアドレスで来たリクエストなら、BASE_URL の代わりにそのアドレスを返す */
+export function baseUrlForRequest(req: Request, baseUrl: string): string {
+  if (!isLocalBaseUrl(baseUrl)) return baseUrl;
   const url = new URL(req.url);
-  if (url.protocol !== "http:" || !isLanHost(url.hostname)) return env;
-  return { ...env, BASE_URL: url.origin };
+  if (url.protocol !== "http:" || !isLanHost(url.hostname)) return baseUrl;
+  return url.origin;
 }

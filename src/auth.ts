@@ -4,7 +4,7 @@ import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/a
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
-import type { Env } from "./env.ts";
+import type { AppConfig, Bindings } from "./config.ts";
 import { appTables } from "./schema.ts";
 import { isPlaceholderEmail, mailEnabled, newDeviceMail, otpMail, sendMail } from "./mail.ts";
 import { deviceLabel, formatJst, regionLabel } from "./ua.ts";
@@ -48,35 +48,26 @@ const DISABLED_PATHS = [
   "/phone-number/reset-password",
 ];
 
-export const isSecure = (env: Env) => env.BASE_URL.startsWith("https://");
-export const deviceCookieName = (env: Env) => (isSecure(env) ? "__Host-mdev" : "mdev");
+export const deviceCookieName = (config: AppConfig) => (config.secure ? "__Host-mdev" : "mdev");
 
 export const isFresh = (createdAt: Date | string, now = Date.now()) =>
   now - new Date(createdAt).getTime() < FRESH_AGE_SEC * 1000;
 
-export const providersEnabled = (env: Env) => ({
-  line: Boolean(env.LINE_CHANNEL_ID && env.LINE_CHANNEL_SECRET),
-  google: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-});
-
-export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
-  const enabled = providersEnabled(env);
-
+export function createAuth({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
   return betterAuth({
-    appName: env.APP_NAME,
-    baseURL: env.BASE_URL,
-    secret: env.BETTER_AUTH_SECRET,
-    database: env.DB,
+    appName: config.appName,
+    baseURL: config.baseUrl,
+    secret: secrets.authSecret,
+    database: DB,
     telemetry: { enabled: false },
-    trustedOrigins: [new URL(env.BASE_URL).origin],
+    trustedOrigins: [new URL(config.baseUrl).origin],
     disabledPaths: DISABLED_PATHS,
 
     socialProviders: {
-      ...(enabled.line
+      ...(secrets.line
         ? {
             line: {
-              clientId: env.LINE_CHANNEL_ID!,
-              clientSecret: env.LINE_CHANNEL_SECRET!,
+              ...secrets.line,
               // 新規登録はログイン画面のボタン（requestSignUp: true）からだけ受け付ける
               disableImplicitSignUp: true,
               // LINE からはメールアドレスを受け取らない（email 権限の申請も不要）。
@@ -92,11 +83,10 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
             },
           }
         : {}),
-      ...(enabled.google
+      ...(secrets.google
         ? {
             google: {
-              clientId: env.GOOGLE_CLIENT_ID!,
-              clientSecret: env.GOOGLE_CLIENT_SECRET!,
+              ...secrets.google,
               disableImplicitSignUp: true,
               prompt: "select_account" as const,
             },
@@ -132,7 +122,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
     user: { deleteUser: { enabled: true } },
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
-    onAPIError: { errorURL: `${env.BASE_URL}/` },
+    onAPIError: { errorURL: `${config.baseUrl}/` },
 
     rateLimit: {
       enabled: true,
@@ -142,7 +132,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
     },
 
     advanced: {
-      useSecureCookies: isSecure(env),
+      useSecureCookies: config.secure,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
       ...(executionCtx ? { backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) } } : {}),
     },
@@ -161,12 +151,12 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         if (!created || Date.now() - new Date(created.session.createdAt).getTime() > 60_000) return;
         const { user } = created;
 
-        const cookieName = deviceCookieName(env);
+        const cookieName = deviceCookieName(config);
         let deviceId = ctx.getCookie(cookieName);
         if (!deviceId || !/^[A-Za-z0-9_-]{32,64}$/.test(deviceId)) deviceId = randomToken();
         ctx.setCookie(cookieName, deviceId, {
           httpOnly: true,
-          secure: isSecure(env),
+          secure: config.secure,
           sameSite: "lax",
           path: "/",
           maxAge: 400 * DAY,
@@ -175,22 +165,22 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         const hash = await sha256(deviceId);
         const label = deviceLabel(ctx.headers?.get("user-agent"));
         const now = new Date();
-        const known = await env.DB.prepare('SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?')
+        const known = await DB.prepare('SELECT "id" FROM "knownDevice" WHERE "userId" = ? AND "deviceIdHash" = ?')
           .bind(user.id, hash)
           .first<{ id: string }>();
         if (known) {
-          await env.DB.prepare('UPDATE "knownDevice" SET "lastSeenAt" = ?, "label" = ? WHERE "id" = ?')
+          await DB.prepare('UPDATE "knownDevice" SET "lastSeenAt" = ?, "label" = ? WHERE "id" = ?')
             .bind(now.toISOString(), label, known.id)
             .run();
           return;
         }
 
         // その会員の最初の端末（会員登録したとき）は通知しない
-        const seen = await env.DB.prepare('SELECT COUNT(*) AS "n" FROM "knownDevice" WHERE "userId" = ?')
+        const seen = await DB.prepare('SELECT COUNT(*) AS "n" FROM "knownDevice" WHERE "userId" = ?')
           .bind(user.id)
           .first<{ n: number }>();
         const isSignUp = (seen?.n ?? 0) === 0;
-        await env.DB.prepare(
+        await DB.prepare(
           'INSERT INTO "knownDevice" ("id", "userId", "deviceIdHash", "label", "firstSeenAt", "lastSeenAt", "notifiedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
         )
           .bind(
@@ -205,15 +195,14 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
           .run();
         if (isSignUp) return;
 
-        if (mailEnabled(env) && user.emailVerified && !isPlaceholderEmail(user.email)) {
-          const allowed = await hit(env.DB, `notify:${user.id}`, { windowSec: 3600, max: 3 });
+        if (mailEnabled(config) && user.emailVerified && !isPlaceholderEmail(user.email)) {
+          const allowed = await hit(DB, `notify:${user.id}`, { windowSec: 3600, max: 3 });
           if (!allowed.ok) return;
           // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
           const region =
-            regionLabel((ctx.request as { cf?: unknown } | undefined)?.cf) ??
-            (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
+            regionLabel(ctx.request?.cf) ?? (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
           ctx.context.runInBackground(
-            sendMail(env, newDeviceMail(env, user.email, formatJst(now), label, region)).catch((e) =>
+            sendMail(config, secrets, newDeviceMail(config, user.email, formatJst(now), label, region)).catch((e) =>
               console.error("通知メールの送信に失敗しました", e),
             ),
           );
@@ -229,7 +218,7 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         storeOTP: "hashed",
         changeEmail: { enabled: true },
         async sendVerificationOTP({ email, otp, type }) {
-          await sendMail(env, otpMail(env, email, otp, type));
+          await sendMail(config, secrets, otpMail(config, email, otp, type));
         },
       }),
       phoneNumber({
@@ -239,14 +228,14 @@ export function createAuth(env: Env, executionCtx?: Pick<ExecutionContext, "wait
         // 日本の携帯電話番号だけ（src/phone.ts。SMS ポンピング対策）
         phoneNumberValidator: (phone) => isJpMobileE164(phone),
         async sendOTP({ phoneNumber: to, code }) {
-          await sendSms(env, otpSms(env, to, code));
+          await sendSms(config, otpSms(config, to, code));
         },
         // 電話番号だけでの会員登録はしない（登録済みの番号でのログインだけ）。signUpOnVerification を指定しない
       }),
       passkey({
-        rpID: new URL(env.BASE_URL).hostname,
-        rpName: env.APP_NAME,
-        origin: new URL(env.BASE_URL).origin,
+        rpID: new URL(config.baseUrl).hostname,
+        rpName: config.appName,
+        origin: new URL(config.baseUrl).origin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
       appTables,

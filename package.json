@@ -19,7 +19,8 @@
     "@better-auth/passkey": "1.7.30",
     "aws4fetch": "1.0.20",
     "better-auth": "1.7.30",
-    "hono": "5.0.1"
+    "hono": "5.0.1",
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",

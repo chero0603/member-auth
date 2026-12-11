@@ -7,10 +7,10 @@ export interface Env {
   LINE_CHANNEL_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** "ses" | "console" | ""（空ならメール機能なし） */
+  /** "ses" | "mailpit" | "console" | ""（空ならメール機能なし。解釈は src/config.ts） */
   MAIL_TRANSPORT?: string;
   MAIL_FROM?: string;
-  /** "mailpit" | "console" | ""（空なら SMS 機能なし。本番の送信サービスは未定。src/sms.ts） */
+  /** "mailpit" | "console" | ""（空なら SMS 機能なし。本番の送信サービスは未定。src/config.ts・src/sms.ts） */
   SMS_TRANSPORT?: string;
   /** MAIL_TRANSPORT=mailpit / SMS_TRANSPORT=mailpit のときの送り先（既定 http://localhost:8025） */
   MAILPIT_URL?: string;

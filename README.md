@@ -161,10 +161,12 @@ npx wrangler d1 create member-auth
 | `BASE_URL` | 公開する URL（例 `https://member.example.jp`）。末尾の `/` は付けない |
 | `MAIL_TRANSPORT` | `ses`。空にするとメール機能（メールでのログイン・通知）を止める |
 | `MAIL_FROM` | 送信元アドレス（SES で認証済みのドメイン） |
-| `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |
+| `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/config.ts` の `SmsSettings` に種類を足し、`src/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |
 | `SES_REGION` | SES のリージョン（既定 `ap-northeast-1`） |
 | `TURNSTILE_SITE_KEY` | Turnstile を使う場合のサイトキー。空なら使わない |
 | `TERMS_URL`、`PRIVACY_URL` | 利用規約・プライバシーポリシーの URL。ログイン画面に「ログインすると…に同意したものとみなします」と表示する。空なら表示しない |
+
+`APP_NAME`・`BASE_URL`・`BETTER_AUTH_SECRET`（手順 3）が無いか誤っていると、すべての画面がエラー（500）になり、ログに項目名が出ます（`src/config.ts`）。ほかの項目は、空や文字列以外の値なら設定なしとして扱います。
 
 独自ドメインで公開する場合は、`wrangler.jsonc` に `"routes": [{ "pattern": "member.example.jp", "custom_domain": true }]` を足します。パスキーは `BASE_URL` のホスト名に結び付くため、公開後にドメインを変えると登録済みのパスキーが使えなくなります。
 
@@ -248,6 +250,7 @@ npm run deploy
 | ファイル | 内容 |
 | --- | --- |
 | `src/index.ts` | 画面とルーティング、セキュリティヘッダー、本人確認の流れ、定期処理 |
+| `src/config.ts` | 環境変数の検査。入口で1回だけ行い、秘密を含まない設定と秘密に分けて画面側に渡す |
 | `src/auth.ts` | Better Auth の設定、10分ルールの確認、新しい端末の判定と通知 |
 | `src/views.ts` | 画面の HTML と CSS |
 | `src/client/passkey.client.js` | パスキーのブラウザ側処理（自前の JavaScript はこれだけ。Turnstile を使う場合は、メールアドレスでのログイン画面だけ外部のものも読み込む） |

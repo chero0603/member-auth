@@ -103,7 +103,7 @@
     }
     box.hidden = false;
     button.hidden = false;
-    button.addEventListener("click", async () => {
+    const run = async () => {
       button.disabled = true;
       status.hidden = true;
       try {
@@ -115,6 +115,8 @@
         status.hidden = false;
         button.disabled = false;
       }
-    });
+    };
+    // 失敗は run の中で画面に出すので、ここでは待たない
+    button.addEventListener("click", () => void run());
   }
 })();
