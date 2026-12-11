@@ -8,8 +8,10 @@ export const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.
  */
 export const maskEmail = (email: string) => {
   const [local = "", domain = ""] = email.split("@");
-  const keep = Math.min(2, Math.max(0, local.length - 1));
-  return `${local.slice(0, keep)}${"*".repeat(Math.max(1, local.length - keep))}@${domain}`;
+  // 文字単位で数える（絵文字などを途中で切らない）
+  const chars = Array.from(local);
+  const keep = Math.min(2, Math.max(0, chars.length - 1));
+  return `${chars.slice(0, keep).join("")}${"*".repeat(Math.max(1, chars.length - keep))}@${domain}`;
 };
 
 /** 内部用アドレス（LINE で登録し、メールアドレスをまだ登録していない会員）か */
