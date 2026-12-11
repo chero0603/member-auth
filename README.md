@@ -313,6 +313,7 @@ PC ごとの準備:
 
 - Linux・WSL2: `sudo apt-get install bubblewrap socat`。macOS は不要
 - git は HTTPS と gh の認証で使う（`gh auth login` のあと `gh auth setup-git`）。囲いの中からは `~/.ssh` の鍵が見えないので、SSH では push できない
+- gh のトークンに `workflow` の権限は付けない。CI の定義（`.github/workflows/`）を変えるコミットは、GitHub が gh のトークンからの push を拒否するので、人が自分の認証（SSH など）で push する。Claude Code が CI を書き換えて push することを、GitHub の側でも防ぐため
 
 囲いの中での注意:
 

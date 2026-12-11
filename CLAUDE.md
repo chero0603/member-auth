@@ -20,6 +20,8 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ガードの設定（`package.json`、`tsconfig.json`、`.oxlintrc.json`、`biome.json`、`knip.json`、`.claude/`、`.github/`、`.githooks/`、`scripts/check-bypass.mjs`）とマイグレーションの編集は、その場で人の承認が要る。
 
+CI の定義（`.github/workflows/`）を変えるコミットは、gh のトークンに `workflow` の権限が無いため、GitHub が push を拒否する。承認を得て編集したら、そのブランチの push を人に頼む。
+
 ## 誤解しやすい点
 
 - `wrangler dev` に `--env-file` を渡すと `.dev.vars` は読まれない。`dev:isolated` と e2e はこれでダミーの設定を使う
