@@ -79,6 +79,28 @@
               "D1Database": "D1 を直接扱うのは src/infra/ と、入口で D1 を受け取る src/env.ts・src/config.ts だけ"
             }
           }
+        ],
+        "max-lines": [
+          "error",
+          {
+            "max": 400,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "max-lines-per-function": [
+          "error",
+          {
+            "max": 80,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ],
+        "complexity": [
+          "error",
+          {
+            "max": 15
+          }
         ]
       }
     },
@@ -117,24 +139,93 @@
                 "message": "domain は純粋な規則と型だけにする（フレームワークや外部との接続は infra・http に置く）"
               },
               {
-                "regex": "/(infra|usecases|http|features)/",
+                "regex": "(^|/)(infra|usecases|http|features)(/|\\.ts$)",
                 "message": "domain から import できるのは domain だけ"
               },
               {
-                "regex": "^(\\.\\./)+(index|app|env|dev-origin|views)\\.ts$",
+                "regex": "^(\\.\\.?/)*(index|app|env|dev-origin)\\.ts$",
                 "message": "domain から import できるのは domain だけ（入口のファイルは config.ts の型だけ）"
               },
               {
-                "regex": "^(\\.\\./)+config\\.ts$",
+                "regex": "^(\\.\\.?/)*config\\.ts$",
                 "allowTypeImports": true,
                 "message": "domain から config.ts は型だけ import できる"
               },
               {
-                "regex": "^(\\.\\./)+config\\.ts$",
+                "regex": "^(\\.\\.?/)*config\\.ts$",
                 "importNames": ["Bindings", "Secrets", "loadBindings"],
                 "message": "domain に秘密と D1 を持ち込まない（AppConfig だけ使える）"
               }
             ]
+          }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置く"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/usecases/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "hono",
+                  "hono/**",
+                  "@hono/**",
+                  "better-auth",
+                  "better-auth/**",
+                  "@better-auth/**",
+                  "aws4fetch",
+                  "cloudflare:*",
+                  "@cloudflare/**",
+                  "node:*"
+                ],
+                "message": "usecases は手順だけを書き、外部との接続は引数の関数（port）で受け取る"
+              },
+              {
+                "regex": "(^|/)(infra|http|features)(/|\\.ts$)",
+                "message": "usecases から import できるのは domain と usecases だけ（外部は引数の port 型で受け取る）"
+              },
+              {
+                "regex": "^(\\.\\.?/)*(index|app|env|dev-origin)\\.ts$",
+                "message": "usecases から import できる入口のファイルは config.ts の型だけ"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "allowTypeImports": true,
+                "message": "usecases から config.ts は型だけ import できる"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "importNames": ["Bindings", "Secrets", "loadBindings"],
+                "message": "usecases に秘密と D1 を持ち込まない（AppConfig だけ使える）"
+              }
+            ]
+          }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置く"
           }
         ]
       }
@@ -151,14 +242,177 @@
                 "message": "infra は Hono に依存しない（画面とリクエストの処理は http・features に置く）"
               },
               {
-                "regex": "/(usecases|http|features)/",
+                "regex": "(^|/)(usecases|http|features)(/|\\.ts$)",
                 "message": "infra から import できるのは domain と infra だけ"
               },
               {
-                "regex": "^(\\.\\./)+(index|app|env|dev-origin|views)\\.ts$",
+                "regex": "^(\\.\\.?/)*(index|app|env|dev-origin)\\.ts$",
                 "message": "infra から import できる入口のファイルは config.ts だけ"
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/http/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "better-auth",
+                  "better-auth/**",
+                  "@better-auth/**",
+                  "aws4fetch",
+                  "cloudflare:*",
+                  "@cloudflare/**",
+                  "node:*"
+                ],
+                "message": "http は Hono の共通部品だけにする（外部との接続は infra に置き、src/app.ts が c.var に入れる）"
+              },
+              {
+                "regex": "(^|/)infra(/|\\.ts$)",
+                "allowTypeImports": true,
+                "message": "http から infra は型だけ import できる（値は c.var で受け取る）"
+              },
+              {
+                "regex": "(^|/)features(/|\\.ts$)",
+                "message": "http は features から使われる側（features を import しない）"
+              },
+              {
+                "regex": "^(\\.\\.?/)*(index|app|env|dev-origin)\\.ts$",
+                "message": "http から import できる入口のファイルは config.ts の型だけ"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "allowTypeImports": true,
+                "message": "http から config.ts は型だけ import できる"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "importNames": ["Bindings", "Secrets", "loadBindings"],
+                "message": "http に秘密と D1 を持ち込まない（AppConfig だけ使える）"
+              }
+            ]
+          }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "property": "secrets",
+            "message": "画面の処理では秘密を読まない（秘密は src/app.ts が、それを閉じ込めた関数にして c.var に入れる）"
+          },
+          {
+            "property": "DB",
+            "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
+          }
+        ]
+      }
+    },
+    {
+      "files": ["src/features/**"],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "better-auth",
+                  "better-auth/**",
+                  "@better-auth/**",
+                  "aws4fetch",
+                  "cloudflare:*",
+                  "@cloudflare/**",
+                  "node:*"
+                ],
+                "message": "features から外部に直接つながない（c.var の関数を使う）"
+              },
+              {
+                "regex": "(^|/)infra(/|\\.ts$)",
+                "message": "features から infra は import できない（D1・送信・認証は c.var.store・c.var.auth などで受け取る）"
+              },
+              {
+                "regex": "^(\\.\\.?/)*(index|app|env|dev-origin)\\.ts$",
+                "message": "features から入口のファイルは import できない（設定は c.env.config、秘密は c.var の関数の中にある）"
+              },
+              {
+                "regex": "^(\\./)*\\.\\./(\\./)*[^./]|(^|/)features/",
+                "message": "features から別の機能は import できない（共通の部品は http・usecases・domain に置く）"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "allowTypeImports": true,
+                "message": "features から config.ts は型だけ import できる"
+              },
+              {
+                "regex": "^(\\.\\.?/)*config\\.ts$",
+                "importNames": ["Bindings", "Secrets", "loadBindings"],
+                "message": "features に秘密と D1 を持ち込まない（AppConfig だけ使える）"
+              }
+            ]
+          }
+        ],
+        "import/no-nodejs-modules": "error",
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "caches",
+            "message": "外部との接続は infra に置き、src/app.ts から c.var の関数として渡す"
+          }
+        ],
+        "no-restricted-properties": [
+          "error",
+          {
+            "property": "prepare",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "batch",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）"
+          },
+          {
+            "property": "exec",
+            "message": "SQL は src/infra/db/ にだけ書く（そこに関数を足し、画面の処理からは c.var.store を通して呼ぶ）。正規表現は .test・.match を使う"
+          },
+          {
+            "property": "secrets",
+            "message": "画面の処理では秘密を読まない（秘密は src/app.ts が、それを閉じ込めた関数にして c.var に入れる）"
+          },
+          {
+            "property": "DB",
+            "message": "D1 は c.var.store を通して使う（SQL は src/infra/db/ にだけ書く）"
           }
         ]
       }

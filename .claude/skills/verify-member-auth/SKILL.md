@@ -34,7 +34,7 @@ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -c $J -b $J -H "Origin:
 # → 302 http://localhost:8790/mypage（新しい会員は /mypage から /onboarding へ）
 ```
 
-ほかの画面のルートは `src/index.ts` の `app.get`・`app.post` を見る。10 分ルールなど時間の経過が要る振る舞いは、`scripts/e2e.mjs` が `node:sqlite` で `.wrangler/e2e` の D1 を書き換えて再現している。同じことを `.wrangler/isolated` に対して行う。
+ほかの画面のルートは `src/features/<機能>/` のファイルの `.get`・`.post` を見る（どの機能があるかは `src/app.ts`。login は、メールアドレスでのログインが `email.ts`、電話番号でのログインが `phone.ts` に分かれている）。10 分ルールなど時間の経過が要る振る舞いは、`scripts/e2e.mjs` が `node:sqlite` で `.wrangler/e2e` の D1 を書き換えて再現している。同じことを `.wrangler/isolated` に対して行う。
 
 画面の見た目やパスキーは、Playwright（`scripts/e2e.mjs` の使い方を参照）で開いて確かめる。
 

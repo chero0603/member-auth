@@ -1,0 +1,26 @@
+import type { C } from "./context.ts";
+import { CSP_PASSKEY, CSP_SCRIPT, CSP_TURNSTILE } from "./headers.ts";
+import { layout, type Page } from "./views/layout.ts";
+
+/** 画面を返す。使うスクリプトに合わせて CSP を選ぶ */
+export function render(
+  c: C,
+  title: string,
+  body: Page["body"],
+  opts: { passkey?: boolean; turnstile?: boolean; resend?: boolean; status?: 200 | 400 | 403 | 404 | 429 } = {},
+) {
+  if (opts.resend) c.set("csp", CSP_SCRIPT);
+  if (opts.passkey) c.set("csp", CSP_PASSKEY);
+  if (opts.turnstile) c.set("csp", CSP_TURNSTILE);
+  return c.html(
+    layout({
+      title,
+      app: c.env.config.appName,
+      body,
+      passkeyScript: opts.passkey,
+      turnstile: opts.turnstile,
+      resendScript: opts.resend,
+    }),
+    opts.status ?? 200,
+  );
+}

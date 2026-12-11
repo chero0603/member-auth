@@ -26,6 +26,9 @@ export function formatPhone(e164: string): string {
   return `${n.slice(0, 3)}-${n.slice(3, 7)}-${n.slice(7)}`;
 }
 
+/** 画面に出す形。未登録なら null */
+export const formatPhoneOrNull = (e164: string | null) => (e164 ? formatPhone(e164) : null);
+
 /** 一部を伏せた形（090-****-5678） */
 export function maskPhone(e164: string): string {
   const f = formatPhone(e164);
