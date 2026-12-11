@@ -5,6 +5,7 @@
 // BASE_URL が http://localhost / 127.0.0.1 のとき（= ローカル開発）に限り、
 // LAN 内のアドレスで来たリクエストは、その Origin を BASE_URL として扱う。
 // 本番（BASE_URL が https://...）では何もしない。
+// あわせて、npm run dev の起動時に出す、送信方法が console のときの案内もここで作る（同じ isLocalBaseUrl で判断するため）。
 /** 自分の PC を指すホスト名か */
 const isLoopbackHost = (hostname: string) => hostname === "localhost" || /^127(\.\d{1,3}){3}$/.test(hostname);
 
@@ -41,8 +42,9 @@ export function baseUrlForRequest(req: Request, baseUrl: string): string {
 /**
  * npm run dev の起動時に出す、送信方法が console のときの案内（scripts/dev.mjs）。console は BASE_URL が localhost の
  * ときだけ使える（src/config.ts。同じ isLocalBaseUrl で判断する）。そうでなければ off になり、メールでのログインや SMS の
- * 機能が画面に出ないので、そのことと直し方を伝える。localhost なら、ターミナルに出ることを伝える（Docker を使わない起動
- * npm run dev:nodocker は、ターミナルに出すための設定なので伝えない）
+ * 機能が画面に出ないので、そのことと直し方を伝える。Docker を使わない起動（npm run dev:nodocker）は、送信方法を
+ * --var で console にし、Mailpit も起動しないので、直し方は BASE_URL だけを伝える。
+ * localhost なら、ターミナルに出ることを伝える（Docker を使わない起動は、ターミナルに出すための設定なので伝えない）
  */
 export function consoleTransportNotice(
   name: "MAIL_TRANSPORT" | "SMS_TRANSPORT",
@@ -52,10 +54,12 @@ export function consoleTransportNotice(
   const what = name === "MAIL_TRANSPORT" ? "メール" : "SMS";
   if (!isLocalBaseUrl(baseUrl)) {
     const feature = name === "MAIL_TRANSPORT" ? "メールでのログイン" : "SMS";
+    const fix = opts.noDocker
+      ? `BASE_URL を http://localhost:${opts.port} にしてください。`
+      : `BASE_URL を http://localhost:${opts.port} にするか、${opts.varsFile} を ${name}=mailpit にしてください。`;
     return (
-      `${name}=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、${what}の送信方法は off になり、` +
-      `${feature}の機能は画面に出ません。BASE_URL を http://localhost:${opts.port} にするか、` +
-      `${opts.varsFile} を ${name}=mailpit にしてください。`
+      `${name}=console ですが、BASE_URL（${baseUrl || "未設定"}）が localhost ではないため、${what}の送信方法は off になり、` +
+      `${feature}の機能は画面に出ません。${fix}`
     );
   }
   if (opts.noDocker) return null;

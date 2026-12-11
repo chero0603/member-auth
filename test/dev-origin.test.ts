@@ -8,22 +8,22 @@ const opts = { varsFile: ".dev.vars", port: 8787 };
 test("BASE_URL が localhost でなければ、送信方法が off になり、その機能が出ないことと直し方を伝える", () => {
   // LAN のアドレス・*.local・トンネルの https（README「スマホ実機で試す」）
   for (const baseUrl of ["http://192.168.1.10:8787", "http://my-mac.local:8787", "https://abc.trycloudflare.com"]) {
-    for (const noDocker of [false, true]) {
-      const mail = consoleTransportNotice("MAIL_TRANSPORT", baseUrl, { ...opts, noDocker });
-      assert.match(mail ?? "", /MAIL_TRANSPORT=console/, baseUrl);
-      assert.match(mail ?? "", /off/, baseUrl);
-      assert.match(mail ?? "", /メールでのログイン/, baseUrl);
-      assert.match(mail ?? "", /BASE_URL を http:\/\/localhost:8787 に/, baseUrl);
-      assert.match(mail ?? "", /MAIL_TRANSPORT=mailpit/, baseUrl);
-      assert.doesNotMatch(mail ?? "", /このターミナルに出ます/, baseUrl);
-
-      const sms = consoleTransportNotice("SMS_TRANSPORT", baseUrl, { ...opts, noDocker });
-      assert.match(sms ?? "", /SMS_TRANSPORT=console/, baseUrl);
-      assert.match(sms ?? "", /off/, baseUrl);
-      assert.match(sms ?? "", /SMS/, baseUrl);
-      assert.doesNotMatch(sms ?? "", /このターミナルに出ます/, baseUrl);
-    }
+    assert.equal(
+      consoleTransportNotice("MAIL_TRANSPORT", baseUrl, { ...opts, noDocker: false }),
+      `MAIL_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、メールの送信方法は off になり、メールでのログインの機能は画面に出ません。BASE_URL を http://localhost:8787 にするか、.dev.vars を MAIL_TRANSPORT=mailpit にしてください。`,
+    );
+    assert.equal(
+      consoleTransportNotice("SMS_TRANSPORT", baseUrl, { ...opts, noDocker: false }),
+      `SMS_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、SMSの送信方法は off になり、SMSの機能は画面に出ません。BASE_URL を http://localhost:8787 にするか、.dev.vars を SMS_TRANSPORT=mailpit にしてください。`,
+    );
+    // Docker を使わない起動は、送信方法を --var で console にし、Mailpit も起動しないので、直し方は BASE_URL だけ
+    assert.equal(
+      consoleTransportNotice("SMS_TRANSPORT", baseUrl, { ...opts, noDocker: true }),
+      `SMS_TRANSPORT=console ですが、BASE_URL（${baseUrl}）が localhost ではないため、SMSの送信方法は off になり、SMSの機能は画面に出ません。BASE_URL を http://localhost:8787 にしてください。`,
+    );
   }
+  // BASE_URL を設定していない（wrangler.jsonc の値が使われる）
+  assert.match(consoleTransportNotice("MAIL_TRANSPORT", "", { ...opts, noDocker: false }) ?? "", /BASE_URL（未設定）/);
 });
 
 test("BASE_URL が localhost なら、今までどおりターミナルに出ると伝える（Docker を使わない起動では、そのための設定なので伝えない）", () => {
