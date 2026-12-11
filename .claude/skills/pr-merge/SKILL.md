@@ -17,9 +17,9 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 
 1. 差分と Issue を、PR の説明とは別にファイルへ書き出す。Issue は本文とコメントの両方を入れる（着手のときに人が決めたことはコメントにある。`gh issue view` は `--comments` を付けるとコメントだけを出す）。
    `d=$(git rev-parse --git-dir)/agent-review; mkdir -p $d; gh pr diff $ARGUMENTS > $d/pr-$ARGUMENTS.diff`
-   `{ gh issue view <Issue 番号>; printf '\n## コメント\n\n'; gh issue view <Issue 番号> --comments; } > $d/issue-<Issue 番号>.md`
+   `d=$(git rev-parse --git-dir)/agent-review; { gh issue view <Issue 番号>; printf '\n## コメント\n\n'; gh issue view <Issue 番号> --comments; } > $d/issue-<Issue 番号>.md`（Bash の呼び出しをまたぐと変数が消えるので、`d` をこの行でも決める）
 2. `reviewer` サブエージェントに、この 2 つのファイルのパスと「このリポジトリの作業ツリーは PR のブランチ」であることだけを渡して審査させる。自分の説明や意図は渡さない。
-3. 組み込みの `/code-review` を、深さを明記して `/code-review medium $ARGUMENTS` で実行する（深さを省くと、前に入力した深さで動く）。
+3. 組み込みの `/code-review` を、深さを明記して `/code-review medium $ARGUMENTS` で実行する（深さを省くと、前に入力した深さで動く）。medium は差分が持ち込んだ問題を見て、以前からの問題は出さない。以前からの問題は reviewer の報告から拾う。
 4. 両方の指摘を 1 つの PR コメントにまとめる（`gh pr comment $ARGUMENTS --body-file …`）。指摘ごとに、由来（この差分で入った／以前から。reviewer と同じ基準で分ける）と対応を書く。確度が低い指摘も省かない。
 
 ## 3. 修正と再審査
