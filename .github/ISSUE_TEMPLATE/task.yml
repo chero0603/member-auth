@@ -1,0 +1,35 @@
+name: タスク
+description: 機能の追加・変更以外の作業（整備、調査、依存の更新など）
+type: Task
+projects: ["chero0603/2"]
+body:
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景
+      description: なぜこの作業が必要か。困っていること、きっかけ
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 完了条件
+      description: 終わったと判断できる条件をチェックリストで書く。ここに無いことはしない
+      value: |
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: 範囲外
+      description: この Issue ではしないこと。見つけた別の問題は、直さずに別の Issue にする
+    validations:
+      required: true
+  - type: textarea
+    id: verify
+    attributes:
+      label: 確認方法
+      description: 完了をどう確かめるか（実行するコマンド、開く画面、e2e の項目など）
+    validations:
+      required: true
