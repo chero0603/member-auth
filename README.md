@@ -74,6 +74,8 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 
 ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
 
+wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開します（以前の `.dev.vars` は展開しませんでした）。値に `$` が入っているときは、`$` の前に `\` を付けます。`npm run dev` は、展開される形の `$` がある設定の名前を、起動時に「⚠」で知らせます。
+
 - アプリ：http://localhost:8787
 - 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
 
@@ -323,7 +325,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 限界:
 
 - 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリを走査する道具（Biome・secretlint・リポジトリの中の検索など）がうっかり読むことは無くなりました。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、`~/.config` 全体を検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
-- `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
+- `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
 - permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
 - Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
 - Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。

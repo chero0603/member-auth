@@ -104,6 +104,16 @@ const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
   warnings.push(`${VARS_LABEL} に次の設定がありません。${EXAMPLE} を見て書き足してください: ${missingKeys.join(", ")}`);
 }
+// wrangler は --env-file の値の $NAME・${NAME} を展開する（dotenv-expand。\$ と書けば展開しない）。以前の .dev.vars は
+// 展開しなかったので、移した値に $ があると、変わって Worker に渡る。値は出さず、名前だけを知らせる
+const expandable = Object.entries(vars)
+  .filter(([, v]) => /(?<!\\)\$(\{[^{}]+\}|[A-Za-z_])/.test(v))
+  .map(([k]) => k);
+if (expandable.length) {
+  warnings.push(
+    `${VARS_LABEL} の次の値に $ があり、wrangler が $NAME として展開するため、値が変わって渡ります。値どおりに渡すには、$ の前に \\ を付けてください: ${expandable.join(", ")}`,
+  );
+}
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
 for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
   if (varOf(name) !== "console") continue;
