@@ -7,13 +7,13 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 ## Launch
 
-`npm run dev:isolated` を、出力をファイルに書き出してバックグラウンドで起動する（Bash の `run_in_background`。例 `npm run dev:isolated > <一時ディレクトリ>/dev.log 2>&1`）。http://localhost:8790 で開く。`.dev.vars` は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
+`npm run dev:isolated` を、出力をファイルに書き出してバックグラウンドで起動する（Bash の `run_in_background`。例 `npm run dev:isolated > <一時ディレクトリ>/dev.log 2>&1`）。http://localhost:8790 で開く。実際の秘密の値は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
 
 起動を待つ（60 秒たっても起動しなければ、出力の末尾を出して失敗で終わる。そのときは先へ進まず、出力を見て起動し直す）: `for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done; curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css || { tail -n 20 <一時ディレクトリ>/dev.log; echo '!! 60 秒待っても起動しない（上の出力の末尾を見る）'; false; }`
 
 ## Doctor
 
-- 出力に `Using secrets defined in .wrangler/isolated/isolated.env` があること（`.dev.vars` を読んでいないこと）
+- 出力に `Using secrets defined in .wrangler/isolated/isolated.env` があること（実際の秘密の値を読んでいないこと）
 - `curl -s -o /dev/null -w '%{http_code}' http://localhost:8790/` が 200
 - `Origin` を付けずにフォームを送ると 403（CSRF の保護）
 - ポートが使われていると言われたら、`npm run dev:isolated -- --stop` で前のものを止めてから起動し直す

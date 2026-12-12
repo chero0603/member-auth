@@ -1,4 +1,4 @@
-// 実際の秘密の値（.dev.vars）を使わずに wrangler dev を動かすための、ダミー値の env ファイルを作る。
+// 実際の秘密の値（~/.config/member-auth/dev.vars）を使わずに wrangler dev を動かすための、ダミー値の env ファイルを作る。
 // wrangler は --env-file を渡すと .dev.vars を読まない。npm test（scripts/e2e.mjs）と npm run dev:isolated が使う。
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";

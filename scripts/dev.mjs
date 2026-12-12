@@ -10,7 +10,7 @@
 //
 // --no-docker を付けると Mailpit を起動しない。それ以外の引数は wrangler dev にそのまま渡す。
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { homedir, hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
@@ -23,8 +23,13 @@ const VARS = join(VARS_DIR, "dev.vars");
 /** 画面に出す名前 */
 const VARS_LABEL = "~/.config/member-auth/dev.vars";
 const EXAMPLE = ".dev.vars.example";
-/** 以前の置き場所（リポジトリの直下）。wrangler dev が --env-file なしで読むので、残さない */
+/** 以前の置き場所（リポジトリの直下） */
 const OLD_VARS = ".dev.vars";
+/**
+ * リポジトリの直下に残っている、秘密の値が入りうるファイル（.dev.vars・.dev.vars.<env>・.env・.env.<env>。見本は除く）。
+ * wrangler dev が --env-file なしで読むファイルで、作業ディレクトリの中のものから読めてしまうので、残さない
+ */
+const leftovers = readdirSync(".").filter((f) => /^(\.dev\.vars|\.env)(\..+)?$/.test(f) && !f.endsWith(".example"));
 const isWin = process.platform === "win32";
 const args = process.argv.slice(2);
 const noDocker = args.includes("--no-docker");
@@ -40,29 +45,33 @@ const run = (cmd, cmdArgs, label) => {
 
 // ---------- 1. 秘密の値 ----------
 
-if (existsSync(OLD_VARS)) {
-  const both = existsSync(VARS);
+if (leftovers.length) {
+  // 直下の .dev.vars だけで、新しい置き場所にまだ無ければ、そのまま移せる（README「秘密の値の置き場所」）
+  const movable = leftovers.length === 1 && leftovers[0] === OLD_VARS && !existsSync(VARS);
   console.error(
     [
-      `リポジトリの直下に ${OLD_VARS} があります。実際の秘密の値は、リポジトリの外の ${VARS_LABEL} に置きます。`,
-      both
-        ? `${VARS_LABEL} もあります。中身を見比べて要るものを ${VARS_LABEL} に移し、直下の ${OLD_VARS} を消してから、もう一度実行してください。`
-        : "次のコマンドで移してから、もう一度実行してください。",
-      ...(both
-        ? []
-        : [
+      `リポジトリの直下に ${leftovers.join("・")} があります。実際の秘密の値は、リポジトリの外の ${VARS_LABEL} に置きます。`,
+      movable
+        ? "次のコマンドで移してから、もう一度実行してください。"
+        : `中身を見て、要る値を ${VARS_LABEL} に移し、直下のファイルを消してから、もう一度実行してください。`,
+      ...(movable
+        ? [
             "  mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth",
             `  mv ${OLD_VARS} ${VARS_LABEL} && chmod 600 ${VARS_LABEL}`,
-          ]),
+          ]
+        : []),
     ].join("\n"),
   );
   process.exit(1);
 }
 if (!existsSync(VARS)) {
+  // mode は umask で狭まるうえ、すでにあるディレクトリには効かないので、作ったあとに chmod でそろえる
   mkdirSync(VARS_DIR, { recursive: true, mode: 0o700 });
+  chmodSync(VARS_DIR, 0o700);
   const secret = randomBytes(32).toString("base64");
   const text = readFileSync(EXAMPLE, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`);
   writeFileSync(VARS, text, { mode: 0o600 });
+  chmodSync(VARS, 0o600);
   console.log(
     `${VARS_LABEL} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
   );
@@ -162,8 +171,11 @@ console.log(
 
 // ---------- 5. wrangler dev ----------
 
-// --env-file を渡すと、wrangler dev はリポジトリの直下の .dev.vars を読まない
-const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), "--env-file", VARS, ...wranglerArgs];
+// --env-file を渡すと、wrangler dev はリポジトリの直下の .dev.vars を読まない。
+// --env-file は値をいくつも受け取るので、渡された引数（位置引数を含む）が値に混ざらないよう最後に置く。
+// Windows はシェルを通すので、ホームのパスに空白があっても分かれないよう引用符で囲む
+const envFile = isWin ? `"${VARS}"` : VARS;
+const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs, "--env-file", envFile];
 const dev = spawn("npx", devArgs, {
   stdio: "inherit",
   shell: isWin,
