@@ -9,7 +9,7 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 `npm run dev:isolated` を、出力をファイルに書き出してバックグラウンドで起動する（Bash の `run_in_background`。例 `npm run dev:isolated > <一時ディレクトリ>/dev.log 2>&1`）。http://localhost:8790 で開く。`.dev.vars` は読まず、ダミーの設定で動く。メール・SMS は送られず、本文がこの出力に `[mail] to=…`・`[sms] to=…` の形で出る。
 
-起動を待つ: `for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done`
+起動を待つ（60 秒たっても起動しなければ、出力の末尾を出して失敗で終わる。そのときは先へ進まず、出力を見て起動し直す）: `for i in $(seq 1 60); do curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css && break; sleep 1; done; curl -s -o /dev/null -m 2 http://localhost:8790/assets/app.css || { tail -n 20 <一時ディレクトリ>/dev.log; echo '!! 60 秒待っても起動しない（上の出力の末尾を見る）'; false; }`
 
 ## Doctor
 
@@ -31,6 +31,12 @@ description: member-auth の変更を、実シークレットを使わない開�
 
 - 関数: `post`・`get`・`body`・`h1`（画面）、`snap`・`since`（ログの位置）、`retry`・`mailcode`・`smscode`・`newdevice_subject`（届いたコード・メール）、`sql`・`rewind`（D1）
 - 変数: `J1`〜`J3`（端末ごとの Cookie のファイル）、`EMAIL`・`PHONE`・`E164`・`UNREG`（毎回変わる送り先）、`DB`（D1 のファイル）
+
+次のときは、その場で止まる（`run.sh` の終了コードは 143。Cleanup で dev:isolated を止めたときの 143 とは別で、`!!` の行が出るかで見分ける）。`!!` の行に、理由と、止めた行（`run.sh` の何行目か）とその手順が出る。止まったら、後の手順を続けずに原因を直してやり直す。
+
+- サーバーが応答しない（起動していない、起動の前に準備を実行した）。出力の末尾も出す
+- D1 のファイルが 1 つに定まらない（無ければ、別の場所で dev:isolated を起動しているなど、このディレクトリの `.wrangler/isolated` に D1 が無い。2 つ以上なら古いデータが残っている）
+- `retry` で待つもの（コード、通知メールの件名）が 8 秒待ってもログに出ない（再送の間隔より早く同じ宛先へ送り直した、送信に失敗した、など）。空のコードで送る前に止まる
 
 ```bash
 B=http://localhost:8790; T=<一時ディレクトリ>; LOG=$T/dev.log
