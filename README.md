@@ -264,7 +264,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 4. 外部サービスの設定
 
-Cloudflare へのログインは要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。
+`wrangler login` は要りません（Turnstile のサイトキーは、ブラウザの Cloudflare ダッシュボードで作る）。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。
 
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は下の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
@@ -283,7 +283,7 @@ npm run deploy
 
 ### 7. ログアウトする
 
-本番の操作が終わったら、Cloudflare の認証情報を端末から消します。
+本番の操作が終わったら、Cloudflare の認証情報を端末から消します。リポジトリの直下で実行します（wrangler はそこの `.env`・`.env.local` も読むため）。
 
 ```bash
 npx wrangler logout
@@ -293,12 +293,18 @@ npx wrangler logout
 npx wrangler whoami
 ```
 
-`whoami` が「認証されていない」（`You are not authenticated`）と出れば、端末に認証情報は残っていません。そのあとで Claude Code の作業に戻ります。
+`whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません。そのあとで Claude Code の作業に戻ります。
 
-`whoami` がまだアカウントを表示するときは、次のどちらかです。消えるまで Claude Code の作業に戻りません。
+`whoami` がまだアカウントを表示するときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
 
-- 環境変数か `.env` に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY`）がある。`logout` はこれを消さないので、シェルの設定や `.env` から消し、端末を開き直してから、もう一度 `whoami` で確かめる
+- 環境変数か `.env`・`.env.local` に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さないので、シェルの設定や `.env` から消し、端末を開き直してから、もう一度 `logout` と `whoami` を行う
 - `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する
+
+ほかに、次の場所の認証情報は、この `logout` と `whoami` では消えず、見えません。
+
+- `--profile` で別のプロファイルにログインしている：プロファイルごとに `logout` する
+- WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがある：Windows 側でも `logout` する（WSL2 から `/mnt/c/...` を通して読めるため）
+- ブラウザの Cloudflare ダッシュボードのログイン（`wrangler login` の同意、Turnstile、ログを見るときに使う）：本番のすべての操作ができ、ブラウザによっては同じユーザーの権限で Cookie を読めるので、本番の操作が終わったらダッシュボードからもログアウトする
 
 ## 画面と URL
 
