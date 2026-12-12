@@ -386,7 +386,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 | 要件 | やりたいことを伝え、Issue の完了条件・範囲外と、判断の要る点を決めて承認する | 今の振る舞いを調べ、完了条件ごとに確かめるテストを決めた Issue を書く |
 | 実装と品質 | — | テストを先に書いて実装し、PR を出し、審査を通してマージする |
 | 見つけた問題 | Backlog の Issue の Priority を見直し、着手するものを Todo にする | critical・high を起票して Backlog に置く |
-| 本番と守り | デプロイ、実際の秘密の値、ガードの設定・依存の追加・マイグレーションの変更の承認 | — |
+| 本番と守り | デプロイ、実際の秘密の値、依存の追加の承認 | ガードの設定とマイグレーションの変更（PR の審査で見る） |
 
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
@@ -400,7 +400,7 @@ Claude Code がマージするときは、マージの関門（`.claude/hooks/me
 
 Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
-Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `scripts/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるには人の承認が要ります（`ask`）。
+Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `scripts/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
 
 ### `main` を守っているものと、その限界
 
@@ -420,18 +420,19 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
 - `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` は、パスの `..` やその符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たります。そのため関門は、この許可で始まるコマンドのうち、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通します（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
-- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`src/verify-gate.ts`）と記録するスクリプト（`scripts/verify.mjs`）の編集には、関門と同じく人の承認（`.claude/settings.json` の `ask`）が要ります。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
+- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`src/verify-gate.ts`）と記録するスクリプト（`scripts/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、ファイルの編集の承認をすべて外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
+- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`src/verify-gate.ts`・`scripts/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査で見つけるしかありません。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことと、ガードの設定（`package.json`・`.claude/` など。`.claude/settings.json` の `ask` の一覧）を編集することは、Claude Code の permissions でも止めています（読み込みは deny、編集は ask で人の承認）。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
+実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことは、Claude Code の permissions でも止めています（deny）。ガードの設定（`package.json`・`.claude/` など）とマイグレーションの編集は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（`npm install` など）だけは、その場で人の承認が要ります。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
 
 限界:
 
 - 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリを走査する道具（Biome・secretlint・リポジトリの中の検索など）がうっかり読むことは無くなりました。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、`~/.config` 全体を検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
 - `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
-- permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せ、どちらでもレビューで見ます。
+- permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことは止まりません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せ、どちらでもレビューで見ます。
 - Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは、作業ツリーに変更が残っているとき（`git status --porcelain` が空でないとき）だけ `npm run check`（テストを含む）を実行します。そのため、Claude が書いたテストのコードも、人の操作なしに動きます。
 - Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。
 

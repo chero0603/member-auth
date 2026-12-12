@@ -2,7 +2,7 @@
 // - 文字数の上限（合計と 1 ファイル）
 // - 文書に書いたリポジトリのパスが実在すること
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）
-// 上限を上げるにはこのファイルを編集する。.claude/settings.json の ask で人の承認が要る。
+// 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 
