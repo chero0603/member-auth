@@ -7,7 +7,7 @@ argument-hint: <Issue 番号>
 
 対象は Issue #$ARGUMENTS（ほかのスキルから読んだときは、そこで決まった番号）。以下 `<番号>`。人を待つのは、CLAUDE.md の人の判断が要る点と、止まる条件（ここと `.claude/skills/pr-merge/SKILL.md`）に当たったときだけ。
 
-1. `node scripts/project-status.mjs <番号>` で状態を見る。Status が Todo でない、未解決の blocked by がある、閉じている、のどれかなら止まる。ただし In progress・In review で、この Issue のブランチか PR があれば、そこから続ける
+1. `node scripts/project-status.mjs <番号>` で状態を見る。Status が Todo でない、未解決の blocked by がある、閉じている、のどれかなら止まる。ただし In progress・In review で、この Issue のブランチか PR があれば続きから行う（`git switch <ブランチ>` のあと、PR があれば 7、無ければ 4 から）
 2. `gh issue view <番号>` と `gh issue view <番号> --comments` を読む（人が決めたことはコメントにある）。完了条件か範囲外が空なら止まる
 3. 未コミットの変更があれば止まる。`gh issue edit <番号> --add-assignee @me` のあと、ブランチ `<種類>/<番号>-<英小文字とハイフン>`（種類は Bug → `fix`、Feature → `feat`、Task → `chore`）を `git fetch origin && git switch -c <ブランチ> origin/main` で作り、`node scripts/project-status.mjs <番号> "In progress"`
 4. 完了条件の 1 項目ごとに、先にテストを書いて失敗を確かめ、それから実装する（テストにできない項目は、Issue に書いた確かめ方を実行する）。完了条件に無いことはしない。範囲外で見つけた問題は CLAUDE.md の手順で扱う

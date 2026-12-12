@@ -18,14 +18,14 @@ argument-hint: <PR 番号>
 1. `node scripts/review-input.mjs <PR>` を実行し、出たパスだけを `reviewer` サブエージェントに渡す。自分の説明や PR の本文は渡さない
 2. `/code-review medium <PR>` を実行する（深さを省くと、前に打った深さで動く）
 3. `src`・`migrations`・`wrangler.jsonc` を変えた PR では、`/security-review` も実行する
-4. 止める指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・README の業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけ。迷うものは止める。それ以外の指摘は扱わない
+4. `reviewer` の止める指摘は、すべて止める（書いた側が判定を絞らない）。`/code-review`・`/security-review` の指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・README の業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけを止める。迷うものは止める。それ以外の指摘は扱わない
 5. 以前からの問題とするときは、`git show origin/main:<ファイル>` で同じ振る舞いを示す。示せなければ止める指摘にする。以前からの問題は直さず、CLAUDE.md の手順で扱う
 6. 止める指摘と以前からの問題を、1 つの PR コメントにまとめる（`gh pr comment <PR> --body-file <ファイル>`）
 
 ## 3. 修正と 2 回目
 
 1. 止める指摘を直すか、直さない根拠（実行したコマンドと出力）を PR コメントに書く。`npm test` を通して push し、CI を待ち、新しい SHA にする
-2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も）、`git rev-parse --git-dir` の下の `agent-review/pr-<PR>-blocking.md` に書く
+2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、`git rev-parse --git-dir` の下の `agent-review/pr-<PR>-blocking.md` に書く
 3. `node scripts/review-input.mjs <PR> <前の SHA>` の出力だけを `reviewer` に渡す。2 回目は変えたところだけを見る（`/code-review` はしない）。main を取り込んだときは、2 の全体をやり直す
 
 ## 4. マージ

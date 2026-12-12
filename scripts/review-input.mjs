@@ -18,11 +18,18 @@ if (!/^\d+$/.test(number ?? "") || (since !== undefined && !/^[0-9a-f]{7,40}$/.t
   fail("使い方: node scripts/review-input.mjs <PR 番号> [<前に審査した SHA>]");
 }
 
-const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "headRefName,author,body"]));
+const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,author,body"]));
 const branch = run("git", ["branch", "--show-current"]).trim();
 if (branch !== pr.headRefName) {
   fail(
     `今のブランチ（${branch}）が PR のブランチ（${pr.headRefName}）ではありません。チェックアウトしてから実行してください。`,
+  );
+}
+// 審査する中身と、合格を記録する PR の最新コミットを一致させる（push し忘れ・取り込み忘れのまま審査しない）
+const head = run("git", ["rev-parse", "HEAD"]).trim();
+if (head !== pr.headRefOid) {
+  fail(
+    `手元の HEAD（${head.slice(0, 7)}）が PR の最新コミット（${pr.headRefOid.slice(0, 7)}）と違います。push するか、最新にしてから実行してください。`,
   );
 }
 

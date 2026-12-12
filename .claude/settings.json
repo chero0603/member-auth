@@ -62,6 +62,7 @@
       "Edit(/.githooks/**)",
       "Edit(/scripts/check-bypass.mjs)",
       "Edit(/scripts/check-docs.mjs)",
+      "Edit(/scripts/review-input.mjs)",
       "Edit(/migrations/**)",
       "Edit(/wrangler.jsonc)"
     ],

@@ -160,8 +160,9 @@ npm test
 | 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
-| 5 | 使われていないファイル・export・依存 | knip（`knip.json`） |
-| 6 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `scripts/check-docs.mjs` |
+| 6 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 7 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
@@ -375,7 +376,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
 - `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
 
-審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc` を変えた PR だけ）です。マージを止めるのは、PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
+審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc` を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
 Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格していることを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
@@ -428,7 +429,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は起票せず、PR に 1 行で記録するだけです（作業中に見つけたものは本文の Scope に、審査で見つけたものは PR コメントに）。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
+作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです。起票の手順は CLAUDE.md「範囲外で見つけた問題」にあります。Priority を見直して Todo に動かすのは人です。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 

@@ -25,7 +25,7 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      # 整形・lint・型・迂回・未使用・単体テスト
+      # 整形・lint・型・迂回・文書・未使用・単体テスト
       - run: npm run check
       - run: npm run check:secrets
       # e2e はダミーの設定で動くので、シークレットは要らない

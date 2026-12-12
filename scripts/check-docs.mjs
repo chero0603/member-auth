@@ -16,11 +16,15 @@ const PATH =
 // <番号>・*.client.js などの書き方の見本は、実在するファイルではないので確かめない
 const PLACEHOLDER = /[<>*…{}$]/;
 
+// 読むのは Claude Code が読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）
+const DIRS = [".claude/agents", ".claude/rules", ".claude/skills"];
 const docs = [
   "CLAUDE.md",
-  ...readdirSync(".claude", { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => join(".claude", f)),
+  ...DIRS.flatMap((dir) =>
+    readdirSync(dir, { recursive: true, encoding: "utf8" })
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => join(dir, f)),
+  ),
 ].sort((a, b) => a.localeCompare(b));
 
 const problems = [];
