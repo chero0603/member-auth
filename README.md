@@ -49,7 +49,7 @@ git に入らないものを、PC ごとに用意します。
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
 | Playwright の Chromium | `npm test` が最初に自動で入れる | Mac と同じ。起動しないときは、OS のライブラリを入れる（下の「確認」） |
 
-Node のコマンドは `src` の `.ts` を直接読みます（単体テスト、`npm run dev`、マイグレーションの生成）。`.nvmrc` と違う版、特に 22.18 より前の Node では動きません。
+Node のコマンドは `src` の `.ts` を直接読みます（単体テスト、`npm run dev`、マイグレーションの生成）。`.nvmrc` の版を使ってください。22.18 未満（23 系は 23.6 未満）の Node では `.ts` を読めず、動きません。
 
 ふだん使うコマンドは次の3つです。
 
@@ -105,6 +105,8 @@ wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\
 ```
 
 iPhone の Safari で `.local` か IP アドレスの URL を開きます（`localhost` はその端末自身を指すため、iPhone では使えません）。`BASE_URL` は `http://localhost:8787` のままでかまいません。`BASE_URL` が localhost のとき（ローカル開発）に限り、LAN 内のアドレス（プライベート IP と `*.local`）で来たリクエストはそのアドレスを `BASE_URL` として扱います（`src/dev-origin.ts`。本番では働きません）。
+
+WSL2 では、既定のネットワーク（NAT）のままだと、表示される `.local` と IP アドレスは WSL の中のもので、iPhone からは届きません。WSL2 で iPhone から試すときは、Windows 側の `.wslconfig` で `networkingMode=mirrored` にする（Windows 11。Windows のファイアウォールの許可も要ることがあります）か、下の「パスキーを試す」の HTTPS のトンネルを使います。Mailpit（http://localhost:8025）とアプリの `localhost` は、Windows のブラウザからも開けます。
 
 - メールのコードでのログイン・マイページなどは iPhone でもそのまま使えます。コードは Mac で http://localhost:8025 を開いて確認します（Mailpit はこの PC からだけ開けるようにしています）。
 - **パスキー**は HTTPS か `localhost` でしか動かないため、iPhone の http では使えません。下の「パスキーを試す」のトンネルを使います。
