@@ -16,7 +16,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 次は permissions で拒否している。必要になったら、何をしてほしいかを人に伝える。
 
 - 実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`）を読むこと、それを使う起動（`npm run dev`、`wrangler dev`）。以前の置き場所（直下の `.dev.vars`）も拒否したまま
-- デプロイ、`wrangler secret`・`wrangler login`、`--remote` の操作
+- 本番（Cloudflare）に届く操作: デプロイ（`npm run deploy`、wrangler の `deploy`・`versions`・`rollback`・`triggers`・`preview`）、秘密の登録（`secret`）、認証（`login`・`auth`）、本番の Worker・D1 を消す・戻す（`delete`・`d1 delete`・`d1 time-travel`）、本番のログ（`tail`）、`--remote` の操作。一覧は README「ガードの目的」。これらの語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す
 
 ガードの設定（`package.json`、`tsconfig.json`、`.oxlintrc.json`、`biome.json`、`knip.json`、`.claude/`、`.github/`、`.githooks/`、`scripts/check-bypass.mjs`）とマイグレーションの編集は、その場で人の承認が要る。
 
