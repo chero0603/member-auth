@@ -3,10 +3,12 @@
 // - 別ポート（8788）・別の保存先（.wrangler/e2e）で wrangler dev を起動するので、
 //   ふだんの npm run dev のデータには触れない。
 // - メール・SMS は送らず（MAIL_TRANSPORT=console・SMS_TRANSPORT=console）、ログに出たコードを読み取る。
-//   最後の 2 項目は、メール・SMS の送り先を届かないアドレスにして起動し直し、送れなかったときの画面を確かめる。
+//   最後の 3 項目は、送信方法を変えて起動し直す。2 項目はメール・SMS の送り先を届かないアドレスにして、送れなかったときの
+//   画面を確かめる。最後の 1 項目は、ここで起動する仮の SMTP サーバーにメールを送る（MAIL_TRANSPORT=smtp）。
 // - 「10分たったセッション」は、ローカル D1 の SQLite ファイルを直接書き換えて作る。
 // - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium がなければ最初に自動でダウンロードする。
 import { spawn, spawnSync } from "node:child_process";
+import { createServer } from "node:net";
 import { DatabaseSync } from "node:sqlite";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
@@ -185,6 +187,103 @@ async function waitSms(to, since, timeout = 8000) {
   throw new Error(`SMS（${to}）がログに出ませんでした`);
 }
 const smsCode = (sms) => sms.text.match(/確認コード (\d{6})/)[1];
+
+// ---------- メール（仮の SMTP サーバー）----------
+
+/** RFC 2047 の B 方式（UTF-8）の語を読み戻す。折り返しでつながった語のあいだの空白は除く */
+const decodeWords = (value) =>
+  value
+    .replace(/\?=\s+=\?/g, "?==?")
+    .replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/gi, (_, b64) => Buffer.from(b64, "base64").toString("utf8"));
+
+/** DATA で受けたメールから、件名・差出人の名前・本文（base64）を読み戻す */
+function parseSmtpMail(raw) {
+  const blank = raw.indexOf("\r\n\r\n");
+  const headers = raw.slice(0, blank).replace(/\r\n[ \t]/g, " ");
+  const header = (name) => headers.match(new RegExp(`^${name}: (.*)$`, "mi"))?.[1] ?? "";
+  return {
+    subject: decodeWords(header("Subject")),
+    fromName: decodeWords(header("From")).replace(/\s*<[^>]*>$/, ""),
+    body: Buffer.from(raw.slice(blank + 4).replace(/\r\n/g, ""), "base64").toString("utf8"),
+  };
+}
+
+/**
+ * MAIL_TRANSPORT=smtp を確かめる仮の SMTP サーバー。127.0.0.1 の空いているポートで受け、暗号化しない（本番の送り先には
+ * 暗号化してしか送らないが、送り先がこの PC なら暗号化しない。src/config.ts の smtpSettings）。AUTH PLAIN でユーザー
+ * e2e と password だけを通し、受けたメールを inbox に入れる
+ */
+async function startSmtpServer(password) {
+  const inbox = [];
+  const sockets = new Set();
+  const server = createServer((socket) => {
+    sockets.add(socket);
+    socket.on("close", () => sockets.delete(socket));
+    socket.on("error", () => {});
+    const reply = (text) => socket.write(`${text}\r\n`);
+    let buffer = "";
+    let data = null;
+    let envelope = {};
+    const onCommand = (line) => {
+      const verb = line.split(" ", 1)[0].toUpperCase();
+      const address = line.match(/<([^>]*)>/)?.[1];
+      switch (verb) {
+        case "EHLO":
+          return reply("250-e2e.localhost\r\n250 AUTH PLAIN");
+        case "AUTH": {
+          const ok = line === `AUTH PLAIN ${Buffer.from(`\0e2e\0${password}`).toString("base64")}`;
+          return reply(ok ? "235 2.7.0 Authentication successful" : "535 5.7.8 Authentication failed");
+        }
+        case "MAIL":
+          envelope = { from: address };
+          return reply("250 2.1.0 Ok");
+        case "RCPT":
+          envelope.to = address;
+          return reply("250 2.1.5 Ok");
+        case "DATA":
+          data = [];
+          return reply("354 End data with <CR><LF>.<CR><LF>");
+        case "QUIT":
+          reply("221 2.0.0 Bye");
+          return socket.end();
+        default:
+          return reply("502 5.5.2 Error: command not recognized");
+      }
+    };
+    reply("220 e2e.localhost ESMTP");
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("latin1");
+      for (let i = buffer.indexOf("\r\n"); i >= 0; i = buffer.indexOf("\r\n")) {
+        const line = buffer.slice(0, i);
+        buffer = buffer.slice(i + 2);
+        if (!data) onCommand(line);
+        else if (line !== ".") data.push(line);
+        else {
+          inbox.push({ ...envelope, ...parseSmtpMail(data.join("\r\n")) });
+          data = null;
+          reply("250 2.0.0 Ok: queued");
+        }
+      }
+    });
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  return {
+    port: server.address().port,
+    /** pred に合うメールが届くまで待つ */
+    async wait(pred, timeout = 8000) {
+      for (const end = Date.now() + timeout; Date.now() < end; await sleep(200)) {
+        const found = inbox.find(pred);
+        if (found) return found;
+      }
+      throw new Error("メールが仮の SMTP サーバーに届きませんでした");
+    },
+    /** 待ち受けをやめ、つながっている接続も切る（このあとの接続は断られる） */
+    close() {
+      for (const socket of sockets) socket.destroy();
+      return new Promise((resolve) => server.close(resolve));
+    },
+  };
+}
 
 // ---------- Cookie を保持する簡単なクライアント ----------
 
@@ -910,7 +1009,7 @@ await step("退会すると会員情報と関連データが消える", async ()
   }
 });
 
-// ここから最後までは、メール・SMS の送り先を届かないアドレスにして起動し直すので、最後に置く（送り先は戻さない）
+// ここから最後までは、送信方法や送り先を変えて起動し直すので、最後に置く（送り先は戻さない）
 
 /** 送信方法を Mailpit にし、送り先を何も待ち受けていないポートにした設定で起動し直す（ほかの設定・秘密は同じ） */
 async function restartUnreachable(name, { mail = false, sms = false }) {
@@ -996,6 +1095,44 @@ await step("メールを送れなかったときは画面で知らせる（本�
     assert.match(r.text, KNOWN_FAILED, what);
   }
 });
+
+await step(
+  "メールを SMTP で送る（日本語の件名・本文が読める）。SMTP サーバーにつながらなければ画面で知らせる",
+  async () => {
+    const password = randomUUID();
+    const smtp = await startSmtpServer(password);
+    const env = readFileSync(ENV_FILE, "utf8").replace(/^MAIL_TRANSPORT=.*$/m, "MAIL_TRANSPORT=smtp");
+    const file = join(PERSIST, "smtp.env");
+    writeFileSync(
+      file,
+      `${env}SMTP_HOST=127.0.0.1\nSMTP_PORT=${smtp.port}\nSMTP_USER=e2e\nSMTP_PASSWORD=${password}\n`,
+    );
+    await restartDev(file);
+    resetThrottle();
+
+    // 登録済みの会員が新しい端末でログインする（ログインコードと、新しい端末の通知の 2 通が届く）
+    const C = new Client(UA.windows);
+    const sent = await C.post("/login/email", { email: F_EMAIL });
+    assert.equal(sent.location, "/login/email/code", sent.text);
+    const mail = await smtp.wait((m) => m.to === F_EMAIL && /ログインコード/.test(m.subject));
+    assert.equal(mail.from, "no-reply@example.jp");
+    assert.equal(mail.fromName, "会員サービス", "差出人の名前は APP_NAME");
+    assert.match(mail.subject, /^【会員サービス】ログインコード \d{6}$/);
+    assert.match(mail.body, /^ログインコードは \d{6} です。\r\n5分以内に画面に入力してください。/);
+    const done = await C.post("/login/email/verify", { otp: codeOf(mail) });
+    assert.equal(done.location, "/mypage", done.text);
+    const notice = await smtp.wait((m) => m.to === F_EMAIL && /新しい端末/.test(m.subject));
+    assert.match(notice.body, /ログインがありました/);
+
+    // SMTP サーバーが止まっていれば、送れなかったことを画面で知らせる
+    await smtp.close();
+    resetThrottle();
+    const failed = await new Client(UA.iphone).post("/login/email", { email: "shiro@example.com" });
+    assert.equal(failed.status, 400, `ログインコード: ${failed.status} ${failed.location}`);
+    assert.match(failed.text, ENTERED_EMAIL_FAILED);
+    assert.ok(!log.includes(password), "SMTP のパスワードをログに出さない");
+  },
+);
 
 console.log(`\nすべての確認が通りました（${passed}件）`);
 db.close();

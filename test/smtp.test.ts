@@ -1,0 +1,359 @@
+// SMTP でのメール送信（src/infra/mail.ts の MAIL_TRANSPORT=smtp）。ソケット（cloudflare:sockets の connect）を、
+// 決まった応答を返す偽の SMTP サーバーに差し替える
+import assert from "node:assert/strict";
+import { afterEach, mock, test } from "node:test";
+import type { AppConfig, Secrets } from "../src/config.ts";
+import { newDeviceMail, otpMail } from "../src/domain/mail.ts";
+import { sendCodeMail, sendMail } from "../src/infra/mail.ts";
+import type { Connect } from "../src/infra/smtp.ts";
+import { appConfig } from "./helpers.ts";
+
+const PASSWORD = "smtp-secret-value";
+const USER = "no-reply@example.jp";
+const secrets: Secrets = {
+  authSecret: "x".repeat(32),
+  line: undefined,
+  google: undefined,
+  ses: undefined,
+  smtp: { user: USER, password: PASSWORD },
+  turnstileSecretKey: undefined,
+};
+const smtpConfig = (port: number, security: "tls" | "starttls"): AppConfig =>
+  appConfig({
+    mail: { transport: "smtp", host: "sv1234.example-server.jp", port, security, from: "no-reply@example.jp" },
+  });
+const TLS = smtpConfig(465, "tls");
+const STARTTLS = smtpConfig(587, "starttls");
+const TO = "taro@example.jp";
+const mail = otpMail(TLS, TO, "123456", "sign-in");
+
+/** 偽のサーバーの振る舞い。replies はコマンド（EHLO・AUTH・MAIL・RCPT・DATA など）ごとの応答の差し替え */
+type Behavior = {
+  starttls?: boolean;
+  replies?: Record<string, string>;
+  /** STARTTLS の 220 に続けて、同じ平文のまま送るもの */
+  afterStartTls?: string;
+  /** 接続を受けたまま何も返さない */
+  silent?: boolean;
+  /** 接続を断る */
+  refuse?: boolean;
+  /** close() が終わらない（閉じる処理が止まったソケット） */
+  stuckClose?: boolean;
+  /** QUIT に応答しない */
+  silentQuit?: boolean;
+};
+
+type Session = {
+  address: SocketAddress;
+  options: SocketOptions;
+  /** 受けたコマンドと、そのとき暗号化していたか */
+  commands: { line: string; tls: boolean }[];
+  /** DATA で受けたメール（行は CRLF でつなぐ） */
+  data: string;
+  /** 受けたバイト列のすべて（パスワードが漏れていないかを見る） */
+  written: string;
+  closed: boolean;
+  /** STARTTLS で、証明書を確かめる名前として渡されたもの */
+  tlsHostname?: string | undefined;
+};
+
+const encoder = new TextEncoder();
+/** base64 を UTF-8 の文字列に読み戻す */
+const fromBase64 = (b64: string) => new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
+const toBase64 = (text: string) => btoa(String.fromCharCode(...encoder.encode(text)));
+
+/** 偽の SMTP サーバーにつなぐ connect と、受けた接続の記録を返す */
+function smtpServer(behavior: Behavior = {}): { connect: Connect; sessions: Session[] } {
+  const sessions: Session[] = [];
+  const connect: Connect = (address, options) => {
+    const session: Session = { address, options, commands: [], data: "", written: "", closed: false };
+    sessions.push(session);
+    return fakeSocket(session, behavior, options.secureTransport === "on", true);
+  };
+  return { connect, sessions };
+}
+
+function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: boolean): Socket {
+  const toClient = new TransformStream<Uint8Array, Uint8Array>();
+  const out = toClient.writable.getWriter();
+  const send = (text: string) => void out.write(encoder.encode(text)).catch(() => {});
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let inData = false;
+  const dataLines: string[] = [];
+
+  const reply = (verb: string, fallback: string) => send(`${behavior.replies?.[verb] ?? fallback}\r\n`);
+  const onCommand = (line: string) => {
+    session.commands.push({ line, tls });
+    const verb = (line.split(" ", 1)[0] ?? "").toUpperCase();
+    switch (verb) {
+      case "EHLO": {
+        const starttls = !tls && behavior.starttls !== false ? ["250-STARTTLS"] : [];
+        return reply(
+          "EHLO",
+          ["250-sv1234.example-server.jp", ...starttls, "250-AUTH PLAIN LOGIN", "250 8BITMIME"].join("\r\n"),
+        );
+      }
+      case "STARTTLS":
+        return send(
+          `${behavior.replies?.["STARTTLS"] ?? "220 2.0.0 Ready to start TLS"}\r\n${behavior.afterStartTls ?? ""}`,
+        );
+      case "AUTH":
+        return reply("AUTH", "235 2.7.0 Authentication successful");
+      case "MAIL":
+        return reply("MAIL", "250 2.1.0 Ok");
+      case "RCPT":
+        return reply("RCPT", "250 2.1.5 Ok");
+      case "DATA":
+        inData = true;
+        return reply("DATA", "354 End data with <CR><LF>.<CR><LF>");
+      case "QUIT":
+        return behavior.silentQuit ? undefined : reply("QUIT", "221 2.0.0 Bye");
+      default:
+        return reply(verb, "502 5.5.2 Error: command not recognized");
+    }
+  };
+  const onLine = (line: string) => {
+    if (!inData) return onCommand(line);
+    if (line !== ".") return void dataLines.push(line);
+    inData = false;
+    session.data = dataLines.join("\r\n");
+    reply("END", "250 2.0.0 Ok: queued as ABC123");
+  };
+
+  const writable = new WritableStream<Uint8Array>({
+    write(chunk) {
+      const text = decoder.decode(chunk, { stream: true });
+      session.written += text;
+      buffer += text;
+      for (let i = buffer.indexOf("\r\n"); i >= 0; i = buffer.indexOf("\r\n")) {
+        const line = buffer.slice(0, i);
+        buffer = buffer.slice(i + 2);
+        if (!behavior.silent) onLine(line);
+      }
+    },
+  });
+  if (first && !behavior.silent && !behavior.refuse) send("220 sv1234.example-server.jp ESMTP\r\n");
+
+  return {
+    readable: toClient.readable,
+    writable,
+    closed: Promise.resolve(),
+    opened: behavior.refuse ? Promise.reject(new Error("connection refused")) : Promise.resolve({}),
+    upgraded: !first,
+    secureTransport: tls ? "on" : "starttls",
+    protocol: "tcp",
+    // 実際のソケットと同じく、読まれていない受信があっても強制的に閉じる
+    close: () => {
+      session.closed = true;
+      if (behavior.stuckClose) return new Promise<void>(() => {});
+      return out.abort().catch(() => {});
+    },
+    startTls: (options) => {
+      session.tlsHostname = options?.expectedServerHostname;
+      return fakeSocket(session, behavior, true, false);
+    },
+  };
+}
+
+/** 受けたメールを見出しと本文に分ける。見出しの折り返しはつなぎ、RFC 2047 の語と base64 の本文を読み戻す */
+function parse(data: string) {
+  const blank = data.indexOf("\r\n\r\n");
+  const rawHeaders = data.slice(0, blank).split("\r\n");
+  const headers = new Map<string, string>();
+  let last = "";
+  for (const line of rawHeaders) {
+    if (/^[ \t]/.test(line)) {
+      headers.set(last, `${headers.get(last) ?? ""}${line}`);
+    } else {
+      const i = line.indexOf(":");
+      last = line.slice(0, i).toLowerCase();
+      headers.set(last, line.slice(i + 1).trim());
+    }
+  }
+  const decodeWords = (value: string) =>
+    value
+      .replace(/\?=\s+=\?/g, "?==?")
+      .replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=/gi, (_, b64: string) => fromBase64(b64));
+  const body = fromBase64(data.slice(blank + 4).replace(/\r\n/g, ""));
+  return { rawHeaders, headers, decodeWords, body };
+}
+
+const commandsOf = (s: Session | undefined) => (s?.commands ?? []).map((c) => c.line.split(" ", 1)[0]);
+
+afterEach(() => mock.restoreAll());
+
+test("465 番: 最初から TLS でつなぎ、認証してから送信元・宛先・本文を送り、接続を閉じる", async () => {
+  const { connect, sessions } = smtpServer();
+  await sendCodeMail(TLS, secrets, mail, connect);
+
+  const [s] = sessions;
+  assert.equal(sessions.length, 1);
+  assert.deepEqual(s?.address, { hostname: "sv1234.example-server.jp", port: 465 });
+  assert.equal(s?.options.secureTransport, "on");
+  assert.deepEqual(
+    s?.commands.map((c) => c.line.replace(/^AUTH PLAIN .*/, "AUTH PLAIN …")),
+    ["EHLO example.jp", "AUTH PLAIN …", `MAIL FROM:<no-reply@example.jp>`, `RCPT TO:<${TO}>`, "DATA", "QUIT"],
+  );
+  const auth = s?.commands.find((c) => c.line.startsWith("AUTH PLAIN "))?.line.slice("AUTH PLAIN ".length) ?? "";
+  assert.equal(fromBase64(auth), `\0${USER}\0${PASSWORD}`);
+  assert.ok(s?.closed, "送ったら接続を閉じる");
+});
+
+test("587 番: STARTTLS に切り替えてから、もう一度 EHLO して認証する（パスワードは暗号化した接続でだけ送る）", async () => {
+  const { connect, sessions } = smtpServer();
+  await sendCodeMail(STARTTLS, secrets, mail, connect);
+
+  const [s] = sessions;
+  assert.equal(s?.options.secureTransport, "starttls");
+  assert.equal(s?.tlsHostname, "sv1234.example-server.jp", "証明書は SMTP_HOST の名前で確かめる");
+  assert.deepEqual(
+    s?.commands.map((c) => [c.line.split(" ", 1)[0], c.tls]),
+    [
+      ["EHLO", false],
+      ["STARTTLS", false],
+      ["EHLO", true],
+      ["AUTH", true],
+      ["MAIL", true],
+      ["RCPT", true],
+      ["DATA", true],
+      ["QUIT", true],
+    ],
+  );
+});
+
+test("587 番で STARTTLS に対応していないサーバーには、パスワードを送らずに失敗にする", async () => {
+  const { connect, sessions } = smtpServer({ starttls: false });
+  await assert.rejects(sendCodeMail(STARTTLS, secrets, mail, connect), /SMTP の送信に失敗しました（STARTTLS/);
+  const [s] = sessions;
+  assert.deepEqual(commandsOf(s), ["EHLO"]);
+  assert.doesNotMatch(s?.written ?? "", /AUTH/);
+  assert.ok(!(s?.written ?? "").includes(toBase64(`\0${USER}\0${PASSWORD}`)));
+  assert.ok(s?.closed);
+});
+
+test("STARTTLS の応答に続けて平文のまま送られたもの（暗号化の前に差し込まれた応答）があれば、認証せずに失敗にする", async () => {
+  const { connect, sessions } = smtpServer({ afterStartTls: "250 2.0.0 injected\r\n" });
+  await assert.rejects(sendCodeMail(STARTTLS, secrets, mail, connect), /SMTP の送信に失敗しました（STARTTLS/);
+  assert.deepEqual(commandsOf(sessions[0]), ["EHLO", "STARTTLS"]);
+});
+
+test("件名・本文・差出人の表示名の日本語を UTF-8 で送り、読み戻すと元の文字列になる。Date・Message-ID・MIME-Version を付ける", async () => {
+  const { connect, sessions } = smtpServer();
+  // 件名が長い通知メール（RFC 2047 の語を折り返す）
+  const notice = newDeviceMail(TLS, TO, "2026年12月12日 9:00", "iPhone の Safari", "東京都");
+  await sendMail(TLS, secrets, notice, connect);
+
+  const { rawHeaders, headers, decodeWords, body } = parse(sessions[0]?.data ?? "");
+  assert.equal(decodeWords(headers.get("subject") ?? ""), notice.subject);
+  assert.equal(decodeWords(headers.get("from") ?? ""), "テスト会員 <no-reply@example.jp>");
+  assert.equal(headers.get("to"), `<${TO}>`);
+  assert.equal(body, notice.text.replace(/\n/g, "\r\n"));
+  assert.equal(headers.get("mime-version"), "1.0");
+  assert.equal(headers.get("content-type"), "text/plain; charset=UTF-8");
+  assert.equal(headers.get("content-transfer-encoding"), "base64");
+  assert.ok(!Number.isNaN(Date.parse(headers.get("date") ?? "")), `Date: ${headers.get("date")}`);
+  assert.match(headers.get("message-id") ?? "", /^<[^<>@\s]+@example\.jp>$/);
+  for (const line of rawHeaders) assert.ok(line.length <= 78, `見出しの 1 行が長い: ${line}`);
+  for (const word of (headers.get("subject") ?? "").match(/=\?[^?]+\?B\?[^?]*\?=/g) ?? []) {
+    assert.ok(word.length <= 75, `RFC 2047 の語が長い: ${word}`);
+  }
+});
+
+test("宛先に改行や <> が入っていれば、つながずに失敗にする（コマンドを足させない）", async () => {
+  for (const to of [`${TO}\r\nRCPT TO:<evil@example.com>`, `${TO}>\r\nRCPT TO:<evil@example.com`, "taro@exa mple.jp"]) {
+    const { connect, sessions } = smtpServer();
+    await assert.rejects(sendCodeMail(TLS, secrets, { ...mail, to }, connect), /SMTP の送信に失敗しました/, to);
+    assert.equal(sessions.length, 0, to);
+  }
+});
+
+test("件名に改行が入っていても、見出しは増えない", async () => {
+  const { connect, sessions } = smtpServer();
+  await sendCodeMail(TLS, secrets, { ...mail, subject: "件名\r\nBcc: evil@example.com" }, connect);
+  const { rawHeaders } = parse(sessions[0]?.data ?? "");
+  assert.ok(!rawHeaders.some((line) => /^bcc:/i.test(line)), rawHeaders.join("\n"));
+  assert.ok(!(sessions[0]?.written ?? "").includes("evil@example.com"));
+});
+
+test("送れなかったときの誤りの文には、段階と応答コードだけを入れる（サーバーの文に入った宛先と、パスワードは入れない）", async () => {
+  const cases: [Record<string, string>, RegExp][] = [
+    [
+      { RCPT: `550 5.1.1 <${TO}>: Recipient address rejected: User unknown in virtual mailbox table` },
+      /（宛先 550 5\.1\.1）$/,
+    ],
+    [{ AUTH: `535 5.7.8 Error: authentication failed: ${PASSWORD}` }, /（認証 535 5\.7\.8）$/],
+    [{ MAIL: "553 sender rejected" }, /（送信元 553）$/],
+    [{ END: `554 5.7.1 Message rejected for ${TO}` }, /（本文 554 5\.7\.1）$/],
+  ];
+  for (const [replies, expected] of cases) {
+    const { connect } = smtpServer({ replies });
+    const message = await sendCodeMail(TLS, secrets, mail, connect).then(
+      () => assert.fail("送信の失敗を誤りにしていない"),
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    );
+    assert.match(message, /^SMTP の送信に失敗しました/);
+    assert.match(message, expected);
+    assert.doesNotMatch(message, /taro@example\.jp|Recipient|authentication|rejected/);
+    assert.ok(!message.includes(PASSWORD));
+  }
+});
+
+test("4xx（送信数の上限など）でも送り直さない。通知メールも接続は 1 回だけ", async () => {
+  const { connect, sessions } = smtpServer({ replies: { RCPT: "451 4.7.1 Too many messages, try again later" } });
+  await assert.rejects(sendMail(TLS, secrets, mail, connect), /（宛先 451 4\.7\.1）$/);
+  assert.equal(sessions.length, 1);
+  assert.ok(sessions[0]?.closed);
+});
+
+test("つながらなければ、接続の段階で失敗にする", async () => {
+  const { connect } = smtpServer({ refuse: true });
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), /SMTP の送信に失敗しました（接続/);
+});
+
+test("接続を閉じる処理が終わらなくても、送信は終わる（閉じるのを待たない）", { timeout: 2000 }, async () => {
+  const { connect, sessions } = smtpServer({ stuckClose: true });
+  await sendCodeMail(TLS, secrets, mail, connect);
+  assert.ok(sessions[0]?.closed);
+  const failing = smtpServer({ stuckClose: true, replies: { RCPT: "550 5.1.1 rejected" } });
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, failing.connect), /（宛先 550 5\.1\.1）$/);
+});
+
+/** 時間の上限（AbortSignal.timeout）が切れるのを待たないよう、10 ミリ秒で切れるようにする。求められた時間を控える */
+function shortenTimeouts(): number[] {
+  const requested: number[] = [];
+  const timeout = AbortSignal.timeout.bind(AbortSignal);
+  mock.method(AbortSignal, "timeout", (ms: number) => {
+    requested.push(ms);
+    return timeout(10);
+  });
+  return requested;
+}
+
+test("確認コードのメールは、サーバーが応答しなければ 5 秒で打ち切って、送れなかったことにする", {
+  timeout: 2000,
+}, async () => {
+  const requested = shortenTimeouts();
+  const { connect, sessions } = smtpServer({ silent: true });
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), { name: "TimeoutError" });
+  assert.deepEqual(requested, [5000]);
+  assert.ok(sessions[0]?.closed);
+});
+
+test("通知メールも、サーバーが応答しなければ 30 秒で打ち切る（画面は待たないが、止まり続けないように）", {
+  timeout: 2000,
+}, async () => {
+  const requested = shortenTimeouts();
+  const { connect, sessions } = smtpServer({ silent: true });
+  await assert.rejects(sendMail(TLS, secrets, mail, connect), { name: "TimeoutError" });
+  assert.deepEqual(requested, [30_000]);
+  assert.ok(sessions[0]?.closed);
+});
+
+test("メールを受け付けられたら、QUIT に応答が無くても、送れたことにする", { timeout: 2000 }, async () => {
+  shortenTimeouts();
+  const { connect, sessions } = smtpServer({ silentQuit: true });
+  await sendCodeMail(TLS, secrets, mail, connect);
+  assert.equal(commandsOf(sessions[0]).at(-1), "QUIT");
+  assert.ok(sessions[0]?.closed);
+});

@@ -4,7 +4,7 @@ import { afterEach, mock, test } from "node:test";
 import type { Secrets } from "../src/config.ts";
 import { sendCodeMail, sendMail } from "../src/infra/mail.ts";
 import { sendSms } from "../src/infra/sms.ts";
-import { appConfig } from "./helpers.ts";
+import { appConfig, unusedConnect } from "./helpers.ts";
 
 /** 送信にかける時間の上限（README「運用メモ」の 5 秒） */
 const LIMIT_MS = 5000;
@@ -14,6 +14,7 @@ const secrets: Secrets = {
   line: undefined,
   google: undefined,
   ses: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" },
+  smtp: undefined,
   turnstileSecretKey: undefined,
 };
 const mail = { to: "taro@example.jp", subject: "件名", text: "本文" };
@@ -25,7 +26,10 @@ for (const status of [429, 503]) {
   test(`SES が ${status} を返し続けても、時間の上限より前に、送れなかったことにする`, async () => {
     mock.method(globalThis, "fetch", async () => new Response("{}", { status }));
     const start = performance.now();
-    await assert.rejects(sendCodeMail(appConfig(), secrets, mail), new RegExp(`SES の送信に失敗しました（${status} `));
+    await assert.rejects(
+      sendCodeMail(appConfig(), secrets, mail, unusedConnect),
+      new RegExp(`SES の送信に失敗しました（${status} `),
+    );
     const elapsed = performance.now() - start;
     assert.ok(elapsed < LIMIT_MS, `${Math.round(elapsed)} ミリ秒かかった`);
   });
@@ -35,7 +39,7 @@ test("通知メールは画面が待たないので、上限をかけず、SES �
   const requested = shortenTimeouts();
   let calls = 0;
   mock.method(globalThis, "fetch", async () => new Response("{}", { status: ++calls <= 3 ? 429 : 200 }));
-  await sendMail(appConfig(), secrets, mail);
+  await sendMail(appConfig(), secrets, mail, unusedConnect);
   assert.equal(calls, 4);
   assert.deepEqual(requested, []);
 });
@@ -59,8 +63,8 @@ function shortenTimeouts(): number[] {
 }
 
 const sends: [string, () => Promise<void>][] = [
-  ["SES", () => sendCodeMail(appConfig(), secrets, mail)],
-  ["Mailpit へのメール", () => sendCodeMail(mailpit, secrets, mail)],
+  ["SES", () => sendCodeMail(appConfig(), secrets, mail, unusedConnect)],
+  ["Mailpit へのメール", () => sendCodeMail(mailpit, secrets, mail, unusedConnect)],
   ["Mailpit への SMS", () => sendSms(appConfig(), { to: "+819011112222", text: "本文" })],
 ];
 

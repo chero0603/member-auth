@@ -1,4 +1,5 @@
 // 認証設定（Better Auth）。リクエストごとに作る。
+import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -151,7 +152,9 @@ async function notifyNewDevice(
   if (!mailEnabled(config) || !user.emailVerified || isPlaceholderEmail(user.email)) return;
   const allowed = await throttleStore(DB).take([{ key: `notify:${user.id}`, limit: { windowSec: 3600, max: 3 } }]);
   if (!allowed.ok) return;
-  runInBackground(sendMail(config, secrets, mail).catch((e) => console.error("通知メールの送信に失敗しました", e)));
+  runInBackground(
+    sendMail(config, secrets, mail, connect).catch((e) => console.error("通知メールの送信に失敗しました", e)),
+  );
 }
 
 /** 確認コードの送信の Promise を控える（createAuth の sendCode が待つ）。渡した Promise をそのまま返す */
@@ -226,7 +229,7 @@ function betterAuthFor(
         storeOTP: "hashed",
         changeEmail: { enabled: true },
         async sendVerificationOTP({ email, otp, type }) {
-          await trackCode(sendCodeMail(config, secrets, otpMail(config, email, otp, type)));
+          await trackCode(sendCodeMail(config, secrets, otpMail(config, email, otp, type), connect));
         },
       }),
       phoneNumber({
