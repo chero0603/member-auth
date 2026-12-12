@@ -63,6 +63,8 @@
       "Edit(/scripts/check-bypass.mjs)",
       "Edit(/scripts/check-docs.mjs)",
       "Edit(/scripts/review-input.mjs)",
+      "Edit(/scripts/verify.mjs)",
+      "Edit(/src/verify-gate.ts)",
       "Edit(/migrations/**)",
       "Edit(/wrangler.jsonc)"
     ],
@@ -82,6 +84,7 @@
       "Bash(gh pr view *)",
       "Bash(gh pr diff *)",
       "Bash(gh pr checks *)",
+      "Bash(gh run list *)",
       "Bash(gh pr comment *)",
       "Bash(gh pr merge *)",
       "Bash(gh issue view *)",

@@ -2,22 +2,27 @@
 // マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は src/verify-gate.ts。
 //
 // 1. 未コミットの変更が無いこと、HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
-// 2. package.json・package-lock.json を変えたときだけ npm ci をする
+// 2. 入れてある依存が今の package-lock.json のものと違うときだけ npm ci をする（前に npm ci したときの lockfile の
+//    SHA-256 を node_modules/ に控えて比べる）
 // 3. npm test（npm run check と e2e）と npm run check:secrets（secretlint）を行う
 // 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { localTestDescription, needsCleanInstall, verifyBlockers } from "../src/verify-gate.ts";
 
 const REPO = "chero0603/member-auth";
 const isWin = process.platform === "win32";
+/** 前に npm ci したときの package-lock.json の SHA-256 の控え（npm ci で node_modules を作り直すと消える） */
+const INSTALLED_LOCK = "node_modules/.verify-lock-sha256";
 
-/** 出力を受け取って実行する */
+/** git・gh を実行し、出力を受け取る。シェルを通さない（引数の空白で分かれないように） */
 const capture = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8", shell: isWin });
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
-/** 出力をそのまま画面に出して実行する */
-const run = (cmd, args) => spawnSync(cmd, args, { stdio: "inherit", shell: isWin }).status === 0;
+/** npm を実行し、出力をそのまま画面に出す。Windows の npm は .cmd なのでシェルを通す（引数は固定の文字列だけ） */
+const npm = (...args) => spawnSync("npm", args, { stdio: "inherit", shell: isWin }).status === 0;
 const stop = (message) => {
   console.error(`\n${message}`);
   process.exit(1);
@@ -40,14 +45,17 @@ const blockers = verifyBlockers({
 });
 if (blockers.length) stop(`npm run verify を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
 
-const changed = capture("git", ["diff", "--name-only", "origin/main...HEAD"]).out.split("\n");
-if (needsCleanInstall(changed)) {
-  console.log("依存を変えているので、npm ci で入れ直してから確かめます。");
-  if (!run("npm", ["ci"]))
-    stop("npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。");
+const lockHash = createHash("sha256").update(readFileSync("package-lock.json")).digest("hex");
+const installed = existsSync(INSTALLED_LOCK) ? readFileSync(INSTALLED_LOCK, "utf8").trim() : null;
+if (needsCleanInstall(lockHash, installed)) {
+  console.log(
+    "入れてある依存が package-lock.json と違う（か、まだ控えが無い）ので、npm ci で入れ直してから確かめます。",
+  );
+  if (!npm("ci")) stop("npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。");
+  writeFileSync(INSTALLED_LOCK, `${lockHash}\n`);
 }
-if (!run("npm", ["test"])) stop("npm test が失敗しました。直してコミット・push してから、もう一度実行してください。");
-if (!run("npm", ["run", "check:secrets"]))
+if (!npm("test")) stop("npm test が失敗しました。直してコミット・push してから、もう一度実行してください。");
+if (!npm("run", "check:secrets"))
   stop("secretlint が失敗しました。秘密の値がコミットに入っていないか確かめてください。");
 
 // 確かめているあいだにコミットや変更をしていたら、確かめた中身と違うので記録しない

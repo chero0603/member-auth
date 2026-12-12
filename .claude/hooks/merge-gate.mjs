@@ -37,6 +37,11 @@ if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
       block(`statuses の API は ${STATUSES}<40 文字の SHA> の形だけを使えます。`);
     }
   }
+  // local-test（手元の確かめの合格）は、npm run verify が確かめたあとに、その子プロセスから記録する（このフックを通らない）。
+  // Claude Code が確かめずに直接記録すると、関門が確かめたことにしてしまうので止める
+  if (/\bstatuses\b/.test(plain) && /local-test/.test(plain)) {
+    block("local-test は npm run verify だけが記録します。npm run verify を実行してください。");
+  }
 }
 if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 

@@ -29,9 +29,12 @@ export function verifyBlockers(s: VerifyState): string[] {
   return blockers;
 }
 
-/** 依存を変えたときだけ npm ci をする（lockfile のとおりに入れ直した状態で確かめる） */
-export const needsCleanInstall = (changedFiles: readonly string[]) =>
-  changedFiles.some((f) => f === "package.json" || f === "package-lock.json");
+/**
+ * npm ci が要るか。入れてある依存（前に npm ci したときの package-lock.json の SHA-256。npm run verify が node_modules/ に
+ * 控える）が、今の package-lock.json と違うときだけ入れ直す。ブランチの差分では、main から取り込んだ依存の更新や、ほかの
+ * ブランチで入れた node_modules が残っていることが分からないため
+ */
+export const needsCleanInstall = (lockHash: string, installedLockHash: string | null) => installedLockHash !== lockHash;
 
 /** local-test の記録の説明。確かめたときの main の SHA を入れ、関門が今の main と比べる */
 export const localTestDescription = (mainSha: string) => `npm test・secretlint が合格（main ${mainSha}）`;
