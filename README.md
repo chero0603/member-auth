@@ -92,9 +92,9 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 
 ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
 
-見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
-
 wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
+
+見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
 
 #### iPhone など、同じネットワークの端末から開く
 

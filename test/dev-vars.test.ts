@@ -3,12 +3,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { changedByExpand, envFileIgnored, secretLeftovers } from "../src/dev-vars.ts";
 
-test("リポジトリの直下に残った、秘密の値が入りうるファイルを見つける（見本の .example は除く）", () => {
+test("リポジトリの直下に残った、秘密の値が入りうるファイルを見つける（見本の dev.vars.example と、.example で終わる名前は除く）", () => {
   assert.deepEqual(
     secretLeftovers([
       ".dev.vars",
       ".dev.vars.staging",
-      ".dev.vars.example",
+      "dev.vars.example",
       ".env",
       ".env.local",
       ".env.example",

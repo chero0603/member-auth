@@ -12,7 +12,7 @@ function envKeys(): string[] {
   return [...body.matchAll(/^\s+([A-Z0-9_]+)\??:/gm)].map((m) => m[1] ?? "").filter((k) => k !== "DB");
 }
 
-/** 見本に書かれた項目。使うときだけ書く項目や、wrangler.jsonc の vars の値を使う項目は # で始まる行で書く */
+/** 見本に書かれた項目。使うときだけ書く項目や、既定の値（wrangler.jsonc の vars か、コードの既定）を使う項目は # で始まる行で書く */
 function exampleKeys(): Set<string> {
   return new Set([...read("../dev.vars.example").matchAll(/^#?\s*([A-Z0-9_]+)=/gm)].map((m) => m[1] ?? ""));
 }
@@ -24,6 +24,6 @@ test("src/env.ts の環境変数は、すべて見本（dev.vars.example）に�
   assert.deepEqual(
     keys.filter((k) => !written.has(k)),
     [],
-    "見本に無い環境変数がある。dev.vars.example に足す（値を書かずに wrangler.jsonc の vars を使うなら # で始まる行にする）",
+    "見本に無い環境変数がある。dev.vars.example に足す（値を書かずに既定の値を使うなら # で始まる行にする）",
   );
 });

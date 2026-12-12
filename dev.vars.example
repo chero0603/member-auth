@@ -1,5 +1,5 @@
 # ~/.config/member-auth/dev.vars にコピーして値を入れる（npm run dev は、無ければここから作る）
-# # で始まる項目は、書かなければ wrangler.jsonc の vars の値を使う（使うときだけ # を外して書く）
+# # で始まる項目は、書かなければ既定の値（wrangler.jsonc の vars か、項目に書いた既定）を使う（使うときだけ # を外して書く）
 
 # 画面とメールに出すサービス名
 # APP_NAME=会員サービス
