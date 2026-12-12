@@ -8,6 +8,7 @@
 // 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
 import { z } from "zod";
 import { baseUrlForRequest, isLocalBaseUrl } from "./dev-origin.ts";
+import { isSmtpAddress } from "./domain/email.ts";
 import type { Env } from "./env.ts";
 
 type MailSettings =
@@ -18,7 +19,21 @@ type MailSettings =
   // 手元の受信箱（compose.yaml の Mailpit）
   | { transport: "mailpit"; url: string; from: string }
   // Amazon SES（API v2）。鍵は Secrets.ses
-  | { transport: "ses"; region: string; from: string };
+  | { transport: "ses"; region: string; from: string }
+  // SMTP（レンタルサーバーのメールアカウントなど。src/infra/smtp.ts）。ユーザーとパスワードは Secrets.smtp
+  | SmtpSettings;
+
+/**
+ * SMTP の送り先。security は、tls = 465 番で最初から TLS、starttls = 587 番で STARTTLS に切り替える、
+ * none = 暗号化しない（送り先がこの PC（localhost・127.0.0.1）のときだけ。e2e の仮のサーバーなど）
+ */
+export type SmtpSettings = {
+  transport: "smtp";
+  host: string;
+  port: number;
+  security: "tls" | "starttls" | "none";
+  from: string;
+};
 
 type SmsSettings = { transport: "off" } | { transport: "console" } | { transport: "mailpit"; url: string };
 
@@ -47,6 +62,8 @@ export type Secrets = {
   google: OAuthClient | undefined;
   /** メールの送信方法が ses のときの鍵 */
   ses: { accessKeyId: string; secretAccessKey: string } | undefined;
+  /** メールの送信方法が smtp のときのユーザーとパスワード */
+  smtp: { user: string; password: string } | undefined;
   turnstileSecretKey: string | undefined;
 };
 
@@ -82,13 +99,17 @@ const envSchema = z.object({
   LINE_CHANNEL_SECRET: text,
   GOOGLE_CLIENT_ID: text,
   GOOGLE_CLIENT_SECRET: text,
-  MAIL_TRANSPORT: choice("ses", "mailpit", "console"),
+  MAIL_TRANSPORT: choice("ses", "smtp", "mailpit", "console"),
   MAIL_FROM: text,
   SMS_TRANSPORT: choice("mailpit", "console"),
   MAILPIT_URL: text,
   SES_REGION: text,
   SES_ACCESS_KEY_ID: text,
   SES_SECRET_ACCESS_KEY: text,
+  SMTP_HOST: text,
+  SMTP_PORT: text,
+  SMTP_USER: text,
+  SMTP_PASSWORD: text,
   TURNSTILE_SITE_KEY: text,
   TURNSTILE_SECRET_KEY: text,
   TERMS_URL: text,
@@ -116,9 +137,32 @@ function mailSettings(e: ParsedEnv): MailSettings {
       return e.MAIL_FROM && e.SES_REGION && e.SES_ACCESS_KEY_ID && e.SES_SECRET_ACCESS_KEY
         ? { transport: "ses", region: e.SES_REGION, from: e.MAIL_FROM }
         : OFF;
+    case "smtp":
+      return smtpSettings(e);
     case "off":
       return OFF;
   }
+}
+
+/** ホスト名（英数字とハイフンのラベルを . でつなぐ。ラベルの先頭と末尾にハイフンを置かない） */
+const HOSTNAME = /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(?:\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$/;
+
+/**
+ * SMTP は、送信元・ホスト・ポート・ユーザー・パスワードがそろい、暗号化して送れるときだけ使う（ユーザーとパスワードを
+ * 送るため）。ポートで決め、465 は TLS、587 は STARTTLS。25 番は Cloudflare が止めているので使えない。
+ * 暗号化しないのは、送り先がこの PC のときだけ
+ */
+function smtpSettings(e: ParsedEnv): MailSettings {
+  const { MAIL_FROM: from, SMTP_HOST: host, SMTP_PORT: portText } = e;
+  if (!from || !host || !e.SMTP_USER || !e.SMTP_PASSWORD) return OFF;
+  // 形が違うと、送信が使えるように見えたまま、送るたびに失敗するので止める（表示名つきの MAIL_FROM、URL の形の SMTP_HOST など）
+  if (!isSmtpAddress(from) || !HOSTNAME.test(host)) return OFF;
+  const port = /^[0-9]{1,5}$/.test(portText ?? "") ? Number(portText) : 0;
+  if (port < 1 || port > 65535) return OFF;
+  if (host === "localhost" || host === "127.0.0.1") return { transport: "smtp", host, port, security: "none", from };
+  if (port === 465) return { transport: "smtp", host, port, security: "tls", from };
+  if (port === 587) return { transport: "smtp", host, port, security: "starttls", from };
+  return OFF;
 }
 
 function smsSettings(e: ParsedEnv): SmsSettings {
@@ -149,6 +193,7 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
     e.SES_ACCESS_KEY_ID && e.SES_SECRET_ACCESS_KEY
       ? { accessKeyId: e.SES_ACCESS_KEY_ID, secretAccessKey: e.SES_SECRET_ACCESS_KEY }
       : undefined;
+  const smtp = e.SMTP_USER && e.SMTP_PASSWORD ? { user: e.SMTP_USER, password: e.SMTP_PASSWORD } : undefined;
 
   const bindings: Bindings = {
     DB: env.DB,
@@ -163,7 +208,7 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
       turnstileSiteKey: turnstile ? e.TURNSTILE_SITE_KEY : undefined,
       providers: { line: Boolean(line), google: Boolean(google) },
     },
-    secrets: { authSecret: e.BETTER_AUTH_SECRET, line, google, ses, turnstileSecretKey: turnstile },
+    secrets: { authSecret: e.BETTER_AUTH_SECRET, line, google, ses, smtp, turnstileSecretKey: turnstile },
   };
   return { ok: true, bindings };
 }

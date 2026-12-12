@@ -17,13 +17,19 @@ GOOGLE_CLIENT_SECRET=
 # メール送信
 #   mailpit = 手元の受信箱（http://localhost:8025）に届ける。npm run dev で Mailpit も起動する（Docker が必要）
 #   console = 送らずにターミナルへ出す（Docker がないとき。npm run dev:nodocker で起動）
-#   ses = Amazon SES / 空 = メール機能を止める
+#   ses = Amazon SES / smtp = レンタルサーバーのメールアカウントなど（下の SMTP_*）/ 空 = メール機能を止める
 MAIL_TRANSPORT=mailpit
 # MAILPIT_URL=http://localhost:8025
 MAIL_FROM=no-reply@example.jp
 # SES_REGION=ap-northeast-1
 SES_ACCESS_KEY_ID=
 SES_SECRET_ACCESS_KEY=
+# MAIL_TRANSPORT=smtp のときだけ書く。MAIL_FROM はそのメールアカウントのアドレスにする（差出人の名前に APP_NAME が付く）。
+# SMTP_HOST はサーバーの証明書に載っているホスト名（sv1234.example-server.jp など）、SMTP_PORT は 465（TLS）か 587（STARTTLS）
+# SMTP_HOST=
+# SMTP_PORT=465
+# SMTP_USER=
+# SMTP_PASSWORD=
 
 # SMS（電話番号の確認・ログインコード）。本番の送信サービスは未定
 #   mailpit = 手元の受信箱（http://localhost:8025）に「SMS」として届ける（Docker が必要）

@@ -14,7 +14,7 @@
 | 新しい端末からのログイン通知 | 初めての端末・ブラウザでログインすると、確認済みのメールアドレスに通知（リンクなし）。マイページにも7日間表示 |
 | 重要操作の前の本人確認 | ログインから10分を過ぎると、ログイン方法の追加・解除、パスキーの追加・削除、メールアドレスの変更、退会の前にもう一度ログインしてもらう |
 
-使っているもの：Hono 5、Better Auth 1.7（`@better-auth/passkey`、email-otp）、Cloudflare D1、Amazon SES（メール送信）、Cloudflare Turnstile（任意）。
+使っているもの：Hono 5、Better Auth 1.7（`@better-auth/passkey`、email-otp）、Cloudflare D1、Amazon SES かレンタルサーバーなどの SMTP（メール送信。どちらか一方を設定で選ぶ）、Cloudflare Turnstile（任意）。
 
 ## 会員登録の流れ
 
@@ -206,10 +206,12 @@ npx wrangler d1 create member-auth
 | --- | --- |
 | `APP_NAME` | 画面とメールに出すサービス名 |
 | `BASE_URL` | 公開する URL の Origin（例 `https://member.example.jp`）。大文字や末尾の `/` は直して使う。パス・クエリ・`#` を付けると設定の誤り（下のとおり 500 になる） |
-| `MAIL_TRANSPORT` | `ses`。空にするとメール機能（メールでのログイン・通知）を止める |
-| `MAIL_FROM` | 送信元アドレス（SES で認証済みのドメイン） |
+| `MAIL_TRANSPORT` | `ses`（Amazon SES）か `smtp`（レンタルサーバーのメールアカウントなど）。空にするとメール機能（メールでのログイン・通知）を止める。必要な値（SES は `SES_REGION` と鍵、SMTP は `SMTP_HOST`・`SMTP_PORT`・`SMTP_USER`・`SMTP_PASSWORD`）が欠けたときも止める。SMTP では、`MAIL_FROM` がアドレスだけの形でない（表示名つきなど）ときや、`SMTP_HOST` がホスト名の形でない（`https://` やポートつきなど）ときも止める |
+| `MAIL_FROM` | 送信元アドレス（SES は認証済みのドメインのアドレス、SMTP は送るメールアカウントのアドレス）。SMTP では、差出人の名前に `APP_NAME` を付ける |
 | `SMS_TRANSPORT` | SMS の送信先。**本番の送信サービスは未定**のため空にしている。空のあいだは電話番号の登録を求めず、電話番号でのログインも出さない。送信サービスを決めたら `src/config.ts` の `SmsSettings` に種類を足し、`src/infra/sms.ts` に送信処理を足して有効にする（国内の配信網を使うサービスを推奨。「海外からの SMS を拒否」設定の端末にも届くため） |
-| `SES_REGION` | SES のリージョン（既定 `ap-northeast-1`） |
+| `SES_REGION` | SES のリージョン（既定 `ap-northeast-1`）。`ses` のときだけ使う |
+| `SMTP_HOST` | SMTP サーバーのホスト名（`smtp` のときだけ使う）。サーバーの証明書に載っている名前にする（下の「4. 外部サービスの設定」） |
+| `SMTP_PORT` | `465`（最初から TLS）か `587`（STARTTLS）。ほかのポートでは送らない（25 番は Cloudflare が止めている。暗号化しないで送るのは、送り先がこの PC（`localhost`・`127.0.0.1`）のときだけ） |
 | `TURNSTILE_SITE_KEY` | Turnstile を使う場合のサイトキー。空なら使わない |
 | `TERMS_URL`、`PRIVACY_URL` | 利用規約・プライバシーポリシーの URL。ログイン画面に「ログインすると…に同意したものとみなします」と表示する。空なら表示しない |
 
@@ -251,6 +253,16 @@ npx wrangler secret put SES_ACCESS_KEY_ID
 npx wrangler secret put SES_SECRET_ACCESS_KEY
 ```
 
+メールを SMTP で送るときは、SES の 2 つの代わりに次の 2 つを登録します（メールアカウントのユーザー名とパスワード）。
+
+```bash
+npx wrangler secret put SMTP_USER
+```
+
+```bash
+npx wrangler secret put SMTP_PASSWORD
+```
+
 ```bash
 npx wrangler secret put TURNSTILE_SECRET_KEY
 ```
@@ -263,7 +275,12 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は下の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
-- **Amazon SES**：送信元ドメインを認証（DKIM）し、サンドボックスを解除します。アクセスキーは `ses:SendEmail` だけを許可した IAM ユーザーで発行します。
+- **Amazon SES**（`MAIL_TRANSPORT=ses`）：送信元ドメインを認証（DKIM）し、サンドボックスを解除します。アクセスキーは `ses:SendEmail` だけを許可した IAM ユーザーで発行します。
+- **レンタルサーバーの SMTP**（`MAIL_TRANSPORT=smtp`）：送信に使うメールアカウントを作り（`MAIL_FROM` のアドレス）、次を確かめます。
+  - `SMTP_HOST` は、サーバーの証明書に載っているホスト名にします（`sv1234.example-server.jp` のような、契約したサーバーの名前）。独自ドメインの名前（`mail.example.jp` など）では、証明書の検証で失敗することがあります。
+  - 送信元ドメインの SPF（と、使えるなら DKIM）を、そのサーバーから送る設定にします。迷惑メールとして扱われにくくするためです。
+  - 契約の送信数の上限（1 時間あたりの通数など）を確かめます。上限を超えると確認コードが届かなくなります（SMTP では送り直しません。下の「運用メモ」）。
+  - 国外の IP アドレスからの SMTP 認証を制限する設定があれば、外します。Cloudflare から送るので、送信元が国内とは限らず、制限していると送れないことがあります。
 - **Cloudflare Turnstile**（任意）：メールアドレスでのログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
 
 ### 5. デプロイ
@@ -337,7 +354,7 @@ npx wrangler whoami
 | `src/http/` | 画面の処理の共通部品。`context.ts`（画面の処理から見える型。秘密と D1 は含まない）、`session.ts`（ログイン中の会員、10分ルールの入口）、`send-code.ts`（確認コードの送信）、`views/`（共通の HTML と CSS）など |
 | `src/usecases/` | 複数の外部をまたぐ手順。`send-code.ts`（確認コードの送信と回数制限）、`assign-phone.ts`（電話番号の付け替えと通知）。外部は引数の関数で受け取る |
 | `src/domain/` | 業務の規則と型（外部に依存しない）。`member.ts`（会員登録の状態、使えるログイン方法、最後のログイン方法を外せないこと）、`session.ts`（10分ルール）、`throttle.ts`（回数制限の判定。再送の間隔を延ばす）、`mail.ts`（メールの文面）、`phone.ts`（日本の携帯電話番号だけを受け付ける）、`email.ts`、`ua.ts`（端末名・地域名・日時の表示）、`hash.ts`（端末の識別子などを元の値のまま保存しないための SHA-256） |
-| `src/infra/` | 外部との接続。`auth.ts`（Better Auth の設定、10分ルールの確認、新しい端末の判定と通知）、`mail.ts`（メールの送信。本番は SES、ローカルは Mailpit かターミナル）、`sms.ts`（SMS の文面と送信。今は開発用の Mailpit かターミナルだけ）、`turnstile.ts`、`schema.ts`（追加テーブル `knownDevice`・`throttle` の定義） |
+| `src/infra/` | 外部との接続。`auth.ts`（Better Auth の設定、10分ルールの確認、新しい端末の判定と通知）、`mail.ts`（メールの送信。本番は SES か SMTP（`smtp.ts`）、ローカルは Mailpit かターミナル）、`sms.ts`（SMS の文面と送信。今は開発用の Mailpit かターミナルだけ）、`turnstile.ts`、`schema.ts`（追加テーブル `knownDevice`・`throttle` の定義） |
 | `src/infra/db/`、`src/infra/store.ts` | D1 の読み書き（SQL はここにだけ書き、行はスキーマで検査して返す）と、それをまとめて画面側に渡すもの |
 | `src/client/passkey.client.js` | パスキーのブラウザ側処理（自前の JavaScript はこれだけ。Turnstile を使う場合は、メールアドレスでのログイン画面だけ外部のものも読み込む） |
 | `src/client/resend.client.js` | 再送ボタンの残り時間の表示 |
@@ -463,7 +480,7 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 
 ## 運用メモ
 
-- 通知メールの送信に失敗しても、ログイン自体は続きます（失敗はログに出ます）。確認コード（ログイン・本人確認・会員登録・メールアドレスの登録と変更のメール、本人確認・会員登録・電話番号の変更の SMS）が送れなかった場合は、画面にその旨を出します。そのため、これらの画面は送信が終わるまで応答を待ちます。確認コードの送信は 5 秒ほどで打ち切り、それまでに送れなければ送れなかったものとして扱います（送り先が応答しないときと、SES が 429・5xx を返したときの送り直しを含めて 5 秒ほど。送り直しは 2 回まで）。画面が待たない通知メールは打ち切らず、SES の 429・5xx を 10 回まで送り直します。電話番号でのログインの SMS だけは、登録済みの番号かどうかを見せないため、送信を待たず、送れなくても画面の応答を変えません。
+- 通知メールの送信に失敗しても、ログイン自体は続きます（失敗はログに出ます）。確認コード（ログイン・本人確認・会員登録・メールアドレスの登録と変更のメール、本人確認・会員登録・電話番号の変更の SMS）が送れなかった場合は、画面にその旨を出します。そのため、これらの画面は送信が終わるまで応答を待ちます。確認コードの送信は 5 秒ほどで打ち切り、それまでに送れなければ送れなかったものとして扱います（送り先が応答しないときと、SES が 429・5xx を返したときの送り直しを含めて 5 秒ほど。送り直しは 2 回まで）。画面が待たない通知メールは打ち切らず、SES の 429・5xx を 10 回まで送り直します。SMTP で送るときは、確認コードのメールも通知メールも送り直しません（レンタルサーバーの 4xx は送信数の上限のことが多く、送り直すと悪化するため）。確認コードのメールは同じく 5 秒ほどで打ち切り、通知メールも、応答しないサーバーで止まり続けないよう 30 秒で打ち切ります。電話番号でのログインの SMS だけは、登録済みの番号かどうかを見せないため、送信を待たず、送れなくても画面の応答を変えません。
 - メールアドレスの登録・変更では、ほかの会員が使っているアドレスにはコードを送らないので、送るアドレスより早く応答します。応答時間の差から、そのアドレスが使われているかを推測できます（会員登録の画面は、もともと「すでに会員登録されています」と出します）。回数制限（アドレスごと・IP アドレスごと）で、試せる回数を抑えています。
 - `BASE_URL` が `https://` のとき、Cookie は `Secure` 付き（端末の識別 Cookie は `__Host-` 付き）になり、HSTS ヘッダーも付きます。
 - LINE アプリ内のブラウザではパスキーが使えない場合があります。その場合は Safari や Chrome で開き直すよう画面に案内しています。

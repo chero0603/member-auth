@@ -46,6 +46,7 @@ test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を
     line: undefined,
     google: undefined,
     ses: undefined,
+    smtp: undefined,
     turnstileSecretKey: undefined,
   });
 });
@@ -93,7 +94,90 @@ test("SES は、送信元・リージョン・鍵の 2 つがそろったとき�
   for (const key of ["MAIL_FROM", "SES_REGION", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"] as const) {
     assert.equal(load({ ...SES, [key]: "" }).config.mail.transport, "off", `${key} が空`);
   }
-  assert.equal(load({ ...SES, MAIL_TRANSPORT: "smtp" }).config.mail.transport, "off", "知らない送信方法");
+  assert.equal(load({ ...SES, MAIL_TRANSPORT: "sendgrid" }).config.mail.transport, "off", "知らない送信方法");
+});
+
+const SMTP = {
+  MAIL_TRANSPORT: "smtp",
+  MAIL_FROM: "no-reply@example.jp",
+  SMTP_HOST: "sv1234.example-server.jp",
+  SMTP_PORT: "465",
+  SMTP_USER: "no-reply@example.jp",
+  SMTP_PASSWORD: "smtp-secret-value",
+};
+
+test("SMTP は、送信元・ホスト・ポート・ユーザー・パスワードがそろったときだけ使う。ユーザーとパスワードは秘密の側に置く", () => {
+  const b = load(SMTP);
+  assert.deepEqual(b.config.mail, {
+    transport: "smtp",
+    host: "sv1234.example-server.jp",
+    port: 465,
+    security: "tls",
+    from: "no-reply@example.jp",
+  });
+  assert.deepEqual(b.secrets.smtp, { user: "no-reply@example.jp", password: "smtp-secret-value" });
+  assert.ok(!JSON.stringify(b.config).includes("smtp-secret-value"), "パスワードは秘密の側にだけ置く");
+
+  for (const key of ["MAIL_FROM", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"] as const) {
+    assert.equal(load({ ...SMTP, [key]: "" }).config.mail.transport, "off", `${key} が空`);
+  }
+});
+
+test("SMTP は、465 番なら最初から TLS、587 番なら STARTTLS で送る。ほかのポートでは使わない（25 番は Cloudflare が止めている）", () => {
+  const starttls = load({ ...SMTP, SMTP_PORT: "587" }).config.mail;
+  assert.deepEqual(starttls, {
+    transport: "smtp",
+    host: "sv1234.example-server.jp",
+    port: 587,
+    security: "starttls",
+    from: "no-reply@example.jp",
+  });
+  for (const SMTP_PORT of ["25", "2525", "1025", "0", "465x", "４６５", "abc", " 465"]) {
+    assert.equal(load({ ...SMTP, SMTP_PORT }).config.mail.transport, "off", SMTP_PORT);
+  }
+});
+
+test("SMTP は、送信元のアドレスとホスト名の形が正しいときだけ使う（形が違えば、使えるように見せて送るたびに失敗しないよう、止める）", () => {
+  for (const MAIL_FROM of [
+    "会員サービス <no-reply@example.jp>",
+    "no-reply",
+    "no reply@example.jp",
+    "太郎@example.jp",
+  ]) {
+    assert.equal(load({ ...SMTP, MAIL_FROM }).config.mail.transport, "off", MAIL_FROM);
+  }
+  for (const SMTP_HOST of [
+    "https://sv1234.example-server.jp",
+    "sv1234.example-server.jp:465",
+    "sv1234 .example-server.jp",
+    "-sv1234.example-server.jp",
+    "sv1234.example-server.jp.",
+  ]) {
+    assert.equal(load({ ...SMTP, SMTP_HOST }).config.mail.transport, "off", SMTP_HOST);
+  }
+  assert.equal(
+    load({ ...SMTP, SMTP_HOST: "SV1234.Example-Server.JP" }).config.mail.transport,
+    "smtp",
+    "大文字は使える",
+  );
+});
+
+test("SMTP を暗号化せずに送るのは、送り先がこの PC（localhost・127.0.0.1）のときだけ", () => {
+  for (const SMTP_HOST of ["localhost", "127.0.0.1"]) {
+    for (const SMTP_PORT of ["1025", "465", "587"]) {
+      assert.deepEqual(
+        load({ ...SMTP, SMTP_HOST, SMTP_PORT }).config.mail,
+        { transport: "smtp", host: SMTP_HOST, port: Number(SMTP_PORT), security: "none", from: "no-reply@example.jp" },
+        `${SMTP_HOST}:${SMTP_PORT}`,
+      );
+    }
+    for (const SMTP_PORT of ["0", "65536", "abc"]) {
+      assert.equal(load({ ...SMTP, SMTP_HOST, SMTP_PORT }).config.mail.transport, "off", `${SMTP_HOST}:${SMTP_PORT}`);
+    }
+  }
+  for (const SMTP_HOST of ["localhost.example.jp", "127.0.0.1.example.jp", "192.168.1.10"]) {
+    assert.equal(load({ ...SMTP, SMTP_HOST, SMTP_PORT: "1025" }).config.mail.transport, "off", SMTP_HOST);
+  }
 });
 
 test("LINE・Google は、ID と秘密の値の両方がそろったときだけ使う", () => {
@@ -136,6 +220,7 @@ test("必須の項目が無いか誤っているときは、項目名だけを�
     LINE_CHANNEL_SECRET: "leak-line-secret",
     GOOGLE_CLIENT_SECRET: "leak-google-secret",
     SES_SECRET_ACCESS_KEY: "leak-ses-secret",
+    SMTP_PASSWORD: "leak-smtp-secret",
     TURNSTILE_SECRET_KEY: "leak-turnstile-secret",
   };
   const cases: { env: Partial<Env>; keys: string[] }[] = [

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import type { Secrets } from "../src/config.ts";
 import { sendMail } from "../src/infra/mail.ts";
-import { appConfig } from "./helpers.ts";
+import { appConfig, unusedConnect } from "./helpers.ts";
 
 const config = appConfig();
 const secrets: Secrets = {
@@ -10,6 +10,7 @@ const secrets: Secrets = {
   line: undefined,
   google: undefined,
   ses: { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "secret" },
+  smtp: undefined,
   turnstileSecretKey: undefined,
 };
 const mail = { to: "taro@example.jp", subject: "件名", text: "本文" };
@@ -21,7 +22,7 @@ const REJECTED_MESSAGE =
 /** SES の応答を差し替え、sendMail が投げた誤りの文を返す */
 async function failureOf(res: Response): Promise<string> {
   mock.method(globalThis, "fetch", async () => res);
-  const e = await sendMail(config, secrets, mail).then(
+  const e = await sendMail(config, secrets, mail, unusedConnect).then(
     () => assert.fail("送信の失敗を誤りにしていない"),
     (err: unknown) => err,
   );
@@ -91,7 +92,7 @@ test("SES の失敗: 本文が JSON でなくても、本文は誤りの文に�
 
 test("SES の成功: 宛先・件名・本文を SES API v2 の形で送る", async () => {
   const sent = mock.method(globalThis, "fetch", async () => new Response("{}", { status: 200 }));
-  await sendMail(config, secrets, mail);
+  await sendMail(config, secrets, mail, unusedConnect);
   const req = sent.mock.calls[0]?.arguments[0];
   assert.ok(req instanceof Request);
   assert.equal(req.url, "https://email.ap-northeast-1.amazonaws.com/v2/email/outbound-emails");

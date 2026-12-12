@@ -1,6 +1,8 @@
 // 単体テストで使う設定と会員。上書きしたい項目だけ渡す
+import assert from "node:assert/strict";
 import type { AppConfig } from "../src/config.ts";
 import type { Member } from "../src/domain/member.ts";
+import type { Connect } from "../src/infra/smtp.ts";
 
 /** 本番に近い設定（メールは SES、SMS は送信方法あり、LINE・Google あり） */
 export const appConfig = (over: Partial<AppConfig> = {}): AppConfig => ({
@@ -29,6 +31,9 @@ export const member = (over: Partial<Member> = {}): Member => ({
   givenName: "太郎",
   ...over,
 });
+
+/** SMTP 以外の送信方法のテストで、メール送信に渡すソケットの関数（使われたら失敗させる） */
+export const unusedConnect: Connect = () => assert.fail("SMTP 以外の送信方法ではソケットを開かない");
 
 /** LINE で登録した会員に割り当てる内部用アドレス */
 export const PLACEHOLDER_EMAIL = "line-abc@noemail.invalid";

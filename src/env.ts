@@ -7,7 +7,7 @@ export interface Env {
   LINE_CHANNEL_SECRET?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
-  /** "ses" | "mailpit" | "console" | ""（空ならメール機能なし。解釈は src/config.ts） */
+  /** "ses" | "smtp" | "mailpit" | "console" | ""（空ならメール機能なし。解釈は src/config.ts） */
   MAIL_TRANSPORT?: string;
   MAIL_FROM?: string;
   /** "mailpit" | "console" | ""（空なら SMS 機能なし。本番の送信サービスは未定。src/config.ts・src/infra/sms.ts） */
@@ -17,6 +17,11 @@ export interface Env {
   SES_REGION?: string;
   SES_ACCESS_KEY_ID?: string;
   SES_SECRET_ACCESS_KEY?: string;
+  /** MAIL_TRANSPORT=smtp のときの送り先（レンタルサーバーなど）。ポートは 465（TLS）か 587（STARTTLS） */
+  SMTP_HOST?: string;
+  SMTP_PORT?: string;
+  SMTP_USER?: string;
+  SMTP_PASSWORD?: string;
   TURNSTILE_SITE_KEY?: string;
   /** ログイン画面に表示する利用規約・プライバシーポリシーの URL（空なら表示しない） */
   TERMS_URL?: string;
