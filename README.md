@@ -277,6 +277,7 @@ npm run deploy
 | `src/client/resend.client.js` | 再送ボタンの残り時間の表示 |
 | `migrations/` | D1 のマイグレーション |
 | `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる。`npm run dev` の起動時の、送信方法が `console` のときの案内も作る |
+| `src/dev-vars.ts` | `npm run dev` が実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`）を扱うときの判定（リポジトリの直下に残った秘密のファイル、wrangler が値を変える設定） |
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |

@@ -118,7 +118,7 @@ if (missingKeys.length) {
 const changed = changedByExpand(vars);
 if (changed.length) {
   warnings.push(
-    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります（\\$ と書いて $ を渡すつもりなら、そのままでかまいません）。書いたとおりに渡したいときは、README「秘密の値の置き場所」の書き方で直してください: ${changed.join(", ")}`,
+    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります。README「秘密の値の置き場所」の書き方（$ は \\$、\\$ は \\\\$）で書いてあれば、そのままでかまいません: ${changed.join(", ")}`,
   );
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
