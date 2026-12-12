@@ -196,6 +196,18 @@
           {
             "name": "global",
             "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+          },
+          {
+            "name": "WebSocket",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "EventSource",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "navigator",
+            "message": "navigator を使わない（navigator.sendBeacon で外へ送れるため。外部との通信は infra に置き、端末の情報はリクエストの User-Agent から読む）"
           }
         ]
       }
@@ -269,6 +281,18 @@
           {
             "name": "global",
             "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+          },
+          {
+            "name": "WebSocket",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "EventSource",
+            "message": "外部との通信は infra に置く（usecases からは引数の関数で呼ぶ）"
+          },
+          {
+            "name": "navigator",
+            "message": "navigator を使わない（navigator.sendBeacon で外へ送れるため。外部との通信は infra に置き、端末の情報はリクエストの User-Agent から読む）"
           }
         ]
       }
@@ -376,6 +400,18 @@
           {
             "name": "process",
             "message": "画面の処理では process を使わない（nodejs_compat の process.env には秘密が入る。設定は c.env.config、秘密は src/app.ts が閉じ込めた c.var の関数の中にある）"
+          },
+          {
+            "name": "WebSocket",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "EventSource",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "navigator",
+            "message": "navigator を使わない（navigator.sendBeacon で外へ送れるため。外部との通信は infra に置き、端末の情報はリクエストの User-Agent から読む）"
           }
         ],
         "no-restricted-properties": [
@@ -477,6 +513,18 @@
           {
             "name": "process",
             "message": "画面の処理では process を使わない（nodejs_compat の process.env には秘密が入る。設定は c.env.config、秘密は src/app.ts が閉じ込めた c.var の関数の中にある）"
+          },
+          {
+            "name": "WebSocket",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "EventSource",
+            "message": "外部との通信は infra に置き、src/app.ts から c.var の関数として渡す"
+          },
+          {
+            "name": "navigator",
+            "message": "navigator を使わない（navigator.sendBeacon で外へ送れるため。外部との通信は infra に置き、端末の情報はリクエストの User-Agent から読む）"
           }
         ],
         "no-restricted-properties": [
