@@ -43,7 +43,7 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 
 Dependabot が作る依存の更新の PR には Issue が無い。上の手順を次のように読み替える。
 
-- **準備**: PR のブランチは `gh pr checkout $ARGUMENTS` でチェックアウトする。main より古ければ、PR に `@dependabot rebase` とコメントして作り直してもらい、新しいコミットで 1 からやり直す（main の CI の設定や `.nvmrc` で確かめるため）
+- **準備**: PR のブランチは `gh pr checkout $ARGUMENTS` でチェックアウトする。main より古ければ、PR に `@dependabot rebase` とコメントして作り直してもらい、新しいコミットで 1 からやり直す（main の CI の設定や `.nvmrc` で確かめるため）。しばらく（15 分ほど）たっても Dependabot が反応しなければ、`gh pr close $ARGUMENTS` のあとすぐ `gh pr reopen $ARGUMENTS` して、CI を今の main と合わせた状態で動かし直す（`pull_request` の CI は、PR を main に合わせたもので動く）。そのときは、手元のブランチに `git merge --no-edit origin/main` で main を取り込んでから審査する（手元だけ。push しない）
 - **レビュー**: Issue のファイルの代わりに、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）のパスを reviewer に渡す。`/code-review medium` は同じ
 - **修正**: Dependabot のブランチに自分で push しない。直すべき指摘があれば、理由を PR コメントに書き、その版を使わないなら PR を閉じる（Dependabot はその版を作り直さない）。lockfile の作り直しは `@dependabot recreate` で頼む。どちらでも決まらなければ、人に判断を求める
 - **範囲**: 「Issue の完了条件」は、依存の更新の観点に読み替える。観点の外の問題（以前からの問題）は、上と同じく起票か記録にする
