@@ -3,7 +3,7 @@
 // D1 にはそのハッシュだけを置く。始めるのはログイン（src/features/login/email.ts）、続きは新規登録の画面（src/features/signup）
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { randomToken, sha256 } from "../domain/hash.ts";
-import { SIGNUP_TTL_SEC, signUpCookieName, signUpExpiresAt } from "../domain/signup.ts";
+import { SIGNUP_COOKIE_MAX_AGE_SEC, signUpCookieName, signUpExpiresAt } from "../domain/signup.ts";
 import type { C } from "./context.ts";
 
 /** 登録の途中の情報を作り、それを指す Cookie を渡す */
@@ -16,7 +16,7 @@ export async function startSignUp(c: C, email: string) {
     secure: c.env.config.secure,
     sameSite: "Lax",
     path: "/",
-    maxAge: SIGNUP_TTL_SEC,
+    maxAge: SIGNUP_COOKIE_MAX_AGE_SEC,
   });
 }
 

@@ -560,7 +560,8 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   // 登録の途中の情報: Cookie は推測できない乱数で、D1 にはそのハッシュだけを 1 時間の期限つきで置く
   const signupCookie = ok.headers.getSetCookie().find((c) => c.startsWith("signup="));
   assert.ok(signupCookie, "登録の途中の Cookie");
-  for (const attr of [/HttpOnly/i, /SameSite=Lax/i, /Path=\//, /Max-Age=3600/]) assert.match(signupCookie, attr);
+  // Cookie は途中の情報（1 時間）より 1 日長く持つ（期限が過ぎたあとに開いても、ログイン画面で知らせられるように）
+  for (const attr of [/HttpOnly/i, /SameSite=Lax/i, /Path=\//, /Max-Age=90000/]) assert.match(signupCookie, attr);
   const token = A.cookies.get("signup");
   assert.ok(Buffer.from(token, "base64url").length >= 32, "32 バイト以上の乱数");
   const attempts = q('SELECT * FROM "verification" WHERE "identifier" LIKE ?', "signup:%");
@@ -959,6 +960,13 @@ await step("ほかの会員が登録している電話番号は受け付けず�
     "前の会員には知らせない",
   );
   assert.equal(mails(mark2).filter((m) => /電話番号/.test(m.subject)).length, 0, "受け付けなかった変更は知らせない");
+  // 電話番号の変更でも、確かめる回数は同じ IP アドレスから 1 時間に 30 回まで
+  db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
+  const changeLimited = await J.post("/phone/change", { phone: "090-3333-2222" });
+  assert.equal(changeLimited.status, 400);
+  assert.match(changeLimited.text, /確認の回数の上限に達しました。/);
+  assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, "09033331111");
+  db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'taken:ip:%'`);
 });
 
 await step("本人確認の画面に SMS は出さない（メールのコードで確認する）", async () => {
@@ -1118,6 +1126,23 @@ await step("すでに登録済みのメールアドレスはその場で知ら�
     null,
     "誤りがあれば何も保存しない",
   );
+  // ほかの会員の電話番号も、会員登録（/onboarding）では受け付けず、何も保存しない
+  const othersPhone = one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber;
+  const takenPhone = await L.post("/onboarding", {
+    familyName: "山田",
+    givenName: "太郎",
+    familyNameKana: "ヤマダ",
+    givenNameKana: "タロウ",
+    email: "line.tmp2.new@example.com",
+    phone: othersPhone,
+  });
+  assert.equal(takenPhone.status, 400);
+  assertFieldError(
+    takenPhone.text,
+    "phone",
+    "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
+  );
+  assert.equal(one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName, null);
   assert.equal((await L.post("/onboarding/cancel")).location, "/?done=cancelled");
   assert.equal(one('SELECT 1 AS "ok" FROM "user" WHERE "id" = ?', uid), undefined);
   assert.match((await L.get("/?done=cancelled")).text, /会員登録を取り消しました/);
