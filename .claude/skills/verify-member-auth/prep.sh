@@ -20,8 +20,9 @@ stop() {
 }
 # サーバーが起動していなければ止める（起動を待っても起動しなかったとき、起動の前に準備を実行したとき）
 curl -s -o /dev/null -m 2 "$B/assets/app.css" || {
-  echo "---- $LOG の末尾 ----" >&2
-  tail -n 20 "$LOG" >&2
+  # 前に通したときの確認コード（6 桁）が残っていることがあるので伏せる（PR に貼らないため）
+  echo "---- $LOG の末尾（6 桁の数字は伏せる）----" >&2
+  tail -n 20 "$LOG" | sed -E 's/\b[0-9]{6}\b/******/g' >&2
   stop "$B が応答しない。dev:isolated が起動していない（上の出力の末尾を見る。起動していなければ Launch からやり直す）"
 }
 J1=$T/jar1.txt; J2=$T/jar2.txt; J3=$T/jar3.txt; rm -f $J1 $J2 $J3
@@ -46,7 +47,7 @@ smscode() { retry sms_code "$1"; }
 newdevice_subject() { since | grep -A1 -F "[mail] to=$1" | grep -o 'subject=.*新しい端末.*' | head -1; }
 # .wrangler/isolated の D1 を読み書きする（時間の経過の再現。scripts/e2e.mjs が .wrangler/e2e に行うのと同じ）
 DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite 2>/dev/null | grep -v metadata)
-[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || stop "D1 のファイルが 1 つではない（無ければ、リポジトリの直下で実行していない。2 つ以上なら古いデータが残っているので、サーバーを止め、rm -rf .wrangler/isolated してから起動し直す）: $DB"
+[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || stop "D1 のファイルが 1 つではない（無ければ、このディレクトリの .wrangler/isolated に D1 が無い。別の場所で dev:isolated を起動していないかを見る。2 つ以上なら古いデータが残っているので、サーバーを止め、rm -rf .wrangler/isolated してから起動し直す）: $DB"
 sql() { node -e 'const { DatabaseSync } = require("node:sqlite"); const [f, q, ...a] = process.argv.slice(1); const s = new DatabaseSync(f).prepare(q); console.log(JSON.stringify(/^\s*select/i.test(q) ? s.all(...a) : s.run(...a)));' "$DB" "$@"; }
 # 前に通したときの回数の記録を消す（同じ IP からの送信は 1 時間に 30 回までなので、何度も通すと上限にかかる）
 sql 'DELETE FROM "throttle"' >/dev/null
