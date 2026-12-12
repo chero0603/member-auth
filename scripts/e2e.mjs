@@ -3,11 +3,12 @@
 // - 別ポート（8788）・別の保存先（.wrangler/e2e）で wrangler dev を起動するので、
 //   ふだんの npm run dev のデータには触れない。
 // - メール・SMS は送らず（MAIL_TRANSPORT=console・SMS_TRANSPORT=console）、ログに出たコードを読み取る。
+//   最後の 2 項目は、メール・SMS の送り先を届かないアドレスにして起動し直し、送れなかったときの画面を確かめる。
 // - 「10分たったセッション」は、ローカル D1 の SQLite ファイルを直接書き換えて作る。
 // - パスキーは Playwright（Chromium）の仮想認証器で確かめる。Chromium がなければ最初に自動でダウンロードする。
 import { spawn, spawnSync } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { readdirSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join } from "node:path";
 import assert from "node:assert/strict";
@@ -56,32 +57,46 @@ try {
 } catch {}
 
 let log = "";
-const dev = spawn(
-  "npx",
-  [
-    "wrangler",
-    "dev",
-    "--port",
-    String(PORT),
-    "--ip",
-    "127.0.0.1",
-    "--persist-to",
-    PERSIST,
-    "--env-file",
-    ENV_FILE,
-    "--show-interactive-dev-session=false",
-  ],
-  // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する
-  { env: wranglerEnv, shell: isWin, detached: !isWin },
-);
-dev.stdout.on("data", (d) => {
-  log += d;
-  if (process.env.E2E_VERBOSE) process.stdout.write(d);
-});
-dev.stderr.on("data", (d) => {
-  log += d;
-  if (process.env.E2E_VERBOSE) process.stderr.write(d);
-});
+let dev;
+/** envFile の設定で wrangler dev を起動し、応答するまで待つ */
+async function startDev(envFile) {
+  dev = spawn(
+    "npx",
+    [
+      "wrangler",
+      "dev",
+      "--port",
+      String(PORT),
+      "--ip",
+      "127.0.0.1",
+      "--persist-to",
+      PERSIST,
+      "--env-file",
+      envFile,
+      "--show-interactive-dev-session=false",
+    ],
+    // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する
+    { env: wranglerEnv, shell: isWin, detached: !isWin },
+  );
+  dev.stdout.on("data", (d) => {
+    log += d;
+    if (process.env.E2E_VERBOSE) process.stdout.write(d);
+  });
+  dev.stderr.on("data", (d) => {
+    log += d;
+    if (process.env.E2E_VERBOSE) process.stderr.write(d);
+  });
+  for (let i = 0; ; i++) {
+    try {
+      if ((await fetch(`${B}/assets/app.css`)).ok) return;
+    } catch {}
+    if (i > 90) {
+      console.error("wrangler dev が起動しませんでした\n" + log);
+      process.exit(1);
+    }
+    await sleep(1000);
+  }
+}
 const stopDev = () => {
   if (dev.exitCode !== null) return;
   try {
@@ -89,19 +104,29 @@ const stopDev = () => {
     else process.kill(-dev.pid, "SIGTERM");
   } catch {}
 };
+/**
+ * 止めてから envFile の設定で起動し直す（保存先とポートは同じ）。前のプロセスが終わり、ポートが接続を断るように
+ * なるまで待ってから起動する（応答が遅いだけのときは、まだ止まっていないとみなす）
+ */
+async function restartDev(envFile) {
+  const exited = dev.exitCode === null ? new Promise((resolve) => dev.once("exit", resolve)) : Promise.resolve();
+  stopDev();
+  await Promise.race([exited, sleep(10_000)]);
+  for (let i = 0; ; i++) {
+    try {
+      await fetch(`${B}/assets/app.css`, { signal: AbortSignal.timeout(1000) });
+    } catch (e) {
+      if (e?.cause?.code === "ECONNREFUSED") break;
+    }
+    if (i > 50) throw new Error("wrangler dev が止まりませんでした");
+    await sleep(200);
+  }
+  await startDev(envFile);
+}
 process.on("exit", stopDev);
 process.on("SIGINT", () => process.exit(130));
 
-for (let i = 0; ; i++) {
-  try {
-    if ((await fetch(`${B}/assets/app.css`)).ok) break;
-  } catch {}
-  if (i > 90) {
-    console.error("wrangler dev が起動しませんでした\n" + log);
-    process.exit(1);
-  }
-  await sleep(1000);
-}
+await startDev(ENV_FILE);
 
 const dbFile = (() => {
   const dir = join(PERSIST, "v3", "d1", "miniflare-D1DatabaseObject");
@@ -882,6 +907,93 @@ await step("退会すると会員情報と関連データが消える", async ()
   for (const table of ["user", "session", "account", "knownDevice", "passkey"]) {
     const col = table === "user" ? "id" : "userId";
     assert.equal(q(`SELECT 1 FROM "${table}" WHERE "${col}" = ?`, uid).length, 0, table);
+  }
+});
+
+// ここから最後までは、メール・SMS の送り先を届かないアドレスにして起動し直すので、最後に置く（送り先は戻さない）
+
+/** 送信方法を Mailpit にし、送り先を何も待ち受けていないポートにした設定で起動し直す（ほかの設定・秘密は同じ） */
+async function restartUnreachable(name, { mail = false, sms = false }) {
+  let env = readFileSync(ENV_FILE, "utf8");
+  if (mail) env = env.replace(/^MAIL_TRANSPORT=.*$/m, "MAIL_TRANSPORT=mailpit");
+  if (sms) env = env.replace(/^SMS_TRANSPORT=.*$/m, "SMS_TRANSPORT=mailpit");
+  const file = join(PERSIST, `${name}.env`);
+  writeFileSync(file, `${env}MAILPIT_URL=http://127.0.0.1:1\n`);
+  await restartDev(file);
+  resetThrottle();
+}
+const ENTERED_EMAIL_FAILED = /コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。/;
+const ENTERED_PHONE_FAILED = /コードを送れませんでした。電話番号を確かめて、もう一度お試しください。/;
+const KNOWN_FAILED = /コードを送れませんでした。時間をおいて、もう一度お試しください。/;
+const F_EMAIL = "saburo@example.com";
+const F_PHONE = { input: "090-7777-8888", e164: "+819077778888" };
+const F = new Client(UA.iphone); // 電話番号まで登録した会員
+const R = new Client(UA.iphone); // メールのコードの入力画面まで進んだ人
+
+await step(
+  "SMS を送れなかったときは画面で知らせ、会員登録では送れたメールのコードを使い続ける（電話番号でのログインは応答を変えない）",
+  async () => {
+    // 起動し直す前に、会員を作っておく（秘密は同じなので、起動し直してもログインは続く）
+    await F.loginByEmail(F_EMAIL);
+    await F.onboard("鈴木", "三郎", F_PHONE.input, F_PHONE.e164);
+    const FL = await lineLikeUser("line-tmp3@example.com");
+    resetThrottle();
+    assert.equal((await R.post("/login/email", { email: "goro@example.com" })).location, "/login/email/code");
+    await restartUnreachable("sms-unreachable", { sms: true });
+
+    // 会員登録: メールは送れて SMS が送れない。入力し直して送ると、送れたメールのコードを使い続ける
+    const LINE_EMAIL = "line.fail@example.com";
+    const form = { familyName: "鈴木", givenName: "四郎", email: LINE_EMAIL, phone: "070-1234-9999" };
+    const mark = log.length;
+    const first = await FL.post("/onboarding", form);
+    assert.equal(first.status, 400, `会員登録: ${first.status} ${first.location}`);
+    assert.match(first.text, ENTERED_PHONE_FAILED);
+    await waitMail((m) => m.to === LINE_EMAIL, mark);
+    // 再送の間隔（30 秒）は過ぎたことにする（間隔の制限で送られないのではなく、前のコードを使い続けることを確かめる）
+    rewindThrottle(throttleKey("otp:email:", LINE_EMAIL), 60);
+    resetSmsThrottle();
+    const again = log.length;
+    const second = await FL.post("/onboarding", form);
+    assert.match(second.text, ENTERED_PHONE_FAILED);
+    await sleep(1000);
+    assert.equal(mails(again).filter((m) => m.to === LINE_EMAIL).length, 0, "メールのコードを送り直さない");
+
+    const change = await F.post("/phone/change", { phone: "090-7777-9999" });
+    assert.equal(change.status, 400, `電話番号の変更: ${change.status} ${change.location}`);
+    assert.match(change.text, ENTERED_PHONE_FAILED);
+
+    // 電話番号でのログインは、登録済みの番号でも、送れなかったことを出さない（README「設計書からの変更点」）
+    const phoneLogin = await new Client(UA.iphone).post("/login/phone", { phone: F_PHONE.input });
+    assert.equal(phoneLogin.location, "/login/phone/code", `電話番号でのログイン: ${phoneLogin.status}`);
+  },
+);
+
+await step("メールを送れなかったときは画面で知らせる（本人確認と再送では、時間をおいてもらう）", async () => {
+  await restartUnreachable("mail-unreachable", { mail: true, sms: true });
+
+  const login = await new Client(UA.iphone).post("/login/email", { email: "shiro@example.com" });
+  assert.equal(login.status, 400, `ログインコード: ${login.status} ${login.location}`);
+  assert.match(login.text, ENTERED_EMAIL_FAILED);
+
+  const change = await F.post("/email/change", { email: "saburo.new@example.com" });
+  assert.equal(change.status, 400, `メールアドレスの変更: ${change.status} ${change.location}`);
+  assert.match(change.text, ENTERED_EMAIL_FAILED);
+
+  // コードの入力画面からの再送は、一度送れたアドレスなので、時間をおいてもらう
+  const resend = await R.post("/login/email/resend");
+  assert.equal(resend.status, 400, `再送: ${resend.status} ${resend.location}`);
+  assert.match(resend.text, KNOWN_FAILED);
+
+  // 本人確認は登録済みのアドレス・番号に送るので、宛先は直せない。時間をおいてもらう
+  ageSessions(userId(F_EMAIL));
+  assert.equal((await F.get("/profile")).location, "/reauth");
+  for (const [path, what] of [
+    ["/reauth/email", "メール"],
+    ["/reauth/phone", "SMS"],
+  ]) {
+    const r = await F.post(path);
+    assert.equal(r.status, 400, `本人確認（${what}）: ${r.status} ${r.location}`);
+    assert.match(r.text, KNOWN_FAILED, what);
   }
 });
 

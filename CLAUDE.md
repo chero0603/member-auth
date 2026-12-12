@@ -5,7 +5,7 @@
 ## 確かめるコマンド
 
 - `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・単体テスト（数秒）。作業を終える前に通す。Stop フックも同じものを実行する
-- `npm test`: `npm run check` と e2e 29 項目（約 1 分）。PR を出す前に通す
+- `npm test`: `npm run check` と e2e 31 項目（約 1 分）。PR を出す前に通す
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
 - 画面で動きを確かめる: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力に出る）。止める: `npm run dev:isolated -- --stop`
 

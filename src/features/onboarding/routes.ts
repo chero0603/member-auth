@@ -180,7 +180,7 @@ async function sendOrReuse(prevAt: number | undefined, send: () => Promise<SendR
 /**
  * 確認コードを送り、確認待ちの内容を返す（メールアドレスの登録は Better Auth のメールアドレス変更の仕組みを使う）。
  * 「入力した内容を直す」から戻ってきて送り先が変わっていなければ、届いているコードをそのまま使う。
- * 送れなかったときは画面に出す文を返す
+ * 送れなかったときは画面に出す文を返す（SMS だけ送れなかったときは、送れたメールのコードを確認待ちとして残す）
  */
 async function sendRegisterCodes(
   c: C,
@@ -192,14 +192,22 @@ async function sendRegisterCodes(
   const prev = await readPending(c, s.user.id);
   const pending: Pending = { uid: s.user.id };
   if (m.email) {
-    const at = await sendOrReuse(prev?.email === email ? prev.emailAt : undefined, () => sendChangeCode(c, email));
+    const at = await sendOrReuse(prev?.email === email ? prev.emailAt : undefined, () =>
+      sendChangeCode(c, email, "entered"),
+    );
     if (typeof at === "string") return at;
     pending.email = email;
     pending.emailAt = at;
   }
   if (m.phone && phone) {
-    const at = await sendOrReuse(prev?.phone === phone ? prev.phoneAt : undefined, () => sendSmsCode(c, phone));
-    if (typeof at === "string") return at;
+    const at = await sendOrReuse(prev?.phone === phone ? prev.phoneAt : undefined, () =>
+      sendSmsCode(c, phone, "entered"),
+    );
+    if (typeof at === "string") {
+      // 先に送れたメールのコードは、入力し直して送るときに使い続ける（送った時刻を残す。送り直すと回数を使うため）
+      if (pending.email) await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
+      return at;
+    }
     pending.phone = phone;
     pending.phoneAt = at;
     pending.phoneTaken = Boolean(await c.var.store.users.otherPhoneOwner(phone, s.user.id));
@@ -243,8 +251,8 @@ onboarding.post("/onboarding/resend", async (c) => {
   if (!pending) return c.redirect("/onboarding");
   const { target } = await readForm(c, z.object({ target: field }));
   let r: SendResult | null = null;
-  if (target === "email" && pending.email) r = await sendChangeCode(c, pending.email);
-  if (target === "phone" && pending.phone) r = await sendSmsCode(c, pending.phone);
+  if (target === "email" && pending.email) r = await sendChangeCode(c, pending.email, "known");
+  if (target === "phone" && pending.phone) r = await sendSmsCode(c, pending.phone, "known");
   if (!r) return c.redirect("/onboarding/verify");
   if (r.kind === "sent") {
     // 送った時刻を残す（入力を直したときに、このコードを使い続けるため）

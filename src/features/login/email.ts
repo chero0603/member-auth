@@ -40,7 +40,7 @@ emailLogin.post("/login/email", async (c) => {
     return again("確認が完了しませんでした。もう一度お試しください。");
   }
   // 少し前に送ったばかりなら送り直さず、そのコードを入力してもらう
-  const error = sendError(await sendLoginCode(c, email));
+  const error = sendError(await sendLoginCode(c, email, "entered"));
   if (error) return again(error);
   await setCodeCookie(c, OTP_COOKIE, email);
   return c.redirect("/login/email/code");
@@ -76,7 +76,7 @@ emailLogin.get("/login/email/code", async (c) => {
 emailLogin.post("/login/email/resend", async (c) => {
   const email = await cookieEmail(c, OTP_COOKIE);
   if (!email) return c.redirect("/login/email");
-  const r = await sendLoginCode(c, email);
+  const r = await sendLoginCode(c, email, "known");
   return loginCodePage(c, email, sendError(r), resendNotice(r));
 });
 

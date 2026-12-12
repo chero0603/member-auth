@@ -51,8 +51,26 @@ async function throttle(store: ThrottleStore, checks: Check[]): Promise<SendResu
 const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;
 
 /**
+ * 送り先の種類。entered は会員がこの画面で入力した宛先。known は、登録済みの宛先（本人確認、新しい端末でのメールの確認）か、
+ * すでにコードを送れた宛先（コードの入力画面からの再送）
+ */
+export type Destination = "entered" | "known";
+
+/**
+ * 送れなかったときの画面の文。入力した宛先なら、宛先を確かめてもらう。
+ * known の宛先は、画面で直せないか、確かめる必要がないので、時間をおいてもらう
+ */
+const sendFailed = (to: Destination, what: "メールアドレス" | "電話番号"): SendResult => ({
+  kind: "error",
+  error:
+    to === "entered"
+      ? `コードを送れませんでした。${what}を確かめて、もう一度お試しください。`
+      : "コードを送れませんでした。時間をおいて、もう一度お試しください。",
+});
+
+/**
  * メールで確認コードを送る。回数制限はメールアドレスごと・IPアドレスごと。
- * failureLog は、送れなかったときにログに出す見出し
+ * failureLog は、送れなかったときにログに出す見出し。to は送り先の種類（送れなかったときの画面の文が変わる）
  */
 export async function sendEmailCode(
   store: ThrottleStore,
@@ -60,6 +78,7 @@ export async function sendEmailCode(
   ip: string,
   send: () => Promise<unknown>,
   failureLog: string,
+  to: Destination,
 ): Promise<SendResult> {
   const limited = await throttle(store, [
     { key: await emailKey(email), limit: OTP_EMAIL_LIMIT },
@@ -70,7 +89,7 @@ export async function sendEmailCode(
     await send();
   } catch (e) {
     console.error(failureLog, e);
-    return { kind: "error", error: "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。" };
+    return sendFailed(to, "メールアドレス");
   }
   return SENT;
 }
@@ -81,6 +100,7 @@ export const emailWait = async (store: ThrottleStore, email: string) =>
 
 /**
  * SMS で確認コードを送る。回数制限は電話番号ごと（1時間・1日）・IPアドレスごと。
+ * to は送り先の種類（送れなかったときの画面の文が変わる）。
  * isRegistered を渡すと、登録されていない番号には送らない（費用と迷惑の防止。画面の応答は同じにする）
  */
 export async function sendSmsCode(
@@ -88,6 +108,7 @@ export async function sendSmsCode(
   phone: string,
   ip: string,
   send: () => Promise<unknown>,
+  to: Destination,
   isRegistered?: () => Promise<boolean>,
 ): Promise<SendResult> {
   const hash = await sha256(phone);
@@ -102,7 +123,7 @@ export async function sendSmsCode(
     await send();
   } catch (e) {
     console.error("SMS の送信に失敗しました", e);
-    return { kind: "error", error: "コードを送れませんでした。電話番号を確かめて、もう一度お試しください。" };
+    return sendFailed(to, "電話番号");
   }
   return SENT;
 }

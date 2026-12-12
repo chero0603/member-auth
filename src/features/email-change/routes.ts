@@ -55,7 +55,7 @@ emailChange.post("/email/change", async (c) => {
   const { email: newEmail } = await readForm(c, emailForm);
   if (!isEmail(newEmail)) return emailChangeEntry(c, "メールアドレスの形式を確かめてください。", newEmail);
   if (newEmail === s.user.email.toLowerCase()) return emailChangeEntry(c, "今と同じメールアドレスです。", newEmail);
-  const error = sendError(await sendChangeCode(c, newEmail));
+  const error = sendError(await sendChangeCode(c, newEmail, "entered"));
   if (error) return emailChangeEntry(c, error, newEmail);
   await setCodeCookie(c, CHANGE_COOKIE, newEmail);
   return c.redirect("/email/change/code");
@@ -74,7 +74,7 @@ emailChange.post("/email/change/resend", async (c) => {
   if (s instanceof Response) return s;
   const email = await cookieEmail(c, CHANGE_COOKIE);
   if (!email) return c.redirect("/email/change");
-  const r = await sendChangeCode(c, email);
+  const r = await sendChangeCode(c, email, "known");
   return emailChangeCode(c, email, sendError(r), resendNotice(r));
 });
 

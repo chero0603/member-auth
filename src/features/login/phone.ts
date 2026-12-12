@@ -81,7 +81,7 @@ phoneLogin.post("/login/phone", async (c) => {
   if (!(await c.var.verifyTurnstile(token))) {
     return phoneLoginEntry(c, "確認が完了しませんでした。もう一度お試しください。", input);
   }
-  const error = sendError(await sendSmsCode(c, phone, { onlyRegistered: true }));
+  const error = sendError(await sendSmsCode(c, phone, "entered", { onlyRegistered: true }));
   if (error) return phoneLoginEntry(c, error, input);
   await setCodeCookie(c, PHONE_COOKIE, phone);
   return c.redirect("/login/phone/code");
@@ -96,7 +96,7 @@ phoneLogin.get("/login/phone/code", async (c) => {
 phoneLogin.post("/login/phone/resend", async (c) => {
   const phone = await cookiePhone(c, PHONE_COOKIE);
   if (!phone) return c.redirect("/login/phone");
-  const r = await sendSmsCode(c, phone, { onlyRegistered: true });
+  const r = await sendSmsCode(c, phone, "known", { onlyRegistered: true });
   return phoneLoginCode(c, phone, sendError(r), resendNotice(r));
 });
 
@@ -131,7 +131,7 @@ phoneLogin.post("/login/phone/verify", async (c) => {
       { status: 400 },
     );
   }
-  const error = sendError(await sendLoginCode(c, owner.email));
+  const error = sendError(await sendLoginCode(c, owner.email, "known"));
   await setCodeCookie(c, OTP_COOKIE, owner.email);
   if (error) return loginCodePage(c, owner.email, error);
   return c.redirect("/login/email/code?from=phone");

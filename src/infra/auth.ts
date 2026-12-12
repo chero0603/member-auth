@@ -154,7 +154,14 @@ async function notifyNewDevice(
   runInBackground(sendMail(config, secrets, mail).catch((e) => console.error("通知メールの送信に失敗しました", e)));
 }
 
-function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
+/** 確認コードの送信の Promise を控える（createAuth の sendCode が待つ）。渡した Promise をそのまま返す */
+type TrackCode = (sending: Promise<void>) => Promise<void>;
+
+function betterAuthFor(
+  { DB, config, secrets }: Bindings,
+  trackCode: TrackCode,
+  executionCtx: Pick<ExecutionContext, "waitUntil">,
+) {
   return betterAuth({
     appName: config.appName,
     baseURL: config.baseUrl,
@@ -205,7 +212,8 @@ function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<Ex
     advanced: {
       useSecureCookies: config.secure,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      ...(executionCtx ? { backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) } } : {}),
+      // 送信などを待たずに応答する。電話番号でのログインは、これで送れなかったことを画面に出さない（src/http/send-code.ts）
+      backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) },
     },
 
     hooks: authHooks({ DB, config, secrets }),
@@ -218,7 +226,7 @@ function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<Ex
         storeOTP: "hashed",
         changeEmail: { enabled: true },
         async sendVerificationOTP({ email, otp, type }) {
-          await sendMail(config, secrets, otpMail(config, email, otp, type));
+          await trackCode(sendMail(config, secrets, otpMail(config, email, otp, type)));
         },
       }),
       phoneNumber({
@@ -228,7 +236,7 @@ function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<Ex
         // 日本の携帯電話番号だけ（src/domain/phone.ts。SMS ポンピング対策）
         phoneNumberValidator: (phone) => isJpMobileE164(phone),
         async sendOTP({ phoneNumber: to, code }) {
-          await sendSms(config, otpSms(config, to, code));
+          await trackCode(sendSms(config, otpSms(config, to, code)));
         },
         // 電話番号だけでの会員登録はしない（登録済みの番号でのログインだけ）。signUpOnVerification を指定しない
       }),
@@ -244,12 +252,37 @@ function betterAuthFor({ DB, config, secrets }: Bindings, executionCtx?: Pick<Ex
 }
 
 /**
- * 画面の処理に渡す Better Auth。API とリクエストの処理だけを返す。
+ * 画面の処理に渡す Better Auth。API とリクエストの処理と、確認コードの送信を待つ関数（sendCode）だけを返す。
  * Better Auth のインスタンスは options（秘密と D1）を持つので、そのまま渡すと console.log などで実行時に秘密が出る
  */
-export function createAuth(bindings: Bindings, executionCtx?: Pick<ExecutionContext, "waitUntil">) {
-  const { api, handler } = betterAuthFor(bindings, executionCtx);
-  return { api, handler };
+export function createAuth(bindings: Bindings, executionCtx: Pick<ExecutionContext, "waitUntil">) {
+  const sending: Promise<void>[] = [];
+  const { api, handler } = betterAuthFor(
+    bindings,
+    (p) => {
+      sending.push(p);
+      return p;
+    },
+    executionCtx,
+  );
+  return {
+    api,
+    handler,
+    /**
+     * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP・sendPhoneNumberOTP）を call で呼び、
+     * コードの送信が終わるまで待つ。送れなければ、送信の例外を投げる。
+     * Better Auth は送信をバックグラウンド（backgroundTasks）で動かし、失敗してもログに出すだけで、API の
+     * 呼び出し元に返さない。
+     * 送れなかったことを画面で知らせるため、送信の Promise を控えて待つ。送らない場合（ほかの会員が使っている
+     * アドレスへの変更など）は、待たずに返る。この関数を通さずに API を呼ぶと、送れなかったことは呼び出し元に届かない
+     */
+    async sendCode(call: () => Promise<unknown>): Promise<void> {
+      // 前の呼び出しで控えたまま残ったもの（call が例外を投げたとき、この関数を通さずに送ったとき）は待たない
+      sending.length = 0;
+      await call();
+      await Promise.all(sending.splice(0));
+    },
+  };
 }
 
 export type Auth = ReturnType<typeof createAuth>;
