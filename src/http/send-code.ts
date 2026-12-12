@@ -3,7 +3,8 @@
 import { emailWait as emailWaitOf, type Destination, sendEmailCode } from "../usecases/send-code.ts";
 import type { C } from "./context.ts";
 
-const clientIp = (c: C) => c.req.header("cf-connecting-ip") ?? "unknown";
+/** 回数制限に使う、リクエストの送り元の IP アドレス */
+export const clientIp = (c: C) => c.req.header("cf-connecting-ip") ?? "unknown";
 
 /** ログイン・本人確認のコードをメールで送る。to は送り先の種類（src/usecases/send-code.ts の Destination） */
 export const sendLoginCode = (c: C, email: string, to: Destination) =>

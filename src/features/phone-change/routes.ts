@@ -4,7 +4,7 @@ import { phoneOf } from "../../domain/member.ts";
 import { normalizePhone } from "../../domain/phone.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
 import { PHONE_INVALID, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
-import { applyPhone } from "../../http/member.ts";
+import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { requireFresh } from "../../http/session.ts";
 import { phoneChangeBody } from "./views.ts";
@@ -29,6 +29,8 @@ phoneChange.post("/phone/change", async (c) => {
   const phone = normalizePhone(input);
   if (!phone) return phoneChangeEntry(c, s, PHONE_INVALID, input);
   if (phoneOf(s.user) === phone) return phoneChangeEntry(c, s, "今と同じ電話番号です。", input);
+  const limited = await takenCheckLimit(c);
+  if (limited) return phoneChangeEntry(c, s, limited, input);
   if ((await applyPhone(c, s.user, phone)) === "taken") return phoneChangeEntry(c, s, PHONE_TAKEN, input);
   return c.redirect("/mypage?done=phone");
 });

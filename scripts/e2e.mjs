@@ -735,6 +735,13 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   );
   await sleep(500);
   assert.equal(mails(mark).filter((m) => /電話番号/.test(m.subject)).length, 0, "どちらにも知らせない");
+  // 確かめる回数は、同じ IP アドレスから 1 時間に 30 回まで
+  db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
+  const limited = await J.post("/phone/change", { phone: "090-3333-1111" });
+  assert.equal(limited.status, 400);
+  assert.match(limited.text, /確認の回数の上限に達しました。/);
+  assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, null);
+  db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'taken:ip:%'`);
   // ほかの番号なら登録できる
   await J.onboard("鈴木", "次郎", "090-3333-1111");
 });
@@ -785,15 +792,18 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   assert.match(page.text, /id="emailOtp"/);
   assert.doesNotMatch(page.text, /smsOtp|SMS/, "電話番号には確認コードを送らない");
   const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL, mark));
-  // お名前と電話番号は、入力した時点で登録する
+  // お名前は入力した時点で登録し、電話番号はメールのコードを確かめるまで登録しない（途中でやめても番号が残らない）
   const partial = JSON.parse((await L.get("/api/me")).text);
-  assert.deepEqual([partial.familyName, partial.phoneNumber], ["鈴木", "07012340000"]);
+  assert.deepEqual([partial.familyName, partial.phoneNumber], ["鈴木", null]);
   // 「入力した内容を直す」で戻って、送り先を変えずに送り直しても、新しいコードは送らない（届いたコードが使える）
   const mark2 = log.length;
   const back = await L.get("/onboarding");
   assert.match(back.text, /value="line\.user@example\.com"/, "前の入力を残す");
-  assert.doesNotMatch(back.text, /id="phone"/, "登録した電話番号は入力させない");
-  assert.equal((await L.post("/onboarding", { email: LINE_EMAIL })).location, "/onboarding/verify");
+  assert.match(back.text, /id="phone"[^>]*value="07012340000"/, "入力した電話番号を残す");
+  assert.equal(
+    (await L.post("/onboarding", { email: LINE_EMAIL, phone: "070-1234-0000" })).location,
+    "/onboarding/verify",
+  );
   await sleep(300);
   assert.equal(mails(mark2).length, 0, "送り直していない");
   // メールのコードを間違えたら、メールのコードを入力し直す

@@ -3,7 +3,9 @@ import { sha256 } from "../domain/hash.ts";
 import type { LinkedAccount, Member } from "../domain/member.ts";
 import { deviceCookieName } from "../domain/session.ts";
 import { registerPhone } from "../usecases/register-phone.ts";
+import { limitTakenCheck } from "../usecases/taken-check.ts";
 import type { C } from "./context.ts";
+import { clientIp } from "./send-code.ts";
 
 /** 登録済みのログイン方法（LINE・Google） */
 export async function loadAccounts(c: C): Promise<LinkedAccount[]> {
@@ -39,3 +41,6 @@ export const applyPhone = (c: C, user: Member, phone: string) =>
     user,
     phone,
   );
+
+/** ほかの会員のものかを確かめる前の回数制限（src/usecases/taken-check.ts）。確かめてよければ null、上限なら画面に出す文 */
+export const takenCheckLimit = (c: C) => limitTakenCheck(c.var.store.throttle, clientIp(c));

@@ -8,7 +8,7 @@ import { apiError, otpError, redirectWithCookies } from "../../http/auth-respons
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
 import { code, emailForm, nameForm, PHONE_INVALID, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
-import { applyPhone } from "../../http/member.ts";
+import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
@@ -19,16 +19,19 @@ import { registerBody, registerVerifyBody, type RegisterView } from "./views.ts"
 export const onboarding = new Hono<AppEnv>();
 
 // LINE・Google・メールアドレスのどれで登録しても、ログインのあとにこの2画面で必須の情報をそろえる。
-//   /onboarding        足りない項目だけを1画面で入力する（Google のお名前は下書きとして入れる）。お名前と電話番号はここで保存する
+//   /onboarding        足りない項目だけを1画面で入力する（Google のお名前は下書きとして入れる）。お名前はここで保存する
 //   /onboarding/verify メールアドレスを登録するときだけ、メールに届いたコードを入力する
+// 電話番号は、メールアドレスの確認が要らなければ /onboarding で、要るならコードを確かめた時点で保存する
+// （途中でやめても、番号が登録の済んでいない会員情報に残り、ほかの会員情報で使えなくならないように）
 // そろうまではマイページなどを開けない（src/app.ts の NEEDS_ONBOARDING）。すでにいる会員も、足りない項目だけ求める。
 
-/** 確認待ちのメールアドレス（入力画面から確認画面へ渡す） */
+/** 確認待ちのメールアドレスと、そのあとに登録する電話番号（入力画面から確認画面へ渡す） */
 const ONBOARD_COOKIE = "onboard";
 const pendingSchema = z.object({
   uid: z.string(),
   email: z.string(),
   emailAt: z.number(),
+  phone: z.string().optional(),
 });
 type Pending = z.infer<typeof pendingSchema>;
 
@@ -120,7 +123,7 @@ onboarding.get("/onboarding", async (c) => {
   if (!s) return c.redirect("/");
   if (onboarded(c.env.config, s.user)) return c.redirect("/mypage");
   const pending = await readPending(c, s.user.id);
-  return registerPage(c, s, { email: pending?.email });
+  return registerPage(c, s, { email: pending?.email, phone: pending?.phone });
 });
 
 const registerForm = nameForm.extend(emailForm.shape).extend(phoneForm.shape);
@@ -150,7 +153,11 @@ async function registerErrors(
     }
   }
   if (m.phone && !phone) errors.push(PHONE_INVALID);
-  else if (m.phone && phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) errors.push(PHONE_TAKEN);
+  else if (m.phone && phone) {
+    const limited = await takenCheckLimit(c);
+    if (limited) errors.push(limited);
+    else if (await c.var.store.users.phoneTaken(phone, s.user.id)) errors.push(PHONE_TAKEN);
+  }
   return errors;
 }
 
@@ -166,12 +173,13 @@ async function sendOrReuse(prevAt: number | undefined, send: () => Promise<SendR
  * 「入力した内容を直す」から戻ってきて送り先が変わっていなければ、届いているコードをそのまま使う。
  * 送れなかったときは画面に出す文を返す
  */
-async function sendRegisterCode(c: C, s: Session, email: string): Promise<Pending | string> {
+async function sendRegisterCode(c: C, s: Session, email: string, phone: string | null): Promise<Pending | string> {
   const prev = await readPending(c, s.user.id);
   const at = await sendOrReuse(prev?.email === email ? prev.emailAt : undefined, () =>
     sendChangeCode(c, email, "entered"),
   );
-  return typeof at === "string" ? at : { uid: s.user.id, email, emailAt: at };
+  if (typeof at === "string") return at;
+  return { uid: s.user.id, email, emailAt: at, ...(phone ? { phone } : {}) };
 }
 
 onboarding.post("/onboarding", async (c) => {
@@ -183,17 +191,19 @@ onboarding.post("/onboarding", async (c) => {
   const errors = await registerErrors(c, s, m, values, phone);
   if (errors.length) return registerPage(c, s, values, errors);
 
-  // お名前と電話番号は確認コードがいらないので、先に保存する
+  // お名前は確認コードがいらないので、先に保存する
   const familyName = cleanName(values.familyName);
   const givenName = cleanName(values.givenName);
   if (m.name && familyName && givenName) await c.var.store.users.saveName(s.user.id, familyName, givenName);
-  // 確かめたあとに、ほかの会員が同じ番号を登録したとき
-  if (m.phone && phone && (await applyPhone(c, s.user, phone)) === "taken") {
-    return registerPage(c, s, values, [PHONE_TAKEN]);
-  }
 
-  if (!m.email) return c.redirect("/mypage?done=registered");
-  const pending = await sendRegisterCode(c, s, values.email);
+  if (!m.email) {
+    // 確かめたあとに、ほかの会員が同じ番号を登録したときは、登録せずに知らせる
+    if (m.phone && phone && (await applyPhone(c, s.user, phone)) === "taken") {
+      return registerPage(c, s, values, [PHONE_TAKEN]);
+    }
+    return c.redirect("/mypage?done=registered");
+  }
+  const pending = await sendRegisterCode(c, s, values.email, phone);
   if (typeof pending === "string") return registerPage(c, s, values, [pending]);
   await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   return c.redirect("/onboarding/verify");
@@ -245,14 +255,20 @@ onboarding.post("/onboarding/verify", async (c) => {
   if (s instanceof Response) return s;
   const pending = await readPending(c, s.user.id);
   if (!pending) return c.redirect("/onboarding");
-  if (!missing(c.env.config, s.user).email) {
+  const m = missing(c.env.config, s.user);
+  if (!m.email) {
     clearCookie(c, ONBOARD_COOKIE);
     return c.redirect("/mypage?done=registered");
   }
+  const phone = m.phone ? pending.phone : undefined;
+  // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に知らせる（「入力した内容を直す」で直してもらう）
+  if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) return verifyPage(c, s, pending, [PHONE_TAKEN]);
   const form = await readForm(c, z.object({ emailOtp: code }));
   const error = await confirmEmail(c, pending.email, form.emailOtp);
   if (error) return verifyPage(c, s, pending, [error]);
   clearCookie(c, ONBOARD_COOKIE);
+  // 確かめたあとに、ほかの会員が同じ番号を登録したときは、入力の画面で別の番号を入力してもらう
+  if (phone && (await applyPhone(c, s.user, phone)) === "taken") return c.redirect("/onboarding");
   return c.redirect("/mypage?done=registered");
 });
 
