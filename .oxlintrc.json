@@ -372,6 +372,10 @@
           {
             "name": "global",
             "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+          },
+          {
+            "name": "process",
+            "message": "画面の処理では process を使わない（nodejs_compat の process.env には秘密が入る。設定は c.env.config、秘密は src/app.ts が閉じ込めた c.var の関数の中にある）"
           }
         ],
         "no-restricted-properties": [
@@ -469,6 +473,10 @@
           {
             "name": "global",
             "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+          },
+          {
+            "name": "process",
+            "message": "画面の処理では process を使わない（nodejs_compat の process.env には秘密が入る。設定は c.env.config、秘密は src/app.ts が閉じ込めた c.var の関数の中にある）"
           }
         ],
         "no-restricted-properties": [
