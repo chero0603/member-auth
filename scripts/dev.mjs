@@ -1,20 +1,30 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
-// 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）。古い .dev.vars なら知らせる
+// 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ .dev.vars.example から作る
+//    （BETTER_AUTH_SECRET は自動で生成）。古ければ知らせる。リポジトリの直下に以前の .dev.vars が残っていれば、
+//    移し方を知らせて起動しない
 // 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
-// 5. wrangler dev を全インターフェース（0.0.0.0）で起動する
+// 5. wrangler dev を全インターフェース（0.0.0.0）で、秘密の値を --env-file で渡して起動する
 //
 // --no-docker を付けると Mailpit を起動しない。それ以外の引数は wrangler dev にそのまま渡す。
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { hostname, networkInterfaces } from "node:os";
+import { homedir, hostname, networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { consoleTransportNotice } from "../src/dev-origin.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const VARS = ".dev.vars";
+// 実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置く（README「ローカルで動かす」）
+const VARS_DIR = join(homedir(), ".config", "member-auth");
+const VARS = join(VARS_DIR, "dev.vars");
+/** 画面に出す名前 */
+const VARS_LABEL = "~/.config/member-auth/dev.vars";
+const EXAMPLE = ".dev.vars.example";
+/** 以前の置き場所（リポジトリの直下）。wrangler dev が --env-file なしで読むので、残さない */
+const OLD_VARS = ".dev.vars";
 const isWin = process.platform === "win32";
 const args = process.argv.slice(2);
 const noDocker = args.includes("--no-docker");
@@ -28,14 +38,33 @@ const run = (cmd, cmdArgs, label) => {
   }
 };
 
-// ---------- 1. .dev.vars ----------
+// ---------- 1. 秘密の値 ----------
 
+if (existsSync(OLD_VARS)) {
+  const both = existsSync(VARS);
+  console.error(
+    [
+      `リポジトリの直下に ${OLD_VARS} があります。実際の秘密の値は、リポジトリの外の ${VARS_LABEL} に置きます。`,
+      both
+        ? `${VARS_LABEL} もあります。中身を見比べて要るものを ${VARS_LABEL} に移し、直下の ${OLD_VARS} を消してから、もう一度実行してください。`
+        : "次のコマンドで移してから、もう一度実行してください。",
+      ...(both
+        ? []
+        : [
+            "  mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth",
+            `  mv ${OLD_VARS} ${VARS_LABEL} && chmod 600 ${VARS_LABEL}`,
+          ]),
+    ].join("\n"),
+  );
+  process.exit(1);
+}
 if (!existsSync(VARS)) {
-  copyFileSync(`${VARS}.example`, VARS);
+  mkdirSync(VARS_DIR, { recursive: true, mode: 0o700 });
   const secret = randomBytes(32).toString("base64");
-  writeFileSync(VARS, readFileSync(VARS, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`));
+  const text = readFileSync(EXAMPLE, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`);
+  writeFileSync(VARS, text, { mode: 0o600 });
   console.log(
-    `${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
+    `${VARS_LABEL} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
   );
 }
 const readVars = (file) =>
@@ -48,7 +77,9 @@ const readVars = (file) =>
   );
 const vars = readVars(VARS);
 if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
-  console.error(`${VARS} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`);
+  console.error(
+    `${VARS_LABEL} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`,
+  );
   process.exit(1);
 }
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
@@ -58,16 +89,16 @@ const transport = [varOf("MAIL_TRANSPORT"), varOf("SMS_TRANSPORT")].includes("ma
   ? "mailpit"
   : varOf("MAIL_TRANSPORT");
 
-// 以前の .dev.vars を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
+// 以前の秘密の値を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
 const warnings = [];
-const missingKeys = Object.keys(readVars(`${VARS}.example`)).filter((k) => !(k in vars));
+const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
-  warnings.push(`${VARS} に次の設定がありません。${VARS}.example を見て書き足してください: ${missingKeys.join(", ")}`);
+  warnings.push(`${VARS_LABEL} に次の設定がありません。${EXAMPLE} を見て書き足してください: ${missingKeys.join(", ")}`);
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
 for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
   if (varOf(name) !== "console") continue;
-  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS, port: PORT, noDocker });
+  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS_LABEL, port: PORT, noDocker });
   if (notice) warnings.push(notice);
 }
 
@@ -131,7 +162,9 @@ console.log(
 
 // ---------- 5. wrangler dev ----------
 
-const dev = spawn("npx", ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs], {
+// --env-file を渡すと、wrangler dev はリポジトリの直下の .dev.vars を読まない
+const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), "--env-file", VARS, ...wranglerArgs];
+const dev = spawn("npx", devArgs, {
   stdio: "inherit",
   shell: isWin,
 });

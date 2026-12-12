@@ -18,7 +18,8 @@
       "migrations_dir": "migrations"
     }
   ],
-  // 本番の値。ローカルでは .dev.vars が上書きする
+  // 本番の値。ローカルでは --env-file で渡すファイルが上書きする（npm run dev は ~/.config/member-auth/dev.vars、
+  // dev:isolated と e2e はダミーの設定）
   "vars": {
     "APP_NAME": "会員サービス",
     "BASE_URL": "https://example.jp",

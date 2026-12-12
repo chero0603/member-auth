@@ -54,12 +54,25 @@ npm run dev
 
 `npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
 
-1. `.dev.vars` がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）
+1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` が残っていれば、移し方を表示して止まる
 2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
-4. 開く URL を表示し、アプリを起動する
+4. 開く URL を表示し、秘密の値のファイルを `wrangler dev --env-file` で渡してアプリを起動する
 
-以前の `.dev.vars` を使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `.dev.vars` を直し、起動し直してください。
+以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
+
+#### 秘密の値の置き場所
+
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、フックなどから読めてしまうためです（下の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+
+以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します。
+
+```bash
+mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth
+mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/dev.vars
+```
+
+ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
 
 - アプリ：http://localhost:8787
 - 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
@@ -87,7 +100,7 @@ iPhone の Safari で `.local` か IP アドレスの URL を開きます（`loc
 npm run mail:stop
 ```
 
-LINE・Google は、`.dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
+LINE・Google は、`~/.config/member-auth/dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
 
 #### Docker を使わない場合
 
@@ -103,7 +116,7 @@ Mailpit を起動せず、ログインコード・通知メール・SMS の本�
 npm run dev:isolated
 ```
 
-`.dev.vars` を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メール・SMS は送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メール・SMS は送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
 
 #### パスキーを試す
 
@@ -271,7 +284,7 @@ npm run deploy
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
 | `scripts/project-status.mjs` | Issue の Project での Status と Priority を表示する・動かす（Claude Code のスキルが使う） |
 | `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`rules/`）、権限とフック（`settings.json`、`hooks/`）、作業手順のスキル（`skills/`）、レビュアー（`agents/reviewer.md`） |
-| `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
+| `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（実際の秘密の値を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
@@ -305,13 +318,14 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値（`.dev.vars`）を読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions で止めています（読み込みは deny、編集は ask で人の承認）。
+実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions でも止めています（読み込みは deny、編集は ask で人の承認）。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
 
 限界:
 
+- 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリの中で動くもの（`npm run check`、フック、テスト）が触れることはありませんが、Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）です。
 - permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
 - Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
-- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。秘密の値をリポジトリの外に移すことは #37 で行います。
+- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。
 
 ### ガードの目的
 
@@ -321,7 +335,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
-| 実際の秘密の値 | 作業ディレクトリの外に置く | まだリポジトリの直下にあり、permissions の拒否（柵）だけで止めている。#37 で移す |
+| 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
 | 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | permissions の拒否（柵）だけ。`wrangler login` した端末では、認証情報は Claude と同じユーザーの権限で読める |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 
