@@ -2,8 +2,8 @@
 // マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は src/verify-gate.ts。
 //
 // 1. 未コミットの変更が無いこと、HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
-// 2. 入れてある依存が今の package-lock.json のものと違うときだけ npm ci をする（前に npm ci したときの lockfile の
-//    SHA-256 を node_modules/ に控えて比べる）
+// 2. 入れてある依存が今の package.json・package-lock.json のものと違うとき（前に npm ci したときの SHA-256 を
+//    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに npm ci をする
 // 3. npm test（npm run check と e2e）と npm run check:secrets（secretlint）を行う
 // 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
 import { spawnSync } from "node:child_process";
@@ -13,8 +13,8 @@ import { localTestDescription, needsCleanInstall, verifyBlockers } from "../src/
 
 const REPO = "chero0603/member-auth";
 const isWin = process.platform === "win32";
-/** 前に npm ci したときの package-lock.json の SHA-256 の控え（npm ci で node_modules を作り直すと消える） */
-const INSTALLED_LOCK = "node_modules/.verify-lock-sha256";
+/** 前に npm ci したときの package.json・package-lock.json の SHA-256 の控え（npm ci で node_modules を作り直すと消える） */
+const INSTALLED = "node_modules/.verify-install.json";
 
 /** git・gh を実行し、出力を受け取る。シェルを通さない（引数の空白で分かれないように） */
 const capture = (cmd, args) => {
@@ -45,14 +45,25 @@ const blockers = verifyBlockers({
 });
 if (blockers.length) stop(`npm run verify を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
 
-const lockHash = createHash("sha256").update(readFileSync("package-lock.json")).digest("hex");
-const installed = existsSync(INSTALLED_LOCK) ? readFileSync(INSTALLED_LOCK, "utf8").trim() : null;
-if (needsCleanInstall(lockHash, installed)) {
+const sha256 = (file) => createHash("sha256").update(readFileSync(file)).digest("hex");
+const current = { packageJson: sha256("package.json"), lock: sha256("package-lock.json") };
+/** 控えを読む。無いか、形が違えば null（入れ直す） */
+const readInstalled = () => {
+  try {
+    const v = JSON.parse(readFileSync(INSTALLED, "utf8"));
+    return typeof v?.packageJson === "string" && typeof v?.lock === "string" ? v : null;
+  } catch {
+    return null;
+  }
+};
+// npm 自身の検査。node_modules が package.json・package-lock.json と合わない（足りない・余分・版が違う）と失敗する
+const treeOk = spawnSync("npm", ["ls", "--all"], { stdio: "ignore", shell: isWin }).status === 0;
+if (needsCleanInstall({ current, installed: existsSync(INSTALLED) ? readInstalled() : null, treeOk })) {
   console.log(
-    "入れてある依存が package-lock.json と違う（か、まだ控えが無い）ので、npm ci で入れ直してから確かめます。",
+    "入れてある依存が package.json・package-lock.json と合わない（か、まだ控えが無い）ので、npm ci で入れ直します。",
   );
   if (!npm("ci")) stop("npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。");
-  writeFileSync(INSTALLED_LOCK, `${lockHash}\n`);
+  writeFileSync(INSTALLED, `${JSON.stringify(current)}\n`);
 }
 if (!npm("test")) stop("npm test が失敗しました。直してコミット・push してから、もう一度実行してください。");
 if (!npm("run", "check:secrets"))

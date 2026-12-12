@@ -29,12 +29,20 @@ export function verifyBlockers(s: VerifyState): string[] {
   return blockers;
 }
 
+/** package.json・package-lock.json の SHA-256 */
+export type InstallHashes = { packageJson: string; lock: string };
+
 /**
- * npm ci が要るか。入れてある依存（前に npm ci したときの package-lock.json の SHA-256。npm run verify が node_modules/ に
- * 控える）が、今の package-lock.json と違うときだけ入れ直す。ブランチの差分では、main から取り込んだ依存の更新や、ほかの
- * ブランチで入れた node_modules が残っていることが分からないため
+ * npm ci が要るか。入れてある依存（前に npm ci したときの package.json・package-lock.json の SHA-256。npm run verify が
+ * node_modules/ に控える）が今のものと違うとき、控えが無いとき、npm 自身の検査（npm ls --all）が失敗したときに入れ直す。
+ * ブランチの差分では、main から取り込んだ依存の更新や、ほかのブランチで入れた node_modules が残っていることが分からない。
+ * package.json だけを変えて lockfile を更新し忘れたときは、npm ci が「合っていない」で止めるので、マージの前に分かる
  */
-export const needsCleanInstall = (lockHash: string, installedLockHash: string | null) => installedLockHash !== lockHash;
+export const needsCleanInstall = (s: { current: InstallHashes; installed: InstallHashes | null; treeOk: boolean }) =>
+  !s.treeOk ||
+  s.installed === null ||
+  s.installed.packageJson !== s.current.packageJson ||
+  s.installed.lock !== s.current.lock;
 
 /** local-test の記録の説明。確かめたときの main の SHA を入れ、関門が今の main と比べる */
 export const localTestDescription = (mainSha: string) => `npm test・secretlint が合格（main ${mainSha}）`;
