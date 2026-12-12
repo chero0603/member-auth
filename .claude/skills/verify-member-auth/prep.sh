@@ -35,7 +35,7 @@ snap() { M=$(wc -l < $LOG); }
 since() { tail -n +$((M + 1)) $LOG; }
 # 出力が空でなくなるまで、0.2 秒おきに最大 8 秒やり直す（ログへの書き出しは応答より遅れる。scripts/e2e.mjs の waitMail・waitSms と同じ）。
 # 8 秒たっても空なら止める（空のコードで送ると、後の手順が連鎖して期待とずれるため）
-retry() { local i out; for i in $(seq 1 40); do out=$("$@"); [ -n "$out" ] && { echo "$out"; return; }; sleep 0.2; done; stop "8 秒待ってもログに出ない: $*（同じ宛先へ 30 秒以内に送り直すと、コードは送られない。前の手順で rewind するか、送信の誤りを $LOG で見る）"; }
+retry() { local i out; for i in $(seq 1 40); do out=$("$@"); [ -n "$out" ] && { echo "$out"; return; }; sleep 0.2; done; stop "8 秒待ってもログに出ない: $*（コードは、同じ宛先へ再送の間隔（30 秒→60 秒→120 秒）より早く送り直すと送られない。前の手順で rewind する。通知メールは、会員の最初の端末と、1 時間に 3 通を超えたときは送られない。送信の誤りは $LOG で見る）"; }
 # 宛先に届いたコード（PR には貼らない）。メールは件名、SMS は [sms] to=… から [sms] end までの本文に入る。
 # 送信が間隔の制限で止まると、画面の応答は同じでもコードは届かず、retry が止める
 mail_code() { since | grep -A1 -F "[mail] to=$1" | grep -F '[mail] subject=' | grep -oE '\b[0-9]{6}\b' | tail -1; }
@@ -46,7 +46,7 @@ smscode() { retry sms_code "$1"; }
 newdevice_subject() { since | grep -A1 -F "[mail] to=$1" | grep -o 'subject=.*新しい端末.*' | head -1; }
 # .wrangler/isolated の D1 を読み書きする（時間の経過の再現。scripts/e2e.mjs が .wrangler/e2e に行うのと同じ）
 DB=$(ls .wrangler/isolated/v3/d1/miniflare-D1DatabaseObject/*.sqlite 2>/dev/null | grep -v metadata)
-[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || stop "D1 のファイルが 1 つではない（古いデータが残っている）。サーバーを止め、rm -rf .wrangler/isolated してから起動し直す: $DB"
+[ "$(printf '%s' "$DB" | grep -c .)" -eq 1 ] || stop "D1 のファイルが 1 つではない（無ければ、リポジトリの直下で実行していない。2 つ以上なら古いデータが残っているので、サーバーを止め、rm -rf .wrangler/isolated してから起動し直す）: $DB"
 sql() { node -e 'const { DatabaseSync } = require("node:sqlite"); const [f, q, ...a] = process.argv.slice(1); const s = new DatabaseSync(f).prepare(q); console.log(JSON.stringify(/^\s*select/i.test(q) ? s.all(...a) : s.run(...a)));' "$DB" "$@"; }
 # 前に通したときの回数の記録を消す（同じ IP からの送信は 1 時間に 30 回までなので、何度も通すと上限にかかる）
 sql 'DELETE FROM "throttle"' >/dev/null
