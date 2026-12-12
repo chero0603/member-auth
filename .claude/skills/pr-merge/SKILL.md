@@ -9,7 +9,7 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 
 ## 1. 準備
 
-- `gh pr view $ARGUMENTS --json number,headRefOid,headRefName,baseRefName,body,isDraft` を読む。下書きなら止まる。本文の `Closes #<番号>` から Issue 番号を読む。
+- `gh pr view $ARGUMENTS --json number,headRefOid,headRefName,baseRefName,body,isDraft,author` を読む。下書きなら止まる。本文の `Closes #<番号>` から Issue 番号を読む。`Closes` が無く、作成者（`author.login`）が `app/dependabot` なら、依存の更新の PR として下の「Dependabot の PR」の読み替えで進める。どちらでもなければ止まる。
 - PR のブランチをチェックアウトし、`git pull` で最新にする。レビューの対象は、このときの `headRefOid`（以下 SHA）。
 - `gh pr checks $ARGUMENTS --watch` で CI（`ci`）を待つ。赤なら原因を直して push し、1 からやり直す。
 
@@ -39,9 +39,19 @@ PR #$ARGUMENTS をレビューし、合格したらマージする。
 3. `gh pr merge $ARGUMENTS --squash --delete-branch --match-head-commit <SHA>` を、ほかのコマンドとつなげずに単独で実行する（マージの関門のフックが、最新コミットの `ci` と `agent-review` を確かめる。ほかの形は止められる）
 4. `git switch main && git pull`。Issue が閉じ、Status が Done になったことを `node scripts/project-status.mjs <Issue 番号>` で確かめる。
 
+## Dependabot の PR
+
+Dependabot が作る依存の更新の PR には Issue が無い。上の手順を次のように読み替える。
+
+- **準備**: PR のブランチは `gh pr checkout $ARGUMENTS` でチェックアウトする。main より古ければ、PR に `@dependabot rebase` とコメントして作り直してもらい、新しいコミットで 1 からやり直す（main の CI の設定や `.nvmrc` で確かめるため）
+- **レビュー**: Issue のファイルの代わりに、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）のパスを reviewer に渡す。`/code-review medium` は同じ
+- **修正**: Dependabot のブランチに自分で push しない。直すべき指摘があれば、理由を PR コメントに書き、その版を使わないなら PR を閉じる（Dependabot はその版を作り直さない）。lockfile の作り直しは `@dependabot recreate` で頼む。どちらでも決まらなければ、人に判断を求める
+- **範囲**: 「Issue の完了条件」は、依存の更新の観点に読み替える。観点の外の問題（以前からの問題）は、上と同じく起票か記録にする
+- **合格の記録とマージ**: 4 の 1〜3 と同じ。4 の 4 は、Issue の代わりに PR が閉じたことを `gh pr view $ARGUMENTS --json state` で確かめる
+
 ## マージせずに止まる条件
 
-次のときは、Status を In review のままにし、理由を PR コメントに書いて、人に判断を求める。
+次のときは、Status を In review のままにし（Dependabot の PR は PR のまま）、理由を PR コメントに書いて、人に判断を求める。
 
 - 3 往復しても「この差分で入った」指摘が解消しない
 - reviewer と意見が割れ（由来の分け方を含む）、実行で決着をつけられない
