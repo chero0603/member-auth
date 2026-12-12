@@ -74,7 +74,7 @@ for (const [file, name] of named) {
 
 if (problems.length) {
   console.error(
-    "Claude Code 向けの文書に問題があります。上限に当たったときは、足す前に削るか、規則を構造（型・lint・テスト・フック）に移してください。上限を上げるのは人の承認です（scripts/check-docs.mjs）。\n",
+    "Claude Code 向けの文書に問題があります。上限に当たったときは、足す前に削るか、規則を構造（型・lint・テスト・フック）に移してください。上限を上げるときは、PR の説明に理由を書いてください（scripts/check-docs.mjs）。\n",
   );
   for (const p of problems) console.error(`  ${p}`);
   process.exit(1);

@@ -164,8 +164,9 @@ npm test
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
 | 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `scripts/check-docs.mjs` |
-| 6 | 使われていないファイル・export・依存 | knip（`knip.json`） |
-| 7 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+| 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
+| 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 8 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
@@ -364,6 +365,7 @@ npx wrangler whoami
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
 | `scripts/check-bypass.mjs` | チェックを迂回する書き方がないか確かめる（`npm run check`） |
+| `scripts/check-migrations.mjs` | 当て済みのマイグレーションを変えていないかを確かめる（`npm run check`） |
 | `scripts/check-docs.mjs` | Claude Code 向けの文書（`CLAUDE.md`、`.claude/` の Markdown）の文字数の上限、実在しないパス、スキルとエージェントの frontmatter を確かめる（`npm run check`） |
 | `scripts/review-input.mjs` | `/pr-merge` の審査で、レビュアーエージェントに渡す差分と要件をファイルに書き出す |
 | `test/` | 単体テスト（`node --test`） |
@@ -386,7 +388,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 | 要件 | やりたいことを伝え、Issue の完了条件・範囲外と、判断の要る点を決めて承認する | 今の振る舞いを調べ、完了条件ごとに確かめるテストを決めた Issue を書く |
 | 実装と品質 | — | テストを先に書いて実装し、PR を出し、審査を通してマージする |
 | 見つけた問題 | Backlog の Issue の Priority を見直し、着手するものを Todo にする | critical・high を起票して Backlog に置く |
-| 本番と守り | デプロイ、実際の秘密の値、依存の追加の承認 | ガードの設定とマイグレーションの変更（PR の審査で見る） |
+| 本番と守り | デプロイ、実際の秘密の値、依存の追加（`package.json`・`package-lock.json` の編集）の承認 | ガードの設定の変更とマイグレーションの追加（PR の審査で見る） |
 
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
@@ -421,12 +423,12 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
 - `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` は、パスの `..` やその符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たります。そのため関門は、この許可で始まるコマンドのうち、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通します（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
 - `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`src/verify-gate.ts`）と記録するスクリプト（`scripts/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、ファイルの編集の承認をすべて外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
-- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`src/verify-gate.ts`・`scripts/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査で見つけるしかありません。
+- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`src/verify-gate.ts`・`scripts/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`settings.json` の拒否を自分で消すことや、許可している npm のコマンドの中身を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことは、Claude Code の permissions でも止めています（deny）。ガードの設定（`package.json`・`.claude/` など）とマイグレーションの編集は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（`npm install` など）だけは、その場で人の承認が要ります。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
+実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことは、Claude Code の permissions でも止めています（deny）。ガードの設定（`.claude/` など）の編集とマイグレーションの追加は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（`npm install` などと、`package.json`・`package-lock.json` の編集）だけは、その場で人の承認が要ります（`.claude/settings.json` の `permissions.ask`）。当て済みのマイグレーションの書き換えは `npm run check` が止めます。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
 
 限界:
 
@@ -439,6 +441,8 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 ### ガードの目的
 
 lint の層の規則、permissions、フック、マージの関門は、人や Claude のうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
+
+ガードのファイルは、`.claude/`・`.githooks/`・`.github/`・`package.json`・`package-lock.json`・`tsconfig.json`・`test/tsconfig.json`・`.oxlintrc.json`・`biome.json`・`knip.json`・`.gitignore`・`scripts/check-bypass.mjs`・`scripts/check-docs.mjs`・`scripts/check-migrations.mjs`・`scripts/review-input.mjs`・`scripts/verify.mjs`・`src/verify-gate.ts` です。これらを変えた PR は、`/pr-merge` が `/security-review` でも見ます。編集に人の承認が要るのは、依存に関わる `package.json`・`package-lock.json` だけです（#98）。
 
 破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。
 

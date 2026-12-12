@@ -43,7 +43,14 @@
       "Bash(git push * +*)",
       "Bash(*core.hooksPath*)"
     ],
-    "ask": ["Bash(npm install*)", "Bash(npm i *)", "Bash(npm uninstall*)", "Bash(npm update*)"],
+    "ask": [
+      "Bash(npm install*)",
+      "Bash(npm i *)",
+      "Bash(npm uninstall*)",
+      "Bash(npm update*)",
+      "Edit(/package.json)",
+      "Edit(/package-lock.json)"
+    ],
     "allow": [
       "Bash(npm run check)",
       "Bash(npm test)",
