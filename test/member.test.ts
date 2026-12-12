@@ -15,7 +15,7 @@ import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
 const OFF = { transport: "off" } as const;
 
 test("お名前・確認済みのメールアドレス・電話番号がそろうと、会員登録が済んでいる", () => {
-  assert.deepEqual(missing(appConfig(), member()), { name: false, email: false, phone: false });
+  assert.deepEqual(missing(appConfig(), member()), { name: false, kana: false, email: false, phone: false });
   assert.equal(onboarded(appConfig(), member()), true);
 });
 
@@ -23,6 +23,14 @@ test("姓か名が無ければ、お名前の登録を求める", () => {
   assert.equal(missing(appConfig(), member({ givenName: null })).name, true);
   assert.equal(missing(appConfig(), member({ familyName: "" })).name, true);
   assert.equal(onboarded(appConfig(), member({ givenName: null })), false);
+});
+
+test("セイかメイが無ければ、送信の設定にかかわらずカナの登録を求める", () => {
+  for (const config of [appConfig(), appConfig({ mail: OFF })]) {
+    assert.equal(missing(config, member({ familyNameKana: null })).kana, true);
+    assert.equal(missing(config, member({ givenNameKana: "" })).kana, true);
+    assert.equal(onboarded(config, member({ givenNameKana: null })), false);
+  }
 });
 
 test("メールアドレスが未確認か、LINE で登録したときの内部用アドレスなら、メールアドレスの登録を求める", () => {

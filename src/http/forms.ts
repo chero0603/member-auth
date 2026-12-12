@@ -8,6 +8,7 @@ export const otpForm = z.object({ otp: code });
 export const emailForm = z.object({ email: emailField });
 export const phoneForm = z.object({ phone: field });
 export const nameForm = z.object({ familyName: field, givenName: field });
+export const kanaForm = z.object({ familyNameKana: field, givenNameKana: field });
 
 export const readForm = async <T>(c: C, schema: z.ZodType<T>) => schema.parse(await c.req.parseBody());
 

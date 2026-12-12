@@ -17,10 +17,12 @@ api.get("/api/me", async (c) => {
     name: s.user.name,
     familyName: s.user.familyName ?? null,
     givenName: s.user.givenName ?? null,
+    familyNameKana: s.user.familyNameKana ?? null,
+    givenNameKana: s.user.givenNameKana ?? null,
     email: isPlaceholderEmail(s.user.email) ? null : s.user.email,
     emailVerified: Boolean(s.user.emailVerified),
     phoneNumber: phoneOf(s.user),
-    // 会員登録（お名前・メールアドレス・電話番号）が済んでいるか。契約などの前に確かめる
+    // 会員登録（お名前とその読み・メールアドレス・電話番号）が済んでいるか。契約などの前に確かめる
     onboarded: onboarded(c.env.config, s.user),
     createdAt: s.user.createdAt,
   });

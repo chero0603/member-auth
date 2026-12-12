@@ -24,6 +24,14 @@ export const userStore = (db: D1Database) => ({
       .run();
   },
 
+  /** お名前の読み（全角カタカナ） */
+  saveKana: async (userId: string, familyNameKana: string, givenNameKana: string) => {
+    await db
+      .prepare('UPDATE "user" SET "familyNameKana" = ?, "givenNameKana" = ?, "updatedAt" = ? WHERE "id" = ?')
+      .bind(familyNameKana, givenNameKana, new Date().toISOString(), userId)
+      .run();
+  },
+
   /**
    * 電話番号を登録する。ほかの会員が登録している番号なら登録せず false を返す。
    * 確かめと登録を 1 つの文で行うので、同時に同じ番号を送っても 2 人には登録されない（一意の索引も止める）

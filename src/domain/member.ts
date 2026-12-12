@@ -14,6 +14,9 @@ export type Member = {
   phoneNumber?: string | null | undefined;
   familyName?: string | null | undefined;
   givenName?: string | null | undefined;
+  /** お名前の読み（全角カタカナ。src/domain/kana.ts） */
+  familyNameKana?: string | null | undefined;
+  givenNameKana?: string | null | undefined;
 };
 
 /** LINE・Google（ルートの :provider{line|google}） */
@@ -29,6 +32,7 @@ export const mailEnabled = (config: AppConfig) => config.mail.transport !== "off
 export const phoneOf = (user: Member) => user.phoneNumber || null;
 
 const hasName = (user: Member) => Boolean(user.familyName && user.givenName);
+const hasKana = (user: Member) => Boolean(user.familyNameKana && user.givenNameKana);
 
 /** 姓・名。全角英数などは NFKC でそろえ、制御文字は受け付けない */
 export function cleanName(value: unknown): string | null {
@@ -45,6 +49,7 @@ export const canUseEmailLogin = (config: AppConfig, user: Member) =>
 export function missing(config: AppConfig, user: Member) {
   return {
     name: !hasName(user),
+    kana: !hasKana(user),
     email: mailEnabled(config) && !canUseEmailLogin(config, user),
     // 連絡先なので、送信の設定にかかわらず求める
     phone: !phoneOf(user),
@@ -54,7 +59,7 @@ export function missing(config: AppConfig, user: Member) {
 /** 会員登録（お名前・メールアドレス・電話番号）が済んでいるか */
 export const onboarded = (config: AppConfig, user: Member) => {
   const m = missing(config, user);
-  return !m.name && !m.email && !m.phone;
+  return !m.name && !m.kana && !m.email && !m.phone;
 };
 
 /** 作ったばかり（24時間以内）の会員情報か。「登録をやめる」で削除してよいのはこの場合だけ */

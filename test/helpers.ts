@@ -28,6 +28,8 @@ export const member = (over: Partial<Member> = {}): Member => ({
   phoneNumber: "09011112222",
   familyName: "山田",
   givenName: "太郎",
+  familyNameKana: "ヤマダ",
+  givenNameKana: "タロウ",
   ...over,
 });
 
