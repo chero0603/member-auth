@@ -6,15 +6,17 @@ import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
 import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
-import { sha256 } from "../domain/hash.ts";
+import { randomToken, sha256 } from "../domain/hash.ts";
 import { newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
 import { mailEnabled } from "../domain/member.ts";
 import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
+import { signUpGate } from "../domain/signup.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { throttleStore } from "./db/throttle.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
+import { SIGNUP_COMPLETE_PATH, signUpCompletion } from "./signup-completion.ts";
 
 const DAY = 24 * 60 * 60;
 
@@ -42,6 +44,8 @@ const DISABLED_PATHS = [
   "/forget-password/email-otp",
   "/email-otp/reset-password",
   "/change-email",
+  // 新規登録の完了（SERVER_ONLY でも受け付けないが、念のため閉じる）
+  SIGNUP_COMPLETE_PATH,
 ];
 
 /** LINE・Google のログイン。鍵が設定されているものだけ使う */
@@ -191,7 +195,11 @@ function betterAuthFor(
       freshAge: FRESH_AGE_SEC,
     },
 
-    user: { deleteUser: { enabled: true } },
+    user: {
+      deleteUser: { enabled: true },
+      // 会員を作るのは新規登録の完了の処理だけ。メールのコードでのログインからは作らず、登録の途中に回す（src/domain/signup.ts）
+      validateUserInfo: ({ source }) => signUpGate(source),
+    },
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
     onAPIError: { errorURL: `${config.baseUrl}/` },
@@ -230,6 +238,7 @@ function betterAuthFor(
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
       appTables,
+      signUpCompletion,
     ],
   });
 }
@@ -269,14 +278,6 @@ export function createAuth(bindings: Bindings, executionCtx: Pick<ExecutionConte
 }
 
 export type Auth = ReturnType<typeof createAuth>;
-
-function randomToken(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(32));
-  return btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-}
 
 function decodeRegion(value: string | null | undefined): string | null {
   if (!value) return null;

@@ -17,6 +17,7 @@ import { passkeys } from "./features/passkeys/routes.ts";
 import { phoneChange } from "./features/phone-change/routes.ts";
 import { profile } from "./features/profile/routes.ts";
 import { reauth } from "./features/reauth/routes.ts";
+import { signup } from "./features/signup/routes.ts";
 import { assets } from "./http/assets.ts";
 import type { AppEnv, Services } from "./http/context.ts";
 import { signedCookies } from "./http/cookies.ts";
@@ -90,6 +91,7 @@ site.route("/", assets);
 for (const feature of [
   api,
   login,
+  signup,
   onboarding,
   profile,
   mypage,
