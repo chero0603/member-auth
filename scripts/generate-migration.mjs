@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getMigrations } from "better-auth/db/migration";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
 import { appTables } from "../src/infra/schema.ts";
 
@@ -24,12 +23,7 @@ const { compileMigrations, toBeCreated, toBeAdded } = await getMigrations({
   telemetry: { enabled: false },
   rateLimit: { storage: "database" },
   // スキーマに関わる設定は src/infra/auth.ts と揃える
-  plugins: [
-    emailOTP({ sendVerificationOTP: async () => {} }),
-    phoneNumber({ sendOTP: async () => {} }),
-    passkey(),
-    appTables,
-  ],
+  plugins: [emailOTP({ sendVerificationOTP: async () => {} }), passkey(), appTables],
 });
 
 if (toBeCreated.length === 0 && toBeAdded.length === 0) {

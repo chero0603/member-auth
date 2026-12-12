@@ -17,7 +17,7 @@ type Limit = { signal: AbortSignal; retries: number };
 const SMTP_NOTICE_TIMEOUT_MS = 30_000;
 
 /**
- * 通知メール（新しい端末、電話番号の付け替え）。画面は送信を待たないので、SES は上限をかけず、aws4fetch の既定どおり
+ * 通知メール（新しい端末、電話番号の登録・変更）。画面は送信を待たないので、SES は上限をかけず、aws4fetch の既定どおり
  * 429・5xx を 10 回まで送り直す。SMTP は SMTP_NOTICE_TIMEOUT_MS で打ち切る
  */
 export const sendMail = (config: AppConfig, secrets: Secrets, mail: Mail, connect: Connect): Promise<void> =>

@@ -2,7 +2,7 @@
 import { sha256 } from "../domain/hash.ts";
 import type { LinkedAccount, Member } from "../domain/member.ts";
 import { deviceCookieName } from "../domain/session.ts";
-import { assignPhone } from "../usecases/assign-phone.ts";
+import { registerPhone } from "../usecases/register-phone.ts";
 import type { C } from "./context.ts";
 
 /** 登録済みのログイン方法（LINE・Google） */
@@ -26,9 +26,9 @@ function decodeCookieValue(raw: string): string | null {
   }
 }
 
-/** SMS で確認できた電話番号を会員に登録する（src/usecases/assign-phone.ts）。通知のメールは後ろで送る */
+/** 電話番号を会員に登録する（src/usecases/register-phone.ts）。ほかの会員の番号なら "taken"。通知のメールは後ろで送る */
 export const applyPhone = (c: C, user: Member, phone: string) =>
-  assignPhone(
+  registerPhone(
     {
       users: c.var.store.users,
       config: c.env.config,

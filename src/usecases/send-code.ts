@@ -9,10 +9,6 @@ import { resumeTime } from "../domain/ua.ts";
 const RESEND_GAPS = [30, 60, 120];
 const OTP_EMAIL_LIMIT: Limit = { windowSec: 3600, max: 5, minGapSec: RESEND_GAPS };
 const OTP_IP_LIMIT: Limit = { windowSec: 3600, max: 30 };
-// SMS は1通ごとに費用がかかるため、1時間の上限に加えて1日の上限も設ける
-const SMS_PHONE_LIMIT: Limit = { windowSec: 3600, max: 5, minGapSec: RESEND_GAPS };
-const SMS_PHONE_DAY_LIMIT: Limit = { windowSec: 86400, max: 10 };
-const SMS_IP_LIMIT: Limit = { windowSec: 3600, max: 30 };
 
 type Check = { key: string; limit: Limit };
 
@@ -51,7 +47,7 @@ async function throttle(store: ThrottleStore, checks: Check[]): Promise<SendResu
 const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;
 
 /**
- * 送り先の種類。entered は会員がこの画面で入力した宛先。known は、登録済みの宛先（本人確認、新しい端末でのメールの確認）か、
+ * 送り先の種類。entered は会員がこの画面で入力した宛先。known は、登録済みの宛先（本人確認）か、
  * すでにコードを送れた宛先（コードの入力画面からの再送）
  */
 export type Destination = "entered" | "known";
@@ -60,11 +56,11 @@ export type Destination = "entered" | "known";
  * 送れなかったときの画面の文。入力した宛先なら、宛先を確かめてもらう。
  * known の宛先は、画面で直せないか、確かめる必要がないので、時間をおいてもらう
  */
-const sendFailed = (to: Destination, what: "メールアドレス" | "電話番号"): SendResult => ({
+const sendFailed = (to: Destination): SendResult => ({
   kind: "error",
   error:
     to === "entered"
-      ? `コードを送れませんでした。${what}を確かめて、もう一度お試しください。`
+      ? "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。"
       : "コードを送れませんでした。時間をおいて、もう一度お試しください。",
 });
 
@@ -89,7 +85,7 @@ export async function sendEmailCode(
     await send();
   } catch (e) {
     console.error(failureLog, e);
-    return sendFailed(to, "メールアドレス");
+    return sendFailed(to);
   }
   return SENT;
 }
@@ -97,42 +93,3 @@ export async function sendEmailCode(
 /** そのメールアドレスに次のコードを送れるまでの秒数（再送ボタンに出す） */
 export const emailWait = async (store: ThrottleStore, email: string) =>
   store.waitSec(await emailKey(email), OTP_EMAIL_LIMIT);
-
-/**
- * SMS で確認コードを送る。回数制限は電話番号ごと（1時間・1日）・IPアドレスごと。
- * to は送り先の種類（送れなかったときの画面の文が変わる）。
- * isRegistered を渡すと、登録されていない番号には送らない（費用と迷惑の防止。画面の応答は同じにする）
- */
-export async function sendSmsCode(
-  store: ThrottleStore,
-  phone: string,
-  ip: string,
-  send: () => Promise<unknown>,
-  to: Destination,
-  isRegistered?: () => Promise<boolean>,
-): Promise<SendResult> {
-  const hash = await sha256(phone);
-  const limited = await throttle(store, [
-    { key: `sms:phone:${hash}`, limit: SMS_PHONE_LIMIT },
-    { key: `sms:phone-day:${hash}`, limit: SMS_PHONE_DAY_LIMIT },
-    { key: `sms:ip:${ip}`, limit: SMS_IP_LIMIT },
-  ]);
-  if (limited.kind !== "sent") return limited;
-  if (isRegistered && !(await isRegistered())) return SENT;
-  try {
-    await send();
-  } catch (e) {
-    console.error("SMS の送信に失敗しました", e);
-    return sendFailed(to, "電話番号");
-  }
-  return SENT;
-}
-
-/** その電話番号に次のコードを送れるまでの秒数（再送ボタンに出す） */
-export async function phoneWait(store: ThrottleStore, phone: string): Promise<number> {
-  const hash = await sha256(phone);
-  return Math.max(
-    await store.waitSec(`sms:phone:${hash}`, SMS_PHONE_LIMIT),
-    await store.waitSec(`sms:phone-day:${hash}`, SMS_PHONE_DAY_LIMIT),
-  );
-}

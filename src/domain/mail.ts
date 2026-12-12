@@ -51,18 +51,3 @@ export function phoneChangedMail(config: AppConfig, to: string, when: string, ma
       FOOTER(app),
   };
 }
-
-/** 登録していた電話番号を、別の会員が SMS で確認して登録したときの通知（解約後の番号の再割り当てを想定） */
-export function phoneReleasedMail(config: AppConfig, to: string, when: string, masked: string): Mail {
-  const app = config.appName;
-  return {
-    to,
-    subject: `【${app}】登録していた電話番号を解除しました`,
-    text:
-      `${app}に登録していた電話番号（${masked}）を、別の方が SMS で確認して登録したため、お客さまの会員情報から解除しました。\n\n` +
-      `日時：${when}（日本時間）\n\n` +
-      `電話番号を変更・解約した場合などに起こります。次回ログインしたときに、今お使いの電話番号を登録してください。\n` +
-      `心当たりがない場合は、ブックマークか検索から${app}を開いてログインし、電話番号を登録し直してください。` +
-      FOOTER(app),
-  };
-}

@@ -67,12 +67,6 @@ export const mailHelp = () => html`
 <p>迷惑メールフォルダを確認してください。携帯電話会社のメール（docomo・au・SoftBank など）を使っている場合は、受信設定でドメインの受信を許可してください。</p>
 </details>`;
 
-export const smsHelp = () => html`
-<details class="help">
-<summary>SMS が届かないとき</summary>
-<p>電話番号を確かめてください。SMS を受け取れるのは、携帯電話（070・080・090）の番号だけです。迷惑メッセージのフィルターや、「海外からの SMS を受け取らない」設定も確認してください。</p>
-</details>`;
-
 export type NameValues = { familyName?: string; givenName?: string };
 
 export const nameFields = (v: NameValues) => html`

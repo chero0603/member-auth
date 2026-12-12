@@ -8,7 +8,7 @@
     "verify": "node --no-warnings scripts/verify.mjs",
     "check": "biome ci . && oxlint && tsc --noEmit && tsc --noEmit -p test && node scripts/check-bypass.mjs && node scripts/check-docs.mjs && knip && node --test --test-reporter=dot \"test/**/*.test.ts\"",
     "format": "biome format --write .",
-    "dev:nodocker": "node scripts/dev.mjs --no-docker --var MAIL_TRANSPORT:console --var SMS_TRANSPORT:console",
+    "dev:nodocker": "node scripts/dev.mjs --no-docker --var MAIL_TRANSPORT:console",
     "dev:isolated": "node scripts/dev-isolated.mjs",
     "mail:stop": "docker compose down",
     "migration:generate": "node --no-warnings scripts/generate-migration.mjs",

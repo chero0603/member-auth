@@ -10,14 +10,11 @@ export type Member = {
   email: string;
   emailVerified: boolean;
   createdAt: Date;
+  /** ハイフンなしの 11 桁（src/domain/phone.ts）。確認コードでは確かめない連絡先 */
   phoneNumber?: string | null | undefined;
-  phoneNumberVerified?: boolean | null | undefined;
   familyName?: string | null | undefined;
   givenName?: string | null | undefined;
 };
-
-/** 電話番号を登録している会員（通知の送り先を決めるのに使う） */
-export type PhoneOwner = { id: string; email: string; emailVerified: boolean };
 
 /** LINE・Google（ルートの :provider{line|google}） */
 export const providerSchema = z.enum(["line", "google"]);
@@ -28,11 +25,8 @@ export type LinkedAccount = { id: string; providerId: string; accountId: string 
 /** メールのコードでのログインを、この環境で使えるか（送信方法が設定済みか） */
 export const mailEnabled = (config: AppConfig) => config.mail.transport !== "off";
 
-/** SMS のコードでのログインを、この環境で使えるか */
-export const smsEnabled = (config: AppConfig) => config.sms.transport !== "off";
-
-/** SMS で確認済みの電話番号。無ければ null */
-export const phoneOf = (user: Member) => (user.phoneNumber && user.phoneNumberVerified ? user.phoneNumber : null);
+/** 登録している電話番号。無ければ null */
+export const phoneOf = (user: Member) => user.phoneNumber || null;
 
 const hasName = (user: Member) => Boolean(user.familyName && user.givenName);
 
@@ -52,8 +46,8 @@ export function missing(config: AppConfig, user: Member) {
   return {
     name: !hasName(user),
     email: mailEnabled(config) && !canUseEmailLogin(config, user),
-    // 本番の SMS 送信サービスが決まるまでは、SMS_TRANSPORT が空なら電話番号の登録を求めない（src/infra/sms.ts）
-    phone: smsEnabled(config) && !phoneOf(user),
+    // 連絡先なので、送信の設定にかかわらず求める
+    phone: !phoneOf(user),
   };
 }
 

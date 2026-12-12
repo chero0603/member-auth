@@ -1,9 +1,8 @@
-// メール・SMS の送信の時間の上限（README「運用メモ」）。送り先（fetch）と時刻（AbortSignal.timeout）を差し替える
+// メールの送信の時間の上限（README「運用メモ」）。送り先（fetch）と時刻（AbortSignal.timeout）を差し替える
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import type { Secrets } from "../src/config.ts";
 import { sendCodeMail, sendMail } from "../src/infra/mail.ts";
-import { sendSms } from "../src/infra/sms.ts";
 import { appConfig, unusedConnect } from "./helpers.ts";
 
 /** 送信にかける時間の上限（README「運用メモ」の 5 秒） */
@@ -65,7 +64,6 @@ function shortenTimeouts(): number[] {
 const sends: [string, () => Promise<void>][] = [
   ["SES", () => sendCodeMail(appConfig(), secrets, mail, unusedConnect)],
   ["Mailpit へのメール", () => sendCodeMail(mailpit, secrets, mail, unusedConnect)],
-  ["Mailpit への SMS", () => sendSms(appConfig(), { to: "+819011112222", text: "本文" })],
 ];
 
 for (const [name, send] of sends) {

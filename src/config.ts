@@ -35,8 +35,6 @@ export type SmtpSettings = {
   from: string;
 };
 
-type SmsSettings = { transport: "off" } | { transport: "console" } | { transport: "mailpit"; url: string };
-
 export type AppConfig = {
   appName: string;
   baseUrl: string;
@@ -46,7 +44,6 @@ export type AppConfig = {
   termsUrl: string | undefined;
   privacyUrl: string | undefined;
   mail: MailSettings;
-  sms: SmsSettings;
   /** Turnstile のサイトキー（秘密鍵もあるときだけ。無ければ Turnstile を使わない） */
   turnstileSiteKey: string | undefined;
   /** 設定済みのログイン方法 */
@@ -101,7 +98,6 @@ const envSchema = z.object({
   GOOGLE_CLIENT_SECRET: text,
   MAIL_TRANSPORT: choice("ses", "smtp", "mailpit", "console"),
   MAIL_FROM: text,
-  SMS_TRANSPORT: choice("mailpit", "console"),
   MAILPIT_URL: text,
   SES_REGION: text,
   SES_ACCESS_KEY_ID: text,
@@ -165,17 +161,6 @@ function smtpSettings(e: ParsedEnv): MailSettings {
   return OFF;
 }
 
-function smsSettings(e: ParsedEnv): SmsSettings {
-  switch (e.SMS_TRANSPORT) {
-    case "console":
-      return isLocalBaseUrl(e.BASE_URL) ? { transport: "console" } : OFF;
-    case "mailpit":
-      return { transport: "mailpit", url: mailpitUrl(e) };
-    case "off":
-      return OFF;
-  }
-}
-
 /** 設定が足りない・誤っているときは error を返す。値は秘密を含みうるので、error には項目名だけを入れる */
 export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bindings } | { ok: false; error: string } {
   const parsed = envSchema.safeParse(env);
@@ -204,7 +189,6 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
       termsUrl: webUrl(e.TERMS_URL),
       privacyUrl: webUrl(e.PRIVACY_URL),
       mail: mailSettings(e),
-      sms: smsSettings(e),
       turnstileSiteKey: turnstile ? e.TURNSTILE_SITE_KEY : undefined,
       providers: { line: Boolean(line), google: Boolean(google) },
     },

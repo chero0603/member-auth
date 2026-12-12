@@ -20,7 +20,6 @@ api.get("/api/me", async (c) => {
     email: isPlaceholderEmail(s.user.email) ? null : s.user.email,
     emailVerified: Boolean(s.user.emailVerified),
     phoneNumber: phoneOf(s.user),
-    phoneNumberVerified: phoneOf(s.user) !== null,
     // 会員登録（お名前・メールアドレス・電話番号）が済んでいるか。契約などの前に確かめる
     onboarded: onboarded(c.env.config, s.user),
     createdAt: s.user.createdAt,

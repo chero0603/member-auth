@@ -15,7 +15,7 @@ import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
 export const emailLogin = new Hono<AppEnv>();
 
-export const OTP_COOKIE = "otp_email";
+const OTP_COOKIE = "otp_email";
 
 emailLogin.get("/login/email", async (c) => {
   if (!mailEnabled(c.env.config)) return c.redirect("/");
@@ -46,7 +46,7 @@ emailLogin.post("/login/email", async (c) => {
   return c.redirect("/login/email/code");
 });
 
-export const loginCodePage = async (c: C, email: string, error?: string | null, notice?: string | null) =>
+const loginCodePage = async (c: C, email: string, error?: string | null, notice?: string | null) =>
   render(
     c,
     "ログインコードの入力",
@@ -66,11 +66,7 @@ export const loginCodePage = async (c: C, email: string, error?: string | null, 
 emailLogin.get("/login/email/code", async (c) => {
   const email = await cookieEmail(c, OTP_COOKIE);
   if (!email) return c.redirect("/login/email");
-  const notice =
-    c.req.query("from") === "phone"
-      ? "電話番号を確認しました。新しい端末からのログインのため、登録済みのメールアドレスにも確認コードを送りました。"
-      : null;
-  return loginCodePage(c, email, null, notice);
+  return loginCodePage(c, email);
 });
 
 emailLogin.post("/login/email/resend", async (c) => {

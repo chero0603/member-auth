@@ -62,7 +62,3 @@ const OTP_ERRORS = new Map(
 );
 export const otpError = (code?: string) =>
   (code && OTP_ERRORS.get(code)) || "確認できませんでした。コードを再送してください。";
-
-/** SMS のコードの誤り。登録されていない番号でも「コードが違います」と同じにする */
-export const smsOtpError = (code?: string) =>
-  code === "OTP_NOT_FOUND" || code === "PHONE_NUMBER_NOT_EXIST" ? INVALID_OTP : otpError(code);
