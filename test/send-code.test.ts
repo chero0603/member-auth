@@ -162,15 +162,15 @@ test("SMS を送れなかったら、画面で知らせ、ログに出す", asyn
   assert.equal(log.mock.calls[0]?.arguments[0], "SMS の送信に失敗しました");
 });
 
-test("登録済みの宛先（本人確認など）に送れなかったら、宛先は直せないので、時間をおいてもらう", async (t) => {
+test("登録済みの宛先（本人確認など）や再送で送れなかったら、宛先は確かめなくてよいので、時間をおいてもらう", async (t) => {
   const { store } = setup(t);
   t.mock.method(console, "error", () => {});
   const fail = async () => {
     throw new Error("送信サービスが応答しない");
   };
-  const mail = await sendEmailCode(store, EMAIL, IP, fail, "コード送信に失敗しました", "registered");
+  const mail = await sendEmailCode(store, EMAIL, IP, fail, "コード送信に失敗しました", "known");
   assert.equal(sendError(mail), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
-  const sms = await sendSmsCode(store, PHONE, IP, fail, "registered");
+  const sms = await sendSmsCode(store, PHONE, IP, fail, "known");
   assert.equal(sendError(sms), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
 });
 

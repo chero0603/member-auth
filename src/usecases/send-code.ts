@@ -50,12 +50,15 @@ async function throttle(store: ThrottleStore, checks: Check[]): Promise<SendResu
 
 const emailKey = async (email: string) => `otp:email:${await sha256(email)}`;
 
-/** 送り先の種類。entered は会員がこの画面で入力した宛先、registered は登録済みの宛先（本人確認、新しい端末でのメールの確認） */
-export type Destination = "entered" | "registered";
+/**
+ * 送り先の種類。entered は会員がこの画面で入力した宛先。known は、登録済みの宛先（本人確認、新しい端末でのメールの確認）か、
+ * すでにコードを送れた宛先（コードの入力画面からの再送）
+ */
+export type Destination = "entered" | "known";
 
 /**
  * 送れなかったときの画面の文。入力した宛先なら、宛先を確かめてもらう。
- * 登録済みの宛先は画面で直せないので、時間をおいてもらう
+ * known の宛先は、画面で直せないか、確かめる必要がないので、時間をおいてもらう
  */
 const sendFailed = (to: Destination, what: "メールアドレス" | "電話番号"): SendResult => ({
   kind: "error",

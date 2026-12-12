@@ -76,7 +76,7 @@ emailLogin.get("/login/email/code", async (c) => {
 emailLogin.post("/login/email/resend", async (c) => {
   const email = await cookieEmail(c, OTP_COOKIE);
   if (!email) return c.redirect("/login/email");
-  const r = await sendLoginCode(c, email, "entered");
+  const r = await sendLoginCode(c, email, "known");
   return loginCodePage(c, email, sendError(r), resendNotice(r));
 });
 

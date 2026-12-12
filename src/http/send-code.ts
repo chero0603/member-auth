@@ -11,7 +11,7 @@ import type { C } from "./context.ts";
 
 const clientIp = (c: C) => c.req.header("cf-connecting-ip") ?? "unknown";
 
-/** ログイン・本人確認のコードをメールで送る。to は送り先の種類（本人確認などの登録済みのアドレスなら registered） */
+/** ログイン・本人確認のコードをメールで送る。to は送り先の種類（src/usecases/send-code.ts の Destination） */
 export const sendLoginCode = (c: C, email: string, to: Destination) =>
   sendEmailCode(
     c.var.store.throttle,
@@ -26,8 +26,8 @@ export const sendLoginCode = (c: C, email: string, to: Destination) =>
     to,
   );
 
-/** メールアドレスの登録・変更のコードを、新しいアドレスに送る */
-export const sendChangeCode = (c: C, newEmail: string) =>
+/** メールアドレスの登録・変更のコードを、新しいアドレスに送る。to は送り先の種類（再送なら known） */
+export const sendChangeCode = (c: C, newEmail: string, to: Destination) =>
   sendEmailCode(
     c.var.store.throttle,
     newEmail,
@@ -38,12 +38,12 @@ export const sendChangeCode = (c: C, newEmail: string) =>
         c.var.auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: c.req.raw.headers }),
       ),
     "確認コードの送信に失敗しました",
-    "entered",
+    to,
   );
 
 /**
  * SMS で確認コードを送る（送信は Better Auth の電話番号プラグイン → src/infra/sms.ts）。to は送り先の種類
- * （本人確認などの登録済みの番号なら registered）。
+ * （src/usecases/send-code.ts の Destination）。
  * onlyRegistered なら、登録されていない番号には送らない（費用と迷惑の防止。画面の応答は同じにする）。
  * そのときは送信の終わりを待たず（Better Auth がバックグラウンドで送る）、送れなくても画面の応答を変えない。
  * 送れなかったことを知らせると、登録済みの番号かどうかがエラーと応答時間で分かってしまうため

@@ -114,7 +114,7 @@ reauth.post("/reauth/email", async (c) => {
   if (!s || !(await readIntent(c))) return c.redirect("/mypage");
   const email = (await reauthMethods(c, s)).email;
   if (!email) return c.redirect("/reauth");
-  const r = await sendLoginCode(c, email, "registered");
+  const r = await sendLoginCode(c, email, "known");
   return reauthCodePage(c, email, sendError(r), r.kind === "sent" ? "コードを送りました。" : resendNotice(r));
 });
 
@@ -155,7 +155,7 @@ reauth.post("/reauth/phone", async (c) => {
   if (!s || !(await readIntent(c))) return c.redirect("/mypage");
   const phone = phoneOf(s.user);
   if (!phone || !(await reauthMethods(c, s)).phone) return c.redirect("/reauth");
-  const r = await sendSmsCode(c, phone, "registered");
+  const r = await sendSmsCode(c, phone, "known");
   return reauthPhoneCode(c, phone, sendError(r), r.kind === "sent" ? "コードを送りました。" : resendNotice(r));
 });
 

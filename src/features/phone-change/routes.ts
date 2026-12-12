@@ -85,7 +85,7 @@ phoneChange.post("/phone/change/resend", async (c) => {
   if (s instanceof Response) return s;
   const phone = await cookiePhone(c, CHANGE_PHONE_COOKIE);
   if (!phone) return c.redirect("/phone/change");
-  const r = await sendSmsCode(c, phone, "entered");
+  const r = await sendSmsCode(c, phone, "known");
   return phoneChangeCode(c, phone, sendError(r), resendNotice(r));
 });
 
