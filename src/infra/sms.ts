@@ -5,6 +5,7 @@
 // 本番の送信サービスを決めたら、src/config.ts の SmsSettings に種類を足し、sendSms に分岐を足す。
 import type { AppConfig } from "../config.ts";
 import { formatPhone } from "../domain/phone.ts";
+import { SEND_TIMEOUT_MS } from "./send-timeout.ts";
 
 type Sms = { to: string; text: string };
 
@@ -27,6 +28,7 @@ export async function sendSms(config: AppConfig, sms: Sms): Promise<void> {
           Subject: `[SMS] ${sms.text.split("\n")[0]}`,
           Text: sms.text,
         }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Mailpit への送信に失敗しました（${res.status}）: ${await res.text()}`);
       return;

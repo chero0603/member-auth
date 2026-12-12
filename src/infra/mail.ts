@@ -3,6 +3,11 @@ import { AwsClient } from "aws4fetch";
 import { z } from "zod";
 import type { AppConfig, Secrets } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
+import { SEND_TIMEOUT_MS } from "./send-timeout.ts";
+
+// aws4fetch は既定で 429・5xx を 10 回まで送り直し、送り直す前の待ち（最後は最大 25 秒ほど）は signal で止まらない。
+// 送り直しを 2 回まで（待ちは合わせて 0.15 秒まで）にし、送信全体は SEND_TIMEOUT_MS で打ち切る
+const SES_RETRIES = 2;
 
 export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail): Promise<void> {
   const settings = config.mail;
@@ -23,6 +28,7 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
           Subject: mail.subject,
           Text: mail.text,
         }),
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`Mailpit への送信に失敗しました（${res.status}）: ${await res.text()}`);
       return;
@@ -30,7 +36,7 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
     case "ses": {
       // 鍵がそろわなければ ses にならない（src/config.ts）。型の上では別の値なのでここでも確かめる
       if (!secrets.ses) throw new Error("メール送信が設定されていません");
-      const aws = new AwsClient({ ...secrets.ses, region: settings.region, service: "ses" });
+      const aws = new AwsClient({ ...secrets.ses, region: settings.region, service: "ses", retries: SES_RETRIES });
       const res = await aws.fetch(`https://email.${settings.region}.amazonaws.com/v2/email/outbound-emails`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -44,6 +50,8 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
             },
           },
         }),
+        // 送り直しのどの回にも同じ signal を渡すので、送り直しを含めた全体の上限になる
+        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       });
       if (!res.ok) throw new Error(`SES の送信に失敗しました（${res.status} ${await sesErrorType(res)}）`);
       return;
