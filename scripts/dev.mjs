@@ -15,6 +15,7 @@ import { randomBytes } from "node:crypto";
 import { homedir, hostname, networkInterfaces } from "node:os";
 import { join } from "node:path";
 import { consoleTransportNotice } from "../src/dev-origin.ts";
+import { changedByExpand, envFileIgnored, secretLeftovers } from "../src/dev-vars.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
 // 実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置く（README「ローカルで動かす」）
@@ -25,11 +26,12 @@ const VARS_LABEL = "~/.config/member-auth/dev.vars";
 const EXAMPLE = ".dev.vars.example";
 /** 以前の置き場所（リポジトリの直下） */
 const OLD_VARS = ".dev.vars";
-/**
- * リポジトリの直下に残っている、秘密の値が入りうるファイル（.dev.vars・.dev.vars.<env>・.env・.env.<env>。見本は除く）。
- * wrangler dev が --env-file なしで読むファイルで、作業ディレクトリの中のものから読めてしまうので、残さない
- */
-const leftovers = readdirSync(".").filter((f) => /^(\.dev\.vars|\.env)(\..+)?$/.test(f) && !f.endsWith(".example"));
+/** リポジトリの直下に残っている、秘密の値が入りうるファイル（src/dev-vars.ts。同じ名前のディレクトリは除く） */
+const leftovers = secretLeftovers(
+  readdirSync(".", { withFileTypes: true })
+    .filter((d) => d.isFile() || d.isSymbolicLink())
+    .map((d) => d.name),
+);
 const isWin = process.platform === "win32";
 const args = process.argv.slice(2);
 const noDocker = args.includes("--no-docker");
@@ -85,6 +87,13 @@ const readVars = (file) =>
       .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]),
   );
 const vars = readVars(VARS);
+// この環境変数が false だと、wrangler は --env-file の値を Worker に渡さず、本番の vars だけで動く（すべて 500 になる）
+if (envFileIgnored(process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV)) {
+  console.error(
+    `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false のため、wrangler は ${VARS_LABEL} を読みません。この環境変数を外してから、もう一度実行してください。`,
+  );
+  process.exit(1);
+}
 if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
   console.error(
     `${VARS_LABEL} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`,
@@ -104,14 +113,12 @@ const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
   warnings.push(`${VARS_LABEL} に次の設定がありません。${EXAMPLE} を見て書き足してください: ${missingKeys.join(", ")}`);
 }
-// wrangler は --env-file の値の $NAME・${NAME} を展開する（dotenv-expand。\$ と書けば展開しない）。以前の .dev.vars は
-// 展開しなかったので、移した値に $ があると、変わって Worker に渡る。値は出さず、名前だけを知らせる
-const expandable = Object.entries(vars)
-  .filter(([, v]) => /(?<!\\)\$(\{[^{}]+\}|[A-Za-z_])/.test(v))
-  .map(([k]) => k);
-if (expandable.length) {
+// wrangler は --env-file の値の $NAME・${NAME} を展開し、\$ を $ にする（src/dev-vars.ts）。以前の .dev.vars は書いたとおりに
+// 渡していたので、移した値が変わって Worker に渡ることがある。値は出さず、名前だけを知らせる
+const changed = changedByExpand(vars);
+if (changed.length) {
   warnings.push(
-    `${VARS_LABEL} の次の値に $ があり、wrangler が $NAME として展開するため、値が変わって渡ります。値どおりに渡すには、$ の前に \\ を付けてください: ${expandable.join(", ")}`,
+    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります（\\$ と書いて $ を渡すつもりなら、そのままでかまいません）。書いたとおりに渡したいときは、README「秘密の値の置き場所」の書き方で直してください: ${changed.join(", ")}`,
   );
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）

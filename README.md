@@ -61,9 +61,12 @@ npm run dev
 
 以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
 
+- アプリ：http://localhost:8787
+- 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
+
 #### 秘密の値の置き場所
 
-実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、フックなどから読めてしまうためです（下の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めるので、守りの限界は下の「秘密の値とガードの設定を守っているものと、その限界」を見てください。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
 
 以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
 
@@ -74,10 +77,7 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 
 ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
 
-wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開します（以前の `.dev.vars` は展開しませんでした）。値に `$` が入っているときは、`$` の前に `\` を付けます。`npm run dev` は、展開される形の `$` がある設定の名前を、起動時に「⚠」で知らせます。
-
-- アプリ：http://localhost:8787
-- 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
+wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 
 #### iPhone など、同じネットワークの端末から開く
 
