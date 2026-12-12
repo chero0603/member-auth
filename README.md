@@ -175,7 +175,7 @@ Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登
 
 以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
 
-初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 4 つを行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`whoami` が認証されていないと出なければ「7. ログアウトする」を見る）。
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 2 つを行い、最後に「7. ログアウトする」をすべて行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`wrangler login` の同意でブラウザのダッシュボードにもログインするので、7 の 1 も毎回行う）。
 
 ```bash
 npx wrangler login
@@ -183,14 +183,6 @@ npx wrangler login
 
 ```bash
 npm run deploy
-```
-
-```bash
-npx wrangler logout
-```
-
-```bash
-npx wrangler whoami
 ```
 
 ### 1. Cloudflare にログインし、D1 を作る
@@ -292,7 +284,7 @@ npm run deploy
 npx wrangler logout
 ```
 
-3. ログインしたままのプロファイルが無いことを確かめる（`CLOUDFLARE_AUTH_PROFILE` やディレクトリとの対応で、別のプロファイルを使っていることがあるため）。残っていれば、そのプロファイルを指定して `npx wrangler logout --profile <名前>` する
+3. ログインしたままのプロファイルが無いことを確かめる（`wrangler logout` が消すのは既定のプロファイルだけで、`CLOUDFLARE_AUTH_PROFILE` やディレクトリとの対応で、別の名前のプロファイルを使っていることがあるため）。残っていれば `npx wrangler auth delete <名前>` で消し、ディレクトリと対応させていたなら `npx wrangler auth deactivate <ディレクトリ>` で対応も外す
 
 ```bash
 npx wrangler auth list
@@ -304,12 +296,12 @@ npx wrangler auth list
 npx wrangler whoami
 ```
 
-`whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
+3 の `auth list` に何も残っておらず、4 の `whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません（`whoami` が見るのは今使っているプロファイルだけなので、3 と 4 の両方で確かめる）。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
 
 `whoami` がまだアカウントを表示するときや、誤りで終わるときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
 
 - 環境変数か `.env` の類（`.env`・`.env.local`・`.env.<env>`・`.env.<env>.local`）に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY` と `CLOUDFLARE_EMAIL`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`・`CF_EMAIL`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さない。ファイルなら消し、シェルの設定なら消して端末を開き直してから、もう一度 `logout` と `whoami` を行う
-- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、wrangler の設定のディレクトリ（`~/.config/.wrangler/config/`、古い版は `~/.wrangler/config/`）の認証情報のファイルを人が消し、`whoami` で確かめる
+- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、`whoami` が表示する認証情報の場所（`Credentials are stored in: …`。Mac・WSL2 や設定で場所が違う）のファイルを人が消す。OS のキーチェーンに置く設定（`npx wrangler auth keyring`）なら、キーチェーンの wrangler の項目も消す。そのあと 3 と 4 で確かめる
 
 ## 画面と URL
 
