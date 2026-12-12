@@ -1,4 +1,5 @@
-// 確認コードの送信（src/usecases/send-code.ts）を画面から呼ぶ
+// 確認コードの送信（src/usecases/send-code.ts）を画面から呼ぶ。
+// 送信は c.var.auth.sendCode を通し、送れなかったときに例外が usecases に届くようにする（src/infra/auth.ts）
 import {
   emailWait as emailWaitOf,
   phoneWait as phoneWaitOf,
@@ -16,7 +17,10 @@ export const sendLoginCode = (c: C, email: string) =>
     email,
     clientIp(c),
     // 登録の有無にかかわらず同じ応答になる（未登録なら初回ログインで会員を作る）
-    () => c.var.auth.api.sendVerificationOTP({ body: { email, type: "sign-in" }, headers: c.req.raw.headers }),
+    () =>
+      c.var.auth.sendCode(() =>
+        c.var.auth.api.sendVerificationOTP({ body: { email, type: "sign-in" }, headers: c.req.raw.headers }),
+      ),
     "コード送信に失敗しました",
   );
 
@@ -27,7 +31,10 @@ export const sendChangeCode = (c: C, newEmail: string) =>
     newEmail,
     clientIp(c),
     // ほかの会員が使っているアドレスでも同じ応答（コードは送られない）
-    () => c.var.auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: c.req.raw.headers }),
+    () =>
+      c.var.auth.sendCode(() =>
+        c.var.auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: c.req.raw.headers }),
+      ),
     "確認コードの送信に失敗しました",
   );
 
@@ -40,7 +47,10 @@ export const sendSmsCode = (c: C, phone: string, opts: { onlyRegistered?: boolea
     c.var.store.throttle,
     phone,
     clientIp(c),
-    () => c.var.auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone }, headers: c.req.raw.headers }),
+    () =>
+      c.var.auth.sendCode(() =>
+        c.var.auth.api.sendPhoneNumberOTP({ body: { phoneNumber: phone }, headers: c.req.raw.headers }),
+      ),
     opts.onlyRegistered ? async () => (await c.var.store.users.phoneOwner(phone)) !== null : undefined,
   );
 
