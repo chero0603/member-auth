@@ -1,9 +1,10 @@
 // 複数の機能で使う画面（メールアドレスの入力、確認コードの入力、確認、お知らせ）
 import { html } from "hono/html";
+import { codeField, errorSummary, type FieldError, FIELDS, textField } from "./fields.ts";
 import { alert, mailHelp, postButton, resendButton, type Html } from "./layout.ts";
 
 export function emailEntryBody(v: {
-  error?: string | null | undefined;
+  errors?: FieldError[];
   email?: string | undefined;
   turnstileSiteKey?: string | undefined;
   action?: string;
@@ -12,10 +13,9 @@ export function emailEntryBody(v: {
   return html`
 <h1>${v.heading ?? "メールアドレスでログイン"}</h1>
 <p>入力したメールアドレスに、6桁のログインコードを送ります。パスワードは使いません。</p>
-${alert(v.error)}
-<form method="post" action="${v.action ?? "/login/email"}" class="stack">
-<label for="email">メールアドレス</label>
-<input id="email" name="email" type="email" inputmode="email" autocomplete="email" required value="${v.email ?? ""}">
+${errorSummary(v.errors ?? [])}
+<form method="post" action="${v.action ?? "/login/email"}" class="stack" novalidate>
+${textField(FIELDS.email, v.email, v.errors)}
 ${v.turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${v.turnstileSiteKey}" data-language="ja"></div>` : ""}
 <button type="submit" class="btn">コードを送る</button>
 </form>
@@ -23,25 +23,27 @@ ${mailHelp()}
 <p><a href="/">ログイン画面に戻る</a></p>`;
 }
 
-export function codeBody(v: {
-  heading: string;
-  /** 送り先（伏せ字にしたメールアドレス） */
-  destination: string;
-  action: string;
-  resendAction: string;
-  /** 再送できるまでの秒数 */
-  resendWait?: number;
-  error?: string | null | undefined;
-  notice?: string | null | undefined;
-  backHref: string;
-}): Html {
+/** 確認コードの画面の状態。誤りがあるときは、送ったコード（整形したもの）を欄に戻す */
+export type CodeState = { errors?: FieldError[]; notice?: string | null; otp?: string };
+
+export function codeBody(
+  v: CodeState & {
+    heading: string;
+    /** 送り先（伏せ字にしたメールアドレス） */
+    destination: string;
+    action: string;
+    resendAction: string;
+    /** 再送できるまでの秒数 */
+    resendWait?: number;
+    backHref: string;
+  },
+): Html {
   return html`
 <h1>${v.heading}</h1>
 <p>${v.destination} に6桁のコードを送りました。5分以内に入力してください。</p>
-${alert(v.error)}${alert(v.notice, "info")}
-<form method="post" action="${v.action}" class="stack">
-<label for="otp">確認コード（6桁）</label>
-<input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="code">
+${errorSummary(v.errors ?? [])}${alert(v.notice, "info")}
+<form method="post" action="${v.action}" class="stack" novalidate>
+${textField(codeField("otp"), v.otp ?? "", v.errors)}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton(v.resendAction, "コードを再送する", v.resendWait ?? 0)}

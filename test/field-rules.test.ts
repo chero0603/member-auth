@@ -1,0 +1,59 @@
+// 画面での整形・検査（src/client/field-rules.client.js）と、サーバーでの整形・検査（src/domain/fields.ts）が、
+// 同じ入力に同じ結果を返すこと。画面の規則はブラウザ用のスクリプトなので、node:vm で動かして globalThis に置いたものを使う
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { runInNewContext } from "node:vm";
+import { z } from "zod";
+import { type FieldRule, fieldError, normalizeField } from "../src/domain/fields.ts";
+
+const source = readFileSync(new URL("../src/client/field-rules.client.js", import.meta.url), "utf8");
+const sandbox: Record<string, unknown> = {};
+runInNewContext(source, sandbox);
+const client = z
+  .object({
+    normalizeField: z.custom<(rule: FieldRule, value: string) => string>((v) => typeof v === "function"),
+    fieldError: z.custom<(rule: FieldRule, label: string, value: string) => string | null>(
+      (v) => typeof v === "function",
+    ),
+  })
+  .parse(sandbox["memberAuthFields"]);
+
+const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
+  name: ["姓", ["", " ", "山田", "  山田　 花子 ", "ＡＢＣ", "<b>", "a\u0007b", "あ".repeat(30), "あ".repeat(31)]],
+  kana: [
+    "セイ",
+    ["", "やまだ", "ﾔﾏﾀﾞ", "ゔぃくとりあ", "ジョン・スミス", "メアリー　　アン", "山田", "yamada", "ア".repeat(31)],
+  ],
+  email: [
+    "メールアドレス",
+    ["", " Taro@Example.COM ", "ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ", "taro@example", "a b@example.com", "@example.com"],
+  ],
+  phone: [
+    "携帯電話番号",
+    [
+      "",
+      "09012345678",
+      "090-1234-5678",
+      "０９０ １２３４ ５６７８",
+      "+81 (90) 1234 5678",
+      "81 90 1234 5678",
+      "03-1234-5678",
+      "050-1234-5678",
+      "abc",
+    ],
+  ],
+  code: ["確認コード", ["", "123456", "１２３ ４５６", "12345", "1234567", "12a456"]],
+};
+
+const RULES: FieldRule[] = ["name", "kana", "email", "phone", "code"];
+
+test("画面とサーバーで、整形と誤りの文が同じになる", () => {
+  for (const rule of RULES) {
+    const [label, values] = INPUTS[rule];
+    for (const value of values) {
+      assert.equal(client.normalizeField(rule, value), normalizeField(rule, value), `${rule}: ${value} の整形`);
+      assert.equal(client.fieldError(rule, label, value), fieldError(rule, label, value), `${rule}: ${value} の検査`);
+    }
+  }
+});

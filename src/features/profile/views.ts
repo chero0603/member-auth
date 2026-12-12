@@ -1,20 +1,22 @@
 import { html } from "hono/html";
 import {
-  errorList,
-  type Html,
+  errorSummary,
+  type FieldError,
   kanaFields,
   type KanaValues,
   nameFields,
   type NameValues,
-} from "../../http/views/layout.ts";
+} from "../../http/views/fields.ts";
+import type { Html } from "../../http/views/layout.ts";
 
-export function profileBody(v: { values: NameValues & KanaValues; errors?: string[]; backHref: string }): Html {
+export function profileBody(v: { values: NameValues & KanaValues; errors?: FieldError[]; backHref: string }): Html {
+  const errors = v.errors ?? [];
   return html`
 <h1>お名前の変更</h1>
-${errorList(v.errors ?? [])}
-<form method="post" action="/profile" class="stack">
-${nameFields(v.values)}
-${kanaFields(v.values)}
+${errorSummary(errors)}
+<form method="post" action="/profile" class="stack" novalidate>
+${nameFields(v.values, errors)}
+${kanaFields(v.values, errors)}
 <button type="submit" class="btn">変更する</button>
 </form>
 <p><a href="${v.backHref}">戻る</a></p>`;

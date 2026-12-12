@@ -10,7 +10,8 @@ import { loadAccounts } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { clearIntent, getSession, readIntent } from "../../http/session.ts";
-import { codeBody, messageBody } from "../../http/views/pages.ts";
+import { checkFields, codeField, errorOn, pageError } from "../../http/views/fields.ts";
+import { codeBody, type CodeState, messageBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 import { reauthBody } from "./views.ts";
 
@@ -82,7 +83,7 @@ reauth.post("/reauth/:provider{line|google}", async (c) => {
   return redirectWithCookies(c, url, res.headers);
 });
 
-const reauthCodePage = async (c: C, email: string, error?: string | null, notice?: string | null) =>
+const reauthCodePage = async (c: C, email: string, state: CodeState = {}) =>
   render(
     c,
     "本人確認",
@@ -93,10 +94,9 @@ const reauthCodePage = async (c: C, email: string, error?: string | null, notice
       resendAction: "/reauth/email",
       resendWait: await emailWait(c, email),
       backHref: "/reauth",
-      error,
-      notice,
+      ...state,
     }),
-    { status: error ? 400 : 200, resend: true },
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
 
 reauth.post("/reauth/email", async (c) => {
@@ -105,7 +105,10 @@ reauth.post("/reauth/email", async (c) => {
   const email = (await reauthMethods(c, s)).email;
   if (!email) return c.redirect("/reauth");
   const r = await sendLoginCode(c, email, "known");
-  return reauthCodePage(c, email, sendError(r), r.kind === "sent" ? "コードを送りました。" : resendNotice(r));
+  return reauthCodePage(c, email, {
+    errors: pageError(sendError(r)),
+    notice: r.kind === "sent" ? "コードを送りました。" : resendNotice(r),
+  });
 });
 
 reauth.post("/reauth/email/verify", async (c) => {
@@ -114,11 +117,12 @@ reauth.post("/reauth/email/verify", async (c) => {
   const email = (await reauthMethods(c, s)).email;
   if (!email) return c.redirect("/reauth");
   const { otp } = await readForm(c, otpForm);
-  if (!/^\d{6}$/.test(otp)) return reauthCodePage(c, email, "6桁の数字を入力してください。");
+  const invalid = checkFields([codeField("otp")], { otp });
+  if (invalid.length) return reauthCodePage(c, email, { errors: invalid, otp });
   const res = await c
     .get("auth")
     .api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
-  if (!res.ok) return reauthCodePage(c, email, otpError((await apiError(res)).code));
+  if (!res.ok) return reauthCodePage(c, email, { errors: errorOn("otp", otpError((await apiError(res)).code)), otp });
   return redirectWithCookies(c, "/reauth/done", res.headers);
 });
 

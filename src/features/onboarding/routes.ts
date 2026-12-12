@@ -1,28 +1,29 @@
 // 会員登録（お名前・メールアドレス・電話番号）
 import { Hono } from "hono";
 import { z } from "zod";
-import { isEmail, maskEmail } from "../../domain/email.ts";
-import { cleanKana, kanaError } from "../../domain/kana.ts";
+import { maskEmail } from "../../domain/email.ts";
+import { normalizeField } from "../../domain/fields.ts";
+import { cleanKana } from "../../domain/kana.ts";
 import { canUseEmailLogin, cleanName, isNewAccount, missing, onboarded, phoneOf } from "../../domain/member.ts";
 import { normalizePhone } from "../../domain/phone.ts";
 import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
-import {
-  code,
-  emailForm,
-  kanaForm,
-  nameForm,
-  PHONE_INVALID,
-  PHONE_TAKEN,
-  phoneForm,
-  readForm,
-} from "../../http/forms.ts";
+import { code, emailForm, kanaForm, nameForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
-import type { NameValues } from "../../http/views/layout.ts";
+import {
+  checkFields,
+  codeField,
+  errorOn,
+  type FieldError,
+  type FieldSpec,
+  FIELDS,
+  type NameValues,
+  pageError,
+} from "../../http/views/fields.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { registerBody, registerVerifyBody, type RegisterView } from "./views.ts";
 
@@ -85,7 +86,7 @@ async function googleNameHint(c: C, userId: string): Promise<NameValues | null> 
   }
 }
 
-async function registerPage(c: C, s: Session, values: RegisterView["values"] = {}, errors: string[] = []) {
+async function registerPage(c: C, s: Session, values: RegisterView["values"] = {}, errors: FieldError[] = []) {
   const m = missing(c.env.config, s.user);
   let prefilled = false;
   if (m.name && !values.familyName && !values.givenName) {
@@ -110,22 +111,23 @@ async function registerPage(c: C, s: Session, values: RegisterView["values"] = {
       errors,
       canCancel: isNewAccount(s.user),
     }),
-    { status: errors.length ? 400 : 200 },
+    { status: errors.length ? 400 : 200, form: true },
   );
 }
 
-async function verifyPage(c: C, s: Session, pending: Pending, errors: string[] = [], notice: string | null = null) {
+type VerifyState = { errors?: FieldError[]; notice?: string | null; emailOtp?: string };
+
+async function verifyPage(c: C, s: Session, pending: Pending, state: VerifyState = {}) {
   return render(
     c,
     "確認コードの入力",
     registerVerifyBody({
       email: maskEmail(pending.email),
       emailWait: await emailWait(c, pending.email),
-      errors,
-      notice,
+      ...state,
       canCancel: isNewAccount(s.user),
     }),
-    { status: errors.length ? 400 : 200, resend: true },
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
 }
 
@@ -142,52 +144,53 @@ type Missing = ReturnType<typeof missing>;
 
 type RegisterValues = z.infer<typeof registerForm>;
 
-/** お名前とその読み（セイ・メイ）の誤り */
-function nameErrors(m: Missing, values: RegisterValues): string[] {
-  const errors: string[] = [];
-  if (m.name && (!cleanName(values.familyName) || !cleanName(values.givenName))) {
-    errors.push("姓と名を、それぞれ30文字以内で入力してください。");
-  }
-  if (m.kana) {
-    for (const error of [kanaError("セイ", values.familyNameKana), kanaError("メイ", values.givenNameKana)]) {
-      if (error) errors.push(error);
-    }
-  }
-  return errors;
-}
+/** 足りない項目の欄（その欄の形の誤りを確かめる） */
+const neededFields = (m: Missing): FieldSpec[] => [
+  ...(m.name ? [FIELDS.familyName, FIELDS.givenName] : []),
+  ...(m.kana ? [FIELDS.familyNameKana, FIELDS.givenNameKana] : []),
+  ...(m.email ? [FIELDS.email] : []),
+  ...(m.phone ? [FIELDS.phone] : []),
+];
 
-/** メールアドレスの誤り。ほかの会員が使っているアドレスには確認コードが送られないため、ここで知らせる */
-async function emailError(c: C, s: Session, email: string): Promise<string | null> {
-  if (!isEmail(email)) return "メールアドレスの形式を確かめてください。";
+/** ほかの会員が使っているメールアドレスか。確認コードが送られないため、ここで知らせる */
+async function emailTakenError(c: C, s: Session, email: string): Promise<string | null> {
   if (!(await c.var.store.users.emailTaken(email, s.user.id))) return null;
   return isNewAccount(s.user)
     ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
     : "このメールアドレスは、すでに別の会員情報で使われています。";
 }
 
-/** 電話番号の誤り（形、ほかの会員が登録しているか。確かめる回数には上限がある） */
-async function phoneError(c: C, s: Session, phone: string | null): Promise<string | null> {
-  if (!phone) return PHONE_INVALID;
+/** ほかの会員が登録している電話番号か（確かめる回数には上限がある） */
+async function phoneTakenError(c: C, s: Session, phone: string): Promise<string | null> {
   const limited = await takenCheckLimit(c);
   if (limited) return limited;
   return (await c.var.store.users.phoneTaken(phone, s.user.id)) ? PHONE_TAKEN : null;
 }
 
-/** 入力の誤りを、まとめて1回で知らせるために集める */
+/** 入力の誤りを、まとめて1回で知らせるために集める（欄の形を確かめ、形の正しい欄だけ、ほかの会員との重なりを確かめる） */
 async function registerErrors(
   c: C,
   s: Session,
   m: Missing,
   values: RegisterValues,
   phone: string | null,
-): Promise<string[]> {
-  const errors = nameErrors(m, values);
-  const email = m.email ? await emailError(c, s, values.email) : null;
-  if (email) errors.push(email);
-  const phoneProblem = m.phone ? await phoneError(c, s, phone) : null;
-  if (phoneProblem) errors.push(phoneProblem);
+): Promise<FieldError[]> {
+  const errors = checkFields(neededFields(m), values);
+  const invalid = (field: string) => errors.some((e) => e.field === field);
+  if (m.email && !invalid("email")) errors.push(...errorOn("email", await emailTakenError(c, s, values.email)));
+  if (m.phone && phone && !invalid("phone")) errors.push(...errorOn("phone", await phoneTakenError(c, s, phone)));
   return errors;
 }
+
+/** 誤りがあったときに欄へ戻す値（入力し直しやすいよう、整形した形にする） */
+const shownValues = (values: RegisterValues): RegisterView["values"] => ({
+  familyName: normalizeField("name", values.familyName),
+  givenName: normalizeField("name", values.givenName),
+  familyNameKana: normalizeField("kana", values.familyNameKana),
+  givenNameKana: normalizeField("kana", values.givenNameKana),
+  email: values.email,
+  phone: normalizeField("phone", values.phone),
+});
 
 /** まだ使えるコードがあれば、それを送った時刻を返す。なければ送って今の時刻を返す。送れなければ画面に出す文 */
 async function sendOrReuse(prevAt: number | undefined, send: () => Promise<SendResult>): Promise<number | string> {
@@ -217,7 +220,7 @@ onboarding.post("/onboarding", async (c) => {
   const values = await readForm(c, registerForm);
   const phone = m.phone ? normalizePhone(values.phone) : null;
   const errors = await registerErrors(c, s, m, values, phone);
-  if (errors.length) return registerPage(c, s, values, errors);
+  if (errors.length) return registerPage(c, s, shownValues(values), errors);
 
   // お名前は確認コードがいらないので、先に保存する
   const familyName = cleanName(values.familyName);
@@ -232,12 +235,12 @@ onboarding.post("/onboarding", async (c) => {
   if (!m.email) {
     // 確かめたあとに、ほかの会員が同じ番号を登録したときは、登録せずに知らせる
     if (m.phone && phone && (await applyPhone(c, s.user, phone)) === "taken") {
-      return registerPage(c, s, values, [PHONE_TAKEN]);
+      return registerPage(c, s, shownValues(values), errorOn("phone", PHONE_TAKEN));
     }
     return c.redirect("/mypage?done=registered");
   }
   const pending = await sendRegisterCode(c, s, values.email, phone);
-  if (typeof pending === "string") return registerPage(c, s, values, [pending]);
+  if (typeof pending === "string") return registerPage(c, s, shownValues(values), errorOn("email", pending));
   await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   return c.redirect("/onboarding/verify");
 });
@@ -261,13 +264,11 @@ onboarding.post("/onboarding/resend", async (c) => {
     pending.emailAt = Date.now();
     await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   }
-  const error = sendError(r);
-  return verifyPage(c, s, pending, error ? [error] : [], resendNotice(r));
+  return verifyPage(c, s, pending, { errors: pageError(sendError(r)), notice: resendNotice(r) });
 });
 
 /** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
 async function confirmEmail(c: C, email: string, otp: string): Promise<string | null> {
-  if (!/^\d{6}$/.test(otp)) return "メールのコード（6桁の数字）を入力してください。";
   const res = await c.get("auth").api.changeEmailEmailOTP({
     body: { newEmail: email, otp },
     headers: c.req.raw.headers,
@@ -280,7 +281,7 @@ async function confirmEmail(c: C, email: string, otp: string): Promise<string | 
   const err = await apiError(res);
   return err.message === "Email already in use"
     ? "このメールアドレスは、すでに別の会員情報で使われています。"
-    : `メールのコード：${otpError(err.code)}`;
+    : otpError(err.code);
 }
 
 onboarding.post("/onboarding/verify", async (c) => {
@@ -295,10 +296,14 @@ onboarding.post("/onboarding/verify", async (c) => {
   }
   const phone = m.phone ? pending.phone : undefined;
   // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に知らせる（「入力した内容を直す」で直してもらう）
-  if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) return verifyPage(c, s, pending, [PHONE_TAKEN]);
+  if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) {
+    return verifyPage(c, s, pending, { errors: pageError(PHONE_TAKEN) });
+  }
   const form = await readForm(c, z.object({ emailOtp: code }));
+  const invalid = checkFields([codeField("emailOtp", "メールのコード")], form);
+  if (invalid.length) return verifyPage(c, s, pending, { errors: invalid, emailOtp: form.emailOtp });
   const error = await confirmEmail(c, pending.email, form.emailOtp);
-  if (error) return verifyPage(c, s, pending, [error]);
+  if (error) return verifyPage(c, s, pending, { errors: errorOn("emailOtp", error), emailOtp: form.emailOtp });
   clearCookie(c, ONBOARD_COOKIE);
   // 確かめたあとに、ほかの会員が同じ番号を登録したときは、入力の画面で別の番号を入力してもらう
   if (phone && (await applyPhone(c, s.user, phone)) === "taken") return c.redirect("/onboarding");

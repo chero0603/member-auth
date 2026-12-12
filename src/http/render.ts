@@ -7,9 +7,16 @@ export function render(
   c: C,
   title: string,
   body: Page["body"],
-  opts: { passkey?: boolean; turnstile?: boolean; resend?: boolean; status?: 200 | 400 | 403 | 404 | 429 } = {},
+  opts: {
+    passkey?: boolean;
+    turnstile?: boolean;
+    resend?: boolean;
+    /** 入力欄の検査（/assets/form.js） */
+    form?: boolean;
+    status?: 200 | 400 | 403 | 404 | 429;
+  } = {},
 ) {
-  if (opts.resend) c.set("csp", CSP_SCRIPT);
+  if (opts.resend || opts.form) c.set("csp", CSP_SCRIPT);
   if (opts.passkey) c.set("csp", CSP_PASSKEY);
   if (opts.turnstile) c.set("csp", CSP_TURNSTILE);
   return c.html(
@@ -20,6 +27,7 @@ export function render(
       passkeyScript: opts.passkey,
       turnstile: opts.turnstile,
       resendScript: opts.resend,
+      formScript: opts.form,
     }),
     opts.status ?? 200,
   );

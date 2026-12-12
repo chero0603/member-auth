@@ -39,5 +39,16 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .help{margin:16px 0;font-size:16px}
 .pair{display:flex;gap:12px}.pair>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .stack>p.hint,.stack>p.sub{margin:-8px 0 0}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field .hint,.field .field-error{margin:0}
+.pair .field input{margin-top:auto}
+.req{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;background:#b3261e;color:#fff;font-size:13px;font-weight:700;vertical-align:middle}
+.field-error{color:#b3261e;font-weight:700;font-size:16px}
+.field-invalid input{border-color:#b3261e;border-width:3px}
+.error-summary{border:3px solid #b3261e;border-radius:12px;padding:12px 16px;margin:16px 0;background:#fff}
+.error-summary:focus{outline:3px solid #ffbf47}
+.error-summary-title{margin:0 0 8px;font-weight:700;font-size:19px}
+.error-summary ul{margin:0;padding-left:20px}
+.error-summary a{color:#b3261e;font-weight:700}
 [hidden]{display:none!important}
 `;
