@@ -85,8 +85,7 @@
       "Bash(gh issue view *)",
       "Bash(gh issue list *)",
       "Bash(gh issue create *)",
-      "Bash(gh issue comment *)",
-      "Bash(gh issue edit *)",
+      "Bash(gh issue edit * --add-assignee @me)",
       "Bash(gh api repos/chero0603/member-auth/statuses/*)"
     ]
   },
