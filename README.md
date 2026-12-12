@@ -171,9 +171,11 @@ npm test
 
 ## 本番環境に出す
 
-本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` します（ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めるため、そのあいだは Claude Code で作業しない）。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login` と、デプロイ・秘密の登録・`--remote` を拒否されている）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。ログインする前に、Claude Code のセッションと、裏で動いている作業（Orca の作業者、`/steward`・`/ship`・`/loop` など）を終了しておきます。
 
-初回だけ 1〜7 を行います。2回目からは、次の 3 つだけです（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします）。
+以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
+
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、次の 4 つだけです（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします）。
 
 ```bash
 npx wrangler login
@@ -187,6 +189,10 @@ npm run deploy
 npx wrangler logout
 ```
 
+```bash
+npx wrangler whoami
+```
+
 ### 1. Cloudflare にログインし、D1 を作る
 
 ```bash
@@ -197,7 +203,7 @@ npx wrangler login
 npx wrangler d1 create member-auth
 ```
 
-出力された `database_id` を `wrangler.jsonc` の `d1_databases` に貼ります。
+出力された `database_id` を控え、ログアウトします（「7. ログアウトする」）。`database_id` は、2 で `wrangler.jsonc` の `d1_databases` に貼ります。
 
 ### 2. `wrangler.jsonc` の `vars` を本番の値にする
 
@@ -217,6 +223,8 @@ npx wrangler d1 create member-auth
 独自ドメインで公開する場合は、`wrangler.jsonc` に `"routes": [{ "pattern": "member.example.jp", "custom_domain": true }]` を足します。パスキーは `BASE_URL` のホスト名に結び付くため、公開後にドメインを変えると登録済みのパスキーが使えなくなります。
 
 ### 3. 秘密の値を登録する
+
+4（外部サービスの設定。ログインは要らない）を先に済ませておき、3 と 5 は、改めて `npx wrangler login` してから続けて行います。5 が終わったら「7. ログアウトする」を行います（6 はログアウトしてからでかまいません）。
 
 次のコマンドを1つずつ実行し、聞かれたら値を入力します。使わない機能の値は登録しなくてかまいません（LINE を登録しなければ LINE のボタンは出ません）。
 
@@ -256,6 +264,8 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 4. 外部サービスの設定
 
+Cloudflare へのログインは要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。
+
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は下の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
 - **Amazon SES**：送信元ドメインを認証（DKIM）し、サンドボックスを解除します。アクセスキーは `ses:SendEmail` だけを許可した IAM ユーザーで発行します。
@@ -284,6 +294,11 @@ npx wrangler whoami
 ```
 
 `whoami` が「認証されていない」（`You are not authenticated`）と出れば、端末に認証情報は残っていません。そのあとで Claude Code の作業に戻ります。
+
+`whoami` がまだアカウントを表示するときは、次のどちらかです。消えるまで Claude Code の作業に戻りません。
+
+- 環境変数か `.env` に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY`）がある。`logout` はこれを消さないので、シェルの設定や `.env` から消し、端末を開き直してから、もう一度 `whoami` で確かめる
+- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する
 
 ## 画面と URL
 
@@ -385,7 +400,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
 | 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
-| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している |
+| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い（以前にログインしたままの PC は、一度ログアウトしてから）。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 
 ### Issue の優先度
