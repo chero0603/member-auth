@@ -69,7 +69,7 @@ npm run dev
 
 `npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
 
-1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` など（`.dev.vars.<env>`・`.env`・`.env.<env>`）が残っていれば、移し方を表示して止まる
+1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` など（`.dev.vars.<env>`・`.env`・`.env.<env>`）が残っていれば、移し方を表示して止まる
 2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 4. 開く URL を表示し、秘密の値のファイルを `wrangler dev --env-file` で渡してアプリを起動する
@@ -91,6 +91,8 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 ```
 
 ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
+
+見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
 
 wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 

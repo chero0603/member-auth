@@ -4,9 +4,8 @@ dist/
 *.log
 .DS_Store
 
-# 秘密の値を入れるファイル（見本の .dev.vars.example だけをコミットする）
+# 秘密の値を入れるファイル。見本は、この名前の外の dev.vars.example に置く（README「秘密の値の置き場所」）
 .dev.vars*
-!.dev.vars.example
 .env*
 
 # Claude Code の個人設定
