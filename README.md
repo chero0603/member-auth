@@ -171,7 +171,7 @@ npm test
 
 ## 本番環境に出す
 
-Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login` と、デプロイ・秘密の登録・`--remote` を拒否されている）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。一覧は「ガードの目的」）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
 
 以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
 
@@ -406,7 +406,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
 | 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
-| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い（以前にログインしたままの PC は、一度ログアウトしてから）。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している |
+| 本番（デプロイ、秘密の登録、`--remote` など、Cloudflare に届く操作） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い（以前にログインしたままの PC は、一度ログアウトしてから）。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`tail`（本番のログ）と `--remote` を含むコマンド。文字列の照合なので、これらの語を書いただけのコマンド（コミットの件名など）も止まる。本文はファイルで渡す |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 
 ### Issue の優先度
