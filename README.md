@@ -171,11 +171,11 @@ npm test
 
 ## 本番環境に出す
 
-Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login` と、デプロイ・秘密の登録・`--remote` を拒否されている）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。ログインする前に、Claude Code のセッションと、裏で動いている作業（Orca の作業者、`/steward`・`/ship`・`/loop` など）を終了しておきます。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login` と、デプロイ・秘密の登録・`--remote` を拒否されている）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
 
 以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
 
-初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、次の 4 つだけです（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします）。
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 4 つを行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`whoami` が認証されていないと出なければ「7. ログアウトする」を見る）。
 
 ```bash
 npx wrangler login
@@ -224,7 +224,7 @@ npx wrangler d1 create member-auth
 
 ### 3. 秘密の値を登録する
 
-4（外部サービスの設定。ログインは要らない）を先に済ませておき、3 と 5 は、改めて `npx wrangler login` してから続けて行います。5 が終わったら「7. ログアウトする」を行います（6 はログアウトしてからでかまいません）。
+4（外部サービスの設定。`wrangler login` は要らない）を先に済ませておき、3・5・6 は、改めて `npx wrangler login` してから続けて行います。6 が終わったら「7. ログアウトする」を行います。
 
 次のコマンドを1つずつ実行し、聞かれたら値を入力します。使わない機能の値は登録しなくてかまいません（LINE を登録しなければ LINE のボタンは出ません）。
 
@@ -264,7 +264,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 4. 外部サービスの設定
 
-`wrangler login` は要りません（Turnstile のサイトキーは、ブラウザの Cloudflare ダッシュボードで作る）。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。
+`wrangler login` は要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。Turnstile のサイトキーはブラウザの Cloudflare ダッシュボードで作るので、そのあいだも Claude Code は止めておき、終わったらダッシュボードからログアウトします。
 
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は下の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
@@ -283,28 +283,33 @@ npm run deploy
 
 ### 7. ログアウトする
 
-本番の操作が終わったら、Cloudflare の認証情報を端末から消します。リポジトリの直下で実行します（wrangler はそこの `.env`・`.env.local` も読むため）。
+本番の操作（6 を含む）が終わったら、Cloudflare の認証情報を、ブラウザと端末から消します。コマンドはリポジトリの直下で実行します（wrangler はそこの `.env` なども読むため）。
+
+1. ブラウザの Cloudflare ダッシュボード（`wrangler login` の同意、Turnstile、ログを見るときに使った）からログアウトする。ダッシュボードでは本番のすべての操作ができ、ブラウザによっては同じユーザーの権限で Cookie を読めるため
+2. wrangler からログアウトする
 
 ```bash
 npx wrangler logout
 ```
 
+3. ログインしたままのプロファイルが無いことを確かめる（`CLOUDFLARE_AUTH_PROFILE` やディレクトリとの対応で、別のプロファイルを使っていることがあるため）。残っていれば、そのプロファイルを指定して `npx wrangler logout --profile <名前>` する
+
+```bash
+npx wrangler auth list
+```
+
+4. 認証されていないことを確かめる
+
 ```bash
 npx wrangler whoami
 ```
 
-`whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません。そのあとで Claude Code の作業に戻ります。
+`whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
 
-`whoami` がまだアカウントを表示するときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
+`whoami` がまだアカウントを表示するときや、誤りで終わるときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
 
-- 環境変数か `.env`・`.env.local` に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さないので、シェルの設定や `.env` から消し、端末を開き直してから、もう一度 `logout` と `whoami` を行う
-- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する
-
-ほかに、次の場所の認証情報は、この `logout` と `whoami` では消えず、見えません。
-
-- `--profile` で別のプロファイルにログインしている：プロファイルごとに `logout` する
-- WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがある：Windows 側でも `logout` する（WSL2 から `/mnt/c/...` を通して読めるため）
-- ブラウザの Cloudflare ダッシュボードのログイン（`wrangler login` の同意、Turnstile、ログを見るときに使う）：本番のすべての操作ができ、ブラウザによっては同じユーザーの権限で Cookie を読めるので、本番の操作が終わったらダッシュボードからもログアウトする
+- 環境変数か `.env` の類（`.env`・`.env.local`・`.env.<env>`・`.env.<env>.local`）に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY` と `CLOUDFLARE_EMAIL`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`・`CF_EMAIL`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さない。ファイルなら消し、シェルの設定なら消して端末を開き直してから、もう一度 `logout` と `whoami` を行う
+- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、wrangler の設定のディレクトリ（`~/.config/.wrangler/config/`、古い版は `~/.wrangler/config/`）の認証情報のファイルを人が消し、`whoami` で確かめる
 
 ## 画面と URL
 
