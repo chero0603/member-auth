@@ -2,12 +2,22 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { isEmail, maskEmail } from "../../domain/email.ts";
+import { cleanKana, kanaError } from "../../domain/kana.ts";
 import { canUseEmailLogin, cleanName, isNewAccount, missing, onboarded, phoneOf } from "../../domain/member.ts";
 import { normalizePhone } from "../../domain/phone.ts";
 import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
-import { code, emailForm, nameForm, PHONE_INVALID, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
+import {
+  code,
+  emailForm,
+  kanaForm,
+  nameForm,
+  PHONE_INVALID,
+  PHONE_TAKEN,
+  phoneForm,
+  readForm,
+} from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
@@ -90,6 +100,7 @@ async function registerPage(c: C, s: Session, values: RegisterView["values"] = {
     "会員情報の登録",
     registerBody({
       needName: m.name,
+      needKana: m.kana,
       needEmail: m.email,
       needPhone: m.phone,
       values,
@@ -126,38 +137,55 @@ onboarding.get("/onboarding", async (c) => {
   return registerPage(c, s, { email: pending?.email, phone: pending?.phone });
 });
 
-const registerForm = nameForm.extend(emailForm.shape).extend(phoneForm.shape);
+const registerForm = nameForm.extend(kanaForm.shape).extend(emailForm.shape).extend(phoneForm.shape);
 type Missing = ReturnType<typeof missing>;
+
+type RegisterValues = z.infer<typeof registerForm>;
+
+/** お名前とその読み（セイ・メイ）の誤り */
+function nameErrors(m: Missing, values: RegisterValues): string[] {
+  const errors: string[] = [];
+  if (m.name && (!cleanName(values.familyName) || !cleanName(values.givenName))) {
+    errors.push("姓と名を、それぞれ30文字以内で入力してください。");
+  }
+  if (m.kana) {
+    for (const error of [kanaError("セイ", values.familyNameKana), kanaError("メイ", values.givenNameKana)]) {
+      if (error) errors.push(error);
+    }
+  }
+  return errors;
+}
+
+/** メールアドレスの誤り。ほかの会員が使っているアドレスには確認コードが送られないため、ここで知らせる */
+async function emailError(c: C, s: Session, email: string): Promise<string | null> {
+  if (!isEmail(email)) return "メールアドレスの形式を確かめてください。";
+  if (!(await c.var.store.users.emailTaken(email, s.user.id))) return null;
+  return isNewAccount(s.user)
+    ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
+    : "このメールアドレスは、すでに別の会員情報で使われています。";
+}
+
+/** 電話番号の誤り（形、ほかの会員が登録しているか。確かめる回数には上限がある） */
+async function phoneError(c: C, s: Session, phone: string | null): Promise<string | null> {
+  if (!phone) return PHONE_INVALID;
+  const limited = await takenCheckLimit(c);
+  if (limited) return limited;
+  return (await c.var.store.users.phoneTaken(phone, s.user.id)) ? PHONE_TAKEN : null;
+}
 
 /** 入力の誤りを、まとめて1回で知らせるために集める */
 async function registerErrors(
   c: C,
   s: Session,
   m: Missing,
-  values: z.infer<typeof registerForm>,
+  values: RegisterValues,
   phone: string | null,
 ): Promise<string[]> {
-  const errors: string[] = [];
-  if (m.name && (!cleanName(values.familyName) || !cleanName(values.givenName))) {
-    errors.push("姓と名を、それぞれ30文字以内で入力してください。");
-  }
-  if (m.email) {
-    if (!isEmail(values.email)) errors.push("メールアドレスの形式を確かめてください。");
-    // ほかの会員が使っているアドレスには確認コードが送られないため、ここで知らせる
-    else if (await c.var.store.users.emailTaken(values.email, s.user.id)) {
-      errors.push(
-        isNewAccount(s.user)
-          ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
-          : "このメールアドレスは、すでに別の会員情報で使われています。",
-      );
-    }
-  }
-  if (m.phone && !phone) errors.push(PHONE_INVALID);
-  else if (m.phone && phone) {
-    const limited = await takenCheckLimit(c);
-    if (limited) errors.push(limited);
-    else if (await c.var.store.users.phoneTaken(phone, s.user.id)) errors.push(PHONE_TAKEN);
-  }
+  const errors = nameErrors(m, values);
+  const email = m.email ? await emailError(c, s, values.email) : null;
+  if (email) errors.push(email);
+  const phoneProblem = m.phone ? await phoneError(c, s, phone) : null;
+  if (phoneProblem) errors.push(phoneProblem);
   return errors;
 }
 
@@ -195,6 +223,11 @@ onboarding.post("/onboarding", async (c) => {
   const familyName = cleanName(values.familyName);
   const givenName = cleanName(values.givenName);
   if (m.name && familyName && givenName) await c.var.store.users.saveName(s.user.id, familyName, givenName);
+  const familyNameKana = cleanKana(values.familyNameKana);
+  const givenNameKana = cleanKana(values.givenNameKana);
+  if (m.kana && familyNameKana && givenNameKana) {
+    await c.var.store.users.saveKana(s.user.id, familyNameKana, givenNameKana);
+  }
 
   if (!m.email) {
     // 確かめたあとに、ほかの会員が同じ番号を登録したときは、登録せずに知らせる

@@ -6,12 +6,15 @@ import type { BetterAuthPlugin } from "better-auth";
 export const appTables = {
   id: "app-tables",
   schema: {
-    // 会員の氏名と電話番号（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
+    // 会員の氏名・読み（カナ）・電話番号（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
     // 画面（/onboarding・/profile・/phone/change）からだけ登録・変更する
     user: {
       fields: {
         familyName: { type: "string", required: false, input: false },
         givenName: { type: "string", required: false, input: false },
+        // 全角カタカナ（src/domain/kana.ts）
+        familyNameKana: { type: "string", required: false, input: false },
+        givenNameKana: { type: "string", required: false, input: false },
         // ハイフンなしの 11 桁。確認コードでは確かめない連絡先で、1 つの会員だけが使える
         phoneNumber: { type: "string", required: false, input: false, unique: true },
       },

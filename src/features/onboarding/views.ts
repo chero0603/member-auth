@@ -4,7 +4,10 @@
 import { html } from "hono/html";
 import {
   alert,
+  errorList,
   type Html,
+  kanaFields,
+  type KanaValues,
   mailHelp,
   nameFields,
   type NameValues,
@@ -12,18 +15,13 @@ import {
   resendButton,
 } from "../../http/views/layout.ts";
 
-/** 入力の誤りをまとめて出す */
-const errorList = (errors: string[]) =>
-  errors.length
-    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
-    : "";
-
 export type RegisterView = {
   /** 入力が必要な項目（false なら登録済み） */
   needName: boolean;
+  needKana: boolean;
   needEmail: boolean;
   needPhone: boolean;
-  values: NameValues & { email?: string | undefined; phone?: string | undefined };
+  values: NameValues & KanaValues & { email?: string | undefined; phone?: string | undefined };
   /** 登録済みの項目の表示（確認済みのメールアドレス・登録している電話番号） */
   verifiedEmail?: string | null;
   registeredPhone?: string | null;
@@ -42,6 +40,7 @@ export function registerBody(v: RegisterView): Html {
 ${errorList(v.errors ?? [])}
 <form method="post" action="/onboarding" class="stack">
 ${v.needName ? html`${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}${nameFields(v.values)}` : ""}
+${v.needKana ? kanaFields(v.values) : ""}
 ${
   v.needEmail
     ? html`<label for="email">メールアドレス</label>

@@ -38,6 +38,12 @@ ${body}
 export const alert = (text?: string | null, kind: "error" | "info" = "error") =>
   text ? html`<p class="alert ${kind}" role="${kind === "error" ? "alert" : "status"}">${text}</p>` : "";
 
+/** 入力の誤りをまとめて出す */
+export const errorList = (errors: string[]) =>
+  errors.length
+    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
+    : "";
+
 export const postButton = (action: string, label: string, cls = "btn", hidden: Record<string, string> = {}) => html`
 <form method="post" action="${action}">
 ${Object.entries(hidden).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
@@ -68,6 +74,7 @@ export const mailHelp = () => html`
 </details>`;
 
 export type NameValues = { familyName?: string; givenName?: string };
+export type KanaValues = { familyNameKana?: string; givenNameKana?: string };
 
 export const nameFields = (v: NameValues) => html`
 <div class="pair">
@@ -75,4 +82,13 @@ export const nameFields = (v: NameValues) => html`
 <input id="familyName" name="familyName" type="text" autocomplete="family-name" maxlength="30" required value="${v.familyName ?? ""}"></div>
 <div><label for="givenName">名</label>
 <input id="givenName" name="givenName" type="text" autocomplete="given-name" maxlength="30" required value="${v.givenName ?? ""}"></div>
+</div>`;
+
+/** お名前の読み（セイ・メイ）。ひらがなで入力してもカタカナに直す（src/domain/kana.ts） */
+export const kanaFields = (v: KanaValues) => html`
+<div class="pair">
+<div><label for="familyNameKana">セイ</label>
+<input id="familyNameKana" name="familyNameKana" type="text" maxlength="30" required value="${v.familyNameKana ?? ""}"></div>
+<div><label for="givenNameKana">メイ</label>
+<input id="givenNameKana" name="givenNameKana" type="text" maxlength="30" required value="${v.givenNameKana ?? ""}"></div>
 </div>`;

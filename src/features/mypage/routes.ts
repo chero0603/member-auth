@@ -88,6 +88,7 @@ mypage.get("/mypage", async (c) => {
     "マイページ",
     mypageBody({
       name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
+      kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,
       email: isPlaceholderEmail(user.email) ? null : user.email,
       phone: phoneOf(user),
       createdAt: formatJst(new Date(user.createdAt)).replace(/\s*\d{1,2}:\d{2}$/, ""),

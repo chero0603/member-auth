@@ -12,6 +12,8 @@ type NewDeviceRow = { label: string; when: string };
 
 export type MypageView = {
   name: string;
+  /** お名前の読み（セイ メイ）。未登録なら null */
+  kana: string | null;
   email: string | null;
   phone: string | null;
   createdAt: string;
@@ -43,6 +45,7 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
 <h2>お客さま情報</h2>
 <dl>
 <dt>お名前</dt><dd>${v.name || "未設定"}</dd>
+<dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>
 <dt>メールアドレス</dt><dd>${v.email ?? "未登録"}</dd>
 <dt>電話番号</dt><dd>${v.phone ?? "未登録"}</dd>
 <dt>登録日</dt><dd>${v.createdAt}</dd>

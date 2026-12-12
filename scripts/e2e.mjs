@@ -323,8 +323,8 @@ class Client {
     assert.equal(done.location, "/mypage?done=phone", done.text);
   }
   /** 会員登録の画面で、お名前と電話番号を入力する（メールアドレスは確認済みの会員。確認コードは送らない） */
-  async onboard(familyName, givenName, phone) {
-    const done = await this.post("/onboarding", { familyName, givenName, phone });
+  async onboard(familyName, givenName, familyNameKana, givenNameKana, phone) {
+    const done = await this.post("/onboarding", { familyName, givenName, familyNameKana, givenNameKana, phone });
     assert.equal(done.location, "/mypage?done=registered", done.text);
   }
   /** メールのコードでログインする */
@@ -464,23 +464,35 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   assert.equal((await A.get("/mypage")).location, "/onboarding");
   const form = await A.get("/onboarding");
   assert.match(form.text, /id="familyName"/);
+  assert.match(form.text, /id="familyNameKana"/);
+  assert.match(form.text, /id="givenNameKana"/);
   assert.match(form.text, /id="phone"/);
   assert.doesNotMatch(form.text, /SMS|確認コード/, "電話番号には確認コードを送らない");
   assert.doesNotMatch(form.text, /id="email"/, "確認済みのメールアドレスは入力させない");
   assert.match(form.text, /taro@example\.com（確認済み）/);
   assert.equal(JSON.parse((await A.get("/api/me")).text).onboarded, false);
   // 入力の誤りはまとめて知らせる
-  const bad = await A.post("/onboarding", { familyName: "", givenName: "太郎", phone: "03-1234-5678" });
+  const bad = await A.post("/onboarding", {
+    familyName: "",
+    givenName: "太郎",
+    familyNameKana: "山田",
+    givenNameKana: "",
+    phone: "03-1234-5678",
+  });
   assert.equal(bad.status, 400);
   assert.match(bad.text, /姓と名/);
+  assert.match(bad.text, /セイはカタカナで入力してください。/);
+  assert.match(bad.text, /メイを入力してください。/);
   assert.match(bad.text, /携帯電話の番号/);
   assert.match(bad.text, /value="太郎"/, "入力した内容は残す");
-  await A.onboard("山田", "太郎", PHONE_A.input);
+  // セイ・メイはひらがなで入力しても、カタカナに直して登録する
+  await A.onboard("山田", "太郎", "やまだ", "たろう", PHONE_A.input);
   const page = await A.get("/mypage?done=registered");
   assert.equal(page.status, 200);
   assert.match(page.text, /会員登録が完了しました/);
   assert.ok(page.text.includes(EMAIL));
   assert.ok(page.text.includes("山田 太郎"));
+  assert.ok(page.text.includes("ヤマダ タロウ"), "お名前（カナ）を出す");
   assert.ok(page.text.includes(PHONE_A.stored), "電話番号はハイフンなしの 11 桁で出す");
   assert.doesNotMatch(page.text, /電話番号（SMS）/, "ログイン方法の一覧に電話番号を出さない");
   assert.match(page.text, /href="\/phone\/change"/, "お客さま情報から電話番号を変えられる");
@@ -490,6 +502,7 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   assert.equal("phoneNumberVerified" in me, false);
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(EMAIL)).phoneNumber, PHONE_A.stored);
   assert.equal(me.familyName, "山田");
+  assert.deepEqual([me.familyNameKana, me.givenNameKana], ["ヤマダ", "タロウ"]);
   assert.ok(page.text.includes("iPhone・Safari"));
   const devices = q('SELECT "notifiedAt" FROM "knownDevice" WHERE "userId" = ?', userId(EMAIL));
   assert.equal(devices.length, 1);
@@ -687,12 +700,20 @@ await step("電話番号とお名前の入力チェック（携帯電話の番�
     assert.match(r.text, /携帯電話の番号/);
   }
   assert.match((await A.post("/phone/change", { phone: PHONE_A.input })).text, /今と同じ電話番号です/);
-  const bad = await A.post("/profile", { familyName: "山田", givenName: " " });
+  const bad = await A.post("/profile", {
+    familyName: "山田",
+    givenName: " ",
+    familyNameKana: "ヤマダ",
+    givenNameKana: "Taro",
+  });
   assert.equal(bad.status, 400);
   assert.match(bad.text, /姓と名/);
-  await A.json("/api/auth/update-user", { familyName: "偽名", phoneNumber: "+819099999999" });
-  const u = one('SELECT "familyName", "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL));
-  assert.deepEqual({ ...u }, { familyName: "山田", phoneNumber: PHONE_A.stored });
+  assert.match(bad.text, /メイはカタカナで入力してください。/);
+  for (const field of [{ familyName: "偽名" }, { familyNameKana: "ギメイ" }, { phoneNumber: "09099999999" }]) {
+    await A.json("/api/auth/update-user", field);
+  }
+  const u = one('SELECT "familyName", "familyNameKana", "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL));
+  assert.deepEqual({ ...u }, { familyName: "山田", familyNameKana: "ヤマダ", phoneNumber: PHONE_A.stored });
 });
 
 await step("電話番号を変える（確認コードは送らず、入力するだけ。登録のメールアドレスに知らせる）", async () => {
@@ -716,7 +737,13 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   const TAKEN =
     /この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。/;
   // 会員登録でも、電話番号の変更でも受け付けない
-  const onboard = await J.post("/onboarding", { familyName: "鈴木", givenName: "次郎", phone: PHONE_A2.input });
+  const onboard = await J.post("/onboarding", {
+    familyName: "鈴木",
+    givenName: "次郎",
+    familyNameKana: "スズキ",
+    givenNameKana: "ジロウ",
+    phone: PHONE_A2.input,
+  });
   assert.equal(onboard.status, 400);
   assert.match(onboard.text, TAKEN);
   assert.equal(
@@ -743,7 +770,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, null);
   db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'taken:ip:%'`);
   // ほかの番号なら登録できる
-  await J.onboard("鈴木", "次郎", "090-3333-1111");
+  await J.onboard("鈴木", "次郎", "スズキ", "ジロウ", "090-3333-1111");
 });
 
 await step("本人確認の画面に SMS は出さない（メールのコードで確認する）", async () => {
@@ -762,6 +789,31 @@ await step("本人確認の画面に SMS は出さない（メールのコード
   assert.equal((await A.get("/profile")).status, 200);
 });
 
+await step("お名前の変更でセイ・メイも変えられ、カナの無い会員は次に開いたときに求められる", async () => {
+  // 前の step の本人確認で、ログインから10分以内になっている
+  const form = await A.get("/profile");
+  assert.match(form.text, /id="familyNameKana"[^>]*value="ヤマダ"/);
+  const done = await A.post("/profile", {
+    familyName: "山田",
+    givenName: "太郎",
+    familyNameKana: "ﾔﾏﾀﾞ",
+    givenNameKana: "たろー",
+  });
+  assert.equal(done.location, "/mypage?done=profile");
+  const uid = userId(NEW_EMAIL);
+  const kana = one('SELECT "familyNameKana", "givenNameKana" FROM "user" WHERE "id" = ?', uid);
+  assert.deepEqual({ ...kana }, { familyNameKana: "ヤマダ", givenNameKana: "タロー" });
+  // 読みが無い会員（この変更より前に登録した会員など）は、マイページを開くと読みだけを求められる
+  db.prepare('UPDATE "user" SET "familyNameKana" = NULL WHERE "id" = ?').run(uid);
+  assert.equal((await A.get("/mypage")).location, "/onboarding");
+  const onboarding = await A.get("/onboarding");
+  assert.match(onboarding.text, /id="familyNameKana"/);
+  assert.doesNotMatch(onboarding.text, /id="familyName"|id="phone"/, "登録済みの項目は入力させない");
+  const fixed = await A.post("/onboarding", { familyNameKana: "やまだ", givenNameKana: "たろう" });
+  assert.equal(fixed.location, "/mypage?done=registered");
+  assert.equal((await A.get("/mypage")).status, 200);
+});
+
 /** LINE で登録した直後の会員を作る（メールのコードでログインしたあと、LINE と同じ内部用アドレスに置き換える） */
 async function lineLikeUser(tmpEmail) {
   const L = new Client(UA.iphone);
@@ -776,7 +828,9 @@ async function lineLikeUser(tmpEmail) {
 await step("LINE で登録した会員は、お名前・メール・電話を1画面で入力し、メールのコードだけを入力する", async () => {
   const L = await lineLikeUser("line-tmp1@example.com");
   const form = await L.get("/onboarding");
-  for (const id of ["familyName", "givenName", "email", "phone"]) assert.match(form.text, new RegExp(`id="${id}"`), id);
+  for (const id of ["familyName", "givenName", "familyNameKana", "givenNameKana", "email", "phone"]) {
+    assert.match(form.text, new RegExp(`id="${id}"`), id);
+  }
   assert.match(form.text, /登録をやめる/);
   resetThrottle();
   const mark = log.length;
@@ -784,6 +838,8 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   const sent = await L.post("/onboarding", {
     familyName: "鈴木",
     givenName: "一郎",
+    familyNameKana: "すずき",
+    givenNameKana: "イチロウ",
     email: LINE_EMAIL,
     phone: "070-1234-0000",
   });
@@ -819,9 +875,17 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
       emailVerified: me.emailVerified,
       phone: me.phoneNumber,
       name: `${me.familyName} ${me.givenName}`,
+      kana: `${me.familyNameKana} ${me.givenNameKana}`,
       onboarded: me.onboarded,
     },
-    { email: LINE_EMAIL, emailVerified: true, phone: "07012340000", name: "鈴木 一郎", onboarded: true },
+    {
+      email: LINE_EMAIL,
+      emailVerified: true,
+      phone: "07012340000",
+      name: "鈴木 一郎",
+      kana: "スズキ イチロウ",
+      onboarded: true,
+    },
   );
   assert.doesNotMatch(log.slice(mark), /\[sms\]/);
 });
@@ -836,6 +900,8 @@ await step("すでに登録済みのメールアドレスはその場で知ら�
   const r = await L.post("/onboarding", {
     familyName: "山田",
     givenName: "太郎",
+    familyNameKana: "ヤマダ",
+    givenNameKana: "タロウ",
     email: NEW_EMAIL,
     phone: "070-1234-0001",
   });
@@ -868,6 +934,11 @@ await step("Google で登録した会員は、Google のお名前を下書きと
   assert.match(form.text, /Google に登録されたお名前を入れています/);
   assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
   assert.match(form.text, /id="givenName"[^>]*value="花子"/);
+  assert.match(
+    form.text,
+    /id="familyNameKana"[^>]*value=""/,
+    "読みは Google から受け取らないので、本人に入力してもらう",
+  );
   assert.doesNotMatch(form.text, /id="email"/);
 });
 
@@ -936,12 +1007,9 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
     await page.fill("#otp", codeOf(await waitMail((m) => m.to === PK_EMAIL, mark)));
     await page.click("text=確認する");
     await page.waitForURL(`${B}/onboarding`);
-    db.prepare('UPDATE "user" SET "phoneNumber" = ?, "familyName" = ?, "givenName" = ? WHERE "email" = ?').run(
-      "09055556666",
-      "佐藤",
-      "花子",
-      PK_EMAIL,
-    );
+    db.prepare(
+      'UPDATE "user" SET "phoneNumber" = ?, "familyName" = ?, "givenName" = ?, "familyNameKana" = ?, "givenNameKana" = ? WHERE "email" = ?',
+    ).run("09055556666", "佐藤", "花子", "サトウ", "ハナコ", PK_EMAIL);
     await page.goto(`${B}/mypage`);
 
     await page.click("text=顔・指紋でログインできるようにする");
@@ -1003,7 +1071,7 @@ const R = new Client(UA.iphone); // メールのコードの入力画面まで�
 await step("メールを送れなかったときは画面で知らせる（本人確認と再送では、時間をおいてもらう）", async () => {
   // 起動し直す前に、会員と、コードの入力画面まで進んだ人を作っておく（秘密は同じなので、起動し直してもログインは続く）
   await F.loginByEmail(F_EMAIL);
-  await F.onboard("鈴木", "三郎", "090-7777-8888");
+  await F.onboard("鈴木", "三郎", "スズキ", "サブロウ", "090-7777-8888");
   resetThrottle();
   assert.equal((await R.post("/login/email", { email: "goro@example.com" })).location, "/login/email/code");
   await restartUnreachable("mail-unreachable");
