@@ -1,4 +1,8 @@
 # ~/.config/member-auth/dev.vars にコピーして値を入れる（npm run dev は、無ければここから作る）
+# # で始まる項目は、書かなければ既定の値（wrangler.jsonc の vars か、項目に書いた既定）を使う（使うときだけ # を外して書く）
+
+# 画面とメールに出すサービス名
+# APP_NAME=会員サービス
 BASE_URL=http://localhost:8787
 # 32文字以上のランダムな文字列: openssl rand -base64 32
 BETTER_AUTH_SECRET=
@@ -17,6 +21,7 @@ GOOGLE_CLIENT_SECRET=
 MAIL_TRANSPORT=mailpit
 # MAILPIT_URL=http://localhost:8025
 MAIL_FROM=no-reply@example.jp
+# SES_REGION=ap-northeast-1
 SES_ACCESS_KEY_ID=
 SES_SECRET_ACCESS_KEY=
 
@@ -29,3 +34,7 @@ SMS_TRANSPORT=mailpit
 # Cloudflare Turnstile（両方空ならボット確認を省く）
 TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=
+
+# ログイン画面に出す利用規約・プライバシーポリシーの URL（空なら出さない）
+# TERMS_URL=
+# PRIVACY_URL=

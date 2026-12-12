@@ -1,6 +1,6 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
-// 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ .dev.vars.example から作る
+// 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ dev.vars.example から作る
 //    （BETTER_AUTH_SECRET は自動で生成）。古ければ知らせる。リポジトリの直下に以前の .dev.vars が残っていれば、
 //    移し方を知らせて起動しない
 // 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
@@ -23,7 +23,7 @@ const VARS_DIR = join(homedir(), ".config", "member-auth");
 const VARS = join(VARS_DIR, "dev.vars");
 /** 画面に出す名前 */
 const VARS_LABEL = "~/.config/member-auth/dev.vars";
-const EXAMPLE = ".dev.vars.example";
+const EXAMPLE = "dev.vars.example";
 /** 以前の置き場所（リポジトリの直下） */
 const OLD_VARS = ".dev.vars";
 /** リポジトリの直下に残っている、秘密の値が入りうるファイル（src/dev-vars.ts。同じ名前のディレクトリは除く） */
