@@ -2,6 +2,12 @@
 
 export const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 254;
 
+/**
+ * SMTP のコマンド（MAIL FROM・RCPT TO）にそのまま入れられるアドレスか。表示できる ASCII だけで @ が 1 つ。
+ * 空白・制御文字・<> を含めない（コマンドを足させない）。日本語などを含むアドレス（SMTPUTF8 が要る）は含めない
+ */
+export const isSmtpAddress = (s: string) => /^[!-;=?A-~]+@[!-;=?A-~]+$/.test(s);
+
 const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
 
 /**

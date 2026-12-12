@@ -39,6 +39,8 @@ type Behavior = {
   refuse?: boolean;
   /** close() が終わらない（閉じる処理が止まったソケット） */
   stuckClose?: boolean;
+  /** STARTTLS で切り替えたソケットが読めない（証明書の検証の失敗など） */
+  brokenTls?: boolean;
   /** QUIT に応答しない */
   silentQuit?: boolean;
 };
@@ -82,7 +84,11 @@ function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: b
   let inData = false;
   const dataLines: string[] = [];
 
-  const reply = (verb: string, fallback: string) => send(`${behavior.replies?.[verb] ?? fallback}\r\n`);
+  // 差し替えが空の文字列なら、応答しない
+  const reply = (verb: string, fallback: string) => {
+    const text = behavior.replies?.[verb] ?? fallback;
+    if (text !== "") send(`${text}\r\n`);
+  };
   const onCommand = (line: string) => {
     session.commands.push({ line, tls });
     const verb = (line.split(" ", 1)[0] ?? "").toUpperCase();
@@ -151,7 +157,12 @@ function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: b
     },
     startTls: (options) => {
       session.tlsHostname = options?.expectedServerHostname;
-      return fakeSocket(session, behavior, true, false);
+      const upgraded = fakeSocket(session, behavior, true, false);
+      if (!behavior.brokenTls) return upgraded;
+      const readable = new ReadableStream<Uint8Array>({
+        start: (c) => c.error(new Error("TLS peer's certificate is not trusted")),
+      });
+      return { ...upgraded, readable };
     },
   };
 }
@@ -330,12 +341,39 @@ function shortenTimeouts(): number[] {
   return requested;
 }
 
+/** 時間切れの誤り。誤りの文には段階を入れ（ログで、どこで止まったかを見分けるため）、時間切れの誤りは cause に入れる */
+const timedOutAt = (stage: string) => (e: unknown) =>
+  e instanceof Error &&
+  e.message === `SMTP の送信に失敗しました（${stage}: 時間切れ）` &&
+  e.cause instanceof Error &&
+  e.cause.name === "TimeoutError";
+
+test("認証の応答が来ないまま時間切れになったら、誤りの文に、止まった段階（認証）を入れる", {
+  timeout: 2000,
+}, async () => {
+  shortenTimeouts();
+  const { connect } = smtpServer({ replies: { AUTH: "" } });
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), timedOutAt("認証"));
+});
+
+test("STARTTLS で切り替えたソケットが読めなければ（証明書の検証の失敗など）、誤りの文に段階を入れ、元の誤りは cause に入れる", async () => {
+  const { connect, sessions } = smtpServer({ brokenTls: true });
+  const error = await sendCodeMail(STARTTLS, secrets, mail, connect).then(
+    () => assert.fail("送信の失敗を誤りにしていない"),
+    (e: unknown) => e,
+  );
+  assert.ok(error instanceof Error);
+  assert.equal(error.message, "SMTP の送信に失敗しました（TLS の後の EHLO）");
+  assert.ok(error.cause instanceof Error && /certificate/.test(error.cause.message));
+  assert.ok(!commandsOf(sessions[0]).includes("AUTH"), "認証は送らない");
+});
+
 test("確認コードのメールは、サーバーが応答しなければ 5 秒で打ち切って、送れなかったことにする", {
   timeout: 2000,
 }, async () => {
   const requested = shortenTimeouts();
   const { connect, sessions } = smtpServer({ silent: true });
-  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), { name: "TimeoutError" });
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), timedOutAt("接続"));
   assert.deepEqual(requested, [5000]);
   assert.ok(sessions[0]?.closed);
 });
@@ -345,7 +383,7 @@ test("通知メールも、サーバーが応答しなければ 30 秒で打ち�
 }, async () => {
   const requested = shortenTimeouts();
   const { connect, sessions } = smtpServer({ silent: true });
-  await assert.rejects(sendMail(TLS, secrets, mail, connect), { name: "TimeoutError" });
+  await assert.rejects(sendMail(TLS, secrets, mail, connect), timedOutAt("接続"));
   assert.deepEqual(requested, [30_000]);
   assert.ok(sessions[0]?.closed);
 });

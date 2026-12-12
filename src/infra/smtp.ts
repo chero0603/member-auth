@@ -3,6 +3,7 @@
 // （どちらにするかは src/config.ts の smtpSettings が決める）。送り直しはしない（4xx は送信数の上限のことが多く、送り直すと悪化するため）。
 // 誤りの文はログに出るので、段階と応答コードだけを入れ、サーバーの応答の文（宛先が入りうる）とパスワードは入れない
 import type { AppConfig, SmtpSettings } from "../config.ts";
+import { isSmtpAddress } from "../domain/email.ts";
 import type { Mail } from "../domain/mail.ts";
 
 /** ソケットを開く関数（cloudflare:sockets の connect）。合成（src/app.ts・src/infra/auth.ts）から渡す */
@@ -28,16 +29,16 @@ const SECURE_TRANSPORT = { tls: "on", starttls: "starttls", none: "off" } as con
 const MAX_LINE = 4096;
 const MAX_REPLY_LINES = 100;
 
-/**
- * SMTP のコマンドに入れるアドレス。表示できる ASCII だけで @ が 1 つ。空白・制御文字・<> を含めない（コマンドを足させない）。
- * 日本語などを含むアドレス（SMTPUTF8 が要る）は送らない
- */
-const ADDRESS = /^[!-;=?A-~]+@[!-;=?A-~]+$/;
-
 const encoder = new TextEncoder();
 
+/** 段階を入れた送信の失敗。元の誤り（実行環境のソケットの誤り、時間切れ）は cause に入れ、誤りの文には入れない */
+class SmtpFailure extends Error {}
+
 const failure = (detail: string, cause?: unknown) =>
-  new Error(`SMTP の送信に失敗しました（${detail}）`, cause === undefined ? undefined : { cause });
+  new SmtpFailure(`SMTP の送信に失敗しました（${detail}）`, cause === undefined ? undefined : { cause });
+
+/** やり取りの途中の状態。stage は今の段階（時間切れやソケットの誤りのときに、誤りの文に入れる） */
+type State = { socket: Socket; stage: string };
 
 /** 失敗した段階と応答コード。拡張ステータスコード（5.1.1 など）があれば添える。応答の文そのものは入れない */
 function rejected(stage: string, reply: Reply): Error {
@@ -88,7 +89,7 @@ function message(config: AppConfig, from: string, to: string, mail: Mail): strin
 }
 
 /** ソケットの上で、行を書き、応答を読む */
-function lineOf(socket: Socket): Line {
+function lineOf(socket: Socket, state: State): Line {
   const reader: ReadableStreamDefaultReader<unknown> = socket.readable.getReader();
   const writer: WritableStreamDefaultWriter<unknown> = socket.writable.getWriter();
   const decoder = new TextDecoder();
@@ -109,6 +110,7 @@ function lineOf(socket: Socket): Line {
   }
 
   async function expect(stage: string, expected: number[]): Promise<Reply> {
+    state.stage = stage;
     const lines: string[] = [];
     for (;;) {
       const m = (await readLine(stage)).match(/^([2-5][0-9]{2})([ -]?)(.*)$/);
@@ -125,6 +127,7 @@ function lineOf(socket: Socket): Line {
   return {
     write,
     command: async (line, stage, expected) => {
+      state.stage = stage;
       await write(line);
       return expect(stage, expected);
     },
@@ -155,7 +158,7 @@ async function startTls(socket: Socket, host: string, line: Line, ehlo: Reply): 
 
 /** 接続してから QUIT までのやり取り。STARTTLS で作り直したソケットは state.socket に入れる（閉じるため） */
 async function converse(
-  state: { socket: Socket },
+  state: State,
   settings: SmtpSettings,
   credentials: Credentials,
   envelope: { from: string; to: string },
@@ -164,14 +167,15 @@ async function converse(
   await state.socket.opened.catch((e: unknown) => {
     throw failure("接続", e);
   });
-  let line = lineOf(state.socket);
+  let line = lineOf(state.socket, state);
   await line.expect("接続", [220]);
   const ehlo = `EHLO ${envelope.from.slice(envelope.from.indexOf("@") + 1)}`;
   let features = await line.command(ehlo, "EHLO", [250]);
   if (settings.security === "starttls") {
     state.socket = await startTls(state.socket, settings.host, line, features);
-    line = lineOf(state.socket);
-    features = await line.command(ehlo, "EHLO", [250]);
+    line = lineOf(state.socket, state);
+    // 証明書の検証の失敗などは、切り替えた後の最初の読み書きで分かる
+    features = await line.command(ehlo, "TLS の後の EHLO", [250]);
   }
   if (!supportsPlain(features)) throw failure("認証: PLAIN に対応していません");
   await line.command(`AUTH PLAIN ${base64(`\0${credentials.user}\0${credentials.password}`)}`, "認証", [235]);
@@ -193,20 +197,25 @@ export async function sendSmtp(
   signal: AbortSignal,
 ): Promise<void> {
   const envelope = { from: settings.from, to: mail.to };
-  if (!ADDRESS.test(envelope.from) || !ADDRESS.test(envelope.to)) throw failure("アドレスの形が正しくありません");
+  if (!isSmtpAddress(envelope.from) || !isSmtpAddress(envelope.to)) throw failure("アドレスの形が正しくありません");
   signal.throwIfAborted();
   const state = {
+    stage: "接続",
     socket: connect(
       { hostname: settings.host, port: settings.port },
       { secureTransport: SECURE_TRANSPORT[settings.security], allowHalfOpen: false },
     ),
   };
   const aborted = new Promise<never>((_, reject) => {
-    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+    signal.addEventListener("abort", () => reject(failure(`${state.stage}: 時間切れ`, signal.reason)), { once: true });
   });
   try {
     await Promise.race([
-      converse(state, settings, credentials, envelope, message(config, envelope.from, envelope.to, mail)),
+      converse(state, settings, credentials, envelope, message(config, envelope.from, envelope.to, mail)).catch(
+        (e: unknown) => {
+          throw e instanceof SmtpFailure ? e : failure(state.stage, e);
+        },
+      ),
       aborted,
     ]);
   } finally {

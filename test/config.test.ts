@@ -137,6 +137,31 @@ test("SMTP は、465 番なら最初から TLS、587 番なら STARTTLS で送�
   }
 });
 
+test("SMTP は、送信元のアドレスとホスト名の形が正しいときだけ使う（形が違えば、使えるように見せて送るたびに失敗しないよう、止める）", () => {
+  for (const MAIL_FROM of [
+    "会員サービス <no-reply@example.jp>",
+    "no-reply",
+    "no reply@example.jp",
+    "太郎@example.jp",
+  ]) {
+    assert.equal(load({ ...SMTP, MAIL_FROM }).config.mail.transport, "off", MAIL_FROM);
+  }
+  for (const SMTP_HOST of [
+    "https://sv1234.example-server.jp",
+    "sv1234.example-server.jp:465",
+    "sv1234 .example-server.jp",
+    "-sv1234.example-server.jp",
+    "sv1234.example-server.jp.",
+  ]) {
+    assert.equal(load({ ...SMTP, SMTP_HOST }).config.mail.transport, "off", SMTP_HOST);
+  }
+  assert.equal(
+    load({ ...SMTP, SMTP_HOST: "SV1234.Example-Server.JP" }).config.mail.transport,
+    "smtp",
+    "大文字は使える",
+  );
+});
+
 test("SMTP を暗号化せずに送るのは、送り先がこの PC（localhost・127.0.0.1）のときだけ", () => {
   for (const SMTP_HOST of ["localhost", "127.0.0.1"]) {
     for (const SMTP_PORT of ["1025", "465", "587"]) {

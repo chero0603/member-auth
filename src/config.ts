@@ -8,6 +8,7 @@
 // 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
 import { z } from "zod";
 import { baseUrlForRequest, isLocalBaseUrl } from "./dev-origin.ts";
+import { isSmtpAddress } from "./domain/email.ts";
 import type { Env } from "./env.ts";
 
 type MailSettings =
@@ -143,6 +144,9 @@ function mailSettings(e: ParsedEnv): MailSettings {
   }
 }
 
+/** ホスト名（英数字とハイフンのラベルを . でつなぐ。ラベルの先頭と末尾にハイフンを置かない） */
+const HOSTNAME = /^(?!-)[A-Za-z0-9-]{1,63}(?<!-)(?:\.(?!-)[A-Za-z0-9-]{1,63}(?<!-))*$/;
+
 /**
  * SMTP は、送信元・ホスト・ポート・ユーザー・パスワードがそろい、暗号化して送れるときだけ使う（ユーザーとパスワードを
  * 送るため）。ポートで決め、465 は TLS、587 は STARTTLS。25 番は Cloudflare が止めているので使えない。
@@ -151,6 +155,8 @@ function mailSettings(e: ParsedEnv): MailSettings {
 function smtpSettings(e: ParsedEnv): MailSettings {
   const { MAIL_FROM: from, SMTP_HOST: host, SMTP_PORT: portText } = e;
   if (!from || !host || !e.SMTP_USER || !e.SMTP_PASSWORD) return OFF;
+  // 形が違うと、送信が使えるように見えたまま、送るたびに失敗するので止める（表示名つきの MAIL_FROM、URL の形の SMTP_HOST など）
+  if (!isSmtpAddress(from) || !HOSTNAME.test(host)) return OFF;
   const port = /^[0-9]{1,5}$/.test(portText ?? "") ? Number(portText) : 0;
   if (port < 1 || port > 65535) return OFF;
   if (host === "localhost" || host === "127.0.0.1") return { transport: "smtp", host, port, security: "none", from };
