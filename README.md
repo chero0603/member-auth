@@ -362,26 +362,27 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 
 - 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。人はコードをレビューしません。`/pr-merge` の審査に合格したら、Claude Code がマージします。
 - `/pr-merge` の審査は、レビュアーエージェント（`.claude/agents/reviewer.md`）と組み込みの `/code-review` の 2 つです。マージを止めるのは、PR が持ち込んだ実際の不具合（動かない、誤った結果や手順になる、秘密・個人情報や業務ルールを破る、Issue の完了条件を満たさない）だけで、細かい改善は PR コメントに記録するだけにします。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。2026-12-12 に決定、#74）。
-- Claude Code からのマージは、CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとできません（`.claude/hooks/merge-gate.mjs`）。
+- Claude Code が `/pr-merge` の手順でマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格していることを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 - Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge <PR 番号>` は、作成者が Dependabot で、コミットもすべて Dependabot の PR に限って Issue なしで受け付け、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`。更新の範囲、破壊的変更、インストール時のスクリプト、実行環境との整合）で審査します。依存の変更なので、審査に合格したら、Claude Code が審査のまとめを添えて人に承認を求め、承認されてからマージします（次の項目のとおり）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。`allowScripts` の版が合わない更新は、人が直し方と順番を決めます（`allowScripts` は版まで固定しているため）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
 
 ### `main` を守っているものと、その限界
 
-GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 3 つです。
+GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 4 つです。
 
 | 守り | すること |
 | --- | --- |
 | pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
-| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、PR の最新コミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格しているかを確かめる |
+| permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
+| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格していることを確かめる。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージと、API のパスの `..` も止める |
 | CI（`.github/workflows/ci.yml`） | PR と `main` への push で、`npm run check`・secretlint・e2e を実行する |
 
 限界:
 
 - GitHub の画面や、Claude Code を通さない端末からのマージは止められません。CI が赤でも、画面からはマージできます。画面でファイルを直接編集して `main` にコミットすることも止められません。
-- マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります。`--match-head-commit` を付けずにマージすると、関門が確かめた後に push されたコミットがマージされることがあります。
-- `gh api` で `main` を直接書き換える経路は、関門では止めていません。auto mode の判定に任せています。
-- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。
+- マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
+- `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
+- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` はパスの `..` で statuses 以外の API（refs など）にも当たりますが、関門がパスの `..`（`%2e` を含む）を止めるので、statuses の記録より先には届きません（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
@@ -392,8 +393,8 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 - 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリを走査する道具（Biome・secretlint・リポジトリの中の検索など）がうっかり読むことは無くなりました。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、`~/.config` 全体を検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
 - `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
-- permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
-- Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
+- permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せ、どちらでもレビューで見ます。
+- Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは、作業ツリーに変更が残っているとき（`git status --porcelain` が空でないとき）だけ `npm run check`（テストを含む）を実行します。そのため、Claude が書いたテストのコードも、人の操作なしに動きます。
 - Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。
 
 ### ガードの目的

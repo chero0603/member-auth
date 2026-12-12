@@ -2,7 +2,8 @@
 // 合格しているときだけ通す。合格の後に push すると新しいコミットには agent-review が無いので止まる。
 //
 // 許す形は、単独で書いた次のコマンドだけ（ほかのコマンドとつなげたもの、ほかのオプションは止める）:
-//   gh pr merge <番号> --squash [--delete-branch] [--match-head-commit <SHA>]
+//   gh pr merge <番号> --squash [--delete-branch] --match-head-commit <SHA>
+// --match-head-commit は必須。確かめた後に push されたコミットを、GitHub 側でマージさせないため。
 // シェルの書き方で文字列照合をすり抜けることは防ぎきれない。GitHub 側の ruleset は使っていない（非公開 × Free プランでは
 // 使えない）ので、GitHub の画面からのマージも止められない（README「main を守っているものと、その限界」）。
 import { spawnSync } from "node:child_process";
@@ -26,6 +27,9 @@ if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
   if (/\/merge\b|mergePullRequest|AutoMerge|\bmutation\b|--input\b|=@/.test(plain)) {
     block("API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。");
   }
+  // 合格の記録に許可している `gh api …/statuses/*`（.claude/settings.json）が、パスの `..` で
+  // statuses 以外の API（refs など）に届かないようにする。jq の `..` は `/` の後に来ないので当たらない
+  if (/\/(\.\.|%2e)/i.test(plain)) block("API のパスに `..` は書けません。");
 }
 if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 
@@ -47,6 +51,7 @@ for (let i = 4; i < tokens.length; i++) {
   else block(`「${t}」は使えません。使えるのは ${FORM} だけです。`);
 }
 if (!squash) block("squash マージ（--squash）だけを使います。");
+if (!headCommit) block(`レビューしたコミットを --match-head-commit <SHA> で指定してください（${FORM}）。`);
 
 const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft,statusCheckRollup"], {
   cwd: root,
@@ -57,7 +62,7 @@ const pr = JSON.parse(view.stdout);
 if (pr.isDraft) block(`#${pr.number} は下書きです。`);
 
 const sha = String(pr.headRefOid);
-if (headCommit && !sha.startsWith(headCommit)) {
+if (!sha.startsWith(headCommit)) {
   block(
     `#${pr.number} の最新コミット（${sha.slice(0, 7)}）が、レビューしたコミット（${headCommit.slice(0, 7)}）と違います。`,
   );
