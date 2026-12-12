@@ -171,7 +171,21 @@ npm test
 
 ## 本番環境に出す
 
-初回だけ 1〜6 を行います。2回目からは `npm run deploy` だけです（D1 のマイグレーションを適用してからデプロイします）。
+本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` します（ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めるため、そのあいだは Claude Code で作業しない）。
+
+初回だけ 1〜7 を行います。2回目からは、次の 3 つだけです（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします）。
+
+```bash
+npx wrangler login
+```
+
+```bash
+npm run deploy
+```
+
+```bash
+npx wrangler logout
+```
 
 ### 1. Cloudflare にログインし、D1 を作る
 
@@ -256,6 +270,20 @@ npm run deploy
 ### 6. 本番で確かめる
 
 ログイン画面を開き、LINE・Google・メールアドレスでそれぞれ会員登録・ログインできること、マイページでパスキーを登録できることを確かめます。ログは Cloudflare のダッシュボード（Workers & Pages → member-auth → Logs）で見られます。
+
+### 7. ログアウトする
+
+本番の操作が終わったら、Cloudflare の認証情報を端末から消します。
+
+```bash
+npx wrangler logout
+```
+
+```bash
+npx wrangler whoami
+```
+
+`whoami` が「認証されていない」（`You are not authenticated`）と出れば、端末に認証情報は残っていません。そのあとで Claude Code の作業に戻ります。
 
 ## 画面と URL
 
@@ -357,7 +385,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
 | 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
-| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | permissions の拒否（柵）だけ。`wrangler login` した端末では、認証情報は Claude と同じユーザーの権限で読める |
+| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 
 ### Issue の優先度
