@@ -1,4 +1,4 @@
-# ローカル開発用。.dev.vars にコピーして値を入れる（.dev.vars はコミットしない）
+# ~/.config/member-auth/dev.vars にコピーして値を入れる（npm run dev は、無ければここから作る）
 BASE_URL=http://localhost:8787
 # 32文字以上のランダムな文字列: openssl rand -base64 32
 BETTER_AUTH_SECRET=
