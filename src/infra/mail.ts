@@ -5,11 +5,25 @@ import type { AppConfig, Secrets } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
 import { SEND_TIMEOUT_MS } from "./send-timeout.ts";
 
-// aws4fetch は既定で 429・5xx を 10 回まで送り直し、送り直す前の待ち（最後は最大 25 秒ほど）は signal で止まらない。
-// 送り直しを 2 回まで（待ちは合わせて 0.15 秒まで）にし、送信全体は SEND_TIMEOUT_MS で打ち切る
-const SES_RETRIES = 2;
+/** 送信の上限。signal で送信を打ち切り、SES の 429・5xx の送り直しは retries 回までにする */
+type Limit = { signal: AbortSignal; retries: number };
 
-export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail): Promise<void> {
+/**
+ * 通知メール（新しい端末、電話番号の付け替え）。画面は送信を待たないので上限をかけず、aws4fetch の既定どおり
+ * 429・5xx を 10 回まで送り直す
+ */
+export const sendMail = (config: AppConfig, secrets: Secrets, mail: Mail): Promise<void> =>
+  deliver(config, secrets, mail, null);
+
+/**
+ * 確認コードのメール。画面が送信の終わりを待つので（src/infra/auth.ts の sendCode）、送り先が応答しないときや、
+ * 送り直しが続くときも、SEND_TIMEOUT_MS で打ち切る。aws4fetch の送り直しの前の待ち（既定の 10 回なら、最後は最大
+ * 25 秒ほど）は signal で止まらないので、送り直しを 2 回まで（待ちは合わせて 0.15 秒まで）にする
+ */
+export const sendCodeMail = (config: AppConfig, secrets: Secrets, mail: Mail): Promise<void> =>
+  deliver(config, secrets, mail, { signal: AbortSignal.timeout(SEND_TIMEOUT_MS), retries: 2 });
+
+async function deliver(config: AppConfig, secrets: Secrets, mail: Mail, limit: Limit | null): Promise<void> {
   const settings = config.mail;
   switch (settings.transport) {
     case "off":
@@ -28,7 +42,7 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
           Subject: mail.subject,
           Text: mail.text,
         }),
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+        signal: limit?.signal ?? null,
       });
       if (!res.ok) throw new Error(`Mailpit への送信に失敗しました（${res.status}）: ${await res.text()}`);
       return;
@@ -36,7 +50,12 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
     case "ses": {
       // 鍵がそろわなければ ses にならない（src/config.ts）。型の上では別の値なのでここでも確かめる
       if (!secrets.ses) throw new Error("メール送信が設定されていません");
-      const aws = new AwsClient({ ...secrets.ses, region: settings.region, service: "ses", retries: SES_RETRIES });
+      const aws = new AwsClient({
+        ...secrets.ses,
+        region: settings.region,
+        service: "ses",
+        ...(limit && { retries: limit.retries }),
+      });
       const res = await aws.fetch(`https://email.${settings.region}.amazonaws.com/v2/email/outbound-emails`, {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -51,7 +70,7 @@ export async function sendMail(config: AppConfig, secrets: Secrets, mail: Mail):
           },
         }),
         // 送り直しのどの回にも同じ signal を渡すので、送り直しを含めた全体の上限になる
-        signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+        signal: limit?.signal ?? null,
       });
       if (!res.ok) throw new Error(`SES の送信に失敗しました（${res.status} ${await sesErrorType(res)}）`);
       return;

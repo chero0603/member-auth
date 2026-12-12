@@ -14,7 +14,7 @@ import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { throttleStore } from "./db/throttle.ts";
-import { sendMail } from "./mail.ts";
+import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
 import { otpSms, sendSms } from "./sms.ts";
 
@@ -226,7 +226,7 @@ function betterAuthFor(
         storeOTP: "hashed",
         changeEmail: { enabled: true },
         async sendVerificationOTP({ email, otp, type }) {
-          await trackCode(sendMail(config, secrets, otpMail(config, email, otp, type)));
+          await trackCode(sendCodeMail(config, secrets, otpMail(config, email, otp, type)));
         },
       }),
       phoneNumber({
