@@ -27,9 +27,15 @@ if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
   if (/\/merge\b|mergePullRequest|AutoMerge|\bmutation\b|--input\b|=@/.test(plain)) {
     block("API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。");
   }
-  // 合格の記録に許可している `gh api …/statuses/*`（.claude/settings.json）が、パスの `..` で
-  // statuses 以外の API（refs など）に届かないようにする。jq の `..` は `/` の後に来ないので当たらない
-  if (/\/(\.\.|%2e)/i.test(plain)) block("API のパスに `..` は書けません。");
+  // 合格の記録に許可している `gh api repos/…/statuses/*`（.claude/settings.json）の `*` は、パスの `..` や
+  // その符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たる。拒む書き方を数え上げずに、
+  // この許可で始まるコマンドは、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通す
+  const STATUSES = "gh api repos/chero0603/member-auth/statuses/";
+  for (const s of [command, plain].map((c) => c.trim().replace(/\s+/g, " "))) {
+    if (s.startsWith(STATUSES) && !/^[0-9a-f]{40}(\s|$)/.test(s.slice(STATUSES.length))) {
+      block(`statuses の API は ${STATUSES}<40 文字の SHA> の形だけを使えます。`);
+    }
+  }
 }
 if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 

@@ -374,7 +374,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 | --- | --- |
 | pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
 | permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
-| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格していることを確かめる。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージと、API のパスの `..` も止める |
+| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで CI（`ci`）とエージェントレビュー（`agent-review`）が合格していることを確かめる。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージも止める。合格の記録に許可している `gh api repos/chero0603/member-auth/statuses/*` で始まるコマンドは、statuses の後ろが 40 文字の SHA の形だけを通す |
 | CI（`.github/workflows/ci.yml`） | PR と `main` への push で、`npm run check`・secretlint・e2e を実行する |
 
 限界:
@@ -382,7 +382,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - GitHub の画面や、Claude Code を通さない端末からのマージは止められません。CI が赤でも、画面からはマージできます。画面でファイルを直接編集して `main` にコミットすることも止められません。
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
-- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` はパスの `..` で statuses 以外の API（refs など）にも当たりますが、関門がパスの `..`（`%2e` を含む）を止めるので、statuses の記録より先には届きません（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
+- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` は、パスの `..` やその符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たります。そのため関門は、この許可で始まるコマンドのうち、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通します（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
