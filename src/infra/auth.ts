@@ -269,12 +269,15 @@ export function createAuth(bindings: Bindings, executionCtx?: Pick<ExecutionCont
     handler,
     /**
      * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP・sendPhoneNumberOTP）を call で呼び、
-     * コードの送信が終わるまで待つ。送れなければ、送信の例外をそのまま投げる。
-     * Better Auth は送信を runInBackgroundOrAwait で動かし、失敗してもログに出すだけで API の呼び出し元に返さない
-     * （backgroundTasks の有無によらない）。送れなかったことを画面で知らせるため、送信の Promise を控えて待つ。
-     * 送らない場合（ほかの会員が使っているアドレスへの変更など）は、待たずに返る
+     * コードの送信が終わるまで待つ。送れなければ、送信の例外を投げる。
+     * Better Auth は backgroundTasks があると送信をバックグラウンドで動かし、失敗してもログに出すだけで、API の
+     * 呼び出し元に返さない（メールは runInBackgroundOrAwait なので、backgroundTasks が無くても返さない）。
+     * 送れなかったことを画面で知らせるため、送信の Promise を控えて待つ。送らない場合（ほかの会員が使っている
+     * アドレスへの変更など）は、待たずに返る。この関数を通さずに API を呼ぶと、送れなかったことは呼び出し元に届かない
      */
     async sendCode(call: () => Promise<unknown>): Promise<void> {
+      // 前の呼び出しで控えたまま残ったもの（call が例外を投げたとき、この関数を通さずに送ったとき）は待たない
+      sending.length = 0;
       await call();
       await Promise.all(sending.splice(0));
     },

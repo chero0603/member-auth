@@ -907,7 +907,7 @@ await step("退会すると会員情報と関連データが消える", async ()
 
 // メール・SMS の送り先を届かないアドレスにして起動し直すので、最後に置く（送り先は戻さない）
 await step(
-  "確認コードを送れなかったときは、画面で知らせる（メールのログイン・メールアドレスの変更・SMS）",
+  "確認コードを送れなかったときは、画面で知らせる（電話番号でのログインは、登録の有無を見せないため応答を変えない）",
   async () => {
     // 起動し直す前に、電話番号を登録した会員を作っておく（秘密は同じなので、起動し直してもログインは続く）
     const S = new Client(UA.iphone);
@@ -933,9 +933,13 @@ await step(
     assert.equal(change.status, 400, `メールアドレスの変更: ${change.status} ${change.location}`);
     assert.match(change.text, /コードを送れませんでした。メールアドレスを確かめて/);
 
-    const sms = await new Client(UA.iphone).post("/login/phone", { phone: phone.input });
-    assert.equal(sms.status, 400, `SMS: ${sms.status} ${sms.location}`);
+    const sms = await S.post("/phone/change", { phone: "090-7777-9999" });
+    assert.equal(sms.status, 400, `SMS（電話番号の変更）: ${sms.status} ${sms.location}`);
     assert.match(sms.text, /コードを送れませんでした。電話番号を確かめて/);
+
+    // 電話番号でのログインは、登録済みの番号でも、送れなかったことを出さない（README「設計書からの変更点」）
+    const phoneLogin = await new Client(UA.iphone).post("/login/phone", { phone: phone.input });
+    assert.equal(phoneLogin.location, "/login/phone/code", `電話番号でのログイン: ${phoneLogin.status}`);
   },
 );
 
