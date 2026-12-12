@@ -34,7 +34,22 @@
 
 ## ローカルで動かす
 
-Node.js 22.13 以上と Docker Desktop（メール受信用の Mailpit を動かすため）が必要です。Docker を使わない方法は「Docker を使わない場合」を見てください。
+Node.js 26（リポジトリの `.nvmrc`。CI も同じ版）と Docker Desktop（メール受信用の Mailpit を動かすため）が必要です。Docker を使わない方法は「Docker を使わない場合」を見てください。Mac と WSL2（Windows の Ubuntu）で開発できます。
+
+#### 最初の準備（PC ごとに 1 回）
+
+git に入らないものを、PC ごとに用意します。
+
+| 用意するもの | Mac | WSL2（Ubuntu） |
+| --- | --- | --- |
+| Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
+| パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない） | Mac と同じ |
+| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
+| 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
+| Playwright の Chromium | `npm test` が最初に自動で入れる | Mac と同じ。起動しないときは、OS のライブラリを入れる（下の「確認」） |
+
+Node のコマンドは `src` の `.ts` を直接読みます（単体テスト、`npm run dev`、マイグレーションの生成）。`.nvmrc` の版を使ってください。22.18 未満（23 系は 23.6 未満）の Node では `.ts` を読めず、動きません。
 
 ふだん使うコマンドは次の3つです。
 
@@ -90,6 +105,8 @@ wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\
 ```
 
 iPhone の Safari で `.local` か IP アドレスの URL を開きます（`localhost` はその端末自身を指すため、iPhone では使えません）。`BASE_URL` は `http://localhost:8787` のままでかまいません。`BASE_URL` が localhost のとき（ローカル開発）に限り、LAN 内のアドレス（プライベート IP と `*.local`）で来たリクエストはそのアドレスを `BASE_URL` として扱います（`src/dev-origin.ts`。本番では働きません）。
+
+WSL2 では、既定のネットワーク（NAT）のままだと、表示される IP アドレスは WSL の中のもので、`.local` の名前（Windows のコンピューター名）で開いても WSL まで転送されないので、iPhone からは届きません。WSL2 で iPhone から試すときは、Windows 側の `.wslconfig` で `networkingMode=mirrored` にする（Windows 11。Windows のファイアウォールの許可も要ることがあります）か、下の「パスキーを試す」の HTTPS のトンネルを使います。Mailpit（http://localhost:8025）とアプリの `localhost` は、Windows のブラウザからも開けます。
 
 - メールのコードでのログイン・マイページなどは iPhone でもそのまま使えます。コードは Mac で http://localhost:8025 を開いて確認します（Mailpit はこの PC からだけ開けるようにしています）。
 - **パスキー**は HTTPS か `localhost` でしか動かないため、iPhone の http では使えません。下の「パスキーを試す」のトンネルを使います。
