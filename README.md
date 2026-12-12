@@ -454,7 +454,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです。起票の手順は CLAUDE.md「範囲外で見つけた問題」にあります。Priority を見直して Todo に動かすのは人です。
+作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです。起票の手順は CLAUDE.md「範囲外で見つけた問題」にあります。Priority を見直して Todo に動かすのは人です。`/issue-new` で起票する Issue も、下書きの承認のときに人が Priority を決め、起票と同時に付けます（#102）。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
