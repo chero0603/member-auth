@@ -171,7 +171,19 @@ npm test
 
 ## 本番環境に出す
 
-初回だけ 1〜6 を行います。2回目からは `npm run deploy` だけです（D1 のマイグレーションを適用してからデプロイします）。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login` と、デプロイ・秘密の登録・`--remote` を拒否されている）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
+
+以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
+
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 2 つを行い、最後に「7. ログアウトする」をすべて行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`wrangler login` の同意でブラウザのダッシュボードにもログインするので、7 の 1 も毎回行う）。
+
+```bash
+npx wrangler login
+```
+
+```bash
+npm run deploy
+```
 
 ### 1. Cloudflare にログインし、D1 を作る
 
@@ -183,7 +195,7 @@ npx wrangler login
 npx wrangler d1 create member-auth
 ```
 
-出力された `database_id` を `wrangler.jsonc` の `d1_databases` に貼ります。
+出力された `database_id` を控え、ログアウトします（「7. ログアウトする」）。`database_id` は、2 で `wrangler.jsonc` の `d1_databases` に貼ります。
 
 ### 2. `wrangler.jsonc` の `vars` を本番の値にする
 
@@ -203,6 +215,8 @@ npx wrangler d1 create member-auth
 独自ドメインで公開する場合は、`wrangler.jsonc` に `"routes": [{ "pattern": "member.example.jp", "custom_domain": true }]` を足します。パスキーは `BASE_URL` のホスト名に結び付くため、公開後にドメインを変えると登録済みのパスキーが使えなくなります。
 
 ### 3. 秘密の値を登録する
+
+4（外部サービスの設定。`wrangler login` は要らない）を先に済ませておき、3・5・6 は、改めて `npx wrangler login` してから続けて行います。6 が終わったら「7. ログアウトする」を行います。
 
 次のコマンドを1つずつ実行し、聞かれたら値を入力します。使わない機能の値は登録しなくてかまいません（LINE を登録しなければ LINE のボタンは出ません）。
 
@@ -242,6 +256,8 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 4. 外部サービスの設定
 
+`wrangler login` は要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。Turnstile のサイトキーはブラウザの Cloudflare ダッシュボードで作るので、そのあいだも Claude Code は止めておき、終わったらダッシュボードからログアウトします。
+
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は下の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
 - **Amazon SES**：送信元ドメインを認証（DKIM）し、サンドボックスを解除します。アクセスキーは `ses:SendEmail` だけを許可した IAM ユーザーで発行します。
@@ -256,6 +272,36 @@ npm run deploy
 ### 6. 本番で確かめる
 
 ログイン画面を開き、LINE・Google・メールアドレスでそれぞれ会員登録・ログインできること、マイページでパスキーを登録できることを確かめます。ログは Cloudflare のダッシュボード（Workers & Pages → member-auth → Logs）で見られます。
+
+### 7. ログアウトする
+
+本番の操作（6 を含む）が終わったら、Cloudflare の認証情報を、ブラウザと端末から消します。コマンドはリポジトリの直下で実行します（wrangler はそこの `.env` なども読むため）。
+
+1. ブラウザの Cloudflare ダッシュボード（`wrangler login` の同意、Turnstile、ログを見るときに使った）からログアウトする。ダッシュボードでは本番のすべての操作ができ、ブラウザによっては同じユーザーの権限で Cookie を読めるため
+2. wrangler からログアウトする
+
+```bash
+npx wrangler logout
+```
+
+3. ログインしたままのプロファイルが無いことを確かめる（`wrangler logout` が消すのは既定のプロファイルだけで、`CLOUDFLARE_AUTH_PROFILE` やディレクトリとの対応で、別の名前のプロファイルを使っていることがあるため）。残っていれば `npx wrangler auth delete <名前>` で消し、ディレクトリと対応させていたなら `npx wrangler auth deactivate <ディレクトリ>` で対応も外す
+
+```bash
+npx wrangler auth list
+```
+
+4. 認証されていないことを確かめる
+
+```bash
+npx wrangler whoami
+```
+
+3 の `auth list` に何も残っておらず、4 の `whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません（`whoami` が見るのは今使っているプロファイルだけなので、3 と 4 の両方で確かめる）。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
+
+`whoami` がまだアカウントを表示するときや、誤りで終わるときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
+
+- 環境変数か `.env` の類（`.env`・`.env.local`・`.env.<env>`・`.env.<env>.local`）に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY` と `CLOUDFLARE_EMAIL`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`・`CF_EMAIL`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さない。ファイルなら消し、シェルの設定なら消して端末を開き直してから、もう一度 `logout` と `whoami` を行う
+- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、`whoami` が表示する認証情報の場所（`Credentials are stored in: …`。Mac・WSL2 や設定で場所が違う）のファイルを人が消す。OS のキーチェーンに置く設定（`npx wrangler auth keyring`）なら、キーチェーンの wrangler の項目も消す。そのあと 3 と 4 で確かめる
 
 ## 画面と URL
 
@@ -357,7 +403,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
 | 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
-| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | permissions の拒否（柵）だけ。`wrangler login` した端末では、認証情報は Claude と同じユーザーの権限で読める |
+| 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（「本番環境に出す」）。ふだんは Claude Code が動く端末に認証情報が無い（以前にログインしたままの PC は、一度ログアウトしてから）。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 
 ### Issue の優先度
