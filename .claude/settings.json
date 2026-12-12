@@ -63,12 +63,15 @@
       "Edit(/scripts/check-bypass.mjs)",
       "Edit(/scripts/check-docs.mjs)",
       "Edit(/scripts/review-input.mjs)",
+      "Edit(/scripts/verify.mjs)",
+      "Edit(/src/verify-gate.ts)",
       "Edit(/migrations/**)",
       "Edit(/wrangler.jsonc)"
     ],
     "allow": [
       "Bash(npm run check)",
       "Bash(npm test)",
+      "Bash(npm run verify)",
       "Bash(npm run format)",
       "Bash(npm run check:secrets)",
       "Bash(npm run dev:isolated*)",
@@ -81,6 +84,7 @@
       "Bash(gh pr view *)",
       "Bash(gh pr diff *)",
       "Bash(gh pr checks *)",
+      "Bash(gh run list *)",
       "Bash(gh pr comment *)",
       "Bash(gh pr merge *)",
       "Bash(gh issue view *)",
