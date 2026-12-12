@@ -187,15 +187,15 @@
           },
           {
             "name": "globalThis",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "self",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "global",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "WebSocket",
@@ -272,15 +272,15 @@
           },
           {
             "name": "globalThis",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "self",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "global",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置く）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator の抜け道になるため。外部との接続は infra に置く）"
           },
           {
             "name": "WebSocket",
@@ -387,15 +387,15 @@
           },
           {
             "name": "globalThis",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "self",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "global",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "process",
@@ -500,15 +500,15 @@
           },
           {
             "name": "globalThis",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "self",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "global",
-            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
+            "message": "globalThis・self・global を通して大域の値を使わない（fetch・caches・WebSocket・EventSource・navigator・process の抜け道になるため。外部との接続は infra に置き、src/app.ts から c.var の関数として渡す）"
           },
           {
             "name": "process",
