@@ -65,11 +65,11 @@ const IP = "203.0.113.1";
 
 test("最初は送る。送ったばかりで押し直したときは送らず、前のコードを使ってもらう（赤いエラーにしない）", async (t) => {
   const { store, outbox, send } = setup(t);
-  const first = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  const first = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   assert.deepEqual(first, { kind: "sent" });
   assert.equal(resendNotice(first), "コードを再送しました。");
 
-  const again = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  const again = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   assert.deepEqual(again, { kind: "recent" });
   assert.equal(sendError(again), null);
   assert.match(resendNotice(again) ?? "", /少し前に送ったコードがまだ使えます/);
@@ -78,7 +78,7 @@ test("最初は送る。送ったばかりで押し直したときは送らず�
 
 test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 秒", async (t) => {
   const { store, outbox, send, at } = setup(t);
-  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   await sendNow();
   const steps: [number, "recent" | "sent"][] = [
     [29, "recent"],
@@ -99,7 +99,7 @@ test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 
 
 test("同じメールアドレスへは 1 時間に 5 回まで。上限に達したら再開できる時刻を案内する", async (t) => {
   const { store, outbox, send, at } = setup(t);
-  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   for (const sec of FIVE_SENDS) {
     at(sec);
     assert.equal((await sendNow()).kind, "sent");
@@ -118,13 +118,13 @@ test("同じ IP アドレスからは、宛先を変えても 1 時間に 30 回
   const { store, outbox, send } = setup(t);
   for (let i = 0; i < 30; i++) {
     const to = `user${i}@example.jp`;
-    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗")).kind, "sent");
+    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗", "entered")).kind, "sent");
   }
-  const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗");
+  const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗", "entered");
   assert.equal(over.kind, "error");
   assert.equal(outbox.length, 30);
   assert.equal(
-    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗")).kind,
+    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗", "entered")).kind,
     "sent",
   );
 });
@@ -140,6 +140,7 @@ test("メールを送れなかったら、画面で知らせ、渡された見�
       throw new Error("SES が応答しない");
     },
     "コード送信に失敗しました",
+    "entered",
   );
   assert.equal(sendError(r), "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。");
   assert.equal(log.mock.calls[0]?.arguments[0], "コード送信に失敗しました");
@@ -148,37 +149,56 @@ test("メールを送れなかったら、画面で知らせ、渡された見�
 test("SMS を送れなかったら、画面で知らせ、ログに出す", async (t) => {
   const { store } = setup(t);
   const log = t.mock.method(console, "error", () => {});
-  const r = await sendSmsCode(store, PHONE, IP, async () => {
-    throw new Error("SMS の送信サービスが応答しない");
-  });
+  const r = await sendSmsCode(
+    store,
+    PHONE,
+    IP,
+    async () => {
+      throw new Error("SMS の送信サービスが応答しない");
+    },
+    "entered",
+  );
   assert.equal(sendError(r), "コードを送れませんでした。電話番号を確かめて、もう一度お試しください。");
   assert.equal(log.mock.calls[0]?.arguments[0], "SMS の送信に失敗しました");
+});
+
+test("登録済みの宛先（本人確認など）に送れなかったら、宛先は直せないので、時間をおいてもらう", async (t) => {
+  const { store } = setup(t);
+  t.mock.method(console, "error", () => {});
+  const fail = async () => {
+    throw new Error("送信サービスが応答しない");
+  };
+  const mail = await sendEmailCode(store, EMAIL, IP, fail, "コード送信に失敗しました", "registered");
+  assert.equal(sendError(mail), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
+  const sms = await sendSmsCode(store, PHONE, IP, fail, "registered");
+  assert.equal(sendError(sms), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
 });
 
 test("SMS も、同じ IP アドレスからは番号を変えても 1 時間に 30 通まで", async (t) => {
   const { store, outbox, send } = setup(t);
   const phone = (i: number) => `+8190${String(10000000 + i)}`;
-  for (let i = 0; i < 30; i++) assert.equal((await sendSmsCode(store, phone(i), IP, send(phone(i)))).kind, "sent");
-  assert.equal((await sendSmsCode(store, phone(30), IP, send(phone(30)))).kind, "error");
+  for (let i = 0; i < 30; i++)
+    assert.equal((await sendSmsCode(store, phone(i), IP, send(phone(i)), "entered")).kind, "sent");
+  assert.equal((await sendSmsCode(store, phone(30), IP, send(phone(30)), "entered")).kind, "error");
   assert.equal(outbox.length, 30);
-  assert.equal((await sendSmsCode(store, phone(30), "203.0.113.2", send(phone(30)))).kind, "sent");
+  assert.equal((await sendSmsCode(store, phone(30), "203.0.113.2", send(phone(30)), "entered")).kind, "sent");
 });
 
 test("再送ボタンには、次に送れるまでの秒数を出す", async (t) => {
   const { store, send, at } = setup(t);
   assert.equal(await emailWait(store, EMAIL), 0);
-  await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗");
+  await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   assert.equal(await emailWait(store, EMAIL), 30);
   at(10);
   assert.equal(await emailWait(store, EMAIL), 20);
 
-  await sendSmsCode(store, PHONE, IP, send(PHONE));
+  await sendSmsCode(store, PHONE, IP, send(PHONE), "entered");
   assert.equal(await phoneWait(store, PHONE), 30);
 });
 
 test("SMS は同じ番号へ 1 時間に 5 通まで、1 日に 10 通まで", async (t) => {
   const { store, outbox, send, at } = setup(t);
-  const sendNow = () => sendSmsCode(store, PHONE, IP, send(PHONE));
+  const sendNow = () => sendSmsCode(store, PHONE, IP, send(PHONE), "entered");
   for (const hour of [0, 3600]) {
     for (const sec of FIVE_SENDS) {
       at(hour + sec);
@@ -201,12 +221,12 @@ test("SMS は同じ番号へ 1 時間に 5 通まで、1 日に 10 通まで", a
 test("登録されていない番号には SMS を送らないが、画面の応答は登録済みの番号と同じにする", async (t) => {
   const { store, outbox, send } = setup(t);
   const notRegistered = async () => false;
-  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), notRegistered), { kind: "sent" });
-  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), notRegistered), { kind: "recent" });
+  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), "entered", notRegistered), { kind: "sent" });
+  assert.deepEqual(await sendSmsCode(store, PHONE, IP, send(PHONE), "entered", notRegistered), { kind: "recent" });
   assert.equal(outbox.length, 0);
 
   const registered = async () => true;
-  assert.deepEqual(await sendSmsCode(store, "+819011112222", IP, send("+819011112222"), registered), {
+  assert.deepEqual(await sendSmsCode(store, "+819011112222", IP, send("+819011112222"), "entered", registered), {
     kind: "sent",
   });
   assert.deepEqual(outbox, ["+819011112222"]);

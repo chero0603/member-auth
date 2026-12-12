@@ -66,7 +66,7 @@ phoneChange.post("/phone/change", async (c) => {
   if (!phone) return phoneChangeEntry(c, PHONE_INVALID, input);
   if (phoneOf(s.user) === phone) return phoneChangeEntry(c, "今と同じ電話番号です。", input);
   // ほかの会員が登録している番号にも送る（解約後に割り当て直された番号を、今の持ち主が登録できるように）
-  const error = sendError(await sendSmsCode(c, phone));
+  const error = sendError(await sendSmsCode(c, phone, "entered"));
   if (error) return phoneChangeEntry(c, error, input);
   await setCodeCookie(c, CHANGE_PHONE_COOKIE, phone);
   return c.redirect("/phone/change/code");
@@ -85,7 +85,7 @@ phoneChange.post("/phone/change/resend", async (c) => {
   if (s instanceof Response) return s;
   const phone = await cookiePhone(c, CHANGE_PHONE_COOKIE);
   if (!phone) return c.redirect("/phone/change");
-  const r = await sendSmsCode(c, phone);
+  const r = await sendSmsCode(c, phone, "entered");
   return phoneChangeCode(c, phone, sendError(r), resendNotice(r));
 });
 

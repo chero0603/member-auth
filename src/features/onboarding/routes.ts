@@ -198,7 +198,9 @@ async function sendRegisterCodes(
     pending.emailAt = at;
   }
   if (m.phone && phone) {
-    const at = await sendOrReuse(prev?.phone === phone ? prev.phoneAt : undefined, () => sendSmsCode(c, phone));
+    const at = await sendOrReuse(prev?.phone === phone ? prev.phoneAt : undefined, () =>
+      sendSmsCode(c, phone, "entered"),
+    );
     if (typeof at === "string") return at;
     pending.phone = phone;
     pending.phoneAt = at;
@@ -244,7 +246,7 @@ onboarding.post("/onboarding/resend", async (c) => {
   const { target } = await readForm(c, z.object({ target: field }));
   let r: SendResult | null = null;
   if (target === "email" && pending.email) r = await sendChangeCode(c, pending.email);
-  if (target === "phone" && pending.phone) r = await sendSmsCode(c, pending.phone);
+  if (target === "phone" && pending.phone) r = await sendSmsCode(c, pending.phone, "entered");
   if (!r) return c.redirect("/onboarding/verify");
   if (r.kind === "sent") {
     // 送った時刻を残す（入力を直したときに、このコードを使い続けるため）

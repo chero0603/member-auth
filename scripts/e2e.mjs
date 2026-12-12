@@ -109,7 +109,7 @@ async function restartDev(envFile) {
   stopDev();
   for (let i = 0; ; i++) {
     try {
-      await fetch(`${B}/assets/app.css`);
+      await fetch(`${B}/assets/app.css`, { signal: AbortSignal.timeout(1000) });
     } catch {
       break;
     }
@@ -940,6 +940,20 @@ await step(
     // 電話番号でのログインは、登録済みの番号でも、送れなかったことを出さない（README「設計書からの変更点」）
     const phoneLogin = await new Client(UA.iphone).post("/login/phone", { phone: phone.input });
     assert.equal(phoneLogin.location, "/login/phone/code", `電話番号でのログイン: ${phoneLogin.status}`);
+
+    // 本人確認は登録済みのアドレス・番号に送るので、宛先は直せない。時間をおいてもらう
+    // 直前の電話番号でのログインで同じ番号に送ったことになっているので、間隔の制限を消す
+    resetThrottle();
+    ageSessions(userId("saburo@example.com"));
+    assert.equal((await S.get("/profile")).location, "/reauth");
+    for (const [path, what] of [
+      ["/reauth/email", "メール"],
+      ["/reauth/phone", "SMS"],
+    ]) {
+      const r = await S.post(path);
+      assert.equal(r.status, 400, `本人確認（${what}）: ${r.status} ${r.location}`);
+      assert.match(r.text, /コードを送れませんでした。時間をおいて、もう一度お試しください。/, what);
+    }
   },
 );
 
