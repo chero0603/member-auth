@@ -74,6 +74,8 @@ export type RegisterVerifyView = {
   emailWait: number;
   errors?: FieldError[];
   notice?: string | null;
+  /** 誤りがあるときに欄へ戻す、送ったコード（整形したもの） */
+  emailOtp?: string;
   canCancel: boolean;
 };
 
@@ -83,7 +85,7 @@ export function registerVerifyBody(v: RegisterVerifyView): Html {
 <p>${v.email} に6桁のコードを送りました。5分以内に入力してください。</p>
 ${errorSummary(v.errors ?? [])}${alert(v.notice, "info")}
 <form method="post" action="/onboarding/verify" class="stack" novalidate>
-${textField(codeField("emailOtp", "メールのコード"), "", v.errors)}
+${textField(codeField("emailOtp", "メールのコード"), v.emailOtp ?? "", v.errors)}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton("/onboarding/resend", "メールのコードを再送する", v.emailWait)}

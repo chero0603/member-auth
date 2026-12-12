@@ -10,7 +10,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/views/fields.ts";
-import { codeBody, emailEntryBody } from "../../http/views/pages.ts";
+import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { turnstileToken } from "./forms.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
@@ -49,7 +49,7 @@ emailLogin.post("/login/email", async (c) => {
   return c.redirect("/login/email/code");
 });
 
-const loginCodePage = async (c: C, email: string, errors: FieldError[] = [], notice?: string | null) =>
+const loginCodePage = async (c: C, email: string, state: CodeState = {}) =>
   render(
     c,
     "ログインコードの入力",
@@ -60,10 +60,9 @@ const loginCodePage = async (c: C, email: string, errors: FieldError[] = [], not
       resendAction: "/login/email/resend",
       resendWait: await emailWait(c, email),
       backHref: "/login/email",
-      errors,
-      notice,
+      ...state,
     }),
-    { status: errors.length ? 400 : 200, resend: true, form: true },
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
 
 emailLogin.get("/login/email/code", async (c) => {
@@ -76,7 +75,7 @@ emailLogin.post("/login/email/resend", async (c) => {
   const email = await cookieEmail(c, OTP_COOKIE);
   if (!email) return c.redirect("/login/email");
   const r = await sendLoginCode(c, email, "known");
-  return loginCodePage(c, email, pageError(sendError(r)), resendNotice(r));
+  return loginCodePage(c, email, { errors: pageError(sendError(r)), notice: resendNotice(r) });
 });
 
 emailLogin.post("/login/email/verify", async (c) => {
@@ -84,11 +83,11 @@ emailLogin.post("/login/email/verify", async (c) => {
   if (!email) return c.redirect("/login/email");
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
-  if (invalid.length) return loginCodePage(c, email, invalid);
+  if (invalid.length) return loginCodePage(c, email, { errors: invalid, otp });
   const res = await c
     .get("auth")
     .api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
-  if (!res.ok) return loginCodePage(c, email, errorOn("otp", otpError((await apiError(res)).code)));
+  if (!res.ok) return loginCodePage(c, email, { errors: errorOn("otp", otpError((await apiError(res)).code)), otp });
   clearCookie(c, OTP_COOKIE);
   return redirectWithCookies(c, "/mypage", res.headers);
 });

@@ -21,7 +21,7 @@ export type FieldSpec = {
   code?: boolean;
 };
 
-const KANA_HINT = "ひらがなでも入力できます";
+const KANA_HINT = "ひらがなで入力しても、カタカナに直します";
 
 /** 画面で使う欄の決まり（ラベル・ヒント・自動入力）。どのフォームでも同じ欄は同じ見た目にする */
 export const FIELDS = {
@@ -45,14 +45,14 @@ export const FIELDS = {
     id: "familyNameKana",
     label: "セイ",
     rule: "kana",
-    hint: `例：ヤマダ（${KANA_HINT}）`,
+    hint: `例：ヤマダ。${KANA_HINT}`,
     maxlength: 30,
   },
   givenNameKana: {
     id: "givenNameKana",
     label: "メイ",
     rule: "kana",
-    hint: `例：タロウ（${KANA_HINT}）`,
+    hint: `例：タロウ。${KANA_HINT}`,
     maxlength: 30,
   },
   email: {

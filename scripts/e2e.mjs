@@ -349,15 +349,37 @@ function assertFieldError(html, id, message) {
   assert.match(html, new RegExp(`<input id="${id}"[^>]*aria-invalid="true"`), `${id} の aria-invalid`);
 }
 
-/** 欄 id の作り（必須・ヒント・aria-describedby・自動入力）と、フォームがブラウザ標準の検査を使わないこと */
-function assertField(html, id, attrs = []) {
-  assert.match(html, /<form [^>]*novalidate>/, "ブラウザ標準の検査は使わない");
+/** 欄のヒント（Issue #91 の表） */
+const HINT = {
+  familyName: "例：山田",
+  givenName: "例：太郎",
+  familyNameKana: "例：ヤマダ。ひらがなで入力しても、カタカナに直します",
+  givenNameKana: "例：タロウ。ひらがなで入力しても、カタカナに直します",
+  email: "例：taro@example.com",
+  phone: "例：09012345678（ハイフンなしの11桁。入れても取り除きます）",
+  code: "メールに届いた6桁の数字",
+};
+const CODE_ATTRS = ['autocomplete="one-time-code"', 'inputmode="numeric"'];
+const PHONE_ATTRS = ['type="tel"', 'autocomplete="tel-national"', 'inputmode="tel"'];
+
+/** 姓・名・セイ・メイの欄（会員登録とお名前の変更） */
+function assertNameFields(html) {
+  assertField(html, "familyName", HINT.familyName, ['autocomplete="family-name"']);
+  assertField(html, "givenName", HINT.givenName, ['autocomplete="given-name"']);
+  assertField(html, "familyNameKana", HINT.familyNameKana);
+  assertField(html, "givenNameKana", HINT.givenNameKana);
+}
+
+/** 欄 id の作り（必須・ヒント・aria-describedby・自動入力）と、その欄のフォームがブラウザ標準の検査を使わないこと */
+function assertField(html, id, hint, attrs = []) {
+  const form = html.match(new RegExp(`<form [^>]*>(?:(?!</form>)[\\s\\S])*?<input id="${id}"`))?.[0] ?? "";
+  assert.match(form, /^<form [^>]*novalidate>/, `${id} のフォームはブラウザ標準の検査を使わない`);
   assert.match(
     html,
     new RegExp(`<label for="${id}">[^<]*<span class="req">必須</span></label>`),
     `${id} のラベルと必須`,
   );
-  assert.match(html, new RegExp(`<p class="hint" id="${id}-hint">`), `${id} のヒント`);
+  assert.ok(html.includes(`<p class="hint" id="${id}-hint">${hint}</p>`), `${id} のヒント: ${hint}`);
   const input = html.match(new RegExp(`<input id="${id}"[^>]*>`))?.[0] ?? "";
   assert.ok(input.includes(`aria-describedby="${id}-hint ${id}-error"`), `${id} の aria-describedby`);
   assert.ok(!/\srequired[\s>]/.test(input), `${id} に required を付けない`);
@@ -478,7 +500,7 @@ await step("Google ログインの転送先（アカウント選択を出す）"
 
 await step("メールのコードで会員登録（端末A）。登録直後は通知しない", async () => {
   const entry = await A.get("/login/email");
-  assertField(entry.text, "email", ['type="email"', 'autocomplete="email"', 'inputmode="email"']);
+  assertField(entry.text, "email", HINT.email, ['type="email"', 'autocomplete="email"', 'inputmode="email"']);
   const badEmail = await A.post("/login/email", { email: "taro@example" });
   assert.equal(badEmail.status, 400);
   assertFieldError(badEmail.text, "email", "メールアドレスは、taro@example.com のような形で入力してください。");
@@ -491,12 +513,14 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   assert.match(mail.body, /5分/);
   assert.doesNotMatch(mail.body, /https?:\/\//, "メールにリンクを入れない");
   const codePage = await A.get("/login/email/code");
-  assertField(codePage.text, "otp", ['autocomplete="one-time-code"', 'inputmode="numeric"']);
+  assertField(codePage.text, "otp", HINT.code, CODE_ATTRS);
   const short = await A.post("/login/email/verify", { otp: "12345" });
   assertFieldError(short.text, "otp", "確認コードは6桁の数字で入力してください。");
+  assert.match(short.text, /<input id="otp"[^>]*value="12345"/, "入力した内容は残す");
   const wrong = await A.post("/login/email/verify", { otp: codeOf(mail) === "000000" ? "111111" : "000000" });
   assert.equal(wrong.status, 400);
   assertFieldError(wrong.text, "otp", "コードが違います。もう一度入力してください。");
+  assert.match(wrong.text, /<input id="otp"[^>]*value="(000000|111111)"/, "入力した内容は残す");
   // 全角の数字や空白が入っていても、直してから確かめる
   const code = codeOf(mail);
   const ok = await A.post("/login/email/verify", { otp: `${fullWidth(code.slice(0, 3))} ${code.slice(3)}` });
@@ -504,11 +528,8 @@ await step("メールのコードで会員登録（端末A）。登録直後は�
   // お名前と電話番号の登録が済むまで、マイページは登録の画面に回される
   assert.equal((await A.get("/mypage")).location, "/onboarding");
   const form = await A.get("/onboarding");
-  assertField(form.text, "familyName", ['autocomplete="family-name"']);
-  assertField(form.text, "givenName", ['autocomplete="given-name"']);
-  assertField(form.text, "familyNameKana");
-  assertField(form.text, "givenNameKana");
-  assertField(form.text, "phone", ['type="tel"', 'autocomplete="tel-national"', 'inputmode="tel"']);
+  assertNameFields(form.text);
+  assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
   assert.match(
     form.text,
     /<script src="\/assets\/field-rules\.js" defer><\/script><script src="\/assets\/form\.js" defer>/,
@@ -710,6 +731,11 @@ await step("メールのコードで本人確認すると元の操作に戻り�
   const sent = await A.post("/reauth/email");
   assert.equal(sent.status, 200);
   const mail = await waitMail((m) => m.to === EMAIL, mark);
+  assertField(sent.text, "otp", HINT.code, CODE_ATTRS);
+  const wrong = await A.post("/reauth/email/verify", { otp: codeOf(mail) === "000000" ? "111111" : "000000" });
+  assert.equal(wrong.status, 400);
+  assertFieldError(wrong.text, "otp", "コードが違います。もう一度入力してください。");
+  assert.match(wrong.text, /<input id="otp"[^>]*value="(000000|111111)"/, "入力した内容は残す");
   const verified = await A.post("/reauth/email/verify", { otp: codeOf(mail) });
   assert.equal(verified.location, "/reauth/done");
   const done = await A.get("/reauth/done");
@@ -776,6 +802,7 @@ await step("電話番号を変える（確認コードは送らず、入力す�
   const mark = log.length;
   const form = await A.get("/phone/change");
   assert.equal(form.status, 200);
+  assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
   assert.ok(form.text.includes(`今の電話番号は ${PHONE_A.stored} です`));
   assert.doesNotMatch(form.text, /SMS|コードを送る/);
   await A.registerPhone(PHONE_A2.input);
@@ -848,6 +875,7 @@ await step("本人確認の画面に SMS は出さない（メールのコード
 await step("お名前の変更でセイ・メイも変えられ、カナの無い会員は次に開いたときに求められる", async () => {
   // 前の step の本人確認で、ログインから10分以内になっている
   const form = await A.get("/profile");
+  assertNameFields(form.text);
   assert.match(form.text, /id="familyNameKana"[^>]*value="ヤマダ"/);
   const done = await A.post("/profile", {
     familyName: "山田",
@@ -901,7 +929,7 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   });
   assert.equal(sent.location, "/onboarding/verify");
   const page = await L.get("/onboarding/verify");
-  assert.match(page.text, /id="emailOtp"/);
+  assertField(page.text, "emailOtp", HINT.code, CODE_ATTRS);
   assert.doesNotMatch(page.text, /smsOtp|SMS/, "電話番号には確認コードを送らない");
   const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL, mark));
   // お名前は入力した時点で登録し、電話番号はメールのコードを確かめるまで登録しない（途中でやめても番号が残らない）
@@ -921,7 +949,11 @@ await step("LINE で登録した会員は、お名前・メール・電話を1�
   // メールのコードを間違えたら、メールのコードを入力し直す
   const wrong = await L.post("/onboarding/verify", { emailOtp: mail === "000000" ? "111111" : "000000" });
   assert.equal(wrong.status, 400);
-  assert.match(wrong.text, /メールのコード：コードが違います/);
+  assertFieldError(wrong.text, "emailOtp", "コードが違います。もう一度入力してください。");
+  assert.match(wrong.text, /<input id="emailOtp"[^>]*value="(000000|111111)"/, "入力した内容は残す");
+  const short = await L.post("/onboarding/verify", { emailOtp: "１２３" });
+  assertFieldError(short.text, "emailOtp", "メールのコードは6桁の数字で入力してください。");
+  assert.match(short.text, /<input id="emailOtp"[^>]*value="123"/, "整形して残す");
   const done = await L.post("/onboarding/verify", { emailOtp: mail });
   assert.equal(done.location, "/mypage?done=registered");
   const me = JSON.parse((await L.get("/api/me")).text);
@@ -1090,6 +1122,19 @@ await step(
       await page.waitForSelector(".error-summary");
       assert.equal(await page.evaluate(() => document.activeElement?.classList.contains("error-summary")), true);
       assert.equal(await page.locator(".error-summary a[href='#familyName']").textContent(), "姓を入力してください。");
+      // サーバーだけが分かる誤り（ほかの会員の番号）は、欄を離れても値を変えるまで残る
+      await page.fill("#familyName", "山田");
+      await page.fill("#givenName", "太郎");
+      await page.fill("#givenNameKana", "タロウ");
+      await page.fill("#phone", PHONE_A2.stored);
+      await page.click("button[type=submit]");
+      await page.waitForSelector(".error-summary a[href='#phone']");
+      await page.focus("#phone");
+      await page.press("#phone", "Tab");
+      assert.match((await errorOf("phone").textContent()) ?? "", /ほかの会員情報で登録されています/);
+      assert.equal(await page.getAttribute("#phone", "aria-invalid"), "true");
+      await page.fill("#phone", "07012349999");
+      assert.equal(await errorOf("phone").isHidden(), true, "番号を変えたら消す");
       await context.close();
 
       // JavaScript が無くても、送るとサーバーが同じ整形と検査をして、同じ文を出す

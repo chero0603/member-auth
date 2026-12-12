@@ -10,7 +10,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { requireFresh } from "../../http/session.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/views/fields.ts";
-import { codeBody, emailEntryBody } from "../../http/views/pages.ts";
+import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
 export const emailChange = new Hono<AppEnv>();
@@ -25,7 +25,7 @@ const emailChangeEntry = (c: C, errors: FieldError[] = [], email?: string) =>
     { status: errors.length ? 400 : 200, form: true },
   );
 
-const emailChangeCode = async (c: C, email: string, errors: FieldError[] = [], notice?: string | null) =>
+const emailChangeCode = async (c: C, email: string, state: CodeState = {}) =>
   render(
     c,
     "確認コードの入力",
@@ -36,10 +36,9 @@ const emailChangeCode = async (c: C, email: string, errors: FieldError[] = [], n
       resendAction: "/email/change/resend",
       resendWait: await emailWait(c, email),
       backHref: "/email/change",
-      errors,
-      notice,
+      ...state,
     }),
-    { status: errors.length ? 400 : 200, resend: true, form: true },
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
 
 emailChange.get("/email/change", async (c) => {
@@ -79,7 +78,7 @@ emailChange.post("/email/change/resend", async (c) => {
   const email = await cookieEmail(c, CHANGE_COOKIE);
   if (!email) return c.redirect("/email/change");
   const r = await sendChangeCode(c, email, "known");
-  return emailChangeCode(c, email, pageError(sendError(r)), resendNotice(r));
+  return emailChangeCode(c, email, { errors: pageError(sendError(r)), notice: resendNotice(r) });
 });
 
 emailChange.post("/email/change/verify", async (c) => {
@@ -89,7 +88,7 @@ emailChange.post("/email/change/verify", async (c) => {
   if (!newEmail) return c.redirect("/email/change");
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
-  if (invalid.length) return emailChangeCode(c, newEmail, invalid);
+  if (invalid.length) return emailChangeCode(c, newEmail, { errors: invalid, otp });
   const res = await c
     .get("auth")
     .api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true });
@@ -99,7 +98,7 @@ emailChange.post("/email/change/verify", async (c) => {
       err.message === "Email already in use"
         ? "このメールアドレスは、すでに別の会員情報で使われています。"
         : otpError(err.code);
-    return emailChangeCode(c, newEmail, errorOn("otp", message));
+    return emailChangeCode(c, newEmail, { errors: errorOn("otp", message), otp });
   }
   clearCookie(c, CHANGE_COOKIE);
   return redirectWithCookies(c, "/mypage?done=email", res.headers);

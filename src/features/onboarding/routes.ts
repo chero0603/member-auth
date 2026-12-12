@@ -115,18 +115,19 @@ async function registerPage(c: C, s: Session, values: RegisterView["values"] = {
   );
 }
 
-async function verifyPage(c: C, s: Session, pending: Pending, errors: FieldError[] = [], notice: string | null = null) {
+type VerifyState = { errors?: FieldError[]; notice?: string | null; emailOtp?: string };
+
+async function verifyPage(c: C, s: Session, pending: Pending, state: VerifyState = {}) {
   return render(
     c,
     "確認コードの入力",
     registerVerifyBody({
       email: maskEmail(pending.email),
       emailWait: await emailWait(c, pending.email),
-      errors,
-      notice,
+      ...state,
       canCancel: isNewAccount(s.user),
     }),
-    { status: errors.length ? 400 : 200, resend: true, form: true },
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
 }
 
@@ -263,7 +264,7 @@ onboarding.post("/onboarding/resend", async (c) => {
     pending.emailAt = Date.now();
     await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   }
-  return verifyPage(c, s, pending, pageError(sendError(r)), resendNotice(r));
+  return verifyPage(c, s, pending, { errors: pageError(sendError(r)), notice: resendNotice(r) });
 });
 
 /** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
@@ -280,7 +281,7 @@ async function confirmEmail(c: C, email: string, otp: string): Promise<string | 
   const err = await apiError(res);
   return err.message === "Email already in use"
     ? "このメールアドレスは、すでに別の会員情報で使われています。"
-    : `メールのコード：${otpError(err.code)}`;
+    : otpError(err.code);
 }
 
 onboarding.post("/onboarding/verify", async (c) => {
@@ -296,13 +297,13 @@ onboarding.post("/onboarding/verify", async (c) => {
   const phone = m.phone ? pending.phone : undefined;
   // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に知らせる（「入力した内容を直す」で直してもらう）
   if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) {
-    return verifyPage(c, s, pending, pageError(PHONE_TAKEN));
+    return verifyPage(c, s, pending, { errors: pageError(PHONE_TAKEN) });
   }
   const form = await readForm(c, z.object({ emailOtp: code }));
   const invalid = checkFields([codeField("emailOtp", "メールのコード")], form);
-  if (invalid.length) return verifyPage(c, s, pending, invalid);
+  if (invalid.length) return verifyPage(c, s, pending, { errors: invalid, emailOtp: form.emailOtp });
   const error = await confirmEmail(c, pending.email, form.emailOtp);
-  if (error) return verifyPage(c, s, pending, errorOn("emailOtp", error));
+  if (error) return verifyPage(c, s, pending, { errors: errorOn("emailOtp", error), emailOtp: form.emailOtp });
   clearCookie(c, ONBOARD_COOKIE);
   // 確かめたあとに、ほかの会員が同じ番号を登録したときは、入力の画面で別の番号を入力してもらう
   if (phone && (await applyPhone(c, s.user, phone)) === "taken") return c.redirect("/onboarding");
