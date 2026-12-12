@@ -1,0 +1,70 @@
+// 審査役（.claude/agents/reviewer.md）に渡すファイルを書き出し、そのパスを 1 行ずつ出す（/pr-merge が使う）。
+// 使い方: node scripts/review-input.mjs <PR 番号>              … 1 回目: PR の差分と要件
+//         node scripts/review-input.mjs <PR 番号> <前の SHA>   … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
+// 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点。
+// 前の回に止めた指摘は、/pr-merge が出力先の pr-<番号>-blocking.md に書いておく。
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+
+const fail = (message) => {
+  console.error(message);
+  process.exit(1);
+};
+const run = (command, args) => execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+
+const [number, since] = process.argv.slice(2);
+if (!/^\d+$/.test(number ?? "") || (since !== undefined && !/^[0-9a-f]{7,40}$/.test(since))) {
+  fail("使い方: node scripts/review-input.mjs <PR 番号> [<前に審査した SHA>]");
+}
+
+const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,author,body"]));
+const branch = run("git", ["branch", "--show-current"]).trim();
+if (branch !== pr.headRefName) {
+  fail(
+    `今のブランチ（${branch}）が PR のブランチ（${pr.headRefName}）ではありません。チェックアウトしてから実行してください。`,
+  );
+}
+// 審査する中身と、合格を記録する PR の最新コミットを一致させる（push し忘れ・取り込み忘れのまま審査しない）
+const head = run("git", ["rev-parse", "HEAD"]).trim();
+if (head !== pr.headRefOid) {
+  fail(
+    `手元の HEAD（${head.slice(0, 7)}）が PR の最新コミット（${pr.headRefOid.slice(0, 7)}）と違います。push するか、最新にしてから実行してください。`,
+  );
+}
+
+const dir = resolve(run("git", ["rev-parse", "--git-dir"]).trim(), "agent-review");
+mkdirSync(dir, { recursive: true });
+const paths = [];
+const write = (name, text) => {
+  const path = join(dir, name);
+  writeFileSync(path, text);
+  paths.push(path);
+};
+
+if (since) {
+  const blocking = join(dir, `pr-${number}-blocking.md`);
+  if (!existsSync(blocking)) {
+    fail(
+      `前の回に止めた指摘のファイル（${blocking}）がありません。審査が書いた指摘を、本文のまま書いてから実行してください。`,
+    );
+  }
+  write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
+  paths.push(blocking);
+} else {
+  // gh pr diff と同じ範囲（main と分かれたところから）。main を手元に取り込んだときは、今の main との差分になる
+  run("git", ["fetch", "--quiet", "origin", "main"]);
+  write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD"]));
+}
+
+if (pr.author.login === "app/dependabot") {
+  write(`pr-${number}-body.md`, pr.body);
+  paths.push(resolve(".claude/skills/pr-merge/dependency-review.md"));
+} else {
+  const issue = /\bCloses #(\d+)/i.exec(pr.body)?.[1];
+  if (!issue) fail("PR の本文に Closes #<Issue 番号> がありません。");
+  const body = run("gh", ["issue", "view", issue]);
+  const comments = run("gh", ["issue", "view", issue, "--comments"]);
+  write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
+}
+console.log(paths.join("\n"));

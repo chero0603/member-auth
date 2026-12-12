@@ -61,6 +61,8 @@
       "Edit(/.github/**)",
       "Edit(/.githooks/**)",
       "Edit(/scripts/check-bypass.mjs)",
+      "Edit(/scripts/check-docs.mjs)",
+      "Edit(/scripts/review-input.mjs)",
       "Edit(/migrations/**)",
       "Edit(/wrangler.jsonc)"
     ],
@@ -72,6 +74,7 @@
       "Bash(npm run dev:isolated*)",
       "Bash(node --test *)",
       "Bash(node scripts/project-status.mjs *)",
+      "Bash(node scripts/review-input.mjs *)",
       "Bash(git push -u origin *)",
       "Bash(git push origin *)",
       "Bash(gh pr create *)",
@@ -81,7 +84,9 @@
       "Bash(gh pr comment *)",
       "Bash(gh pr merge *)",
       "Bash(gh issue view *)",
+      "Bash(gh issue list *)",
       "Bash(gh issue create *)",
+      "Bash(gh issue edit * --add-assignee @me)",
       "Bash(gh api repos/chero0603/member-auth/statuses/*)"
     ]
   },

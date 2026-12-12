@@ -150,7 +150,7 @@ npm run dev:isolated
 npm test
 ```
 
-最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、31項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
+最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`scripts/e2e.mjs` の項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
 
 `npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
 
@@ -160,14 +160,15 @@ npm test
 | 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
-| 5 | 使われていないファイル・export・依存 | knip（`knip.json`） |
-| 6 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `scripts/check-docs.mjs` |
+| 6 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 7 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
 パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
-確認する項目：会員登録（お名前・電話番号が済むまでマイページを開けない、入力の誤りをまとめて知らせる）、LINE で登録した会員のメール・SMS のコードのまとめての確認と片方だけの再入力、登録済みのメールアドレスの通知と「登録をやめる」、Google のお名前の下書き、電話番号・お名前の入力チェックと API からの変更の拒否、電話番号でのログイン（以前の端末は SMS だけ、新しい端末はメールのコードも。SMS は同じ番号へ 1 日 10 通まで）、未登録の番号には SMS を送らないこと、ほかの会員の番号の付け替えと通知、SMS での本人確認、セキュリティヘッダー、エラー・お知らせのコードに `constructor` などを渡しても知らないコードと同じ表示にすること、他サイトからのフォーム送信の拒否（403）、画面専用 API の直接呼び出しの拒否（404）、LINE・Google への転送先、メールのコードでの会員登録とコード誤り、再送（送ったばかりなら前のコードを使う・間隔を30秒→60秒→120秒と延ばす・上限は時刻で案内・入力を直しても送り直さない・同時に送っても回数制限をすり抜けない）、新しい端末の通知メールとマイページの警告、同じ端末では通知しないこと、10分経過後の本人確認と元の操作への復帰、API を直接呼んだときの拒否、メールアドレスの変更、ほかの端末のログアウト、最後のログイン方法を外せないこと、本人確認中に別の会員でログインしたときの中止、パスキーの登録・ログイン・本人確認・削除、退会時の関連データの削除、確認コードのメール・SMS を送れなかったときに画面で知らせること（本人確認と再送では時間をおいてもらう。会員登録で SMS だけ送れなかったときは、送れたメールのコードを使い続ける）と、電話番号でのログインでは応答を変えないこと（最後に、送り先を届かないアドレスにして起動し直して確かめる）。
+確認する項目は、`scripts/e2e.mjs` の `step` の見出しです（`grep "await step(" scripts/e2e.mjs` で一覧できます）。
 
 ## 本番環境に出す
 
@@ -345,6 +346,8 @@ npx wrangler whoami
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
 | `scripts/check-bypass.mjs` | チェックを迂回する書き方がないか確かめる（`npm run check`） |
+| `scripts/check-docs.mjs` | Claude Code 向けの文書（`CLAUDE.md`、`.claude/` の Markdown）の文字数の上限、実在しないパス、スキルとエージェントの frontmatter を確かめる（`npm run check`） |
+| `scripts/review-input.mjs` | `/pr-merge` の審査で、レビュアーエージェントに渡す差分と要件をファイルに書き出す |
 | `test/` | 単体テスト（`node --test`） |
 | `.githooks/` | コミット前の確認（`npm run check` と秘密の値の検査）と、`main` への直接 push の拒否。`npm install` で有効になる |
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
@@ -358,13 +361,28 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 
 ## 開発の進め方
 
+人は要件を決め、Claude Code が実装・品質・セキュリティを担います（2026-12-12 に決定、#80）。Claude Code の公式ベストプラクティスを大筋とし、pstack の考え方（実際に動かして確かめる、書いた者が判定しない、規則は文章より構造に入れる）を借りています。
+
+| | 人 | Claude Code |
+| --- | --- | --- |
+| 要件 | やりたいことを伝え、Issue の完了条件・範囲外と、判断の要る点を決めて承認する | 今の振る舞いを調べ、完了条件ごとに確かめるテストを決めた Issue を書く |
+| 実装と品質 | — | テストを先に書いて実装し、PR を出し、審査を通してマージする |
+| 見つけた問題 | Backlog の Issue の Priority を見直し、着手するものを Todo にする | critical・high を起票して Backlog に置く |
+| 本番と守り | デプロイ、実際の秘密の値、ガードの設定・依存の追加・マイグレーションの変更の承認 | — |
+
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
-- 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。人はコードをレビューしません。`/pr-merge` の審査に合格したら、Claude Code がマージします。
-- `/pr-merge` の審査は、レビュアーエージェント（`.claude/agents/reviewer.md`）と組み込みの `/code-review` の 2 つです。マージを止めるのは、PR が持ち込んだ実際の不具合（動かない、誤った結果や手順になる、秘密・個人情報や業務ルールを破る、Issue の完了条件を満たさない）だけで、細かい改善は PR コメントに記録するだけにします。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。2026-12-12 に決定、#74）。
-- Claude Code が `/pr-merge` の手順でマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格していることを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
-- Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge <PR 番号>` は、作成者が Dependabot で、コミットもすべて Dependabot の PR に限って Issue なしで受け付け、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`。更新の範囲、破壊的変更、インストール時のスクリプト、実行環境との整合）で審査します。依存の変更なので、審査に合格したら、Claude Code が審査のまとめを添えて人に承認を求め、承認されてからマージします（次の項目のとおり）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。`allowScripts` の版が合わない更新は、人が直し方と順番を決めます（`allowScripts` は版まで固定しているため）。
-- 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
+- `/issue-new <やりたいこと>`: Claude Code が Issue の下書きを作り、人が会話で承認すると Todo にして、そのまま着手します。承認したことは Issue のコメントに残ります。
+- `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
+- `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
+
+審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc` を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
+
+Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格していることを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
+
+Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
+
+Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `scripts/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるには人の承認が要ります（`ask`）。
 
 ### `main` を守っているものと、その限界
 
@@ -387,7 +405,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions でも止めています（読み込みは deny、編集は ask で人の承認）。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
+実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことと、ガードの設定（`package.json`・`.claude/` など。`.claude/settings.json` の `ask` の一覧）を編集することは、Claude Code の permissions でも止めています（読み込みは deny、編集は ask で人の承認）。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
 
 限界:
 
@@ -411,7 +429,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中やレビューで見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを起票し、品質を担保します（CLAUDE.md「範囲外で見つけた問題」）。middle・low は起票せず、PR に 1 行で記録するだけです（作業中に見つけたものは本文の Scope に、審査で見つけたものは PR コメントに）。Claude は起票した Issue に Priority を付けて Backlog に置きます（`node scripts/project-status.mjs <番号> <値>`）。Priority を見直して Todo に動かすのは人です。
+作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです。起票の手順は CLAUDE.md「範囲外で見つけた問題」にあります。Priority を見直して Todo に動かすのは人です。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
