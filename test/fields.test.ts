@@ -1,0 +1,49 @@
+// 入力欄の整形と検査（src/domain/fields.ts。README「会員登録の流れ」）
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { fieldError, normalizeField } from "../src/domain/fields.ts";
+
+test("姓・名: 全角英数を半角に、前後の空白を除き、途中の空白を 1 つにまとめる", () => {
+  assert.equal(normalizeField("name", "  山田　 花子 "), "山田 花子");
+  assert.equal(normalizeField("name", "ＡＢＣ"), "ABC");
+  assert.equal(fieldError("name", "姓", "山田"), null);
+  assert.equal(fieldError("name", "姓", "  "), "姓を入力してください。");
+  assert.equal(fieldError("name", "名", "あ".repeat(31)), "名は30文字以内で入力してください。");
+  assert.equal(fieldError("name", "名", "<b>"), "名に「<」「>」や制御文字は使えません。");
+});
+
+test("セイ・メイ: ひらがな・半角カナをカタカナに直してから確かめる（src/domain/kana.ts）", () => {
+  assert.equal(normalizeField("kana", "やまだ"), "ヤマダ");
+  assert.equal(fieldError("kana", "セイ", "やまだ"), null);
+  assert.equal(fieldError("kana", "セイ", "山田"), "セイはカタカナで入力してください。");
+});
+
+test("メールアドレス: 前後の空白を除き、全角を半角に、大文字を小文字に直す", () => {
+  assert.equal(normalizeField("email", " Taro@Example.COM "), "taro@example.com");
+  assert.equal(normalizeField("email", "ｔａｒｏ＠ｅｘａｍｐｌｅ．ｃｏｍ"), "taro@example.com");
+  assert.equal(fieldError("email", "メールアドレス", "Taro@Example.com"), null);
+  assert.equal(fieldError("email", "メールアドレス", ""), "メールアドレスを入力してください。");
+  assert.equal(
+    fieldError("email", "メールアドレス", "taro@example"),
+    "メールアドレスは、taro@example.com のような形で入力してください。",
+  );
+});
+
+test("電話番号: 全角数字を半角に、ハイフン・空白・括弧・+81 を除いてから確かめる", () => {
+  assert.equal(normalizeField("phone", "０９０-１２３４-５６７８"), "09012345678");
+  assert.equal(normalizeField("phone", "+81 (90) 1234 5678"), "09012345678");
+  assert.equal(normalizeField("phone", "03-1234-5678"), "0312345678", "受け付けない番号も、区切りは取り除いて見せる");
+  assert.equal(fieldError("phone", "携帯電話番号", "090-1234-5678"), null);
+  assert.equal(fieldError("phone", "携帯電話番号", ""), "携帯電話番号を入力してください。");
+  assert.equal(
+    fieldError("phone", "携帯電話番号", "03-1234-5678"),
+    "携帯電話番号は、070・080・090 で始まる11桁の番号を入力してください。",
+  );
+});
+
+test("確認コード: 全角数字を半角に直し、空白を除いてから確かめる", () => {
+  assert.equal(normalizeField("code", "１２３ ４５６"), "123456");
+  assert.equal(fieldError("code", "確認コード", "１２３ ４５６"), null);
+  assert.equal(fieldError("code", "確認コード", ""), "確認コードを入力してください。");
+  assert.equal(fieldError("code", "確認コード", "12345"), "確認コードは6桁の数字で入力してください。");
+});

@@ -2,6 +2,7 @@
 import { z } from "zod";
 import type { AppConfig } from "../config.ts";
 import { isPlaceholderEmail } from "./email.ts";
+import { fieldError, normalizeField } from "./fields.ts";
 
 /** 会員（Better Auth の user のうち、ここで使う項目） */
 export type Member = {
@@ -34,12 +35,9 @@ export const phoneOf = (user: Member) => user.phoneNumber || null;
 const hasName = (user: Member) => Boolean(user.familyName && user.givenName);
 const hasKana = (user: Member) => Boolean(user.familyNameKana && user.givenNameKana);
 
-/** 姓・名。全角英数などは NFKC でそろえ、制御文字は受け付けない */
-export function cleanName(value: unknown): string | null {
-  const s = (typeof value === "string" ? value : "").normalize("NFKC").trim().replace(/\s+/g, " ");
-  if (!s || s.length > 30 || /[\p{Cc}<>]/u.test(s)) return null;
-  return s;
-}
+/** 姓・名。整形して受け付ける形なら返し、受け付けなければ null（規則は src/domain/fields.ts） */
+export const cleanName = (value: unknown): string | null =>
+  fieldError("name", "", value) === null ? normalizeField("name", value) : null;
 
 /** メールのコードでログインできる状態か（送信が設定済みで、確認済みの実アドレスがある） */
 export const canUseEmailLogin = (config: AppConfig, user: Member) =>

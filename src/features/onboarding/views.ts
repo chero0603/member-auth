@@ -3,17 +3,17 @@
 //   2. 確認: メールアドレスを登録するときだけ、メールに届いたコードを入力
 import { html } from "hono/html";
 import {
-  alert,
-  errorList,
-  type Html,
+  codeField,
+  errorSummary,
+  type FieldError,
+  FIELDS,
   kanaFields,
   type KanaValues,
-  mailHelp,
   nameFields,
   type NameValues,
-  postButton,
-  resendButton,
-} from "../../http/views/layout.ts";
+  textField,
+} from "../../http/views/fields.ts";
+import { alert, type Html, mailHelp, postButton, resendButton } from "../../http/views/layout.ts";
 
 export type RegisterView = {
   /** 入力が必要な項目（false なら登録済み） */
@@ -27,32 +27,31 @@ export type RegisterView = {
   registeredPhone?: string | null;
   /** お名前を Google から下書きしたか */
   prefilled?: boolean;
-  errors?: string[];
+  errors?: FieldError[];
   /** 作ったばかりの会員情報なら「登録をやめる」を出す */
   canCancel: boolean;
 };
 
 export function registerBody(v: RegisterView): Html {
   const sendsCode = v.needEmail;
+  const errors = v.errors ?? [];
   return html`
 <h1>会員情報の登録</h1>
 <p>あと少しで登録が完了します。${sendsCode ? "入力したメールアドレスに、確認コードを送ります。" : ""}</p>
-${errorList(v.errors ?? [])}
-<form method="post" action="/onboarding" class="stack">
-${v.needName ? html`${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}${nameFields(v.values)}` : ""}
-${v.needKana ? kanaFields(v.values) : ""}
+${errorSummary(errors)}
+<form method="post" action="/onboarding" class="stack" novalidate>
+${v.needName ? html`${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}${nameFields(v.values, errors)}` : ""}
+${v.needKana ? kanaFields(v.values, errors) : ""}
 ${
   v.needEmail
-    ? html`<label for="email">メールアドレス</label>
-<input id="email" name="email" type="email" inputmode="email" autocomplete="email" required value="${v.values.email ?? ""}">`
+    ? textField(FIELDS.email, v.values.email, errors)
     : v.verifiedEmail
       ? html`<p class="sub">メールアドレス：${v.verifiedEmail}（確認済み）</p>`
       : ""
 }
 ${
   v.needPhone
-    ? html`<label for="phone">携帯電話番号</label>
-<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="09012345678" required value="${v.values.phone ?? ""}">`
+    ? textField(FIELDS.phone, v.values.phone, errors)
     : v.registeredPhone
       ? html`<p class="sub">電話番号：${v.registeredPhone}</p>`
       : ""
@@ -73,7 +72,7 @@ export type RegisterVerifyView = {
   email: string;
   /** 再送できるまでの秒数 */
   emailWait: number;
-  errors?: string[];
+  errors?: FieldError[];
   notice?: string | null;
   canCancel: boolean;
 };
@@ -82,10 +81,9 @@ export function registerVerifyBody(v: RegisterVerifyView): Html {
   return html`
 <h1>確認コードの入力</h1>
 <p>${v.email} に6桁のコードを送りました。5分以内に入力してください。</p>
-${errorList(v.errors ?? [])}${alert(v.notice, "info")}
-<form method="post" action="/onboarding/verify" class="stack">
-<label for="emailOtp">メール（${v.email}）のコード</label>
-<input id="emailOtp" name="emailOtp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required class="code">
+${errorSummary(v.errors ?? [])}${alert(v.notice, "info")}
+<form method="post" action="/onboarding/verify" class="stack" novalidate>
+${textField(codeField("emailOtp", "メールのコード"), "", v.errors)}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton("/onboarding/resend", "メールのコードを再送する", v.emailWait)}

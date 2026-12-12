@@ -11,9 +11,11 @@ export type Page = {
   passkeyScript?: boolean | undefined;
   turnstile?: boolean | undefined;
   resendScript?: boolean | undefined;
+  /** 入力欄の検査（/assets/form.js） */
+  formScript?: boolean | undefined;
 };
 
-export function layout({ title, app, body, passkeyScript, turnstile, resendScript }: Page): Html {
+export function layout({ title, app, body, passkeyScript, turnstile, resendScript, formScript }: Page): Html {
   return html`<!doctype html>
 <html lang="ja">
 <head>
@@ -24,6 +26,7 @@ export function layout({ title, app, body, passkeyScript, turnstile, resendScrip
 <link rel="stylesheet" href="/assets/app.css">
 ${passkeyScript ? raw('<script src="/assets/passkey.js" defer></script>') : ""}
 ${resendScript ? raw('<script src="/assets/resend.js" defer></script>') : ""}
+${formScript ? raw('<script src="/assets/field-rules.js" defer></script><script src="/assets/form.js" defer></script>') : ""}
 ${turnstile ? raw('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>') : ""}
 </head>
 <body>
@@ -37,12 +40,6 @@ ${body}
 
 export const alert = (text?: string | null, kind: "error" | "info" = "error") =>
   text ? html`<p class="alert ${kind}" role="${kind === "error" ? "alert" : "status"}">${text}</p>` : "";
-
-/** 入力の誤りをまとめて出す */
-export const errorList = (errors: string[]) =>
-  errors.length
-    ? html`<div class="alert error" role="alert"><ul>${errors.map((e) => html`<li>${e}</li>`)}</ul></div>`
-    : "";
 
 export const postButton = (action: string, label: string, cls = "btn", hidden: Record<string, string> = {}) => html`
 <form method="post" action="${action}">
@@ -72,23 +69,3 @@ export const mailHelp = () => html`
 <summary>メールが届かないとき</summary>
 <p>迷惑メールフォルダを確認してください。携帯電話会社のメール（docomo・au・SoftBank など）を使っている場合は、受信設定でドメインの受信を許可してください。</p>
 </details>`;
-
-export type NameValues = { familyName?: string; givenName?: string };
-export type KanaValues = { familyNameKana?: string; givenNameKana?: string };
-
-export const nameFields = (v: NameValues) => html`
-<div class="pair">
-<div><label for="familyName">姓</label>
-<input id="familyName" name="familyName" type="text" autocomplete="family-name" maxlength="30" required value="${v.familyName ?? ""}"></div>
-<div><label for="givenName">名</label>
-<input id="givenName" name="givenName" type="text" autocomplete="given-name" maxlength="30" required value="${v.givenName ?? ""}"></div>
-</div>`;
-
-/** お名前の読み（セイ・メイ）。ひらがなで入力してもカタカナに直す（src/domain/kana.ts） */
-export const kanaFields = (v: KanaValues) => html`
-<div class="pair">
-<div><label for="familyNameKana">セイ</label>
-<input id="familyNameKana" name="familyNameKana" type="text" maxlength="30" required value="${v.familyNameKana ?? ""}"></div>
-<div><label for="givenNameKana">メイ</label>
-<input id="givenNameKana" name="givenNameKana" type="text" maxlength="30" required value="${v.givenNameKana ?? ""}"></div>
-</div>`;
