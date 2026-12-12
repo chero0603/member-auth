@@ -396,7 +396,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
 - `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
 
-審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc` を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
+審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc`・ガードのファイル（下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
 Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで手元の確かめ（`local-test`。`npm run verify` が記録する）とエージェントレビュー（`agent-review`）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じことを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
@@ -422,7 +422,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
 - `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で `gh api repos/chero0603/member-auth/statuses/*` を許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。この許可の `*` は、パスの `..` やその符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たります。そのため関門は、この許可で始まるコマンドのうち、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通します（2026-12-12 に、`statuses/../commits/main` が `commits/main` に届くこと、関門で止まることを確かめました。#38）。
-- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`src/verify-gate.ts`）と記録するスクリプト（`scripts/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、ファイルの編集の承認をすべて外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
+- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`src/verify-gate.ts`）と記録するスクリプト（`scripts/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
 - Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`src/verify-gate.ts`・`scripts/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`settings.json` の拒否を自分で消すことや、許可している npm のコマンドの中身を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
@@ -442,7 +442,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 lint の層の規則、permissions、フック、マージの関門は、人や Claude のうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
 
-ガードのファイルは、`.claude/`・`.githooks/`・`.github/`・`package.json`・`package-lock.json`・`tsconfig.json`・`test/tsconfig.json`・`.oxlintrc.json`・`biome.json`・`knip.json`・`.gitignore`・`scripts/check-bypass.mjs`・`scripts/check-docs.mjs`・`scripts/check-migrations.mjs`・`scripts/review-input.mjs`・`scripts/verify.mjs`・`src/verify-gate.ts` です。これらを変えた PR は、`/pr-merge` が `/security-review` でも見ます。編集に人の承認が要るのは、依存に関わる `package.json`・`package-lock.json` だけです（#98）。
+ガードのファイルは、`CLAUDE.md`・`.claude/`・`.githooks/`・`.github/`・`package.json`・`package-lock.json`・`tsconfig.json`・`test/tsconfig.json`・`.oxlintrc.json`・`biome.json`・`knip.json`・`.gitignore`・`scripts/check-bypass.mjs`・`scripts/check-docs.mjs`・`scripts/check-migrations.mjs`・`scripts/review-input.mjs`・`scripts/verify.mjs`・`src/verify-gate.ts` です。これらを変えた PR は、`/pr-merge` が `/security-review` でも見ます。編集に人の承認が要るのは、依存に関わる `package.json`・`package-lock.json` だけです（#98）。
 
 破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。
 

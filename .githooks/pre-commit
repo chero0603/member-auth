@@ -1,6 +1,8 @@
 #!/bin/sh
 # コミットの前に、整形・lint・型・迂回・未使用・単体テストと、秘密の値の混入を確かめる
 set -e
-npm run -s check
+# git がフックに渡す環境変数（GIT_DIR・GIT_INDEX_FILE など）を、確かめの中で動く git に引き継がない。
+# 引き継ぐと、テストが作る一時的なリポジトリの git が、このリポジトリに当たる
+(unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; npm run -s check)
 staged=$(git diff --cached --name-only --diff-filter=ACMR)
 [ -z "$staged" ] || printf '%s\n' "$staged" | xargs npx secretlint --no-glob
