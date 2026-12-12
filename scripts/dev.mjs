@@ -3,7 +3,7 @@
 // 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ dev.vars.example から作る
 //    （BETTER_AUTH_SECRET は自動で生成）。古ければ知らせる。リポジトリの直下に以前の .dev.vars が残っていれば、
 //    移し方を知らせて起動しない
-// 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
+// 2. MAIL_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
 // 5. wrangler dev を全インターフェース（0.0.0.0）で、秘密の値を --env-file で渡して起動する
@@ -102,12 +102,10 @@ if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
 }
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
 const varOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`))?.[1] ?? vars[name];
-// メールか SMS のどちらかが Mailpit に届く設定なら、Mailpit を起動する
-const transport = [varOf("MAIL_TRANSPORT"), varOf("SMS_TRANSPORT")].includes("mailpit")
-  ? "mailpit"
-  : varOf("MAIL_TRANSPORT");
+// メールが Mailpit に届く設定なら、Mailpit を起動する
+const transport = varOf("MAIL_TRANSPORT");
 
-// 以前の秘密の値を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
+// 以前の秘密の値を使い回していると、あとから増えた設定がなく、メールが届かないことがある。起動の最後に知らせる
 const warnings = [];
 const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
@@ -122,9 +120,8 @@ if (changed.length) {
   );
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
-for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
-  if (varOf(name) !== "console") continue;
-  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS_LABEL, port: PORT, noDocker });
+if (transport === "console") {
+  const notice = consoleTransportNotice(varOf("BASE_URL") ?? "", { varsFile: VARS_LABEL, port: PORT, noDocker });
   if (notice) warnings.push(notice);
 }
 
@@ -137,7 +134,7 @@ if (transport === "mailpit" && !noDocker) {
   }
   run("docker", ["compose", "up", "-d", "--wait"], "Mailpit の起動");
 } else if (transport === "mailpit" && noDocker) {
-  console.warn("Mailpit に届く設定ですが、Mailpit を起動していません。メール・SMS は届きません。\n");
+  console.warn("Mailpit に届く設定ですが、Mailpit を起動していません。メールは届きません。\n");
 }
 
 // ---------- 3. マイグレーション ----------
@@ -179,7 +176,7 @@ const lines = [
   `  Mac      : http://localhost:${PORT}`,
   ...lanUrls().map((u, i) => `  ${i === 0 ? "iPhone 等" : "         "}: ${u}`),
 ];
-if (transport === "mailpit" && !noDocker) lines.push("  メール・SMS: http://localhost:8025（Mac で開く）");
+if (transport === "mailpit" && !noDocker) lines.push("  メール: http://localhost:8025（Mac で開く）");
 console.log(`\n${lines.join("\n")}\n`);
 for (const w of warnings) console.warn(`  ⚠ ${w}\n`);
 console.log(

@@ -40,28 +40,25 @@ export function baseUrlForRequest(req: Request, baseUrl: string): string {
 }
 
 /**
- * npm run dev の起動時に出す、送信方法が console のときの案内（scripts/dev.mjs）。console は BASE_URL が localhost の
- * ときだけ使える（src/config.ts。同じ isLocalBaseUrl で判断する）。そうでなければ off になり、メールでのログインや SMS の
+ * npm run dev の起動時に出す、メールの送信方法が console のときの案内（scripts/dev.mjs）。console は BASE_URL が localhost の
+ * ときだけ使える（src/config.ts。同じ isLocalBaseUrl で判断する）。そうでなければ off になり、メールでのログインの
  * 機能が画面に出ないので、そのことと直し方を伝える。Docker を使わない起動（npm run dev:nodocker）は、送信方法を
  * --var で console にし、Mailpit も起動しないので、Mailpit を使うには Docker を使う npm run dev で起動すると伝える。
  * localhost なら、ターミナルに出ることを伝える（Docker を使わない起動は、ターミナルに出すための設定なので伝えない）
  */
 export function consoleTransportNotice(
-  name: "MAIL_TRANSPORT" | "SMS_TRANSPORT",
   baseUrl: string,
   opts: { varsFile: string; port: number; noDocker: boolean },
 ): string | null {
-  const what = name === "MAIL_TRANSPORT" ? "メール" : "SMS";
   if (!isLocalBaseUrl(baseUrl)) {
-    const feature = name === "MAIL_TRANSPORT" ? "メールでのログイン" : "SMS";
     const fix = opts.noDocker
-      ? `BASE_URL を http://localhost:${opts.port} にするか、Docker を使う npm run dev で起動して ${opts.varsFile} を ${name}=mailpit にしてください。`
-      : `BASE_URL を http://localhost:${opts.port} にするか、${opts.varsFile} を ${name}=mailpit にしてください。`;
+      ? `BASE_URL を http://localhost:${opts.port} にするか、Docker を使う npm run dev で起動して ${opts.varsFile} を MAIL_TRANSPORT=mailpit にしてください。`
+      : `BASE_URL を http://localhost:${opts.port} にするか、${opts.varsFile} を MAIL_TRANSPORT=mailpit にしてください。`;
     return (
-      `${name}=console ですが、BASE_URL（${baseUrl || "未設定"}）が localhost ではないため、${what}の送信方法は off になり、` +
-      `${feature}の機能は画面に出ません。${fix}`
+      `MAIL_TRANSPORT=console ですが、BASE_URL（${baseUrl || "未設定"}）が localhost ではないため、メールの送信方法は off になり、` +
+      `メールでのログインの機能は画面に出ません。${fix}`
     );
   }
   if (opts.noDocker) return null;
-  return `${name}=console のため、${what}は Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${opts.varsFile} を ${name}=mailpit にしてください。`;
+  return `MAIL_TRANSPORT=console のため、メールは Mailpit に届かず、このターミナルに出ます。Mailpit で受け取るには ${opts.varsFile} を MAIL_TRANSPORT=mailpit にしてください。`;
 }

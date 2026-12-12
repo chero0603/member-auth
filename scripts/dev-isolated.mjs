@@ -4,7 +4,7 @@
 // - 実際の秘密の値（~/.config/member-auth/dev.vars）も、直下の .dev.vars も読まない（ダミー値の env ファイルを
 //   --env-file で渡す。scripts/isolated-env.mjs）
 // - 別ポート（8790）・別の保存先（.wrangler/isolated）を使うので、npm run dev のデータに触れない
-// - メール・SMS は送らず、確認コードはこのターミナルに出る
+// - メールは送らず、確認コードはこのターミナルに出る
 // - このマシンからだけ開ける（127.0.0.1）
 // LINE・Google はダミー値なので、ボタンは出るがログインはできない。
 import { spawn, spawnSync } from "node:child_process";

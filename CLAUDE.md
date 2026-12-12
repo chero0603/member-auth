@@ -8,7 +8,7 @@
 - `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `scripts/e2e.mjs` の `step`
 - `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門はこれを見る。CI は PR では動かず、`main` へのマージのあとに軽く流れるだけ
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
-- 画面を動かす: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力の `[mail]`・`[sms]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
+- 画面を動かす: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
 
 lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
 
@@ -24,7 +24,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 - `*.client.js` は wrangler の `rules` で文字列として取り込まれ、Worker から配信される
 - `src/infra/schema.ts` は `scripts/generate-migration.mjs` から Node で直接読まれる
 - 相対 import には `.ts` を付ける（Node から `src` を直接読むため）
-- 業務ルール（10 分ルール、新しい端末での追加確認、電話番号の付け替え、再送の間隔など）の正本は README の「設計書からの変更点・実装で決めたこと」。変えるのは、Issue にそう書かれているときだけ
+- 業務ルール（10 分ルール、新しい端末の通知、電話番号の重複、再送の間隔など）の正本は README の「設計書からの変更点・実装で決めたこと」。変えるのは、Issue にそう書かれているときだけ
 
 ## 作業の流れ
 

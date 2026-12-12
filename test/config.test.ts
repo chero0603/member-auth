@@ -37,7 +37,6 @@ test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を
     termsUrl: undefined,
     privacyUrl: undefined,
     mail: { transport: "off" },
-    sms: { transport: "off" },
     turnstileSiteKey: undefined,
     providers: { line: false, google: false },
   });
@@ -52,10 +51,10 @@ test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を
 });
 
 test("コードをターミナルに出す送信方法（console）は、BASE_URL が localhost のときだけ使う", () => {
-  const consoleEnv = { MAIL_TRANSPORT: "console", SMS_TRANSPORT: "console" };
+  const consoleEnv = { MAIL_TRANSPORT: "console" };
   for (const BASE_URL of ["http://localhost:8787", "http://127.0.0.1:8787"]) {
     const { config } = load({ ...consoleEnv, BASE_URL });
-    assert.deepEqual([config.mail, config.sms], [{ transport: "console" }, { transport: "console" }], BASE_URL);
+    assert.deepEqual(config.mail, { transport: "console" }, BASE_URL);
     assert.equal(config.secure, false);
   }
   // BASE_URL そのものが LAN のアドレスや *.local のときも使わない（社内の検証サーバーなどでコードがログに出ないように）
@@ -70,12 +69,12 @@ test("コードをターミナルに出す送信方法（console）は、BASE_UR
     "http://mac.local:8787",
   ]) {
     const { config } = load({ ...consoleEnv, BASE_URL });
-    assert.deepEqual([config.mail, config.sms], [{ transport: "off" }, { transport: "off" }], BASE_URL);
+    assert.deepEqual(config.mail, { transport: "off" }, BASE_URL);
   }
 });
 
 test("BASE_URL が localhost のときだけ、LAN のアドレスで来たリクエストもそのアドレスで開発用として扱う", () => {
-  const consoleEnv = { MAIL_TRANSPORT: "console", SMS_TRANSPORT: "console" };
+  const consoleEnv = { MAIL_TRANSPORT: "console" };
   const dev = load({ ...consoleEnv, BASE_URL: "http://localhost:8787" }, "http://192.168.1.10:8787/login");
   assert.equal(dev.config.baseUrl, "http://192.168.1.10:8787");
   assert.equal(dev.config.mail.transport, "console");

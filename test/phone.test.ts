@@ -1,33 +1,33 @@
+// 電話番号の形（README「電話番号は日本の携帯電話番号（070・080・090）だけを受け付ける」）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatPhone, formatPhoneOrNull, isJpMobileE164, maskPhone, normalizePhone } from "../src/domain/phone.ts";
+import { maskPhone, normalizePhone } from "../src/domain/phone.ts";
 
-test("携帯電話の番号を E.164 にそろえる（ハイフン・全角・+81 を受け付ける）", () => {
-  assert.equal(normalizePhone("090-1234-5678"), "+819012345678");
-  assert.equal(normalizePhone("０８０１２３４５６７８"), "+818012345678");
-  assert.equal(normalizePhone("+81 70 1234 5678"), "+817012345678");
+test("携帯電話の番号を、ハイフンなしの 11 桁にそろえる（ハイフン・空白・括弧・全角数字・+81 を取り除く）", () => {
+  assert.equal(normalizePhone("09012345678"), "09012345678");
+  assert.equal(normalizePhone("090-1234-5678"), "09012345678");
+  assert.equal(normalizePhone("０８０１２３４５６７８"), "08012345678");
+  assert.equal(normalizePhone("０８０ ３３３３ ４４４４"), "08033334444");
+  assert.equal(normalizePhone("(090) 1234 5678"), "09012345678");
+  assert.equal(normalizePhone("+81 70 1234 5678"), "07012345678");
+  assert.equal(normalizePhone("81 90 1234 5678"), "09012345678", "先頭の + が無い 81 も日本の番号として扱う");
 });
 
-test("携帯電話以外の番号は受け付けない", () => {
-  assert.equal(normalizePhone("03-1234-5678"), null);
-  assert.equal(normalizePhone("090-1234-567"), null);
-  assert.equal(isJpMobileE164("+81312345678"), false);
+test("携帯電話（070・080・090 で始まる 11 桁）以外の番号は受け付けない", () => {
+  for (const input of [
+    "",
+    "03-1234-5678",
+    "090-1234-567",
+    "090-1234-56789",
+    "050-1234-5678",
+    "0120-123-456",
+    "+1 415 555 0100",
+    "+44 7911 123456",
+  ]) {
+    assert.equal(normalizePhone(input), null, input);
+  }
 });
 
-test("海外の番号・IP 電話（050）・フリーダイヤルには SMS を送らない（SMS ポンピング対策）", () => {
-  assert.equal(normalizePhone("+1 415 555 0100"), null);
-  assert.equal(normalizePhone("+44 7911 123456"), null);
-  assert.equal(normalizePhone("050-1234-5678"), null);
-  assert.equal(normalizePhone("0120-123-456"), null);
-  assert.equal(normalizePhone("81 90 1234 5678"), "+819012345678", "先頭の + が無い 81 も日本の番号として扱う");
-});
-
-test("表示用に整え、伏せ字にする", () => {
-  assert.equal(formatPhone("+819012345678"), "090-1234-5678");
-  assert.match(maskPhone("+819012345678"), /^090-\*{4}-5678$/);
-});
-
-test("電話番号が未登録なら、表示用の形も無い", () => {
-  assert.equal(formatPhoneOrNull(null), null);
-  assert.equal(formatPhoneOrNull("+819012345678"), "090-1234-5678");
+test("伏せた形は、先頭の 3 桁と末尾の 4 桁だけを出す", () => {
+  assert.equal(maskPhone("09012345678"), "090****5678");
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Mail, newDeviceMail, otpMail, phoneChangedMail, phoneReleasedMail } from "../src/domain/mail.ts";
+import { type Mail, newDeviceMail, otpMail, phoneChangedMail } from "../src/domain/mail.ts";
 import { appConfig } from "./helpers.ts";
 
 const config = appConfig({ appName: "テスト会員", baseUrl: "https://member.example.jp" });
@@ -32,17 +32,13 @@ test("新しい端末の通知: 日時と端末を書き、地域が分かると
 });
 
 test("電話番号の通知: 初めてなら「登録」、2 回目からは「変更」と書き、番号は伏せた形だけを書く", () => {
-  const first = phoneChangedMail(config, "taro@example.jp", WHEN, "090-****-5678", true);
+  const first = phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true);
   assert.equal(first.subject, "【テスト会員】電話番号を登録しました");
-  assert.match(first.text, /電話番号：090-\*{4}-5678/);
+  assert.match(first.text, /電話番号：090\*{4}5678/);
   assert.equal(
-    phoneChangedMail(config, "taro@example.jp", WHEN, "090-****-5678", false).subject,
+    phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", false).subject,
     "【テスト会員】電話番号を変更しました",
   );
-
-  const released = phoneReleasedMail(config, "prev@example.jp", WHEN, "090-****-5678");
-  assert.equal(released.subject, "【テスト会員】登録していた電話番号を解除しました");
-  assert.match(released.text, /登録していた電話番号（090-\*{4}-5678）を、別の方が SMS で確認して登録した/);
 });
 
 test("どのメールにもリンクを入れず、リンク付きのメールは偽物だと案内する", () => {
@@ -50,8 +46,7 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     otpMail(config, "taro@example.jp", "123456", "sign-in"),
     otpMail(config, "taro@example.jp", "123456", "change-email"),
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
-    phoneChangedMail(config, "taro@example.jp", WHEN, "090-****-5678", true),
-    phoneReleasedMail(config, "taro@example.jp", WHEN, "090-****-5678"),
+    phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true),
   ];
   for (const m of mails) {
     assert.doesNotMatch(m.text, /https?:\/\/|member\.example\.jp/, m.subject);

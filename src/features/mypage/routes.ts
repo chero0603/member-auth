@@ -9,9 +9,7 @@ import {
   mailEnabled,
   type Member,
   phoneOf,
-  smsEnabled,
 } from "../../domain/member.ts";
-import { formatPhoneOrNull, maskPhone } from "../../domain/phone.ts";
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
@@ -67,18 +65,6 @@ function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]):
         : { name: "メールアドレス", status: "未登録", action: { href: "/email/change", label: "登録する" } },
     );
   }
-  const phone = phoneOf(user);
-  if (smsEnabled(config)) {
-    methods.push(
-      phone
-        ? {
-            name: "電話番号（SMS）",
-            status: `登録済み（${maskPhone(phone)}）`,
-            action: { href: "/phone/change", label: "変更" },
-          }
-        : { name: "電話番号（SMS）", status: "未登録", action: { href: "/phone/change", label: "登録する" } },
-    );
-  }
   return methods;
 }
 
@@ -95,7 +81,6 @@ mypage.get("/mypage", async (c) => {
     (await currentDeviceHash(c)) ?? "",
   );
 
-  const phone = phoneOf(user);
   const methods = methodRows(c.env.config, user, accounts);
 
   return render(
@@ -104,7 +89,7 @@ mypage.get("/mypage", async (c) => {
     mypageBody({
       name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
       email: isPlaceholderEmail(user.email) ? null : user.email,
-      phone: formatPhoneOrNull(phone),
+      phone: phoneOf(user),
       createdAt: formatJst(new Date(user.createdAt)).replace(/\s*\d{1,2}:\d{2}$/, ""),
       methods,
       passkeys: passkeys.map((p) => ({

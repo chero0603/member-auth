@@ -1,12 +1,11 @@
-// ログイン画面、LINE・Google でのログイン、ログアウト。メールアドレス・電話番号でのログインは email.ts・phone.ts
+// ログイン画面、LINE・Google でのログイン、ログアウト。メールアドレスでのログインは email.ts
 import { Hono } from "hono";
-import { mailEnabled, providerSchema, smsEnabled } from "../../domain/member.ts";
+import { mailEnabled, providerSchema } from "../../domain/member.ts";
 import { loginError, redirectUrl, redirectWithCookies } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { render } from "../../http/render.ts";
 import { getSession } from "../../http/session.ts";
 import { emailLogin } from "./email.ts";
-import { phoneLogin } from "./phone.ts";
 import { loginBody } from "./views.ts";
 
 export const login = new Hono<AppEnv>();
@@ -20,7 +19,6 @@ login.get("/", async (c) => {
     loginBody({
       ...enabled,
       email: mailEnabled(c.env.config),
-      phone: smsEnabled(c.env.config),
       error: loginError(c.req.query("error")),
       notice:
         c.req.query("done") === "deleted"
@@ -54,4 +52,3 @@ login.post("/logout", async (c) => {
 });
 
 login.route("/", emailLogin);
-login.route("/", phoneLogin);

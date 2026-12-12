@@ -12,3 +12,6 @@ export const nameForm = z.object({ familyName: field, givenName: field });
 export const readForm = async <T>(c: C, schema: z.ZodType<T>) => schema.parse(await c.req.parseBody());
 
 export const PHONE_INVALID = "携帯電話の番号（070・080・090 で始まる11桁）を入力してください。";
+/** ほかの会員が登録している電話番号（README「ほかの会員が登録している電話番号は受け付けない」） */
+export const PHONE_TAKEN =
+  "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。";

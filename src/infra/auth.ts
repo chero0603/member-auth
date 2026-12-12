@@ -3,21 +3,18 @@ import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
-import { phoneNumber } from "better-auth/plugins/phone-number";
 import { passkey } from "@better-auth/passkey";
 import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
 import { sha256 } from "../domain/hash.ts";
 import { newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
 import { mailEnabled } from "../domain/member.ts";
-import { isJpMobileE164 } from "../domain/phone.ts";
 import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { throttleStore } from "./db/throttle.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
-import { otpSms, sendSms } from "./sms.ts";
 
 const DAY = 24 * 60 * 60;
 
@@ -45,12 +42,6 @@ const DISABLED_PATHS = [
   "/forget-password/email-otp",
   "/email-otp/reset-password",
   "/change-email",
-  // 電話番号（SMS）。送信の回数制限・番号の確認・本人確認（10分ルール）を画面側でかけるため閉じる
-  "/phone-number/send-otp",
-  "/phone-number/verify",
-  "/sign-in/phone-number",
-  "/phone-number/request-password-reset",
-  "/phone-number/reset-password",
 ];
 
 /** LINE・Google のログイン。鍵が設定されているものだけ使う */
@@ -215,7 +206,7 @@ function betterAuthFor(
     advanced: {
       useSecureCookies: config.secure,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      // 送信などを待たずに応答する。電話番号でのログインは、これで送れなかったことを画面に出さない（src/http/send-code.ts）
+      // 送信などを待たずに応答する（確認コードの送信は、画面が createAuth の sendCode で終わりを待つ）
       backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) },
     },
 
@@ -231,17 +222,6 @@ function betterAuthFor(
         async sendVerificationOTP({ email, otp, type }) {
           await trackCode(sendCodeMail(config, secrets, otpMail(config, email, otp, type), connect));
         },
-      }),
-      phoneNumber({
-        otpLength: 6,
-        expiresIn: 300,
-        allowedAttempts: 3,
-        // 日本の携帯電話番号だけ（src/domain/phone.ts。SMS ポンピング対策）
-        phoneNumberValidator: (phone) => isJpMobileE164(phone),
-        async sendOTP({ phoneNumber: to, code }) {
-          await trackCode(sendSms(config, otpSms(config, to, code)));
-        },
-        // 電話番号だけでの会員登録はしない（登録済みの番号でのログインだけ）。signUpOnVerification を指定しない
       }),
       passkey({
         rpID: new URL(config.baseUrl).hostname,
@@ -272,7 +252,7 @@ export function createAuth(bindings: Bindings, executionCtx: Pick<ExecutionConte
     api,
     handler,
     /**
-     * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP・sendPhoneNumberOTP）を call で呼び、
+     * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP）を call で呼び、
      * コードの送信が終わるまで待つ。送れなければ、送信の例外を投げる。
      * Better Auth は送信をバックグラウンド（backgroundTasks）で動かし、失敗してもログに出すだけで、API の
      * 呼び出し元に返さない。

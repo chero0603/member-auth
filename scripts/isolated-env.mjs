@@ -17,9 +17,8 @@ export function writeIsolatedEnv(dir, baseUrl, { keep = false } = {}) {
     [
       `BASE_URL=${baseUrl}`,
       `BETTER_AUTH_SECRET=${randomBytes(32).toString("base64")}`,
-      // メール・SMS は送らず、ターミナルに出す
+      // メールは送らず、ターミナルに出す
       "MAIL_TRANSPORT=console",
-      "SMS_TRANSPORT=console",
       "MAIL_FROM=no-reply@example.jp",
       // 転送先URLの確認だけに使うダミー値
       "LINE_CHANNEL_ID=1234567890",

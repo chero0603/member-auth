@@ -31,12 +31,6 @@ SES_SECRET_ACCESS_KEY=
 # SMTP_USER=
 # SMTP_PASSWORD=
 
-# SMS（電話番号の確認・ログインコード）。本番の送信サービスは未定
-#   mailpit = 手元の受信箱（http://localhost:8025）に「SMS」として届ける（Docker が必要）
-#   console = 送らずにターミナルへ出す（npm run dev:nodocker で起動）
-#   空 = SMS 機能を止める（電話番号の登録を求めない・電話番号でのログインを出さない）
-SMS_TRANSPORT=mailpit
-
 # Cloudflare Turnstile（両方空ならボット確認を省く）
 TURNSTILE_SITE_KEY=
 TURNSTILE_SECRET_KEY=

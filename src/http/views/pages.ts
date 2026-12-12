@@ -1,6 +1,6 @@
-// 複数の機能で使う画面（メールアドレス・電話番号の入力、確認コードの入力、確認、お知らせ）
+// 複数の機能で使う画面（メールアドレスの入力、確認コードの入力、確認、お知らせ）
 import { html } from "hono/html";
-import { alert, mailHelp, postButton, resendButton, smsHelp, type Html } from "./layout.ts";
+import { alert, mailHelp, postButton, resendButton, type Html } from "./layout.ts";
 
 export function emailEntryBody(v: {
   error?: string | null | undefined;
@@ -23,34 +23,10 @@ ${mailHelp()}
 <p><a href="/">ログイン画面に戻る</a></p>`;
 }
 
-export function phoneEntryBody(v: {
-  heading: string;
-  lead: string;
-  action: string;
-  backHref: string;
-  error?: string | null | undefined;
-  phone?: string | undefined;
-  turnstileSiteKey?: string | undefined;
-}): Html {
-  return html`
-<h1>${v.heading}</h1>
-<p>${v.lead}</p>
-${alert(v.error)}
-<form method="post" action="${v.action}" class="stack">
-<label for="phone">携帯電話番号</label>
-<input id="phone" name="phone" type="tel" inputmode="tel" autocomplete="tel-national" placeholder="090-1234-5678" required value="${v.phone ?? ""}">
-${v.turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${v.turnstileSiteKey}" data-language="ja"></div>` : ""}
-<button type="submit" class="btn">SMS でコードを送る</button>
-</form>
-${smsHelp()}
-<p><a href="${v.backHref}">戻る</a></p>`;
-}
-
 export function codeBody(v: {
   heading: string;
-  /** 送り先（伏せ字にしたメールアドレスか電話番号） */
+  /** 送り先（伏せ字にしたメールアドレス） */
   destination: string;
-  channel?: "email" | "sms";
   action: string;
   resendAction: string;
   /** 再送できるまでの秒数 */
@@ -61,7 +37,7 @@ export function codeBody(v: {
 }): Html {
   return html`
 <h1>${v.heading}</h1>
-<p>${v.destination} に${v.channel === "sms" ? "SMS で" : ""}6桁のコードを送りました。5分以内に入力してください。</p>
+<p>${v.destination} に6桁のコードを送りました。5分以内に入力してください。</p>
 ${alert(v.error)}${alert(v.notice, "info")}
 <form method="post" action="${v.action}" class="stack">
 <label for="otp">確認コード（6桁）</label>
@@ -69,7 +45,7 @@ ${alert(v.error)}${alert(v.notice, "info")}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton(v.resendAction, "コードを再送する", v.resendWait ?? 0)}
-${v.channel === "sms" ? smsHelp() : mailHelp()}
+${mailHelp()}
 <p><a href="${v.backHref}">戻る</a></p>`;
 }
 

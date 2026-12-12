@@ -14,7 +14,7 @@ import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
 
 const OFF = { transport: "off" } as const;
 
-test("お名前・確認済みのメールアドレス・SMS で確認した電話番号がそろうと、会員登録が済んでいる", () => {
+test("お名前・確認済みのメールアドレス・電話番号がそろうと、会員登録が済んでいる", () => {
   assert.deepEqual(missing(appConfig(), member()), { name: false, email: false, phone: false });
   assert.equal(onboarded(appConfig(), member()), true);
 });
@@ -31,17 +31,14 @@ test("メールアドレスが未確認か、LINE で登録したときの内部
   assert.equal(onboarded(appConfig(), member({ email: PLACEHOLDER_EMAIL })), false);
 });
 
-test("電話番号は SMS で確認したものだけを登録済みとみなす", () => {
-  assert.equal(phoneOf(member({ phoneNumberVerified: false })), null);
+test("電話番号が無ければ、送信の設定にかかわらず電話番号の登録を求める（確認コードでは確かめない）", () => {
+  assert.equal(phoneOf(member()), "09011112222");
   assert.equal(phoneOf(member({ phoneNumber: null })), null);
-  assert.equal(phoneOf(member()), "+819011112222");
-  assert.equal(missing(appConfig(), member({ phoneNumberVerified: false })).phone, true);
-});
-
-test("SMS の送信方法が無い環境では、電話番号の登録を求めない（本番の送信サービスが決まるまで）", () => {
-  const config = appConfig({ sms: OFF });
-  assert.equal(missing(config, member({ phoneNumber: null })).phone, false);
-  assert.equal(onboarded(config, member({ phoneNumber: null })), true);
+  for (const config of [appConfig(), appConfig({ mail: OFF })]) {
+    assert.equal(missing(config, member({ phoneNumber: null })).phone, true);
+    assert.equal(missing(config, member({ phoneNumber: "" })).phone, true);
+    assert.equal(onboarded(config, member({ phoneNumber: null })), false);
+  }
 });
 
 test("メールの送信方法が無い環境では、メールアドレスを求めず、メールのコードでのログインも使わない", () => {
