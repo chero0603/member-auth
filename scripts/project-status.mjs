@@ -2,6 +2,7 @@
 // 使い方: node scripts/project-status.mjs <Issue 番号>         … 今の Status・Priority、種類、未解決の blocked by を表示
 //         node scripts/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
 // Status と Priority の選択肢は名前が重ならないので、値がどちらの選択肢かで動かす欄を決める。
+// sub-issue を In progress にしたときは、親の Issue が着手前（Backlog・Todo）なら、親も In progress にする。
 import { execFileSync } from "node:child_process";
 
 const OWNER = "chero0603";
@@ -23,25 +24,31 @@ const valueSelections = FIELDS.map(
   (f) => `${f}: fieldValueByName(name: "${f}") { ... on ProjectV2ItemFieldSingleSelectValue { name } }`,
 ).join(" ");
 
-const data = graphql(`query {
-  repository(owner: "${OWNER}", name: "${REPO}") {
-    issue(number: ${issue}) {
-      title state issueType { name }
-      projectItems(first: 10) { nodes { id project { id number } ${valueSelections} } }
+/** Issue の題・状態・種類・親の番号と、この Project での項目（Project に入っていなければ item は undefined）。Issue が無ければ null */
+const loadIssue = (number) => {
+  const found = graphql(`query {
+    repository(owner: "${OWNER}", name: "${REPO}") {
+      issue(number: ${number}) {
+        title state issueType { name } parent { number }
+        projectItems(first: 10) { nodes { id project { id number } ${valueSelections} } }
+      }
     }
-  }
-}`);
-const found = data.repository.issue;
+  }`).repository.issue;
+  return found && { ...found, item: found.projectItems.nodes.find((n) => n.project.number === PROJECT_NUMBER) };
+};
+const valueOf = (projectItem, field) => projectItem[field]?.name ?? "（なし）";
+
+const found = loadIssue(issue);
 if (!found) {
   console.error(`#${issue} が見つかりません。`);
   process.exit(1);
 }
-const item = found.projectItems.nodes.find((n) => n.project.number === PROJECT_NUMBER);
+const { item } = found;
 if (!item) {
   console.error(`#${issue} は Project に入っていません。`);
   process.exit(1);
 }
-const current = (field) => item[field]?.name ?? "（なし）";
+const current = (field) => valueOf(item, field);
 
 // ---------- 表示 ----------
 
@@ -76,16 +83,32 @@ if (!field) {
   process.exit(1);
 }
 const option = field.options.find((o) => o.name === value);
-gh([
-  "project",
-  "item-edit",
-  "--project-id",
-  item.project.id,
-  "--id",
-  item.id,
-  "--field-id",
-  field.id,
-  "--single-select-option-id",
-  option.id,
-]);
+const setOption = (projectItem) =>
+  gh([
+    "project",
+    "item-edit",
+    "--project-id",
+    projectItem.project.id,
+    "--id",
+    projectItem.id,
+    "--field-id",
+    field.id,
+    "--single-select-option-id",
+    option.id,
+  ]);
+setOption(item);
 console.log(`#${issue} ${field.name}: ${current(field.name)} → ${value}`);
+
+// sub-issue に着手したら、着手前の親も着手中にする。親がすでに先へ進んでいる（In progress 以降）ときは動かさない
+const STARTED = "In progress";
+const NOT_STARTED = ["Backlog", "Todo"];
+if (field.name === "Status" && value === STARTED && found.parent) {
+  const parentNumber = found.parent.number;
+  const parentItem = loadIssue(parentNumber)?.item;
+  if (!parentItem) {
+    console.log(`親の #${parentNumber} は Project に入っていないので、動かしません。`);
+  } else if (NOT_STARTED.includes(valueOf(parentItem, "Status"))) {
+    setOption(parentItem);
+    console.log(`親の #${parentNumber} Status: ${valueOf(parentItem, "Status")} → ${value}`);
+  }
+}
