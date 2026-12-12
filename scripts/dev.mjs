@@ -1,20 +1,37 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
-// 1. .dev.vars がなければ .dev.vars.example から作る（BETTER_AUTH_SECRET は自動で生成）。古い .dev.vars なら知らせる
+// 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ .dev.vars.example から作る
+//    （BETTER_AUTH_SECRET は自動で生成）。古ければ知らせる。リポジトリの直下に以前の .dev.vars が残っていれば、
+//    移し方を知らせて起動しない
 // 2. MAIL_TRANSPORT か SMS_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
-// 5. wrangler dev を全インターフェース（0.0.0.0）で起動する
+// 5. wrangler dev を全インターフェース（0.0.0.0）で、秘密の値を --env-file で渡して起動する
 //
 // --no-docker を付けると Mailpit を起動しない。それ以外の引数は wrangler dev にそのまま渡す。
 import { spawn, spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
-import { hostname, networkInterfaces } from "node:os";
+import { homedir, hostname, networkInterfaces } from "node:os";
+import { join } from "node:path";
 import { consoleTransportNotice } from "../src/dev-origin.ts";
+import { changedByExpand, envFileIgnored, secretLeftovers } from "../src/dev-vars.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
-const VARS = ".dev.vars";
+// 実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置く（README「ローカルで動かす」）
+const VARS_DIR = join(homedir(), ".config", "member-auth");
+const VARS = join(VARS_DIR, "dev.vars");
+/** 画面に出す名前 */
+const VARS_LABEL = "~/.config/member-auth/dev.vars";
+const EXAMPLE = ".dev.vars.example";
+/** 以前の置き場所（リポジトリの直下） */
+const OLD_VARS = ".dev.vars";
+/** リポジトリの直下に残っている、秘密の値が入りうるファイル（src/dev-vars.ts。同じ名前のディレクトリは除く） */
+const leftovers = secretLeftovers(
+  readdirSync(".", { withFileTypes: true })
+    .filter((d) => d.isFile() || d.isSymbolicLink())
+    .map((d) => d.name),
+);
 const isWin = process.platform === "win32";
 const args = process.argv.slice(2);
 const noDocker = args.includes("--no-docker");
@@ -28,14 +45,37 @@ const run = (cmd, cmdArgs, label) => {
   }
 };
 
-// ---------- 1. .dev.vars ----------
+// ---------- 1. 秘密の値 ----------
 
+if (leftovers.length) {
+  // 直下の .dev.vars だけで、新しい置き場所にまだ無ければ、そのまま移せる（README「秘密の値の置き場所」）
+  const movable = leftovers.length === 1 && leftovers[0] === OLD_VARS && !existsSync(VARS);
+  console.error(
+    [
+      `リポジトリの直下に ${leftovers.join("・")} があります。実際の秘密の値は、リポジトリの外の ${VARS_LABEL} に置きます。`,
+      movable
+        ? "次のコマンドで移してから、もう一度実行してください。"
+        : `中身を見て、要る値を ${VARS_LABEL} に移し、直下のファイルを消してから、もう一度実行してください。`,
+      ...(movable
+        ? [
+            "  mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth",
+            `  mv ${OLD_VARS} ${VARS_LABEL} && chmod 600 ${VARS_LABEL}`,
+          ]
+        : []),
+    ].join("\n"),
+  );
+  process.exit(1);
+}
 if (!existsSync(VARS)) {
-  copyFileSync(`${VARS}.example`, VARS);
+  // mode は umask で狭まるうえ、すでにあるディレクトリには効かないので、作ったあとに chmod でそろえる
+  mkdirSync(VARS_DIR, { recursive: true, mode: 0o700 });
+  chmodSync(VARS_DIR, 0o700);
   const secret = randomBytes(32).toString("base64");
-  writeFileSync(VARS, readFileSync(VARS, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`));
+  const text = readFileSync(EXAMPLE, "utf8").replace(/^BETTER_AUTH_SECRET=.*$/m, `BETTER_AUTH_SECRET=${secret}`);
+  writeFileSync(VARS, text, { mode: 0o600 });
+  chmodSync(VARS, 0o600);
   console.log(
-    `${VARS} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
+    `${VARS_LABEL} を作りました（BETTER_AUTH_SECRET は自動で生成）。LINE・Google などは必要に応じて書き足してください。\n`,
   );
 }
 const readVars = (file) =>
@@ -47,8 +87,17 @@ const readVars = (file) =>
       .map((m) => [m[1], m[2].replace(/^(["'])(.*)\1$/, "$2")]),
   );
 const vars = readVars(VARS);
+// この環境変数が false だと、wrangler は --env-file の値を Worker に渡さず、本番の vars だけで動く（すべて 500 になる）
+if (envFileIgnored(process.env.CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV)) {
+  console.error(
+    `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false のため、wrangler は ${VARS_LABEL} を読みません。この環境変数を外してから、もう一度実行してください。`,
+  );
+  process.exit(1);
+}
 if ((vars.BETTER_AUTH_SECRET ?? "").length < 32) {
-  console.error(`${VARS} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`);
+  console.error(
+    `${VARS_LABEL} の BETTER_AUTH_SECRET が空か短すぎます。openssl rand -base64 32 の出力を入れてください。`,
+  );
   process.exit(1);
 }
 // --var MAIL_TRANSPORT:console のように上書きされていればそちらを使う
@@ -58,16 +107,24 @@ const transport = [varOf("MAIL_TRANSPORT"), varOf("SMS_TRANSPORT")].includes("ma
   ? "mailpit"
   : varOf("MAIL_TRANSPORT");
 
-// 以前の .dev.vars を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
+// 以前の秘密の値を使い回していると、あとから増えた設定がなく、メール・SMS が届かないことがある。起動の最後に知らせる
 const warnings = [];
-const missingKeys = Object.keys(readVars(`${VARS}.example`)).filter((k) => !(k in vars));
+const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
-  warnings.push(`${VARS} に次の設定がありません。${VARS}.example を見て書き足してください: ${missingKeys.join(", ")}`);
+  warnings.push(`${VARS_LABEL} に次の設定がありません。${EXAMPLE} を見て書き足してください: ${missingKeys.join(", ")}`);
+}
+// wrangler は --env-file の値の $NAME・${NAME} を展開し、\$ を $ にする（src/dev-vars.ts）。以前の .dev.vars は書いたとおりに
+// 渡していたので、移した値が変わって Worker に渡ることがある。値は出さず、名前だけを知らせる
+const changed = changedByExpand(vars);
+if (changed.length) {
+  warnings.push(
+    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります。README「秘密の値の置き場所」の書き方（$ は \\$、\\$ は \\\\$）で書いてあれば、そのままでかまいません: ${changed.join(", ")}`,
+  );
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
 for (const name of ["MAIL_TRANSPORT", "SMS_TRANSPORT"]) {
   if (varOf(name) !== "console") continue;
-  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS, port: PORT, noDocker });
+  const notice = consoleTransportNotice(name, varOf("BASE_URL") ?? "", { varsFile: VARS_LABEL, port: PORT, noDocker });
   if (notice) warnings.push(notice);
 }
 
@@ -131,7 +188,12 @@ console.log(
 
 // ---------- 5. wrangler dev ----------
 
-const dev = spawn("npx", ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs], {
+// --env-file を渡すと、wrangler dev はリポジトリの直下の .dev.vars を読まない。
+// --env-file は値をいくつも受け取るので、渡された引数（位置引数を含む）が値に混ざらないよう最後に置く。
+// Windows はシェルを通すので、ホームのパスに空白があっても分かれないよう引用符で囲む
+const envFile = isWin ? `"${VARS}"` : VARS;
+const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs, "--env-file", envFile];
+const dev = spawn("npx", devArgs, {
   stdio: "inherit",
   shell: isWin,
 });

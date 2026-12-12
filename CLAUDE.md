@@ -15,14 +15,14 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 次は permissions で拒否している。必要になったら、何をしてほしいかを人に伝える。
 
-- 実際の秘密の値（`.dev.vars`）を読むこと、それを使う起動（`npm run dev`、`wrangler dev`）
+- 実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`）を読むこと、それを使う起動（`npm run dev`、`wrangler dev`）。以前の置き場所（直下の `.dev.vars`）も拒否したまま
 - デプロイ、`wrangler secret`・`wrangler login`、`--remote` の操作
 
 ガードの設定（`package.json`、`tsconfig.json`、`.oxlintrc.json`、`biome.json`、`knip.json`、`.claude/`、`.github/`、`.githooks/`、`scripts/check-bypass.mjs`）とマイグレーションの編集は、その場で人の承認が要る。
 
 ## 誤解しやすい点
 
-- `wrangler dev` に `--env-file` を渡すと `.dev.vars` は読まれない。`dev:isolated` と e2e はこれでダミーの設定を使う
+- `wrangler dev` に `--env-file` を渡すと `.dev.vars` は読まれない。`npm run dev` はこれで `~/.config/member-auth/dev.vars` を渡し、`dev:isolated` と e2e はダミーの設定を渡す
 - `*.client.js` は wrangler の `rules` で文字列として取り込まれ、Worker から配信される
 - `src/infra/schema.ts` は `scripts/generate-migration.mjs` から Node で直接読まれる
 - 相対 import には `.ts` を付ける（Node から `src` を直接読むため）

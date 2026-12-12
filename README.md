@@ -54,15 +54,30 @@ npm run dev
 
 `npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
 
-1. `.dev.vars` がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）
+1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `.dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` など（`.dev.vars.<env>`・`.env`・`.env.<env>`）が残っていれば、移し方を表示して止まる
 2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
-4. 開く URL を表示し、アプリを起動する
+4. 開く URL を表示し、秘密の値のファイルを `wrangler dev --env-file` で渡してアプリを起動する
 
-以前の `.dev.vars` を使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `.dev.vars` を直し、起動し直してください。
+以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メール・SMS が Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインと SMS の機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
 
 - アプリ：http://localhost:8787
 - 届いたメール・SMS（ログインコード・新しい端末の通知など）：http://localhost:8025。SMS は宛先が「電話番号@sms.localhost」、件名が「[SMS] …」で届きます
+
+#### 秘密の値の置き場所
+
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めるので、守りの限界は下の「秘密の値とガードの設定を守っているものと、その限界」を見てください。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+
+以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
+
+```bash
+mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth
+mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/dev.vars
+```
+
+ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
+
+wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 
 #### iPhone など、同じネットワークの端末から開く
 
@@ -87,7 +102,7 @@ iPhone の Safari で `.local` か IP アドレスの URL を開きます（`loc
 npm run mail:stop
 ```
 
-LINE・Google は、`.dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
+LINE・Google は、`~/.config/member-auth/dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
 
 #### Docker を使わない場合
 
@@ -103,14 +118,14 @@ Mailpit を起動せず、ログインコード・通知メール・SMS の本�
 npm run dev:isolated
 ```
 
-`.dev.vars` を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メール・SMS は送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メール・SMS は送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
 
 #### パスキーを試す
 
 1. メールアドレスなどでログインし、マイページの「顔・指紋でログインできるようにする」で登録します。PC の Windows Hello（顔・指紋・PIN）や Mac の Touch ID がそのまま使えます。
 2. ログアウトし、ログイン画面の「顔・指紋でログイン」を押します。
 
-ログイン画面で QR コードが出るのは、その PC にこのサイトのパスキーがないときです。この QR はスマートフォンの標準カメラで読むもので、Google Authenticator などの認証アプリでは読めません（読むと失敗します）。また、`localhost` で作ったパスキーは `localhost` でしか使えません。スマートフォンで試すときは、HTTPS のトンネル（例：`cloudflared tunnel --url http://localhost:8787`）を使い、`.dev.vars` の `BASE_URL` を発行された `https://…` の URL にしてアプリを起動し直します。トンネルの URL は起動のたびに変わり、変わると登録済みのパスキーは使えなくなります。
+ログイン画面で QR コードが出るのは、その PC にこのサイトのパスキーがないときです。この QR はスマートフォンの標準カメラで読むもので、Google Authenticator などの認証アプリでは読めません（読むと失敗します）。また、`localhost` で作ったパスキーは `localhost` でしか使えません。スマートフォンで試すときは、HTTPS のトンネル（例：`cloudflared tunnel --url http://localhost:8787`）を使い、`~/.config/member-auth/dev.vars` の `BASE_URL` を発行された `https://…` の URL にしてアプリを起動し直します。トンネルの URL は起動のたびに変わり、変わると登録済みのパスキーは使えなくなります。
 
 ### 確認
 
@@ -118,7 +133,7 @@ npm run dev:isolated
 npm test
 ```
 
-最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、31項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。`.dev.vars` の値は使わず、ダミーの設定で動かします。
+最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、31項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
 
 `npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
 
@@ -262,6 +277,7 @@ npm run deploy
 | `src/client/resend.client.js` | 再送ボタンの残り時間の表示 |
 | `migrations/` | D1 のマイグレーション |
 | `src/dev-origin.ts` | ローカル開発で、iPhone など同じネットワークの端末から開いたときに `BASE_URL` をそのアドレスに合わせる。`npm run dev` の起動時の、送信方法が `console` のときの案内も作る |
+| `src/dev-vars.ts` | `npm run dev` が実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`）を扱うときの判定（リポジトリの直下に残った秘密のファイル、wrangler が値を変える設定） |
 | `scripts/dev.mjs` | `npm run dev` の中身（Mailpit・マイグレーション・URL 表示・`wrangler dev` の起動） |
 | `scripts/generate-migration.mjs` | Better Auth の設定からマイグレーションを作る（`npm run migration:generate`） |
 | `scripts/e2e.mjs` | ローカルでの通し確認（`npm test`） |
@@ -271,7 +287,7 @@ npm run deploy
 | `.github/workflows/ci.yml` | PR と `main` への push で `npm run check`・秘密の値の検査・e2e を実行する |
 | `scripts/project-status.mjs` | Issue の Project での Status と Priority を表示する・動かす（Claude Code のスキルが使う） |
 | `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`rules/`）、権限とフック（`settings.json`、`hooks/`）、作業手順のスキル（`skills/`）、レビュアー（`agents/reviewer.md`） |
-| `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（`.dev.vars` を読まない開発サーバー） |
+| `scripts/dev-isolated.mjs` | `npm run dev:isolated` の中身（実際の秘密の値を読まない開発サーバー） |
 | `scripts/isolated-env.mjs` | ダミーの設定ファイルを作る（`npm test` と `npm run dev:isolated` が使う） |
 | `compose.yaml` | ローカル開発用の Mailpit（`npm run dev` で起動） |
 
@@ -305,13 +321,15 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値（`.dev.vars`）を読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions で止めています（読み込みは deny、編集は ask で人の承認）。
+実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（「秘密の値の置き場所」）。それを読むことと、ガードの設定（`package.json`・`.claude/` など。CLAUDE.md の一覧）を編集することは、Claude Code の permissions でも止めています（読み込みは deny、編集は ask で人の承認）。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
 
 限界:
 
+- 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリを走査する道具（Biome・secretlint・リポジトリの中の検索など）がうっかり読むことは無くなりました。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、`~/.config` 全体を検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
+- `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
 - permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことや、Bash からガードの設定を書き換えること（ask は Edit・Write ツールに効く）は止まりません。auto mode の判定とレビューに任せています。
 - Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは `npm run check`（テストを含む）を実行するので、Claude が書いたテストのコードも、人の操作なしに動きます。
-- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。秘密の値をリポジトリの外に移すことは #37 で行います。
+- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。
 
 ### ガードの目的
 
@@ -321,7 +339,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 | 守るもの | 守り方 | 今の状態 |
 | --- | --- | --- |
-| 実際の秘密の値 | 作業ディレクトリの外に置く | まだリポジトリの直下にあり、permissions の拒否（柵）だけで止めている。#37 で移す |
+| 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
 | 本番（デプロイ、秘密の登録、`--remote`） | 人だけが行う | permissions の拒否（柵）だけ。`wrangler login` した端末では、認証情報は Claude と同じユーザーの権限で読める |
 | `main` | PR と CI を通す | 「`main` を守っているものと、その限界」のとおり |
 

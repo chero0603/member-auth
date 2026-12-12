@@ -5,10 +5,12 @@
   },
   "permissions": {
     "deny": [
+      "Read(~/.config/member-auth/**)",
       "Read(/.dev.vars)",
       "Read(/.dev.vars.*)",
       "Read(/.env)",
       "Read(/.env.*)",
+      "Bash(*.config/member-auth*)",
       "Bash(*.dev.vars*)",
       "Bash(* .env*)",
       "Bash(*/.env*)",
