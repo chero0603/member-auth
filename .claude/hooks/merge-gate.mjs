@@ -1,5 +1,6 @@
-// PreToolUse（Bash）: PR のマージは、最新コミットで CI（ci）とエージェントレビュー（agent-review）が
-// 合格しているときだけ通す。合格の後に push すると新しいコミットには agent-review が無いので止まる。
+// PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。npm run verify が記録する）と
+// エージェントレビュー（agent-review）が合格し、local-test を確かめたときの main が今の main と同じときだけ通す
+// （判定は src/verify-gate.ts）。合格の後に push すると新しいコミットには記録が無いので止まる。
 //
 // 許す形は、単独で書いた次のコマンドだけ（ほかのコマンドとつなげたもの、ほかのオプションは止める）:
 //   gh pr merge <番号> --squash [--delete-branch] --match-head-commit <SHA>
@@ -74,13 +75,26 @@ if (!sha.startsWith(headCommit)) {
   );
 }
 
+// 手元の確かめ（npm run verify）の記録。説明に入れた main の SHA は statusCheckRollup に載らないので、status から読む
+const { localTestBlocker } = await import("../../src/verify-gate.ts").catch((e) =>
+  block(`関門の判定を読み込めませんでした（${e.message}）。`),
+);
+const status = spawnSync("gh", ["api", `repos/chero0603/member-auth/commits/${sha}/status`], {
+  cwd: root,
+  encoding: "utf8",
+});
+if (status.status !== 0) block(`コミットの状態を取得できませんでした（${status.stderr.trim()}）。`);
+const local = JSON.parse(status.stdout).statuses?.find((s) => s.context === "local-test");
+const remoteMain = spawnSync("git", ["ls-remote", "origin", "refs/heads/main"], { cwd: root, encoding: "utf8" });
+const mainSha = remoteMain.status === 0 ? remoteMain.stdout.split(/\s/)[0] : "";
+if (!/^[0-9a-f]{40}$/.test(mainSha))
+  block(`origin の main の SHA を取得できませんでした（${remoteMain.stderr.trim()}）。`);
+const localReason = localTestBlocker(local && { state: local.state, description: local.description ?? "" }, mainSha);
+if (localReason) block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}）: ${localReason}`);
+
 const rollup = pr.statusCheckRollup ?? [];
-const ci = rollup.filter((c) => c.__typename === "CheckRun" && c.name === "ci");
 const review = rollup.filter((c) => c.__typename === "StatusContext" && c.context === "agent-review");
 
-if (!ci.length || !ci.every((c) => c.conclusion === "SUCCESS")) {
-  block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}）で CI（ci）が合格していません。`);
-}
 if (!review.length || !review.every((c) => c.state === "SUCCESS")) {
   block(
     `#${pr.number} の最新コミット（${sha.slice(0, 7)}）に agent-review の合格がありません。/pr-merge の手順でレビューを通してください。`,
