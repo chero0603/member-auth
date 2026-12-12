@@ -1,0 +1,17 @@
+---
+name: issue-run
+description: Todo の Issue に着手し、完了条件ごとのテストと実装、PR、審査、マージまでを人を待たずに進める。
+disable-model-invocation: true
+argument-hint: <Issue 番号>
+---
+
+対象は Issue #$ARGUMENTS（ほかのスキルから読んだときは、そこで決まった番号）。以下 `<番号>`。人を待つのは、CLAUDE.md の人の判断が要る点と、止まる条件（ここと `.claude/skills/pr-merge/SKILL.md`）に当たったときだけ。
+
+1. `node scripts/project-status.mjs <番号>` で状態を見る。Status が Todo でない、未解決の blocked by がある、閉じている、のどれかなら止まる。ただし In progress・In review で、この Issue のブランチか PR があれば、そこから続ける
+2. `gh issue view <番号>` と `gh issue view <番号> --comments` を読む（人が決めたことはコメントにある）。完了条件か範囲外が空なら止まる
+3. 未コミットの変更があれば止まる。`gh issue edit <番号> --add-assignee @me` のあと、ブランチ `<種類>/<番号>-<英小文字とハイフン>`（種類は Bug → `fix`、Feature → `feat`、Task → `chore`）を `git fetch origin && git switch -c <ブランチ> origin/main` で作り、`node scripts/project-status.mjs <番号> "In progress"`
+4. 完了条件の 1 項目ごとに、先にテストを書いて失敗を確かめ、それから実装する（テストにできない項目は、Issue に書いた確かめ方を実行する）。完了条件に無いことはしない。範囲外で見つけた問題は CLAUDE.md の手順で扱う
+5. 画面の見た目を変えたら、画面写真を撮って見る。`npm test` を通す
+6. `git push -u origin HEAD`。本文を `.github/pull_request_template.md` の見出しで書き（1 行目は `Closes #<番号>`、最後の行は `🤖 Generated with [Claude Code](https://claude.com/claude-code)`）、`gh pr create --base main --title "<日本語の 1 文>" --body-file <ファイル> --assignee @me` のあと、`node scripts/project-status.mjs <番号> "In review"`
+7. `.claude/skills/pr-merge/SKILL.md` を読み、その手順で審査とマージを行う
+8. マージした PR、起票した Issue、本番へのデプロイが要るか（`src`・`migrations`・`wrangler.jsonc` を変えたとき）を伝える
