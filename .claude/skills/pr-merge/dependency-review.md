@@ -6,7 +6,7 @@
 
 - **更新の範囲**: PR の本文に書かれたパッケージと版だけが変わっているか。`package.json` と `package-lock.json` の差分に、書かれていないパッケージの追加・入れ替えや、取得元（`resolved`）・`integrity` の不自然な変更が無いか（推移的な依存の更新は、どのパッケージの更新に伴うものかを lockfile で確かめる）
 - **破壊的変更**: メジャーの版が上がるものに加えて、版を固定しているもの（`package.json` で `^`・`~` が付かないもの。README の業務ルールが特定の版の振る舞いに頼る `better-auth` など）と、日付で版を付けるもの（`workerd`・`@cloudflare/workers-types`）は、PR の本文の変更点を読み、このリポジトリの使い方（`src`・`scripts`・`test` の import と呼び出し、README「設計書からの変更点・実装で決めたこと」）に影響が無いか
-- **インストール時のスクリプト**: `package.json` の `allowScripts`（インストール時のスクリプトを許すパッケージと版）に載っているパッケージ（`esbuild`・`workerd` など）の版が変わるなら、`allowScripts` の版も合っているか。合わなければ「直すべき」とする（人が `allowScripts` を直す）。インストール時のスクリプトを持つパッケージ（`package-lock.json` の `hasInstallScript`）が新しく入っていないか
+- **インストール時のスクリプト**: `package.json` の `allowScripts`（インストール時のスクリプトを許すパッケージと版）に載っているパッケージ（`esbuild`・`workerd` など）の版が変わるなら、`allowScripts` の版も合っているか。合わなければ「直すべき」とする（直し方と順番は人が決める）。インストール時のスクリプトを持つパッケージ（`package-lock.json` の `hasInstallScript`）が新しく入っていないか
 - **実行環境との整合**: `@types/node` のメジャーの版が `.nvmrc` の Node と同じか（違えば「直すべき」。Node の版を上げるかは人が決める）。`wrangler`・`workerd`・`@cloudflare/workers-types` と、`wrangler.jsonc` の `compatibility_date`・`compatibility_flags` が合うか
 - **GitHub Actions の更新**: アクションをコミットの SHA で固定する書き方（`uses: <アクション>@<SHA> # v<版>`）が保たれ、コメントの版が SHA と合っているか
 - **守り**: lint・型・テスト・CI・フック・permissions の設定を緩める変更が無いか
