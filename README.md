@@ -361,6 +361,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 作業は GitHub の Issue と Project（chero0603 の「member-auth」）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
 - 人が Issue を Todo に動かすと、着手してよい合図になります。Claude Code は `/issue-start <番号>` で着手し、`/pr-open` で PR を出し、`/pr-merge <PR 番号>` でレビュアーエージェントの審査を通してからマージします。人はコードをレビューしません。`/pr-merge` の審査に合格したら、Claude Code がマージします。
+- `/pr-merge` の審査は、レビュアーエージェント（`.claude/agents/reviewer.md`）と組み込みの `/code-review` の 2 つです。マージを止めるのは、PR が持ち込んだ実際の不具合（動かない、誤った結果や手順になる、秘密・個人情報や業務ルールを破る、Issue の完了条件を満たさない）だけで、細かい改善は PR コメントに記録するだけにします。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。2026-12-12 に決定、#74）。
 - Claude Code からのマージは、CI（`ci`）とエージェントレビュー（`agent-review`）の両方が合格しないとできません（`.claude/hooks/merge-gate.mjs`）。
 - Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge <PR 番号>` は、作成者が Dependabot で、コミットもすべて Dependabot の PR に限って Issue なしで受け付け、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`。更新の範囲、破壊的変更、インストール時のスクリプト、実行環境との整合）で審査します。依存の変更なので、審査に合格したら、Claude Code が審査のまとめを添えて人に承認を求め、承認されてからマージします（次の項目のとおり）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。`allowScripts` の版が合わない更新は、人が直し方と順番を決めます（`allowScripts` は版まで固定しているため）。
 - 本番へのデプロイ、実際の秘密の値の扱い、ガードの設定・依存・マイグレーションの変更の承認は人が行います。
