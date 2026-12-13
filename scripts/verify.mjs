@@ -1,7 +1,8 @@
 // npm run verify: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
 // マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は src/verify-gate.ts。
 //
-// 1. 未コミットの変更が無いこと、HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
+// 1. Node のメジャー版が .nvmrc と同じこと（CI と同じ版で確かめる）、未コミットの変更が無いこと、HEAD が PR の最新の
+//    コミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
 // 2. 入れてある依存が今の package.json・package-lock.json のものと違うとき（前に npm ci したときの SHA-256 を
 //    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに npm ci をする
 // 3. npm test（npm run check と e2e）と npm run check:secrets（secretlint）を行う
@@ -9,7 +10,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { localTestDescription, needsCleanInstall, verifyBlockers } from "../src/verify-gate.ts";
+import { localTestDescription, needsCleanInstall, nodeVersionBlocker, verifyBlockers } from "../src/verify-gate.ts";
 
 const REPO = "chero0603/member-auth";
 const isWin = process.platform === "win32";
@@ -27,6 +28,9 @@ const stop = (message) => {
   console.error(`\n${message}`);
   process.exit(1);
 };
+
+const nodeBlocker = nodeVersionBlocker(readFileSync(".nvmrc", "utf8"), process.versions.node);
+if (nodeBlocker) stop(`npm run verify を始められません。\n- ${nodeBlocker}`);
 
 if (!capture("git", ["fetch", "-q", "origin", "main"]).ok) {
   stop("origin の main を取得できませんでした。ネットワークを確かめて、もう一度実行してください。");
