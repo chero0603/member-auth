@@ -99,7 +99,7 @@ Mailpit を起動せず、ログインコード・通知メールの本文をタ
 npm run dev:isolated
 ```
 
-実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メールは送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（OS が選ぶ空いているポートで、出力に URL を出します。保存先は `.wrangler/isolated`）。メールは送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
 
 #### パスキーを試す
 
@@ -114,7 +114,7 @@ npm run dev:isolated
 npm test
 ```
 
-最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`scripts/e2e.mjs` の項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
+最初に `npm run check`（下の表）を行い、そのあと別ポート（OS が選ぶ空いているポート）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`e2e/` の項目を番号の順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
 
 `npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
 
@@ -133,7 +133,7 @@ npm test
 
 パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
-確認する項目は、`scripts/e2e.mjs` の `step` の見出しです（`grep "await step(" scripts/e2e.mjs` で一覧できます）。
+確認する項目は、`e2e/` のファイルの `step` の見出しです（`grep -A1 "await step(" e2e/*.mjs` で一覧できます）。`scripts/e2e.mjs` は、準備と共通の部品（`e2e/harness.mjs`・`e2e/helpers.mjs`）を読み込んでから、項目のファイルを番号の順に読みます。
 
 ### マイグレーションを足すとき
 

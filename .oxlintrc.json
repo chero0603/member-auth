@@ -553,9 +553,22 @@
       }
     },
     {
-      "files": ["scripts/**", "test/**", ".claude/**", ".githooks/**"],
+      "files": ["scripts/**", "e2e/**", "test/**", ".claude/**", ".githooks/**"],
       "env": {
         "node": true
+      }
+    },
+    {
+      "files": ["e2e/**"],
+      "rules": {
+        "max-lines": [
+          "error",
+          {
+            "max": 400,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
       }
     },
     {

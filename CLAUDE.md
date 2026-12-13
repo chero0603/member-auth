@@ -5,10 +5,10 @@
 ## 確かめるコマンド
 
 - `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・文書の検査・単体テスト（数秒）。作業を終える前に通す。Stop フックも同じものを実行する
-- `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `scripts/e2e.mjs` の `step`
+- `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `e2e/` の `step`
 - `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門はこれを見る。CI は PR では動かず、`main` へのマージのあとに軽く流れるだけ
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
-- 画面を動かす: `npm run dev:isolated`（http://localhost:8790。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
+- 画面を動かす: `npm run dev:isolated`（URL は出力に出る。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
 
 lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
 

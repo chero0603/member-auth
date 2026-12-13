@@ -53,4 +53,5 @@
 | `migrations/` | D1 のマイグレーション |
 | `scripts/` | 開発の道具（`npm run dev`・`dev:isolated`・e2e・確かめ・検査・マイグレーションの生成・Project の操作） |
 | `test/` | 単体テスト（`node --test`） |
+| `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（`scripts/e2e.mjs` が番号の順に読む） |
 | `.githooks/`、`.github/` | コミット前の確認と `main` への直接 push の拒否、CI・Dependabot・Issue と PR のテンプレート |
