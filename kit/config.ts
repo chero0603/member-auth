@@ -1,6 +1,6 @@
-// kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、文書、
-// 抑止の書き方）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。ほかのプロジェクトへ持ち出すときは、
-// このファイルの値を替える（読み込みは kit/load-config.mjs）
+// kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、
+// 本番に出るファイル、文書、抑止の書き方）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。
+// ほかのプロジェクトへ持ち出すときは、このファイルの値を替える（読み込みは kit/load-config.mjs）
 
 /** kit.config.json の中身 */
 export type KitConfig = {
@@ -19,6 +19,11 @@ export type KitConfig = {
   nodeVersionFile?: string;
   /** 変えた PR で /security-review も行うパス（/ で終わるものはディレクトリ） */
   securityReviewPaths: string[];
+  /**
+   * 本番に出るファイル（/ で終わるものはディレクトリ）。deployed タグからここに変更があればデプロイが要る
+   * （node kit/deploy-pending.mjs）。本番にデプロイしないプロジェクトでは書かない
+   */
+  deployPaths?: string[];
   /**
    * 業務ルールの正本、開発の進め方、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。ディレクトリも可）と、
    * 依存の更新の PR を審査するときの、このリポジトリに固有の観点（あれば。Dependabot の PR の審査役に渡す）
@@ -71,6 +76,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   });
   const nodeVersionFile = root["nodeVersionFile"];
   if (nodeVersionFile !== undefined) need("nodeVersionFile", nodeVersionFile, isText, "文字列");
+  const deployPaths = root["deployPaths"];
+  if (deployPaths !== undefined) need("deployPaths", deployPaths, isTexts, "文字列の配列");
   const dependencyReview = docs["dependencyReview"];
   if (dependencyReview !== undefined) need("docs.dependencyReview", dependencyReview, isText, "文字列");
   const config = {
@@ -115,6 +122,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       dependencyFiles: checked(config.dependencyFiles),
       ...(isText(nodeVersionFile) ? { nodeVersionFile } : {}),
       securityReviewPaths: checked(config.securityReviewPaths),
+      ...(isTexts(deployPaths) ? { deployPaths } : {}),
       docs: {
         rules: checked(config.docs.rules),
         devProcess: checked(config.docs.devProcess),

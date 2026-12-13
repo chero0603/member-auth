@@ -38,6 +38,22 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
   assert.ok(!parsed.problems.some((p) => p.startsWith("project.owner（")), "正しい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("nodeVersionFile（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("docs.dependencyReview（")), "書かなくてよい項目は挙げない");
+  assert.ok(!parsed.problems.some((p) => p.startsWith("deployPaths（")), "書かなくてよい項目は挙げない");
+});
+
+test("本番に出るファイル（deployPaths）は、書くなら文字列の配列。書かなければ config に無い", () => {
+  assert.ok(typeof real === "object" && real !== null);
+  for (const deployPaths of [[], "src/", [1]]) {
+    const wrong = parseKitConfig({ ...real, deployPaths });
+    assert.ok("problems" in wrong && wrong.problems.some((p) => p.startsWith("deployPaths（")), JSON.stringify(wrong));
+  }
+  const right = parseKitConfig({ ...real, deployPaths: ["src/", "app.jsonc"] });
+  assert.ok("config" in right, JSON.stringify(right));
+  assert.deepEqual(right.config.deployPaths, ["src/", "app.jsonc"]);
+  const none: Record<string, unknown> = { ...real };
+  delete none["deployPaths"];
+  const parsed = parseKitConfig(none);
+  assert.ok("config" in parsed && !("deployPaths" in parsed.config), JSON.stringify(parsed));
 });
 
 test("依存の更新の固有の観点（docs.dependencyReview）は、書くなら文字列。書かなければ config に無い", () => {
