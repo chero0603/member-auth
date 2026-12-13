@@ -1,4 +1,5 @@
 // Stop: 変更が残っているときに検査（kit.config.json の commands.check）を実行し、失敗したら作業を続けさせる（終了コード 2）。
+// 変異を当てている途中（kit/mutation.ts の MUTATION_MARKER）は、作業ツリーが変異を埋め込んだ中身なので検査しない。
 // kit.config.json を読めない（壊れている・項目が足りない、kit/ の読み込み自体が失敗する）ときも、理由を出して止める
 // （終了コード 2 以外は止めないので、例外で終わると検査を動かさずに作業を終えられてしまう）。
 // 直せないまま止まり続けないよう、同じセッションで続けて止めるのは 3 回まで。
@@ -15,6 +16,27 @@ const counter = join(tmpdir(), `kit-stop-${String(input.session_id ?? "unknown")
 
 const changed = spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout.trim();
 if (!changed) process.exit(0);
+
+/** 変異を当てている途中か（目印に書いたプロセスが動いている）。途中で切れて目印だけが残ったときは、いつもどおり検査する */
+const mutating = async () => {
+  try {
+    const { MUTATION_MARKER } = await import("../../kit/mutation.ts");
+    const gitDir = spawnSync("git", ["rev-parse", "--absolute-git-dir"], { cwd: root, encoding: "utf8" }).stdout.trim();
+    const pid = Number(readFileSync(join(gitDir, MUTATION_MARKER), "utf8"));
+    if (!Number.isInteger(pid) || pid <= 0) return false;
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    // EPERM は、プロセスはあるが合図を送る権限が無い（動いている）
+    return e?.code === "EPERM";
+  }
+};
+if (await mutating()) {
+  console.log(
+    JSON.stringify({ systemMessage: "変異を当てている途中なので、検査を飛ばしました（kit/review-input.mjs）。" }),
+  );
+  process.exit(0);
+}
 
 /** 止める理由。止めないなら null */
 let failure = null;

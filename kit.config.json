@@ -31,6 +31,7 @@
     "scripts/check-migrations.mjs"
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
+  "mutation": { "paths": ["src/domain/", "kit/"], "extensions": [".ts"], "command": "node kit/node/mutate.mjs" },
   "docs": {
     "rules": "docs/rules.md",
     "devProcess": "docs/dev-process.md",

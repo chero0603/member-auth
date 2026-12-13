@@ -1,7 +1,7 @@
 // 開発の仕組みをほかのプロジェクトへ書き出す（kit/export.mjs。判定は kit/export.ts、持ち出すファイルは kit/manifest.json）。
-// 一時的なディレクトリへ書き出し、中核のファイルにこのリポジトリの固有名と道具（npm・wrangler）が混ざっていないこと、
-// 書き出した先で文書の検査が動くこと、すでにあるファイルを上書きしないこと、既存の .claude/settings.json に足りない規則だけを
-// 足すこと、--diff が違いを出すこと、--update が版を上げること（一時的な git リポジトリを元にする）を確かめる
+// 一時的なディレクトリへ書き出し、中核のファイルにこのリポジトリの固有名と道具（npm・wrangler・ミューテーションテストの道具）が
+// 混ざっていないこと、書き出した先で文書の検査が動くこと、すでにあるファイルを上書きしないこと、既存の .claude/settings.json に
+// 足りない規則だけを足すこと、--diff が違いを出すこと、--update が版を上げること（一時的な git リポジトリを元にする）を確かめる
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -84,6 +84,24 @@ test("中核だけを書き出すと、どのファイルにもこのリポジ�
     assert.ok(!existsSync(join(dest, "kit/npm.ts")), "Node のプリセットのファイルは写さない");
     assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
+});
+
+test("中核のファイルには、ミューテーションテストの道具の名前が無い（対象とコマンドは kit.config.json、設定は Node のプリセット）", () => {
+  const parsed = parseManifest(json("kit/manifest.json"));
+  assert.ok("manifest" in parsed, JSON.stringify(parsed));
+  const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
+  const core = exportedFiles(parsed.manifest, [], tracked);
+  assert.ok(
+    core.includes("kit/review-input.mjs") && core.includes(".claude/skills/pr-merge/SKILL.md"),
+    "中核を選べている",
+  );
+  // 書き出した先ではなく git に載せた中身（index）を見る。変異を当てているあいだは、作業ツリーの kit/ のファイルを、道具が
+  // 変異を埋め込んだ中身（道具の名前を含む）に書き換えるため
+  const r = spawnSync("git", ["grep", "--cached", "-n", "-i", "-I", "-e", "stryker", "--", ...core], {
+    cwd: ROOT,
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 1, `中核に道具の名前がある:\n${r.stdout}${r.stderr}`);
 });
 
 test("Node のプリセットを足して書き出しても、このリポジトリの名前・owner・wrangler は無い", () => {
