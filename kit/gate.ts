@@ -99,6 +99,31 @@ export function ghApiBlocker(command: string): string | null {
   return null;
 }
 
+/** GitHub が Issue を閉じる書き方（Closes #1、fixed: #2、Resolves owner/repo#3 など）で指した番号 */
+const closedIssues = (text: string) =>
+  [...text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi)].map(
+    (m) => m[1] ?? "",
+  );
+
+/**
+ * PR が閉じる Issue の確かめ。Issue のブランチ（<種類>/<番号>-…）の PR は、本文がその Issue を閉じ、本文とコミットの
+ * メッセージ（squash マージのコミットに入る）がほかの Issue を閉じないときだけ通す。並列の作業者どうしで本文を取り違え、
+ * 別の Issue を閉じてしまわないように。Issue のブランチでない PR（Dependabot など）は確かめない（null）
+ */
+export function closesBlocker(branch: string, body: string, commitMessages: string[]): string | null {
+  const issue = /^[a-z]+\/(\d+)-/.exec(branch)?.[1];
+  if (!issue) return null;
+  if (!closedIssues(body).includes(issue)) {
+    return `本文に「Closes #${issue}」がありません（ブランチ ${branch} の Issue）。本文を確かめて直してください。`;
+  }
+  const others = [...new Set([body, ...commitMessages].flatMap(closedIssues))].filter((n) => n !== issue);
+  if (others.length > 0) {
+    const list = others.map((n) => `#${n}`).join("、");
+    return `本文かコミットのメッセージが ${list} も閉じます。閉じるのはブランチの Issue（#${issue}）だけにしてください。`;
+  }
+  return null;
+}
+
 /**
  * 変えたファイル（changed）のうち、/security-review も行うパス（kit.config.json の securityReviewPaths。/ で終わるものは
  * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う。kit.config.json（この一覧そのもの）は、

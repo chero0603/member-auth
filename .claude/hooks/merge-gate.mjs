@@ -1,6 +1,7 @@
 // PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。npm run verify が記録する）と
 // エージェントレビュー（agent-review。kit/review-record.mjs が記録する）が合格し、local-test を確かめたときの main が
-// 今の main と同じで、審査した PR の差分の指紋が今の差分と同じときだけ通す（判定は kit/gate.ts）。
+// 今の main と同じで、審査した PR の差分の指紋が今の差分と同じで、Issue のブランチの PR がその Issue だけを閉じるときだけ
+// 通す（判定は kit/gate.ts）。
 // 合格の後に push すると新しいコミットには記録が無いので止まる。Claude Code が gh api で合格の記録（statuses）に
 // 直接書き込むことも止める。
 //
@@ -57,7 +58,7 @@ for (let i = 4; i < tokens.length; i++) {
 if (!squash) block("squash マージ（--squash）だけを使います。");
 if (!headCommit) block(`レビューしたコミットを --match-head-commit <SHA> で指定してください（${FORM}）。`);
 
-const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft"], {
+const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft,headRefName,body,commits"], {
   cwd: root,
   encoding: "utf8",
 });
@@ -73,7 +74,11 @@ if (!sha.startsWith(headCommit)) {
 }
 
 // 手元の確かめ（local-test）と審査（agent-review）の記録。説明に入れた main の SHA と差分の指紋は、status から読む
-const { agentReviewBlocker, localTestBlocker } = await gate();
+const { agentReviewBlocker, closesBlocker, localTestBlocker } = await gate();
+// Issue のブランチの PR が、その Issue だけを閉じるか（本文と、squash マージのコミットに入るコミットのメッセージ）
+const messages = (pr.commits ?? []).map((c) => `${c.messageHeadline ?? ""}\n\n${c.messageBody ?? ""}`);
+const closesReason = closesBlocker(String(pr.headRefName ?? ""), String(pr.body ?? ""), messages);
+if (closesReason) block(`#${pr.number}: ${closesReason}`);
 const { repoName } = await import("../../kit/load-config.mjs").catch((e) =>
   block(`kit/load-config.mjs を読み込めませんでした（${e.message}）。`),
 );

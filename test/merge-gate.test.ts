@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   agentReviewBlocker,
   agentReviewDescription,
+  closesBlocker,
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
@@ -93,4 +94,29 @@ test("API からのマージと、GraphQL の更新・ファイル入力は止�
   ]) {
     assert.equal(ghApiBlocker(command), null, command);
   }
+});
+
+const CO = "Co-Authored-By: Claude <noreply@anthropic.com>";
+
+test("Issue のブランチの PR は、本文がそのブランチの Issue を閉じ、ほかの Issue を閉じないときだけ通す", () => {
+  assert.equal(
+    closesBlocker("chore/126-dev-metrics", "Closes #126\n\n## Why\n#125 の試行は別に行う", ["数字を出す\n\n" + CO]),
+    null,
+  );
+  assert.equal(closesBlocker("fix/7-login", "CLOSES #7", []), null, "大文字小文字を問わない");
+  assert.equal(closesBlocker("feat/8-x", "Resolved: #8", []), null, "コロンの付いた書き方");
+});
+
+test("並列で動かした作業者どうしで本文を取り違え、ブランチと違う Issue を閉じる PR は止める", () => {
+  assert.match(closesBlocker("chore/126-dev-metrics", "Closes #123\n\n## Why", []) ?? "", /Closes #126/);
+});
+
+test("本文かコミットのメッセージ（squash マージのコミットに入る）が、ほかの Issue も閉じるときは止める", () => {
+  assert.match(closesBlocker("chore/126-x", "Closes #126\n\nあわせて fixes #12", []) ?? "", /#12/);
+  assert.match(closesBlocker("chore/126-x", "Closes #126", ["直す\n\nCloses #5"]) ?? "", /#5/);
+  assert.match(closesBlocker("chore/126-x", "Closes #126", ["closed owner/repo#9"]) ?? "", /#9/);
+});
+
+test("Issue のブランチでない PR（Dependabot など）は、閉じる Issue を確かめない", () => {
+  assert.equal(closesBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono", []), null);
 });
