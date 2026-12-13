@@ -1,5 +1,6 @@
 // kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、
-// 本番に出るファイル、文書、抑止の書き方、ミューテーションテスト）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。
+// 本番に出るファイル、文書、抑止の書き方、ミューテーションテスト、正しさの審査）を 1 か所に集め、kit/ のスクリプトとフックは
+// ここからだけ読む。
 // ほかのプロジェクトへ持ち出すときは、このファイルの値を替える（読み込みは kit/load-config.mjs）
 
 /** kit.config.json の中身 */
@@ -38,6 +39,12 @@ export type KitConfig = {
    * 変異の一覧）を審査役に渡す。command は作業ツリーのファイルを書き換えてよいが、終わるまでに元に戻す
    */
   mutation?: { paths: string[]; extensions: string[]; command: string };
+  /**
+   * 正しさの審査（/pr-merge の「2. 審査」）を、組み込みの /code-review の代わりに行うコマンド。後ろに kit/review-input.mjs が
+   * 出したパスを付けて実行する。0 で終われば標準出力が審査の結果、3 で終われば使えない（標準出力が理由）ので /code-review に
+   * 戻す。書かなければ /code-review で審査する（ほかのモデルなど、どの環境にもあるとは限らない審査を、無くても進められる形で使う）
+   */
+  codeReview?: string;
 };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -91,6 +98,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const mutationPaths = mutation && need("mutation.paths", mutation["paths"], isTexts, "文字列の配列");
   const mutationExtensions = mutation && need("mutation.extensions", mutation["extensions"], isTexts, "文字列の配列");
   const mutationCommand = mutation && need("mutation.command", mutation["command"], isText, "文字列");
+  const codeReview = root["codeReview"];
+  if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
   const config = {
     project: {
       owner: need("project.owner", project["owner"], isText, "文字列"),
@@ -150,6 +159,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
             },
           }
         : {}),
+      ...(isText(codeReview) ? { codeReview } : {}),
     },
   };
 }

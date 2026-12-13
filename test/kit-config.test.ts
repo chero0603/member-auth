@@ -40,6 +40,7 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
   assert.ok(!parsed.problems.some((p) => p.startsWith("docs.dependencyReview（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("deployPaths（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("mutation")), "書かなくてよい項目は挙げない");
+  assert.ok(!parsed.problems.some((p) => p.startsWith("codeReview（")), "書かなくてよい項目は挙げない");
 });
 
 test("本番に出るファイル（deployPaths）は、書くなら文字列の配列。書かなければ config に無い", () => {
@@ -89,6 +90,20 @@ test("ミューテーションテスト（mutation）は、書くならパスと
   delete none["mutation"];
   const parsed = parseKitConfig(none);
   assert.ok("config" in parsed && !("mutation" in parsed.config), JSON.stringify(parsed));
+});
+
+test("正しさの審査のコマンド（codeReview）は、書くなら文字列。書かなければ config に無い（/code-review で審査する）", () => {
+  assert.ok(typeof real === "object" && real !== null);
+  for (const codeReview of ["", 1, ["node", "review.mjs"]]) {
+    const wrong = parseKitConfig({ ...real, codeReview });
+    assert.ok("problems" in wrong && wrong.problems.includes("codeReview（文字列）"), JSON.stringify(wrong));
+  }
+  const right = parseKitConfig({ ...real, codeReview: "node review.mjs" });
+  assert.ok("config" in right && right.config.codeReview === "node review.mjs", JSON.stringify(right));
+  const none: Record<string, unknown> = { ...real };
+  delete none["codeReview"];
+  const parsed = parseKitConfig(none);
+  assert.ok("config" in parsed && !("codeReview" in parsed.config), JSON.stringify(parsed));
 });
 
 test("抑止の書き方は、正規表現として読めないと止める", () => {
