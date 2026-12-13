@@ -41,6 +41,61 @@ export function nodeVersionBlocker(nvmrc: string, version: string): string | nul
   return `Node ${version} で動いています。このリポジトリは Node ${wanted}（.nvmrc。CI と同じ版）で確かめます。リポジトリの直下で nvm use を実行して切り替えてから、もう一度実行してください`;
 }
 
+/** 依存を入れるレジストリ（npm の既定。.npmrc で変えていない） */
+const REGISTRY = "https://registry.npmjs.org/";
+const NODE_MODULES = "node_modules/";
+const SHA512 = /^sha512-[A-Za-z0-9+/]+={0,2}$/;
+// URL を組み立てる前に、名前と版に URL の区切り（/ の余分・..・? など）が入っていないことを確かめる
+const PACKAGE_NAME = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/;
+const SEMVER = /^\d+\.\d+\.\d+(?:-[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/;
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+
+/** lockfile のパッケージ 1 つ（path は node_modules/… の場所）の問題。レジストリの決まった形なら空 */
+function packageProblems(path: string, entry: Record<string, unknown>): string[] {
+  if (entry["link"] === true) return [`${path}: レジストリから入るパッケージではありません（リンクなど）`];
+  // 名前は場所から取る（別名 "npm:<本当の名前>@<版>" の name の欄は使わない。別名は resolved が合わずに止まる）
+  const name = path.slice(path.lastIndexOf(NODE_MODULES) + NODE_MODULES.length);
+  const { version, resolved, integrity } = entry;
+  const problems: string[] = [];
+  const wanted =
+    typeof version === "string" && SEMVER.test(version) && PACKAGE_NAME.test(name)
+      ? `${REGISTRY}${name}/-/${name.slice(name.lastIndexOf("/") + 1)}-${version}.tgz`
+      : "";
+  if (!wanted || resolved !== wanted) {
+    const actual = typeof resolved === "string" ? resolved : "なし";
+    problems.push(
+      `${path}: resolved が、レジストリの決まった URL（${wanted || "名前か版が決まった形ではありません"}）ではありません（${actual}）`,
+    );
+  }
+  if (typeof integrity !== "string" || !SHA512.test(integrity)) {
+    problems.push(`${path}: integrity が sha512 ではありません`);
+  }
+  return problems;
+}
+
+/**
+ * package-lock.json の形の検査。依存を入れる前に行い、レジストリの決まった形でないパッケージを挙げる（無ければ空）。
+ * すべてのパッケージが、名前と版で決まるレジストリの URL から入り、sha512 の integrity を持つことを確かめる。
+ * npm ci は落とした tarball を lockfile の integrity と比べるだけで、resolved がどこを指すかは見ない。
+ * npm audit signatures はレジストリの署名を確かめるだけで、lockfile とは比べない。レジストリの同じ名前・版の中身は
+ * 差し替えられないので、URL が決まった形なら、integrity の一致で中身が決まる
+ */
+export function lockfileProblems(lock: unknown): string[] {
+  const packages = isRecord(lock) ? lock["packages"] : undefined;
+  if (!isRecord(packages)) {
+    return ["package-lock.json に packages がありません。npm install で lockfile を作り直してください"];
+  }
+  return Object.entries(packages).flatMap(([path, entry]) => {
+    // "" はこのリポジトリ自身
+    if (path === "") return [];
+    if (!isRecord(entry)) return [`${path}: 形が違います`];
+    // inBundle（親の tarball に入っている）の印でも飛ばさない。印は lockfile の中の自己申告で、直下の項目に書いても
+    // npm は resolved から取るため。本当に親の tarball に入っているもの（resolved が無い）は、使っていないので止まる
+    return packageProblems(path, entry);
+  });
+}
+
 /** package.json・package-lock.json の SHA-256 */
 export type InstallHashes = { packageJson: string; lock: string };
 

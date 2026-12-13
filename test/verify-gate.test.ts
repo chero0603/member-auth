@@ -1,7 +1,14 @@
 // npm run verify（scripts/verify.mjs）を始めてよいかの判定と、npm ci が要るかの判定（src/verify-gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needsCleanInstall, nodeVersionBlocker, type VerifyState, verifyBlockers } from "../src/verify-gate.ts";
+import { readFileSync } from "node:fs";
+import {
+  lockfileProblems,
+  needsCleanInstall,
+  nodeVersionBlocker,
+  type VerifyState,
+  verifyBlockers,
+} from "../src/verify-gate.ts";
 
 const SHA = "a".repeat(40);
 const READY: VerifyState = { dirty: false, head: SHA, prHead: SHA, containsMain: true };
@@ -63,4 +70,84 @@ test("Node のメジャー版が .nvmrc と違うときは、今の版・要る�
 test(".nvmrc から版を読めないときは、始めずに理由を返す", () => {
   assert.match(nodeVersionBlocker("lts/*", "26.15.0") ?? "", /\.nvmrc/);
   assert.match(nodeVersionBlocker("", "26.15.0") ?? "", /\.nvmrc/);
+});
+
+const R = "https://registry.npmjs.org";
+const INTEGRITY = "sha512-AbC0+/xyz==";
+/** レジストリから入る、決まった形のパッケージだけの lockfile。over で 1 つのパッケージの項目を差し替える */
+const lock = (over: Record<string, unknown> = {}) => ({
+  lockfileVersion: 3,
+  packages: {
+    "": { name: "app", dependencies: { hono: "5.0.1" } },
+    "node_modules/hono": { version: "5.0.1", resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY },
+    "node_modules/@scope/pkg": { version: "1.2.3", resolved: `${R}/@scope/pkg/-/pkg-1.2.3.tgz`, integrity: INTEGRITY },
+    "node_modules/a/node_modules/b": { version: "2.0.0", resolved: `${R}/b/-/b-2.0.0.tgz`, integrity: INTEGRITY },
+    // 先行版・ビルドの付いた版
+    "node_modules/pre": {
+      version: "1.0.0-beta.1+build.5",
+      resolved: `${R}/pre/-/pre-1.0.0-beta.1+build.5.tgz`,
+      integrity: INTEGRITY,
+    },
+    ...over,
+  },
+});
+
+test("package-lock.json のすべてのパッケージが、レジストリの名前と版で決まる URL と sha512 の integrity を持てば通る", () => {
+  assert.deepEqual(lockfileProblems(lock()), []);
+  assert.deepEqual(
+    lockfileProblems(JSON.parse(readFileSync("package-lock.json", "utf8"))),
+    [],
+    "このリポジトリの今の lockfile",
+  );
+});
+
+test("レジストリの決まった形でないパッケージがあれば、そのパッケージを挙げて止める", () => {
+  const hono = (entry: Record<string, unknown>) => ({ "node_modules/hono": { version: "5.0.1", ...entry } });
+  const ok = { resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY };
+  const cases: [string, Record<string, unknown>][] = [
+    ["ほかのホスト", hono({ ...ok, resolved: "https://evil.example/hono-5.0.1.tgz" })],
+    ["ほかのパッケージの tarball", hono({ ...ok, resolved: `${R}/evil/-/evil-1.0.0.tgz` })],
+    ["ほかの版の tarball", hono({ ...ok, resolved: `${R}/hono/-/hono-4.0.0.tgz` })],
+    ["git の依存", hono({ ...ok, resolved: "git+https://github.com/x/hono.git#0123abc" })],
+    ["resolved が無い", hono({ integrity: INTEGRITY })],
+    ["integrity が無い", hono({ resolved: ok.resolved })],
+    ["integrity が sha1", hono({ ...ok, integrity: "sha1-AbC0+/xyz=" })],
+    ["リンクの依存", { "node_modules/hono": { resolved: "../hono", link: true } }],
+    // 「親の tarball に入っている」の印は lockfile の中の自己申告で、直下の項目に書いても npm は resolved から取る
+    ["inBundle の印", hono({ ...ok, resolved: "https://evil.example/hono-5.0.1.tgz", inBundle: true })],
+    // 別名（"npm:<本当の名前>@<版>"）の欄で、ほかのパッケージの tarball を、この場所の正しい形に見せる
+    [
+      "別名の欄",
+      hono({ name: "evil", version: "1.0.0", resolved: `${R}/evil/-/evil-1.0.0.tgz`, integrity: INTEGRITY }),
+    ],
+    // 版に URL の区切りを入れて、組み立てた URL をほかのパッケージの tarball に向ける
+    [
+      "版に URL の区切り",
+      hono({
+        version: "5.0.1/../../../evil/-/evil-1.0.0",
+        resolved: `${R}/hono/-/hono-5.0.1/../../../evil/-/evil-1.0.0.tgz`,
+        integrity: INTEGRITY,
+      }),
+    ],
+  ];
+  for (const [why, over] of cases) {
+    const problems = lockfileProblems(lock(over));
+    assert.equal(problems.length, 1, why);
+    assert.match(problems[0] ?? "", /node_modules\/hono/, why);
+  }
+  // 本当に親の tarball に入っているもの（resolved・integrity が無い）も、使っていないので止めて人が確かめる
+  const bundled = lockfileProblems(lock({ "node_modules/a/node_modules/inner": { version: "1.0.0", inBundle: true } }));
+  assert.ok(
+    bundled.length > 0 && bundled.every((p) => p.startsWith("node_modules/a/node_modules/inner:")),
+    "親の tarball",
+  );
+  // 場所の名前に URL の区切りを入れて、組み立てた URL をほかのパッケージの tarball に向ける
+  const traversal = { version: "1.0.0", resolved: `${R}/../evil/-/evil-1.0.0.tgz`, integrity: INTEGRITY };
+  assert.equal(lockfileProblems(lock({ "node_modules/../evil": traversal })).length, 1, "名前に URL の区切り");
+});
+
+test("lockfile の形でなければ止める", () => {
+  for (const value of [null, {}, { packages: [] }, "text"]) {
+    assert.match(lockfileProblems(value).join(), /packages/, JSON.stringify(value));
+  }
 });
