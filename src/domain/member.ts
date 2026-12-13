@@ -60,9 +60,6 @@ export const onboarded = (config: AppConfig, user: Member) => {
   return !m.name && !m.kana && !m.email && !m.phone;
 };
 
-/** 作ったばかり（24時間以内）の会員情報か。「登録をやめる」で削除してよいのはこの場合だけ */
-export const isNewAccount = (user: Member) => Date.now() - new Date(user.createdAt).getTime() < 24 * 3600_000;
-
 /** その会員がほかのログイン方法を残せるか（最後のログイン方法は外せない） */
 export function canRemove(config: AppConfig, user: Member, accounts: LinkedAccount[], providerId: string) {
   const enabled = (id: string) => {

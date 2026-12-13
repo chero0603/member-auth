@@ -50,6 +50,7 @@ const LOGIN_ERRORS = new Map(
     // 新規登録の途中（src/features/signup）
     signup_expired: "会員登録の手続きの有効期限（1時間）が切れました。お手数ですが、もう一度はじめからお試しください。",
     signup_registered: "このメールアドレスは、すでに会員登録されています。メールアドレスでログインしてください。",
+    signup_account_registered: "このアカウントは、すでに会員登録されています。そのままログインしてください。",
   }),
 );
 export const loginError = (code?: string | null) =>

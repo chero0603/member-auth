@@ -37,6 +37,23 @@ export function newDeviceMail(config: AppConfig, to: string, when: string, label
   };
 }
 
+/**
+ * 新規登録で入力したメールアドレスが、ほかの会員のものだったときのお知らせ（確認コードの代わりに送る）。
+ * 画面では会員かどうかを知らせないので、そのアドレスの持ち主にだけ、ログインしてから追加する方法を伝える
+ */
+export function signUpTakenMail(config: AppConfig, to: string, provider: "LINE" | "Google"): Mail {
+  const app = config.appName;
+  return {
+    to,
+    subject: `【${app}】会員登録についてのお知らせ`,
+    text:
+      `${app}の会員登録で、このメールアドレスが入力されました。\n\n` +
+      `このメールアドレスは会員登録済みです。メールアドレスでログインしてから、マイページで ${provider} を追加してください。\n` +
+      `お心当たりが無い場合は、このメールは破棄してください。` +
+      FOOTER(app),
+  };
+}
+
 /** 電話番号を登録・変更したときの通知（乗っ取りで番号を差し替えられたときに気づけるようにする） */
 export function phoneChangedMail(config: AppConfig, to: string, when: string, masked: string, first: boolean): Mail {
   const app = config.appName;

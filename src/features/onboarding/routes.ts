@@ -4,9 +4,10 @@ import { z } from "zod";
 import { maskEmail } from "../../domain/email.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
-import { canUseEmailLogin, cleanName, isNewAccount, missing, onboarded, phoneOf } from "../../domain/member.ts";
+import { canUseEmailLogin, cleanName, missing, onboarded, phoneOf } from "../../domain/member.ts";
+import { reusableAt } from "../../domain/signup.ts";
 import { normalizePhone } from "../../domain/phone.ts";
-import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { apiError, otpError } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
 import { code, emailForm, kanaForm, nameForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
@@ -45,11 +46,6 @@ const pendingSchema = z.object({
   phone: z.string().optional(),
 });
 type Pending = z.infer<typeof pendingSchema>;
-
-/** 入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら送り直さない（有効期限5分のうち4分まで） */
-const REUSE_CODE_MS = 4 * 60_000;
-/** まだ使えるコードを送った時刻。使えなければ undefined */
-const reusableAt = (at: number | undefined) => (at !== undefined && Date.now() - at < REUSE_CODE_MS ? at : undefined);
 
 async function readPending(c: C, uid: string): Promise<Pending | null> {
   const raw = await c.var.cookies.get(c, ONBOARD_COOKIE);
@@ -109,7 +105,6 @@ async function registerPage(c: C, s: Session, values: RegisterView["values"] = {
       registeredPhone: phoneOf(s.user),
       prefilled,
       errors,
-      canCancel: isNewAccount(s.user),
     }),
     { status: errors.length ? 400 : 200, form: true },
   );
@@ -117,7 +112,7 @@ async function registerPage(c: C, s: Session, values: RegisterView["values"] = {
 
 type VerifyState = { errors?: FieldError[]; notice?: string | null; emailOtp?: string };
 
-async function verifyPage(c: C, s: Session, pending: Pending, state: VerifyState = {}) {
+async function verifyPage(c: C, pending: Pending, state: VerifyState = {}) {
   return render(
     c,
     "確認コードの入力",
@@ -125,7 +120,6 @@ async function verifyPage(c: C, s: Session, pending: Pending, state: VerifyState
       email: maskEmail(pending.email),
       emailWait: await emailWait(c, pending.email),
       ...state,
-      canCancel: isNewAccount(s.user),
     }),
     { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
@@ -154,10 +148,9 @@ const neededFields = (m: Missing): FieldSpec[] => [
 
 /** ほかの会員が使っているメールアドレスか。確認コードが送られないため、ここで知らせる */
 async function emailTakenError(c: C, s: Session, email: string): Promise<string | null> {
-  if (!(await c.var.store.users.emailTaken(email, s.user.id))) return null;
-  return isNewAccount(s.user)
-    ? "このメールアドレスは、すでに会員登録されています。以前に登録した方は「登録をやめる」を押してから、そのメールアドレスでログインしてください。"
-    : "このメールアドレスは、すでに別の会員情報で使われています。";
+  return (await c.var.store.users.emailTaken(email, s.user.id))
+    ? "このメールアドレスは、すでに別の会員情報で使われています。"
+    : null;
 }
 
 /** ほかの会員が登録している電話番号か（確かめる回数には上限がある） */
@@ -250,7 +243,7 @@ onboarding.get("/onboarding/verify", async (c) => {
   if (!s) return c.redirect("/");
   const pending = await readPending(c, s.user.id);
   if (!pending) return c.redirect("/onboarding");
-  return verifyPage(c, s, pending);
+  return verifyPage(c, pending);
 });
 
 onboarding.post("/onboarding/resend", async (c) => {
@@ -264,7 +257,7 @@ onboarding.post("/onboarding/resend", async (c) => {
     pending.emailAt = Date.now();
     await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   }
-  return verifyPage(c, s, pending, { errors: pageError(sendError(r)), notice: resendNotice(r) });
+  return verifyPage(c, pending, { errors: pageError(sendError(r)), notice: resendNotice(r) });
 });
 
 /** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
@@ -297,29 +290,15 @@ onboarding.post("/onboarding/verify", async (c) => {
   const phone = m.phone ? pending.phone : undefined;
   // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に知らせる（「入力した内容を直す」で直してもらう）
   if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) {
-    return verifyPage(c, s, pending, { errors: pageError(PHONE_TAKEN) });
+    return verifyPage(c, pending, { errors: pageError(PHONE_TAKEN) });
   }
   const form = await readForm(c, z.object({ emailOtp: code }));
   const invalid = checkFields([codeField("emailOtp", "メールのコード")], form);
-  if (invalid.length) return verifyPage(c, s, pending, { errors: invalid, emailOtp: form.emailOtp });
+  if (invalid.length) return verifyPage(c, pending, { errors: invalid, emailOtp: form.emailOtp });
   const error = await confirmEmail(c, pending.email, form.emailOtp);
-  if (error) return verifyPage(c, s, pending, { errors: errorOn("emailOtp", error), emailOtp: form.emailOtp });
+  if (error) return verifyPage(c, pending, { errors: errorOn("emailOtp", error), emailOtp: form.emailOtp });
   clearCookie(c, ONBOARD_COOKIE);
   // 確かめたあとに、ほかの会員が同じ番号を登録したときは、入力の画面で別の番号を入力してもらう
   if (phone && (await applyPhone(c, s.user, phone)) === "taken") return c.redirect("/onboarding");
   return c.redirect("/mypage?done=registered");
-});
-
-// 登録をやめる（間違えて別の方法で登録した場合など）。作ったばかりで、登録が済んでいない会員情報だけ削除する
-onboarding.post("/onboarding/cancel", async (c) => {
-  const s = await requireFresh(c, "/onboarding", "会員登録の取り消し");
-  if (s instanceof Response) return s;
-  if (onboarded(c.env.config, s.user) || !isNewAccount(s.user)) return c.redirect("/onboarding");
-  const res = await c.get("auth").api.deleteUser({ body: {}, headers: c.req.raw.headers, asResponse: true });
-  if (!res.ok) {
-    console.error("登録の取り消しに失敗しました", res.status, await res.text());
-    return c.redirect("/onboarding");
-  }
-  clearCookie(c, ONBOARD_COOKIE);
-  return redirectWithCookies(c, "/?done=cancelled", res.headers);
 });

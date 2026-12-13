@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Mail, newDeviceMail, otpMail, phoneChangedMail } from "../src/domain/mail.ts";
+import { type Mail, newDeviceMail, otpMail, phoneChangedMail, signUpTakenMail } from "../src/domain/mail.ts";
 import { appConfig } from "./helpers.ts";
 
 const config = appConfig({ appName: "テスト会員", baseUrl: "https://member.example.jp" });
@@ -41,12 +41,24 @@ test("電話番号の通知: 初めてなら「登録」、2 回目からは「�
   );
 });
 
+test("会員登録のお知らせ: 新規登録で入力したアドレスが会員のものなら、コードの代わりに、ログインしてから追加するよう案内する", () => {
+  const m = signUpTakenMail(config, "taro@example.jp", "LINE");
+  assert.equal(m.to, "taro@example.jp");
+  assert.equal(m.subject, "【テスト会員】会員登録についてのお知らせ");
+  assert.match(m.text, /このメールアドレスは会員登録済みです。/);
+  assert.match(m.text, /メールアドレスでログインしてから、マイページで LINE を追加してください。/);
+  assert.match(m.text, /お心当たりが無い場合は、このメールは破棄してください。/);
+  assert.doesNotMatch(m.text, /\d{6}/, "コードは書かない");
+  assert.match(signUpTakenMail(config, "taro@example.jp", "Google").text, /マイページで Google を追加/);
+});
+
 test("どのメールにもリンクを入れず、リンク付きのメールは偽物だと案内する", () => {
   const mails: Mail[] = [
     otpMail(config, "taro@example.jp", "123456", "sign-in"),
     otpMail(config, "taro@example.jp", "123456", "change-email"),
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true),
+    signUpTakenMail(config, "taro@example.jp", "LINE"),
   ];
   for (const m of mails) {
     assert.doesNotMatch(m.text, /https?:\/\/|member\.example\.jp/, m.subject);

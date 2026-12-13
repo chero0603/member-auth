@@ -1,5 +1,6 @@
 // 確認コードの送信（src/usecases/send-code.ts）を画面から呼ぶ。
 // 送信は c.var.auth.sendCode を通し、送れなかったときに例外が usecases に届くようにする（src/infra/auth.ts）
+import { signUpTakenMail } from "../domain/mail.ts";
 import { emailWait as emailWaitOf, type Destination, sendEmailCode } from "../usecases/send-code.ts";
 import type { C } from "./context.ts";
 
@@ -33,6 +34,24 @@ export const sendChangeCode = (c: C, newEmail: string, to: Destination) =>
         c.var.auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: c.req.raw.headers }),
       ),
     "確認コードの送信に失敗しました",
+    to,
+  );
+
+/**
+ * 新規登録で入力したメールアドレスがほかの会員のものだったとき、コードの代わりにお知らせを送る（README「会員登録の流れ」）。
+ * 画面の応答を会員のいないアドレスと同じにするため、確認コードと同じ回数制限に数え、コードは作るが送らない
+ * （確かめの画面で、間違えた回数・有効期限の応答も同じになるように）。provider は登録を始めた方法
+ */
+export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "Google", to: Destination) =>
+  sendEmailCode(
+    c.var.store.throttle,
+    email,
+    clientIp(c),
+    async () => {
+      await c.var.auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+      await c.var.sendMail(signUpTakenMail(c.env.config, email, provider));
+    },
+    "会員登録のお知らせの送信に失敗しました",
     to,
   );
 

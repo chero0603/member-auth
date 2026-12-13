@@ -1,32 +1,56 @@
-// 新規登録（メールアドレス）。メールのコードで本人を確かめたあと（src/features/login/email.ts）、ここでお名前と電話番号を
-// 入力してもらい、そろって確かめられた時点で会員とログイン状態をまとめて作る（README「会員は、必須の情報がそろって確かめられた
-// 時点で作る」）。途中でやめても会員は残らない。登録の途中の情報と Cookie は src/http/signup.ts
+// 新規登録。メールのコード・LINE・Google で本人を確かめたあと、ここで必須の情報を入力してもらい、そろって確かめられた時点で
+// 会員とログイン状態をまとめて作る（README「会員は、必須の情報がそろって確かめられた時点で作る」）。途中でやめても会員は残らない。
+//   /signup        お名前・セイ・メイ・電話番号。確かめたメールアドレスが無ければ（LINE など）メールアドレスも入力する
+//   /signup/verify 入力したメールアドレスに届いたコードを入力する（メールアドレスを入力したときだけ）
+// 登録の途中の情報と Cookie は src/http/signup.ts、会員を作るのは src/infra/signup-completion.ts
 import { Hono } from "hono";
 import type { z } from "zod";
+import { maskEmail } from "../../domain/email.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
 import { phoneChangedMail } from "../../domain/mail.ts";
 import { cleanName } from "../../domain/member.ts";
 import { maskPhone, normalizePhone } from "../../domain/phone.ts";
-import { SIGNUP_EMAIL_TAKEN, SIGNUP_PHONE_TAKEN } from "../../domain/signup.ts";
+import {
+  reusableAt,
+  SIGNUP_ACCOUNT_TAKEN,
+  SIGNUP_EMAIL_TAKEN,
+  SIGNUP_PHONE_TAKEN,
+  SIGNUP_REQUIRED,
+  type SignUpData,
+  type SignUpEntered,
+} from "../../domain/signup.ts";
 import { formatJst } from "../../domain/ua.ts";
-import { apiError, authHeaders, redirectWithCookies } from "../../http/auth-response.ts";
+import { apiError, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { kanaForm, nameForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
+import { emailForm, kanaForm, nameForm, otpForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
 import { sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
+import { emailWait, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
-import { endSignUp, readSignUp } from "../../http/signup.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
-import { signUpBody, type SignUpView } from "./views.ts";
+import { endSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
+import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
+import type { CodeState } from "../../http/views/pages.ts";
+import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
+import { signUpBody, type SignUpView, signUpVerifyBody } from "./views.ts";
 
 export const signup = new Hono<AppEnv>();
 
-const signUpForm = nameForm.extend(kanaForm.shape).extend(phoneForm.shape);
+const signUpForm = nameForm.extend(kanaForm.shape).extend(emailForm.shape).extend(phoneForm.shape);
 type SignUpValues = z.infer<typeof signUpForm>;
-const SIGNUP_FIELDS = [FIELDS.familyName, FIELDS.givenName, FIELDS.familyNameKana, FIELDS.givenNameKana, FIELDS.phone];
+/** 入力する欄。確かめたメールアドレスが無ければ、メールアドレスも */
+const signUpFields = (needEmail: boolean) => [
+  FIELDS.familyName,
+  FIELDS.givenName,
+  FIELDS.familyNameKana,
+  FIELDS.givenNameKana,
+  ...(needEmail ? [FIELDS.email] : []),
+  FIELDS.phone,
+];
 
-type Active = { email: string; tokenHash: string };
+type Active = { data: SignUpData; tokenHash: string };
+/** 会員にする値（確かめて整形したもの） */
+type MemberFields = Omit<SignUpEntered, "email" | "sentAt">;
 
 /** 登録の途中の情報。無ければログイン画面（期限が過ぎていれば案内つき）へ、ログイン中ならマイページへ回す */
 async function activeSignUp(c: C): Promise<Active | Response> {
@@ -36,11 +60,22 @@ async function activeSignUp(c: C): Promise<Active | Response> {
   return c.redirect(s.kind === "expired" ? "/?error=signup_expired" : "/");
 }
 
-const signUpPage = (c: C, email: string, values: SignUpView["values"] = {}, errors: FieldError[] = []) =>
-  render(c, "会員情報の登録", signUpBody({ email, values, errors }), {
+/** 登録を始めた方法（お知らせのメールに書く） */
+const providerLabel = (data: SignUpData) => (data.account?.providerId === "google" ? "Google" : "LINE");
+
+function signUpPage(c: C, data: SignUpData, values: SignUpView["values"], errors: FieldError[] = []) {
+  const prefilled = Boolean(data.draft && !data.entered && values.familyName === data.draft.familyName);
+  return render(c, "会員情報の登録", signUpBody({ verifiedEmail: data.email ?? null, values, prefilled, errors }), {
     status: errors.length ? 400 : 200,
     form: true,
   });
+}
+
+/** 初めに欄へ入れる値。コードの画面から「入力した内容を直す」で戻ったときは前の入力、それ以外は Google のお名前の下書き */
+function initialValues(data: SignUpData): SignUpView["values"] {
+  if (data.entered) return { ...data.entered, phone: data.entered.phoneNumber };
+  return data.draft ? { ...data.draft } : {};
+}
 
 /** 誤りがあったときに欄へ戻す値（入力し直しやすいよう、整形した形にする） */
 const shownValues = (values: SignUpValues): SignUpView["values"] => ({
@@ -48,12 +83,16 @@ const shownValues = (values: SignUpValues): SignUpView["values"] => ({
   givenName: normalizeField("name", values.givenName),
   familyNameKana: normalizeField("kana", values.familyNameKana),
   givenNameKana: normalizeField("kana", values.givenNameKana),
+  email: values.email,
   phone: normalizeField("phone", values.phone),
 });
 
-/** 入力の誤りを、まとめて1回で知らせるために集める。電話番号は、形が正しければほかの会員のものかを確かめる（回数に上限がある） */
-async function signUpErrors(c: C, values: SignUpValues): Promise<FieldError[]> {
-  const errors = checkFields(SIGNUP_FIELDS, values);
+/**
+ * 入力の誤りを、まとめて1回で知らせるために集める。電話番号は、形が正しければほかの会員のものかを確かめる（回数に上限がある）。
+ * メールアドレスがほかの会員のものかは、画面では知らせない（会員かどうかを分からないようにするため。お知らせのメールを送る）
+ */
+async function signUpErrors(c: C, values: SignUpValues, needEmail: boolean): Promise<FieldError[]> {
+  const errors = checkFields(signUpFields(needEmail), values);
   const phone = normalizePhone(values.phone);
   if (phone && !errors.some((e) => e.field === "phone")) {
     const limited = await takenCheckLimit(c);
@@ -63,56 +102,146 @@ async function signUpErrors(c: C, values: SignUpValues): Promise<FieldError[]> {
   return errors;
 }
 
-/** 確かめた入力を、登録する形にする。どれかが受け付けない形なら null（signUpErrors が誤りを返すので、ここには来ない） */
-function memberFields(values: SignUpValues) {
-  const fields = {
-    familyName: cleanName(values.familyName),
-    givenName: cleanName(values.givenName),
-    familyNameKana: cleanKana(values.familyNameKana),
-    givenNameKana: cleanKana(values.givenNameKana),
-    phoneNumber: normalizePhone(values.phone),
-  };
-  const { familyName, givenName, familyNameKana, givenNameKana, phoneNumber } = fields;
+/** 確かめた入力を、会員にする形にする。どれかが受け付けない形なら null（signUpErrors が誤りを返すので、ここには来ない） */
+function memberFields(values: SignUpValues): MemberFields | null {
+  const familyName = cleanName(values.familyName);
+  const givenName = cleanName(values.givenName);
+  const familyNameKana = cleanKana(values.familyNameKana);
+  const givenNameKana = cleanKana(values.givenNameKana);
+  const phoneNumber = normalizePhone(values.phone);
   return familyName && givenName && familyNameKana && givenNameKana && phoneNumber
     ? { familyName, givenName, familyNameKana, givenNameKana, phoneNumber }
     : null;
 }
 
+/** 会員・ログイン方法・ログイン状態を作る。ほかの会員と重なったときは、作らずに知らせる */
+async function complete(c: C, s: Active, email: string, fields: MemberFields) {
+  const res = await c.get("auth").api.completeSignUp({
+    body: { email, ...fields, ...(s.data.account ? { account: s.data.account } : {}) },
+    headers: authHeaders(c),
+    asResponse: true,
+  });
+  if (!res.ok) {
+    const { code } = await apiError(res);
+    // 確かめたあとに、ほかの会員が同じ番号を登録した
+    if (code === SIGNUP_PHONE_TAKEN) {
+      const values = { ...fields, phone: fields.phoneNumber, email };
+      return signUpPage(c, s.data, values, errorOn("phone", PHONE_TAKEN));
+    }
+    // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
+    if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {
+      await endSignUp(c, s.tokenHash);
+      return c.redirect(`/?error=${code === SIGNUP_EMAIL_TAKEN ? "signup_registered" : "signup_account_registered"}`);
+    }
+    throw new Error(`新規登録を完了できませんでした（${res.status}）`);
+  }
+  await endSignUp(c, s.tokenHash);
+  // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
+  sendLater(c)(
+    phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
+    "電話番号の変更通知",
+  );
+  return redirectWithCookies(c, "/mypage?done=registered", res.headers);
+}
+
+/**
+ * 入力したメールアドレスにコードを送る。ほかの会員のアドレスなら、コードの代わりにお知らせを送る（画面の応答は同じ）。
+ * 入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら送り直さない
+ */
+async function sendCode(c: C, s: Active, email: string, to: "entered" | "known"): Promise<SendResult> {
+  if (await c.var.store.users.emailTaken(email)) {
+    return sendSignUpTakenNotice(c, email, providerLabel(s.data), to);
+  }
+  return sendLoginCode(c, email, to);
+}
+
 signup.get("/signup", async (c) => {
   const s = await activeSignUp(c);
   if (s instanceof Response) return s;
-  return signUpPage(c, s.email);
+  return signUpPage(c, s.data, initialValues(s.data));
 });
 
 signup.post("/signup", async (c) => {
   const s = await activeSignUp(c);
   if (s instanceof Response) return s;
   const values = await readForm(c, signUpForm);
-  const errors = await signUpErrors(c, values);
+  const needEmail = !s.data.email;
+  const errors = await signUpErrors(c, values, needEmail);
   const fields = memberFields(values);
-  if (errors.length || !fields) return signUpPage(c, s.email, shownValues(values), errors);
+  if (errors.length || !fields) return signUpPage(c, s.data, shownValues(values), errors);
+  if (s.data.email) return complete(c, s, s.data.email, fields);
 
-  const res = await c
-    .get("auth")
-    .api.completeSignUp({ body: { email: s.email, ...fields }, headers: authHeaders(c), asResponse: true });
-  if (!res.ok) {
-    const { code } = await apiError(res);
-    // 確かめたあとに、ほかの会員が同じ番号を登録した
-    if (code === SIGNUP_PHONE_TAKEN) return signUpPage(c, s.email, shownValues(values), errorOn("phone", PHONE_TAKEN));
-    // ほかの端末などで、先に同じメールアドレスの登録が済んだ。この登録の途中の情報は使えないので消す
-    if (code === SIGNUP_EMAIL_TAKEN) {
-      await endSignUp(c, s.tokenHash);
-      return c.redirect("/?error=signup_registered");
-    }
-    throw new Error(`新規登録を完了できませんでした（${res.status}）`);
+  // メールアドレスをコードで確かめる（LINE など）
+  const prev = s.data.entered;
+  const reuse = prev?.email === values.email ? reusableAt(prev.sentAt) : undefined;
+  let sentAt = reuse;
+  if (sentAt === undefined) {
+    const error = sendError(await sendCode(c, s, values.email, "entered"));
+    if (error) return signUpPage(c, s.data, shownValues(values), errorOn("email", error));
+    sentAt = Date.now();
   }
-  await endSignUp(c, s.tokenHash);
-  // 電話番号を登録したことを、確認済みのメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
-  sendLater(c)(
-    phoneChangedMail(c.env.config, s.email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
-    "電話番号の変更通知",
+  await saveSignUp(c, s.tokenHash, { ...s.data, entered: { ...fields, email: values.email, sentAt } });
+  return c.redirect("/signup/verify");
+});
+
+async function verifyPage(c: C, entered: SignUpEntered, state: CodeState = {}) {
+  return render(
+    c,
+    "確認コードの入力",
+    signUpVerifyBody({ email: maskEmail(entered.email), emailWait: await emailWait(c, entered.email), ...state }),
+    { status: state.errors?.length ? 400 : 200, resend: true, form: true },
   );
-  return redirectWithCookies(c, "/mypage?done=registered", res.headers);
+}
+
+/** コードを入力する段階の登録の途中の情報。無ければ入力の画面へ回す */
+async function enteredSignUp(c: C): Promise<(Active & { entered: SignUpEntered }) | Response> {
+  const s = await activeSignUp(c);
+  if (s instanceof Response) return s;
+  return s.data.entered ? { ...s, entered: s.data.entered } : c.redirect("/signup");
+}
+
+signup.get("/signup/verify", async (c) => {
+  const s = await enteredSignUp(c);
+  if (s instanceof Response) return s;
+  return verifyPage(c, s.entered);
+});
+
+signup.post("/signup/resend", async (c) => {
+  const s = await enteredSignUp(c);
+  if (s instanceof Response) return s;
+  const r = await sendCode(c, s, s.entered.email, "known");
+  if (r.kind === "sent") await saveSignUp(c, s.tokenHash, { ...s.data, entered: { ...s.entered, sentAt: Date.now() } });
+  return verifyPage(c, s.entered, { errors: errorOn("otp", sendError(r)), notice: resendNotice(r) });
+});
+
+/**
+ * 入力したメールアドレスのコードを確かめる。確かめられたら null、違えば画面に出す文。
+ * ほかの会員のアドレスにはコードを送っていない（お知らせを送った）ので、会員を作らず・ログインもさせず、確かめるだけにして、
+ * 会員のいないアドレスと同じ文（違う・間違えすぎ・期限切れ）を返す
+ */
+async function verifyCode(c: C, email: string, otp: string): Promise<string | null> {
+  if (await c.var.store.users.emailTaken(email)) {
+    const res = await c.var.auth.api.checkVerificationOTP({ body: { email, type: "sign-in", otp }, asResponse: true });
+    return otpError(res.ok ? "INVALID_OTP" : (await apiError(res)).code);
+  }
+  // 会員のいないアドレスなら、Better Auth はコードを確かめて消したあと、会員を作るところで止める（SIGNUP_REQUIRED）
+  const res = await c.var.auth.api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
+  // 確かめるあいだに同じアドレスの会員ができた。ここではログインさせない（Cookie を渡さない）
+  if (res.ok) return otpError("INVALID_OTP");
+  const { code } = await apiError(res);
+  return code === SIGNUP_REQUIRED ? null : otpError(code);
+}
+
+signup.post("/signup/verify", async (c) => {
+  const s = await enteredSignUp(c);
+  if (s instanceof Response) return s;
+  const { otp } = await readForm(c, otpForm);
+  const invalid = checkFields([codeField("otp")], { otp });
+  if (invalid.length) return verifyPage(c, s.entered, { errors: invalid, otp });
+  const error = await verifyCode(c, s.entered.email, otp);
+  if (error) return verifyPage(c, s.entered, { errors: errorOn("otp", error), otp });
+  const { email, sentAt: _sentAt, ...fields } = s.entered;
+  return complete(c, s, email, fields);
 });
 
 // 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）
