@@ -1,7 +1,7 @@
-// 週 1 回の定期の起動の入口（OS の定期実行から動かす。docs/dev-process.md「週 1 回の定期の起動」）。判定と指示の文は kit/weekly.ts。
-// 使い方: node kit/weekly.mjs           … kit/attention.mjs が 0 のときだけ、origin/main の新しい worktree で Claude Code を
-//                                         頭のない形（claude -p）で起動し、指示の文を渡す。何も無ければ起動せずに 0 で終わる
-//         node kit/weekly.mjs --prompt  … 指示の文を出す（Orca の automation の --prompt に渡す）
+// 週 1 回の定期の起動の入口（OS の定期実行か Orca の automation から動かす。docs/dev-process.md「週 1 回の定期の起動」）。
+// 判定と指示の文は kit/weekly.ts。
+// 使い方: node kit/weekly.mjs … kit/attention.mjs が 0 のときだけ、origin/main の新しい worktree で Claude Code を頭のない形
+//         （claude -p）で起動し、指示の文を渡す。何も無ければ起動せずに 0、調べられなければ起動せずに 2 で終わる
 // 新しい worktree で動かすのは、/pr-merge がブランチを切り替えるので、人が使っている作業ツリーに触れないため。終わったら消す
 import { spawnSync } from "node:child_process";
 import { mkdtempSync } from "node:fs";
@@ -10,17 +10,13 @@ import { join } from "node:path";
 import { WEEKLY_PROMPT, weeklyStep } from "./weekly.ts";
 
 const isWin = process.platform === "win32";
-// 見ている人がいないので、許可の確認には auto mode の判定で答える（docs/dev-process.md「週 1 回の定期の起動」）
+// 見ている人がいないので、許可の確認には auto mode の判定で答える（2026-12-13 の人の決定。Dependabot の PR の本文や
+// リリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませない。docs/dev-process.md「週 1 回の定期の起動」）
 const PERMISSION_MODE = "auto";
 const stop = (message, code = 1) => {
   console.error(message);
   process.exit(code);
 };
-
-if (process.argv[2] === "--prompt") {
-  console.log(WEEKLY_PROMPT);
-  process.exit(0);
-}
 
 const top = spawnSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" });
 if (top.status !== 0) stop("git の作業ツリーの中で実行してください。");
