@@ -278,6 +278,9 @@ const UA = {
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
 };
 
+/** Client が受けたすべての応答（状態コード・転送先・ヘッダー。本文は持たない）。情報漏えいの確認で使う */
+const RESPONSES = [];
+
 class Client {
   cookies = new Map();
   constructor(ua) {
@@ -306,6 +309,13 @@ class Client {
       body = JSON.stringify(json);
     }
     const res = await fetch(B + path, { method, headers, body, redirect: "manual" });
+    RESPONSES.push({
+      method,
+      path,
+      status: res.status,
+      headers: [...res.headers],
+      setCookie: res.headers.getSetCookie(),
+    });
     this.store(res);
     const loc = res.headers.get("location");
     const location = loc && (loc.startsWith(B) ? loc.slice(B.length) : loc);
@@ -445,6 +455,7 @@ await step("ログイン画面とセキュリティヘッダー", async () => {
     /form-action 'self' https:\/\/access\.line\.me https:\/\/accounts\.google\.com/,
   );
   assert.equal(r.headers.get("x-frame-options"), "DENY");
+  assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin", "URL をほかのサイトに渡さない");
   assert.equal(r.headers.get("cache-control"), "no-store");
   for (const label of ["LINEでログイン", "Googleでログイン", "メールアドレスでログイン", "顔・指紋でログイン"]) {
     assert.ok(r.text.includes(label), label);
@@ -1743,6 +1754,138 @@ const KNOWN_FAILED = /コードを送れませんでした。時間をおいて�
 const F_EMAIL = "saburo@example.com";
 const F = new Client(UA.iphone); // 電話番号まで登録した会員
 const R = new Client(UA.iphone); // メールのコードの入力画面まで進んだ人
+
+// ---------- 情報漏えいの確認（README「登録・認証の守り」）----------
+
+await step("パスワードの API は使えず、会員も作られない（パスワードは使わない）", async () => {
+  const P = new Client(UA.iphone);
+  const before = one('SELECT count(*) AS "n" FROM "user"').n;
+  const mark = log.length;
+  for (const { path, body } of [
+    { path: "/sign-up/email", body: { email: "pw.user@example.com", password: "password-1234", name: "p" } },
+    { path: "/sign-in/email", body: { email: NEW_EMAIL, password: "password-1234" } },
+    { path: "/request-password-reset", body: { email: NEW_EMAIL, redirectTo: "/" } },
+    { path: "/send-verification-email", body: { email: NEW_EMAIL } },
+  ]) {
+    const r = await P.json(`/api/auth${path}`, body);
+    assert.ok(r.status >= 400, `${path}: ${r.status}`);
+  }
+  assert.equal(one('SELECT count(*) AS "n" FROM "user"').n, before);
+  await sleep(300);
+  assert.equal(mails(mark).length, 0, "メールを送らない");
+});
+
+await step(
+  "情報漏えいの確認: 応答の転送先・ヘッダー・Set-Cookie と wrangler のログに、会員のメールアドレス・電話番号・確認コードが出ない",
+  async () => {
+    // 今の会員の値に加え、途中で変わった値・退会した会員の値も見る（メールを送ったアドレス、e2e で登録した電話番号）
+    const secrets = new Set([EMAIL, NEW_EMAIL, PHONE_A.stored, PHONE_A2.stored]);
+    for (let i = 0; i < freshPhones; i++) secrets.add(`0702100${String(i).padStart(4, "0")}`);
+    for (const m of q('SELECT "email", "phoneNumber" FROM "user"')) {
+      if (!m.email.endsWith("@noemail.invalid")) secrets.add(m.email.toLowerCase());
+      if (m.phoneNumber) secrets.add(m.phoneNumber);
+    }
+    for (const m of mails(0)) {
+      secrets.add(m.to.toLowerCase());
+      const code = m.subject.match(/\d{6}/)?.[0];
+      if (code) secrets.add(code);
+    }
+    assert.ok(
+      secrets.size > 30 && RESPONSES.length > 200,
+      `確かめる範囲が狭すぎる（${secrets.size}・${RESPONSES.length}）`,
+    );
+    const decode = (v) => {
+      try {
+        return decodeURIComponent(v);
+      } catch {
+        return v;
+      }
+    };
+    const leaks = [];
+    for (const r of RESPONSES) {
+      // 本人に見せる画面の本文は除き、転送先・ヘッダー（Set-Cookie を含む）を、パーセントエンコードを戻して見る
+      const text = decode(r.headers.map(([k, v]) => `${k}: ${v}`).join("\n")).toLowerCase();
+      for (const v of secrets) if (text.includes(v)) leaks.push(`${r.method} ${r.path} の応答のヘッダーに ${v}`);
+    }
+    assert.deepEqual(leaks, []);
+    // 確認コードを出す送信方法（console）のメールの行は除く
+    const plain = logWithoutMails(0).toLowerCase();
+    assert.deepEqual(
+      [...secrets].filter((v) => plain.includes(v)),
+      [],
+      "wrangler のログに出ない",
+    );
+  },
+);
+
+await step(
+  "情報漏えいの確認: 会員のいるアドレス・いないアドレスで、メールアドレスでのログインの応答が同じ",
+  async () => {
+    // LINE の新規登録の応答が同じことは「LINE の新規登録で、ほかの会員のメールアドレスを入力しても…」で確かめている
+    resetThrottle();
+    const same = (html) =>
+      html
+        .replace(/<p>[^<]*に6桁のコードを送りました。/, "<p>＊に6桁のコードを送りました。")
+        .replace(/data-wait="\d+"/, 'data-wait="N"');
+    const member = new Client(UA.iphone);
+    const stranger = new Client(UA.iphone);
+    // 端末A（NEW_EMAIL）はこの前に退会しているので、残っている会員（OTHER）を使う
+    assert.ok(userId(OTHER), "会員のいるアドレス");
+    assert.equal(userId("nobody.here@example.com"), undefined, "会員のいないアドレス");
+    const pairs = [];
+    for (const [client, email] of [
+      [member, OTHER],
+      [stranger, "nobody.here@example.com"],
+    ]) {
+      const sent = await client.post("/login/email", { email });
+      const page = await client.get("/login/email/code");
+      const wrong = await client.post("/login/email/verify", { otp: "000000" });
+      pairs.push({ sent, page, wrong });
+    }
+    const [a, b] = pairs;
+    assert.deepEqual([a.sent.status, a.sent.location], [b.sent.status, b.sent.location]);
+    assert.equal(same(a.page.text), same(b.page.text));
+    assert.deepEqual([a.wrong.status, a.wrong.location], [b.wrong.status, b.wrong.location]);
+    assert.equal(same(a.wrong.text), same(b.wrong.text));
+  },
+);
+
+await step(
+  "情報漏えいの確認: 戻り先にほかのサイトを渡しても、そこへは転送しない（オープンリダイレクトを防ぐ）",
+  async () => {
+    const EVIL = "https://evil.example/steal";
+    const P = new Client(UA.iphone);
+    for (const body of [
+      { provider: "google", callbackURL: EVIL },
+      { provider: "google", callbackURL: "/mypage", errorCallbackURL: EVIL },
+      { provider: "line", callbackURL: "/mypage", newUserCallbackURL: EVIL },
+    ]) {
+      const r = await P.json("/api/auth/sign-in/social", body);
+      assert.equal(r.status, 403, JSON.stringify(body));
+      assert.ok(!r.text.includes("evil.example") || /Invalid/i.test(r.text), "ほかのサイトの URL を返さない");
+    }
+    const reset = await P.get(`/api/auth/reset-password/some-token?callbackURL=${encodeURIComponent(EVIL)}`);
+    assert.ok(!(reset.location ?? "").includes("evil.example"), `転送先: ${reset.location}`);
+    assert.equal(reset.status, 403);
+  },
+);
+
+await step("情報漏えいの確認: HTML と JSON の応答はすべて no-store、Cookie はすべて HttpOnly・SameSite", async () => {
+  const problems = [];
+  for (const r of RESPONSES) {
+    const header = (name) => r.headers.find(([k]) => k === name)?.[1] ?? "";
+    if (/text\/html|application\/json/.test(header("content-type")) && !/no-store/.test(header("cache-control"))) {
+      problems.push(`${r.method} ${r.path}（${r.status}）に no-store が無い`);
+    }
+    for (const c of r.setCookie) {
+      const name = c.split("=")[0];
+      if (!/;\s*HttpOnly/i.test(c)) problems.push(`${r.method} ${r.path} の Cookie ${name} に HttpOnly が無い`);
+      if (!/;\s*SameSite=(Lax|Strict)/i.test(c))
+        problems.push(`${r.method} ${r.path} の Cookie ${name} に SameSite が無い`);
+    }
+  }
+  assert.deepEqual([...new Set(problems)], []);
+});
 
 await step("メールを送れなかったときは画面で知らせる（本人確認と再送では、時間をおいてもらう）", async () => {
   // 起動し直す前に、会員と、コードの入力画面まで進んだ人を作っておく（秘密は同じなので、起動し直してもログインは続く）

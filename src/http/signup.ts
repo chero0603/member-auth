@@ -6,19 +6,14 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { randomToken, sha256 } from "../domain/hash.ts";
 import { SIGNUP_COOKIE_MAX_AGE_SEC, type SignUpData, signUpCookieName, signUpExpiresAt } from "../domain/signup.ts";
 import type { C } from "./context.ts";
+import { cookieOptions } from "./cookies.ts";
 
 /** 登録の途中の情報を作り、それを指す Cookie を渡す */
 export async function startSignUp(c: C, data: SignUpData) {
   const token = randomToken();
   const now = new Date();
   await c.var.store.signUps.start(await sha256(token), data, now, signUpExpiresAt(now));
-  setCookie(c, signUpCookieName(c.env.config), token, {
-    httpOnly: true,
-    secure: c.env.config.secure,
-    sameSite: "Lax",
-    path: "/",
-    maxAge: SIGNUP_COOKIE_MAX_AGE_SEC,
-  });
+  setCookie(c, signUpCookieName(c.env.config), token, cookieOptions(c.env.config, SIGNUP_COOKIE_MAX_AGE_SEC));
 }
 
 /**
@@ -44,5 +39,5 @@ export const saveSignUp = (c: C, tokenHash: string, data: SignUpData) =>
 /** 登録の途中の情報と Cookie を消す（完了・取り消し・期限切れ） */
 export async function endSignUp(c: C, tokenHash: string) {
   await c.var.store.signUps.remove(tokenHash);
-  deleteCookie(c, signUpCookieName(c.env.config), { path: "/", secure: c.env.config.secure });
+  deleteCookie(c, signUpCookieName(c.env.config), cookieOptions(c.env.config));
 }

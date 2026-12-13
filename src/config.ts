@@ -55,7 +55,7 @@ export type AppConfig = {
 type OAuthClient = { clientId: string; clientSecret: string };
 
 export type Secrets = {
-  /** Better Auth と署名付き Cookie の鍵 */
+  /** Better Auth と、暗号化した Cookie の鍵 */
   authSecret: string;
   line: OAuthClient | undefined;
   google: OAuthClient | undefined;

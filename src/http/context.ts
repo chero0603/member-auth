@@ -7,7 +7,7 @@ import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
 import type { Auth } from "../infra/auth.ts";
 import type { Store } from "../infra/store.ts";
-import type { SignedCookies } from "./cookies.ts";
+import type { SealedCookies } from "./cookies.ts";
 
 export type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>>;
 
@@ -17,8 +17,8 @@ export type Services = {
   auth: Auth;
   /** D1 の読み書き（src/infra/store.ts） */
   store: Store;
-  /** 署名付き Cookie の読み書き（鍵は中に閉じ込めてある） */
-  cookies: SignedCookies;
+  /** 暗号化した Cookie の読み書き（鍵は中に閉じ込めてある） */
+  cookies: SealedCookies;
   /** Turnstile（ボット対策）の確認。秘密鍵が無ければ常に通す */
   verifyTurnstile: (token: string) => Promise<boolean>;
   sendMail: (mail: Mail) => Promise<void>;

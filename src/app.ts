@@ -21,7 +21,7 @@ import { reauth } from "./features/reauth/routes.ts";
 import { signup } from "./features/signup/routes.ts";
 import { assets } from "./http/assets.ts";
 import type { AppEnv, Services } from "./http/context.ts";
-import { signedCookies } from "./http/cookies.ts";
+import { sealedCookies } from "./http/cookies.ts";
 import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { getSession } from "./http/session.ts";
 import { layout } from "./http/views/layout.ts";
@@ -39,7 +39,7 @@ const servicesFor =
   (req, executionCtx) => ({
     auth: createAuth({ DB, config, secrets }, executionCtx),
     store: createStore(DB),
-    cookies: signedCookies(secrets.authSecret),
+    cookies: sealedCookies(secrets.authSecret),
     verifyTurnstile: (token) =>
       verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
     sendMail: (mail) => sendMail(config, secrets, mail, connect),
@@ -65,7 +65,9 @@ app.use("*", async (c, next) => {
   c.header("Content-Security-Policy", c.get("csp"));
   for (const [name, value] of Object.entries(SECURITY_HEADERS)) c.header(name, value);
   if (config.secure) c.header("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
-  if ((c.res.headers.get("content-type") ?? "").startsWith("text/html")) c.header("Cache-Control", "no-store");
+  // 画面と、会員の情報を返す JSON は、ブラウザや途中のキャッシュに残さない
+  if (/^(text\/html|application\/json)/.test(c.res.headers.get("content-type") ?? ""))
+    c.header("Cache-Control", "no-store");
 });
 
 // ここから下は features と同じ型（秘密と D1 は見えない）

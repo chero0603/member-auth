@@ -1,11 +1,12 @@
 // 確認コードの送信（src/usecases/send-code.ts）を画面から呼ぶ。
 // 送信は c.var.auth.sendCode を通し、送れなかったときに例外が usecases に届くようにする（src/infra/auth.ts）
 import { signUpTakenMail } from "../domain/mail.ts";
+import { limitKeyIp } from "../domain/throttle.ts";
 import { emailWait as emailWaitOf, type Destination, sendEmailCode } from "../usecases/send-code.ts";
 import type { C } from "./context.ts";
 
-/** 回数制限に使う、リクエストの送り元の IP アドレス */
-export const clientIp = (c: C) => c.req.header("cf-connecting-ip") ?? "unknown";
+/** 回数制限に使う、リクエストの送り元の IP アドレス（Cloudflare が付ける。IPv6 は /64 にまとめる） */
+export const clientIp = (c: C) => limitKeyIp(c.req.header("cf-connecting-ip") ?? "unknown");
 
 /** ログイン・本人確認のコードをメールで送る。to は送り先の種類（src/usecases/send-code.ts の Destination） */
 export const sendLoginCode = (c: C, email: string, to: Destination) =>

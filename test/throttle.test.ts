@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { judge, judgeAll, type Limit } from "../src/domain/throttle.ts";
+import { judge, judgeAll, type Limit, limitKeyIp } from "../src/domain/throttle.ts";
 
 // README「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
 const RESEND: Limit = { windowSec: 3600, max: 5, minGapSec: [30, 60, 120] };
@@ -59,4 +59,21 @@ test("いくつかの制限をまとめて判定する: 理由は並べた順で
     ]),
     { ok: false, reason: "gap", retryAfterSec: 600 },
   );
+});
+
+test("IP ごとの回数制限は、IPv6 では /64 をまとめて 1 つと数える（アドレスを変えて上限をすり抜けられないように）", () => {
+  const key = limitKeyIp("2001:db8:1:2:aaaa:bbbb:cccc:1");
+  assert.equal(key, "2001:db8:1:2::/64");
+  for (const same of ["2001:db8:1:2::2", "2001:0DB8:0001:0002:ffff::", "2001:db8:1:2:0:0:0:9"]) {
+    assert.equal(limitKeyIp(same), key, same);
+  }
+  assert.notEqual(limitKeyIp("2001:db8:1:3::1"), key, "別の /64 は別に数える");
+  assert.equal(limitKeyIp("2001:db8::1"), "2001:db8:0:0::/64", "省略した 0 を補う");
+  assert.equal(limitKeyIp("::1"), "0:0:0:0::/64");
+});
+
+test("IPv4（IPv6 に入れた形を含む）は、アドレスごとに数える", () => {
+  assert.equal(limitKeyIp("203.0.113.1"), "203.0.113.1");
+  assert.equal(limitKeyIp("::ffff:203.0.113.1"), "203.0.113.1");
+  assert.equal(limitKeyIp("unknown"), "unknown", "読めない値はそのまま（ひとまとめに数える）");
 });
