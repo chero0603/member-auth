@@ -122,11 +122,14 @@ function commit(dir: string, files: Record<string, string>) {
 }
 
 /**
- * 偽の変異のコマンド。受け取った引数を標準出力の 1 行目に出し、生き残った変異の一覧の代わりの文を続ける。作業ツリーの外
+ * 偽の変異のコマンド。受け取った引数を標準出力の 1 行目に出し、変異を当てている目印（git の管理場所の kit-mutation.pid に、
+ * 起動した kit/review-input.mjs のプロセスの番号）があるかを続け、生き残った変異の一覧の代わりの文を出す。作業ツリーの外
  * （1 つ上）の mode.txt が dirty なら作業ツリーのファイルを書き換えたまま、fail なら失敗の文を出して 1 で終わる
  */
 const FAKE_MUTATION = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
 console.log("ARGS " + JSON.stringify(process.argv.slice(2)));
+const marker = ".git/kit-mutation.pid";
+console.log("MARKER " + (existsSync(marker) && readFileSync(marker, "utf8") === String(process.ppid)));
 const mode = existsSync("../mode.txt") ? readFileSync("../mode.txt", "utf8") : "";
 if (mode === "dirty") writeFileSync("kit/gate.ts", "// 変異を埋め込んだまま\\n");
 if (mode === "fail") {
@@ -221,6 +224,8 @@ test("審査の入力: 対象のファイルを変えた PR では、変えた�
   );
   assert.match(r.mutants, /\[Survived\] kit\/gate\.ts:2:1/, "コマンドの出力をそのまま入れる");
   assert.match(r.stderr, /変異: kit\/gate\.ts の 2 か所に当てました/);
+  assert.match(r.mutants, /^MARKER true$/m, "当てているあいだは目印を置く（Stop フックが検査しない）");
+  assert.ok(!existsSync(join(dir, ".git", "kit-mutation.pid")), "終わったら目印を消す");
   assert.equal(git(dir, "status", "--porcelain"), "", "作業ツリーは clean のまま");
 });
 
@@ -265,6 +270,7 @@ test("審査の入力: 作業ツリーが clean でなければ、コマンド�
   const before = reviewInput(base, dir, ["9"]);
   assert.equal(before.status, 1);
   assert.match(before.stderr, /変異を当てる前に、作業ツリーに未コミットの変更があります/);
+  assert.match(before.stderr, /前の実行が途中で切れたときは[^\n]*git restore/, "途中で切れたときの戻し方を示す");
   assert.doesNotMatch(before.stdout, /ARGS/, "コマンドを動かさない");
   git(dir, "checkout", "-q", "--", "docs/a.md");
 
@@ -279,5 +285,6 @@ test("審査の入力: 作業ツリーが clean でなければ、コマンド�
   assert.match(failed.stderr, /変異を当てるコマンド（node fake-mutation\.mjs）が失敗しました/);
   assert.match(failed.stderr, /初めのテストが失敗した/, "コマンドの出力を見せる");
   assert.equal(failed.mutants, null);
+  assert.ok(!existsSync(join(dir, ".git", "kit-mutation.pid")), "失敗しても目印を消す");
   assert.ok(!existsSync(join(dir, ".git", "agent-review", "pr-9.diff")), "ほかの入力も書き出さない");
 });

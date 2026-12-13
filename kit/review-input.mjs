@@ -15,12 +15,12 @@
 // コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
 // 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
-import { mutationRanges } from "./mutation.ts";
+import { MUTATION_MARKER, mutationRanges } from "./mutation.ts";
 
 const fail = (message) => {
   console.error(message);
@@ -68,6 +68,7 @@ const config = loadConfig();
 // 差分は main と分かれたところから。main を手元に取り込んだときは、今の main との差分になる（gh pr diff と同じ範囲）
 run("git", ["fetch", "--quiet", "origin", "main"]);
 const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
+const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
 /** 変異を当て、コマンドの標準出力を返す。当てないときは理由を出して null */
 function mutate() {
@@ -95,16 +96,20 @@ function mutate() {
   const before = dirtyFiles();
   if (before) {
     fail(
-      `変異を当てる前に、作業ツリーに未コミットの変更があります。コミットするか片付けてから実行してください。\n${before}`,
+      "変異を当てる前に、作業ツリーに未コミットの変更があります。前の実行が途中で切れたときは、変異を埋め込んだままの" +
+        `ファイルが残っているので、git restore で戻してください。ほかの変更は、コミットするか片付けてから実行してください。\n${before}`,
     );
   }
   const [command = "", ...args] = mutation.command.split(/\s+/).filter(Boolean);
   const started = Date.now();
+  const marker = join(gitDir, MUTATION_MARKER);
+  writeFileSync(marker, String(process.pid));
   const r = spawnSync(command, [...args, ...ranges], {
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     stdio: ["ignore", "pipe", "inherit"],
   });
+  rmSync(marker, { force: true });
   const after = dirtyFiles();
   if (after) {
     fail(
@@ -124,7 +129,7 @@ function mutate() {
 }
 const mutants = mutate();
 
-const dir = resolve(run("git", ["rev-parse", "--git-dir"]).trim(), "agent-review");
+const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
 const paths = [];
 const write = (name, text) => {

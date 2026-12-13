@@ -1,6 +1,12 @@
 // PR の審査の前に、変えた行だけに変異を当てる（ミューテーションテスト）ときの判定（kit/review-input.mjs が使う）。
 // 対象（kit.config.json の mutation）のファイルを選び、git diff の出力から変えた行の範囲を出す
 
+/**
+ * 変異を当てているあいだの目印（git の管理場所に置く、kit/review-input.mjs のプロセスの番号を書いたファイル）。そのあいだの
+ * 作業ツリーは変異を埋め込んだ中身なので、Stop フック（.claude/hooks/stop-check.mjs）は、このプロセスが動いていれば検査しない
+ */
+export const MUTATION_MARKER = "kit-mutation.pid";
+
 /** 対象のファイル。paths（/ で終わるものはディレクトリ）にあり、extensions のどれかで終わるもの */
 type Target = { paths: string[]; extensions: string[] };
 
