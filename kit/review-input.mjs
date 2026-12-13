@@ -6,10 +6,11 @@
 // 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点（と、kit.config.json の
 // docs.dependencyReview に書いた、このリポジトリに固有の観点）。
 // 前の回に止めた指摘は、/pr-merge が作業ツリーの外の一時の場所に書いたものを、ほかの入力と同じ出力先（git の管理場所の
-// agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。
+// agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。受け付けるのは名前が
+// pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
@@ -31,6 +32,9 @@ if (since !== undefined && noted === undefined) {
 // 先に読む（無ければ、ほかの入力を書き出す前に止まる）
 let blocking;
 if (noted !== undefined) {
+  if (basename(noted) !== `pr-${number}-blocking.md`) {
+    fail(`前の回に止めた指摘のファイルの名前は pr-${number}-blocking.md にしてください（${noted}）。`);
+  }
   try {
     blocking = readFileSync(noted, "utf8");
   } catch (e) {

@@ -360,7 +360,14 @@ test("審査の入力: worktree の 2 回目は、作業ツリーの外（scratc
   const missing = withGh(base, worktree, pr, INPUT, "9", reviewed);
   assert.equal(missing.status, 1, "前の SHA だけでは止まる（前の回の指摘を渡し忘れない）");
   assert.match(missing.stderr, /前の回に止めた指摘のファイル/);
-  const absent = withGh(base, worktree, pr, INPUT, "9", reviewed, join(scratch, "none.md"));
+  const absent = withGh(base, worktree, pr, INPUT, "9", reviewed, join(scratch, "gone", "pr-9-blocking.md"));
   assert.equal(absent.status, 1);
-  assert.match(absent.stderr, /none\.md/);
+  assert.match(absent.stderr, /gone/);
+  // 許可したコマンドで、指摘のファイルでないもの（Read を拒否した秘密の値など）を写して読み出せないようにする
+  const other = join(scratch, "secret.txt");
+  writeFileSync(other, "秘密の値\n");
+  const named = withGh(base, worktree, pr, INPUT, "9", reviewed, other);
+  assert.equal(named.status, 1, "名前が pr-<番号>-blocking.md でないファイルは受け付けない");
+  assert.match(named.stderr, /pr-9-blocking\.md/);
+  assert.equal(readFileSync(blocking, "utf8"), "## 止める指摘\n\n- fix.txt:1 完了条件 1 のテストが無い\n", "写さない");
 });
