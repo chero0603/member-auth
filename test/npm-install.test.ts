@@ -125,17 +125,17 @@ test("allowScripts で許したパッケージのスクリプトは動き、fals
 });
 
 /**
- * 偽の npm。`npm config get strict-allow-scripts` には strict を返し（npm が知らない設定なら "undefined"）、先頭の語が
- * failing の手順だけ失敗する。動かした手順（引数をつないだもの）を calls に残す
+ * 偽の npm。`npm --version` には version を返し（読めなければ null）、先頭の語が failing の手順だけ失敗する。
+ * 動かした手順（引数をつないだもの）を calls に残す
  */
-const fakeNpm = (strict: string | null, failing = "") => {
+const fakeNpm = (version: string | null, failing = "") => {
   const calls: string[] = [];
   const npm: Npm = {
     run: (args) => {
       calls.push(args.join(" "));
       return args[0] !== failing;
     },
-    read: (args) => (args.join(" ") === "config get strict-allow-scripts" ? strict : null),
+    read: (args) => (args.join(" ") === "--version" ? version : null),
   };
   return { npm, calls };
 };
@@ -147,26 +147,32 @@ test("入れ直しの途中で npm が失敗したら、その先は動かさず
     ["rebuild", REBUILD_FAILED],
   ];
   for (const [failing, expected] of cases) {
-    const { npm, calls } = fakeNpm("false\n", failing);
+    const { npm, calls } = fakeNpm("11.21.3\n", failing);
     assert.match(cleanInstall(npm) ?? "", expected, failing);
     assert.equal(calls.at(-1)?.split(" ")[0], failing, `${failing} の後は npm を動かさない`);
   }
-  for (const strict of ["false\n", "true\n"]) {
-    const { npm, calls } = fakeNpm(strict);
-    assert.equal(cleanInstall(npm), null, `すべて成功すれば入れ終える（strict-allow-scripts=${strict.trim()}）`);
-    assert.equal(calls.length, 3);
+});
+
+test("npm が 11.16.0 以上（npm rebuild が --strict-allow-scripts を守ると確かめた版）なら入れ直す", () => {
+  for (const version of ["11.16.0\n", "11.16.1\n", "11.17.0\n", "11.21.3\n", "12.0.0\n"]) {
+    const { npm, calls } = fakeNpm(version);
+    assert.equal(cleanInstall(npm), null, version.trim());
+    assert.equal(calls.length, 3, version.trim());
   }
 });
 
-test("npm が strict-allow-scripts の設定を知らなければ（古い npm）、何も入れずに止める", () => {
-  // 知らない設定を、npm は警告だけで無視し、すべてのスクリプトを動かすため
-  for (const strict of ["undefined\n", "", null]) {
-    const { npm, calls } = fakeNpm(strict);
+test("npm が 11.16.0 より古いか版を読めなければ、何も入れずに止める（知らない引数を、npm は警告だけで無視するため）", () => {
+  const old = ["11.15.9\n", "11.15.20\n", "10.99.99\n", "10.20.0\n", "6.14.18\n", "11.16.0-pre\n"];
+  for (const version of [...old, "v11.16.0\n", "11.16\n", "abc\n", "", null]) {
+    const { npm, calls } = fakeNpm(version);
     assert.match(
       cleanInstall(npm) ?? "",
-      /strict-allow-scripts の設定を知らない[^\n]*入れずに止めます/,
-      String(strict),
+      /この npm（[^）]*）は[^\n]*止められない版です[^\n]*入れずに止めます[^\n]*11\.16\.0 以上に上げて/,
+      String(version),
     );
-    assert.deepEqual(calls, [], "npm ci も動かさない");
+    assert.deepEqual(calls, [], `npm ci も動かさない（${String(version)}）`);
   }
+  // どの npm で止まったかを、止める理由に出す
+  assert.match(cleanInstall(fakeNpm("10.8.2\n").npm) ?? "", /この npm（10\.8\.2）は/);
+  assert.match(cleanInstall(fakeNpm(null).npm) ?? "", /この npm（版を読めません）は/);
 });

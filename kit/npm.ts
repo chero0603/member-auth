@@ -80,20 +80,40 @@ export type Npm = {
 };
 
 /**
+ * npm rebuild が --strict-allow-scripts を守ると確かめた、最も古い npm の版（2026-12-13 に、手元の 11.16.0・11.19.1・
+ * 11.21.3 の lib/commands/rebuild.js で確かめた。10.8.2 は持たない。#155）
+ */
+const STRICT_ALLOW_SCRIPTS_SINCE = { major: 11, minor: 16, patch: 0 };
+
+/** npm --version の出力が STRICT_ALLOW_SCRIPTS_SINCE 以上か。数字 3 つの形でなければ（読めなければ）false */
+function strictAllowScriptsSupported(version: string): boolean {
+  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  if (!m) return false;
+  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const since = STRICT_ALLOW_SCRIPTS_SINCE;
+  if (major !== since.major) return major > since.major;
+  if (minor !== since.minor) return minor > since.minor;
+  return patch >= since.patch;
+}
+
+/**
  * lockfile のとおりに入れ直す。失敗したら止める理由を返す（入れ終えたら null）。
  * パッケージのコード（インストール時のスクリプト）を動かす前にレジストリの署名を確かめるため、スクリプトを止めて npm ci し、
  * npm audit signatures の後に、package.json の allowScripts で許したパッケージのスクリプトだけを npm rebuild で動かす。
  * allowScripts は npm の既定では助言だけ（載っていないパッケージのスクリプトも動き、一覧が出るだけ）なので、
  * --strict-allow-scripts で、載っていない（許すとも断るとも書いていない）パッケージがスクリプトを持てば、どのスクリプトも
- * 動かさずに止める（false で断ったパッケージは止めずに飛ばす）。npm は知らない設定を警告だけで無視し、すべてのスクリプトを
- * 動かすので、npm がこの設定を知っている（値が true か false）ことを先に確かめ、知らなければ何も入れずに止める
+ * 動かさずに止める（false で断ったパッケージは止めずに飛ばす）。npm は知らない引数を警告だけで無視し、すべてのスクリプトを
+ * 動かすので、npm の版がこの引数を守るものかを先に確かめ、古ければ何も入れずに止める（設定の値は、知らない npm でも
+ * .npmrc に書いてあれば返るので使わない）
  */
 export function cleanInstall(npm: Npm): string | null {
-  const strict = npm.read(["config", "get", "strict-allow-scripts"])?.trim();
-  if (strict !== "true" && strict !== "false") {
+  const version = npm.read(["--version"])?.trim() ?? "";
+  if (!strictAllowScriptsSupported(version)) {
+    const { major, minor, patch } = STRICT_ALLOW_SCRIPTS_SINCE;
+    const since = `${major}.${minor}.${patch}`;
     return (
-      "この npm は strict-allow-scripts の設定を知らないので、package.json の allowScripts に載っていないパッケージの" +
-      "インストール時のスクリプトを止められません。入れずに止めます。npm（Node の新しい版に入っているもの）に上げてください。"
+      `この npm（${version || "版を読めません"}）は、package.json の allowScripts に載っていないパッケージのインストール時の` +
+      `スクリプトを止められない版です。入れずに止めます。npm を ${since} 以上に上げてください（Node の新しい版に入っているもの）。`
     );
   }
   if (!npm.run(["ci", "--ignore-scripts"])) {
