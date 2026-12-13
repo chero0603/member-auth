@@ -1,6 +1,6 @@
 // PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。npm run verify が記録する）と
-// エージェントレビュー（agent-review。scripts/review-record.mjs が記録する）が合格し、local-test を確かめたときの main が
-// 今の main と同じで、審査した PR の差分の指紋が今の差分と同じときだけ通す（判定は src/verify-gate.ts）。
+// エージェントレビュー（agent-review。kit/review-record.mjs が記録する）が合格し、local-test を確かめたときの main が
+// 今の main と同じで、審査した PR の差分の指紋が今の差分と同じときだけ通す（判定は kit/gate.ts）。
 // 合格の後に push すると新しいコミットには記録が無いので止まる。Claude Code が gh api で合格の記録（statuses）に
 // 直接書き込むことも止める。
 //
@@ -24,9 +24,9 @@ const command = JSON.parse(readFileSync(0, "utf8")).tool_input?.command;
 if (typeof command !== "string") process.exit(0);
 // 引用符やバックスラッシュで語を分けた書き方（g"h" pr mer\ge など）も同じものとして判定する
 const plain = command.replace(/["'\\]/g, "");
-/** 関門の判定（src/verify-gate.ts）。読み込めなければ止める */
+/** 関門の判定（kit/gate.ts）。読み込めなければ止める */
 const gate = () =>
-  import("../../src/verify-gate.ts").catch((e) => block(`関門の判定を読み込めませんでした（${e.message}）。`));
+  import("../../kit/gate.ts").catch((e) => block(`関門の判定を読み込めませんでした（${e.message}）。`));
 
 // gh pr merge 以外の経路（API）でのマージと、合格の記録（statuses）への直接の書き込みは認めない（判定は ghApiBlocker）。
 // 判定を読み込むのは gh api などに当たるときだけにする（判定のファイルが壊れても、ほかのコマンドは止めない）
@@ -73,7 +73,10 @@ if (!sha.startsWith(headCommit)) {
 
 // 手元の確かめ（local-test）と審査（agent-review）の記録。説明に入れた main の SHA と差分の指紋は、status から読む
 const { agentReviewBlocker, localTestBlocker } = await gate();
-const status = spawnSync("gh", ["api", `repos/chero0603/member-auth/commits/${sha}/status`], {
+const { repoName } = await import("../../kit/load-config.mjs").catch((e) =>
+  block(`kit/load-config.mjs を読み込めませんでした（${e.message}）。`),
+);
+const status = spawnSync("gh", ["api", `repos/${repoName(root)}/commits/${sha}/status`], {
   cwd: root,
   encoding: "utf8",
 });
@@ -94,7 +97,7 @@ if (localReason) block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}
 // 審査したのは PR の差分なので、記録した差分の指紋が、今の main との差分の指紋と同じことを確かめる（main を取り込んだ
 // だけなら同じ）。指紋を計算するため、main と PR の最新コミットを手元に取ってくる
 spawnSync("git", ["fetch", "-q", "origin", "main", `pull/${pr.number}/head`], { cwd: root });
-const { diffFingerprint } = await import("../../scripts/review-fingerprint.mjs").catch((e) =>
+const { diffFingerprint } = await import("../../kit/review-fingerprint.mjs").catch((e) =>
   block(`差分の指紋の計算を読み込めませんでした（${e.message}）。`),
 );
 const reviewReason = agentReviewBlocker(recorded("agent-review"), diffFingerprint(mainSha, sha, root));

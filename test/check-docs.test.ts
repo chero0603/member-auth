@@ -1,24 +1,34 @@
-// 文書の検査（scripts/check-docs.mjs）のうち、人とClaude Code の両方が読む文書（README.md・docs/*.md）の上限と、
-// 文書に書いたパスが実在すること。一時的なディレクトリに文書を置き、その中で検査を実行する
+// 文書の検査（kit/check-docs.mjs）のうち、人とClaude Code の両方が読む文書（kit.config.json の docs.shared。README.md・
+// docs/*.md）の上限と、文書に書いたパスが実在すること。一時的な git リポジトリに文書を置き、その中で検査を実行する
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../scripts/check-docs.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../kit/check-docs.mjs", import.meta.url));
+const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 /** README.md と docs/*.md の 1 ファイルの上限（1 回の Read で読める量） */
 const LIMIT = 20000;
 
-/** 検査が読むディレクトリと CLAUDE.md だけがある、文書の置き場所 */
+/**
+ * 検査が読むディレクトリと CLAUDE.md、このリポジトリの kit.config.json、そこに書いた業務ルールと開発の進め方の文書、
+ * git が管理する src/ だけがある、文書の置き場所（パスとして確かめるのは、git が管理するディレクトリで始まるもの）
+ */
 function docs(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "check-docs-"));
-  for (const d of [".claude/agents", ".claude/rules", ".claude/skills", "docs"])
+  for (const d of [".claude/agents", ".claude/rules", ".claude/skills", "docs", "src"])
     mkdirSync(join(dir, d), { recursive: true });
+  copyFileSync(CONFIG, join(dir, "kit.config.json"));
   writeFileSync(join(dir, "CLAUDE.md"), "# 決まり\n");
+  writeFileSync(join(dir, "docs/rules.md"), "# 業務ルール\n");
+  writeFileSync(join(dir, "docs/dev-process.md"), "# 開発の進め方\n");
+  writeFileSync(join(dir, "src/app.ts"), "export {};\n");
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  execFileSync("git", ["add", "."], { cwd: dir });
   return dir;
 }
 

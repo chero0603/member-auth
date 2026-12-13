@@ -1,0 +1,121 @@
+// kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、文書、
+// 抑止の書き方）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。ほかのプロジェクトへ持ち出すときは、
+// このファイルの値を替える（読み込みは kit/load-config.mjs）
+
+/** kit.config.json の中身 */
+export type KitConfig = {
+  /** Issue を管理する GitHub の Project（owner はユーザーか organization） */
+  project: { owner: string; number: number };
+  /**
+   * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
+   * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
+   */
+  commands: { install: string; check: string; test: string; secrets: string; format: string };
+  /** 編集したときに commands.format で整形するファイルの拡張子 */
+  formatExtensions: string[];
+  /** 依存を決めるファイル（変えると依存の承認が要り、node kit/verify.mjs が入れ直す） */
+  dependencyFiles: string[];
+  /** 手元の確かめを CI と同じ Node の版で行うための、版を書いたファイル（Node を使わないプロジェクトでは書かない） */
+  nodeVersionFile?: string;
+  /** 変えた PR で /security-review も行うパス（/ で終わるものはディレクトリ） */
+  securityReviewPaths: string[];
+  /** 業務ルールの正本、開発の進め方、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。ディレクトリも可） */
+  docs: { rules: string; devProcess: string; shared: string[] };
+  /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
+  bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
+};
+
+export const isRecord = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
+const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);
+const isNumber = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v > 0;
+const isRegExp = (v: unknown): v is string => {
+  if (!isText(v)) return false;
+  try {
+    new RegExp(v);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** kit.config.json を確かめる。形が正しければ config、違えば足りない・形の違う項目の名前（problems） */
+export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems: string[] } {
+  const problems: string[] = [];
+  /** path の値が ok なら返し、違えば problems に足して undefined を返す */
+  const need = <T>(path: string, value: unknown, ok: (v: unknown) => v is T, kind: string): T | undefined => {
+    if (ok(value)) return value;
+    problems.push(`${path}（${kind}）`);
+    return undefined;
+  };
+  const root = isRecord(raw) ? raw : {};
+  const section = (name: string) => {
+    const value = root[name];
+    return isRecord(value) ? value : {};
+  };
+  const project = section("project");
+  const commands = section("commands");
+  const docs = section("docs");
+  const bypass = section("bypass");
+  const command = (name: string) => need(`commands.${name}`, commands[name], isText, "文字列");
+  const isList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0;
+  const patterns = need("bypass.patterns", bypass["patterns"], isList, "1 つ以上の配列")?.map((p: unknown, i) => {
+    const entry = isRecord(p) ? p : {};
+    const pattern = need(`bypass.patterns[${i}].pattern`, entry["pattern"], isRegExp, "正規表現の文字列");
+    const why = need(`bypass.patterns[${i}].why`, entry["why"], isText, "文字列");
+    return pattern && why ? { pattern, why } : undefined;
+  });
+  const nodeVersionFile = root["nodeVersionFile"];
+  if (nodeVersionFile !== undefined) need("nodeVersionFile", nodeVersionFile, isText, "文字列");
+  const config = {
+    project: {
+      owner: need("project.owner", project["owner"], isText, "文字列"),
+      number: need("project.number", project["number"], isNumber, "正の整数"),
+    },
+    commands: {
+      install: command("install"),
+      check: command("check"),
+      test: command("test"),
+      secrets: command("secrets"),
+      format: command("format"),
+    },
+    formatExtensions: need("formatExtensions", root["formatExtensions"], isTexts, "文字列の配列"),
+    dependencyFiles: need("dependencyFiles", root["dependencyFiles"], isTexts, "文字列の配列"),
+    securityReviewPaths: need("securityReviewPaths", root["securityReviewPaths"], isTexts, "文字列の配列"),
+    docs: {
+      rules: need("docs.rules", docs["rules"], isText, "文字列"),
+      devProcess: need("docs.devProcess", docs["devProcess"], isText, "文字列"),
+      shared: need("docs.shared", docs["shared"], isTexts, "文字列の配列"),
+    },
+    bypass: { extensions: need("bypass.extensions", bypass["extensions"], isTexts, "文字列の配列"), patterns },
+  };
+  if (problems.length) return { problems };
+  // problems が空なら、どの項目も確かめ済みで、undefined は残っていない
+  const checked = <T>(v: T | undefined): T => {
+    if (v === undefined) throw new Error("kit.config.json の確かめに漏れがあります");
+    return v;
+  };
+  return {
+    config: {
+      project: { owner: checked(config.project.owner), number: checked(config.project.number) },
+      commands: {
+        install: checked(config.commands.install),
+        check: checked(config.commands.check),
+        test: checked(config.commands.test),
+        secrets: checked(config.commands.secrets),
+        format: checked(config.commands.format),
+      },
+      formatExtensions: checked(config.formatExtensions),
+      dependencyFiles: checked(config.dependencyFiles),
+      ...(isText(nodeVersionFile) ? { nodeVersionFile } : {}),
+      securityReviewPaths: checked(config.securityReviewPaths),
+      docs: {
+        rules: checked(config.docs.rules),
+        devProcess: checked(config.docs.devProcess),
+        shared: checked(config.docs.shared),
+      },
+      bypass: { extensions: checked(config.bypass.extensions), patterns: checked(config.bypass.patterns).map(checked) },
+    },
+  };
+}

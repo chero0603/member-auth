@@ -1,22 +1,17 @@
-// チェックを迂回する書き方がないか確かめる（npm run check の一部）。
-// lint・型検査の抑止コメントと、テストの絞り込み・飛ばしを見つけたら失敗する。
+// チェックを迂回する書き方がないか確かめる（検査 commands.check の一部）。
+// lint・型検査の抑止コメントと、テストの絞り込み・飛ばし（kit.config.json の bypass.patterns）を見つけたら失敗する。
 // oxlint には抑止コメントそのものを禁じるルールがないため、ここで禁じる。
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
+import { loadConfig } from "./load-config.mjs";
 
-const SELF = "scripts/check-bypass.mjs";
-
-const RULES = [
-  { re: /\b(?:oxlint|eslint)-(?:disable|enable)\b/, why: "lint の抑止コメント" },
-  { re: /\bbiome-ignore\b/, why: "整形の抑止コメント" },
-  { re: /@ts-(?:ignore|expect-error|nocheck)\b/, why: "型検査の抑止コメント" },
-  { re: /\b(?:test|it|describe|suite)\.(?:only|skip|todo)\s*\(/, why: "テストの絞り込み・飛ばし" },
-  { re: /\{\s*(?:only|skip|todo)\s*:/, why: "テストの絞り込み・飛ばし（node:test のオプション）" },
-];
+// 止める書き方と、調べるファイルの拡張子は kit.config.json の bypass から読む（言語ごとに替える）
+const { extensions, patterns } = loadConfig().bypass;
+const RULES = patterns.map(({ pattern, why }) => ({ re: new RegExp(pattern), why }));
 
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
   .split("\n")
-  .filter((f) => /\.(?:ts|js|mjs|cjs)$/.test(f) && f !== SELF);
+  .filter((f) => extensions.some((ext) => f.endsWith(ext)));
 
 const found = [];
 for (const file of files) {

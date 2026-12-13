@@ -1,4 +1,4 @@
-// PR の差分の指紋（scripts/review-fingerprint.mjs）。審査の合格を、どの差分を審査したかに結び付けるために使う。
+// PR の差分の指紋（kit/review-fingerprint.mjs）。審査の合格を、どの差分を審査したかに結び付けるために使う。
 // 一時的な git リポジトリ（main と、PR のブランチ feature）を作り、その中で確かめる
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -6,7 +6,7 @@ import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { diffFingerprint } from "../scripts/review-fingerprint.mjs";
+import { diffFingerprint } from "../kit/review-fingerprint.mjs";
 
 /** dir のリポジトリで git を動かす（コミットの名前は仮のもの） */
 const git = (dir: string, ...args: string[]) =>

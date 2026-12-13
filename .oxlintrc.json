@@ -553,7 +553,7 @@
       }
     },
     {
-      "files": ["scripts/**", "e2e/**", "test/**", ".claude/**", ".githooks/**"],
+      "files": ["scripts/**", "kit/**", "e2e/**", "test/**", ".claude/**", ".githooks/**"],
       "env": {
         "node": true
       }

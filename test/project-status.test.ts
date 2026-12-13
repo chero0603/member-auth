@@ -1,4 +1,5 @@
-// Issue の Status を動かすスクリプト（scripts/project-status.mjs）が、sub-issue に着手したときに親の Status も合わせるか。
+// Issue の Status を動かすスクリプト（kit/project-status.mjs）が、sub-issue に着手したときに親の Status も合わせるか、
+// Project に入っていない Issue に値を付けるときに Project に入れるか。
 // GitHub に届かないよう、PATH の先頭に偽の gh を置き、Issue と Project の状態を一時的なファイルで持たせて実行する。
 // テストの型では process が any になる（@cloudflare/workers-types の宣言）ので、PATH の付け足しは sh で行う
 import assert from "node:assert/strict";
@@ -9,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-const SCRIPT = fileURLToPath(new URL("../scripts/project-status.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../kit/project-status.mjs", import.meta.url));
 
 /**
  * 偽の gh。隣の状態のファイル（Issue 番号ごとの Status・親・Project に入っているか）を読み、スクリプトが使う呼び出しにだけ答える。
@@ -38,8 +39,8 @@ if (args[0] === "api" && args[1] === "graphql") {
   const query = args[3];
   const issue = /issue\\(number: (\\d+)\\)/.exec(query);
   if (issue) print({ data: { repository: { issue: issueNode(issue[1]) } } });
-  else if (/projectV2\\(number: 2\\)/.test(query))
-    print({ data: { user: { projectV2: { fields: { nodes: [
+  else if (/repositoryOwner[\\s\\S]*projectV2\\(number: 2\\)/.test(query))
+    print({ data: { repositoryOwner: { projectV2: { fields: { nodes: [
       { id: "status", name: "Status", options: options("status:", ["Backlog", "Todo", "In progress", "In review", "Done"]) },
       { id: "priority", name: "Priority", options: options("priority:", ["critical", "high", "middle", "low"]) },
       {},
@@ -51,6 +52,13 @@ if (args[0] === "api" && args[1] === "graphql") {
   const option = value("--single-select-option-id");
   if (option.startsWith("status:")) state.issues[number].status = option.slice("status:".length);
   state.edits.push(number + " " + option);
+  fs.writeFileSync(file, JSON.stringify(state));
+} else if (args[0] === "repo" && args[1] === "view") {
+  process.stdout.write("o/r\\n");
+} else if (args[0] === "project" && args[1] === "item-add") {
+  const number = /\\/issues\\/(\\d+)$/.exec(args[args.indexOf("--url") + 1])[1];
+  delete state.issues[number].inProject;
+  state.edits.push(number + " added");
   fs.writeFileSync(file, JSON.stringify(state));
 } else if (args[0] === "api" && /\\/dependencies\\/blocked_by$/.test(args[1])) {
   print([]);
@@ -152,4 +160,10 @@ test("親が Project に入っていないときは、親を動かさず、そ�
     edits: ["89 status:In progress"],
   });
   assert.equal(stdout, "#89 Status: Todo → In progress\n親の #88 は Project に入っていないので、動かしません。\n");
+});
+
+test("Project に入っていない Issue に値を付けるときは、先に Project に入れてから付ける（表示だけのときは入れない）", () => {
+  const { stdout, after } = run({ 120: { status: "Backlog", inProject: false } }, "120", "high");
+  assert.deepEqual(after, { issues: { 120: { status: "Backlog" } }, edits: ["120 added", "120 priority:high"] });
+  assert.equal(stdout, "#120 を Project に入れました。\n#120 Priority: low → high\n");
 });

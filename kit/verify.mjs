@@ -1,0 +1,80 @@
+// 手元の確かめ（node kit/verify.mjs。このリポジトリでは npm run verify）: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
+// マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は kit/gate.ts。
+// コマンドは kit.config.json の commands から読む（言語やパッケージマネージャーに依らない）。
+//
+// 1. Node のメジャー版が nodeVersionFile と同じこと（書いてあるとき。CI と同じ版で確かめる）、未コミットの変更が無いこと、
+//    HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
+// 2. 依存を入れる（commands.install。このリポジトリでは kit/npm-install.mjs）
+// 3. 通しの確かめ（commands.test）と秘密の値の検査（commands.secrets）を行う
+// 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
+import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { localTestDescription, nodeVersionBlocker, verifyBlockers } from "./gate.ts";
+import { loadConfig, repoName } from "./load-config.mjs";
+
+/** git・gh を実行し、出力を受け取る。シェルを通さない（引数の空白で分かれないように） */
+const capture = (cmd, args) => {
+  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
+};
+/** kit.config.json に書いたコマンドを実行し、出力をそのまま画面に出す（リポジトリに書いた値なのでシェルを通す） */
+const run = (command) => spawnSync(command, { stdio: "inherit", shell: true }).status === 0;
+const stop = (message) => {
+  console.error(`\n${message}`);
+  process.exit(1);
+};
+const config = loadConfig();
+
+if (config.nodeVersionFile) {
+  const nodeBlocker = nodeVersionBlocker(readFileSync(config.nodeVersionFile, "utf8"), process.versions.node);
+  if (nodeBlocker) stop(`node kit/verify.mjs を始められません。\n- ${nodeBlocker}`);
+}
+
+if (!capture("git", ["fetch", "-q", "origin", "main"]).ok) {
+  stop("origin の main を取得できませんでした。ネットワークを確かめて、もう一度実行してください。");
+}
+const head = capture("git", ["rev-parse", "HEAD"]).out;
+const main = capture("git", ["rev-parse", "origin/main"]).out;
+const pr = capture("gh", ["pr", "view", "--json", "number,headRefOid"]);
+const prInfo = pr.ok ? JSON.parse(pr.out) : null;
+const dirty = () => capture("git", ["status", "--porcelain"]).out !== "";
+
+const blockers = verifyBlockers({
+  dirty: dirty(),
+  head,
+  prHead: prInfo?.headRefOid ?? null,
+  containsMain: capture("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"]).ok,
+});
+if (blockers.length) stop(`node kit/verify.mjs を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
+
+if (!run(config.commands.install))
+  stop(`依存を入れられませんでした（${config.commands.install}）。出力を確かめてください。`);
+if (!run(config.commands.test)) {
+  stop(
+    `通しの確かめ（${config.commands.test}）が失敗しました。直してコミット・push してから、もう一度実行してください。`,
+  );
+}
+if (!run(config.commands.secrets)) {
+  stop(
+    `秘密の値の検査（${config.commands.secrets}）が失敗しました。秘密の値がコミットに入っていないか確かめてください。`,
+  );
+}
+
+// 確かめているあいだにコミットや変更をしていたら、確かめた中身と違うので記録しない
+if (capture("git", ["rev-parse", "HEAD"]).out !== head || dirty()) {
+  stop("確かめているあいだに HEAD か作業ツリーが変わりました。コミット・push してから、もう一度実行してください。");
+}
+const posted = capture("gh", [
+  "api",
+  `repos/${repoName()}/statuses/${head}`,
+  "-f",
+  "state=success",
+  "-f",
+  "context=local-test",
+  "-f",
+  `description=${localTestDescription(main)}`,
+]);
+if (!posted.ok) stop(`local-test を記録できませんでした（${posted.err}）。`);
+console.log(
+  `\n#${prInfo.number} の ${head.slice(0, 7)} に local-test の合格を記録しました（main ${main.slice(0, 7)}）。`,
+);

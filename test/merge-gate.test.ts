@@ -1,5 +1,5 @@
 // マージの関門（.claude/hooks/merge-gate.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
-// gh api のコマンドを見て止めるかの判定（src/verify-gate.ts）
+// gh api のコマンドを見て止めるかの判定（kit/gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -8,7 +8,7 @@ import {
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
-} from "../src/verify-gate.ts";
+} from "../kit/gate.ts";
 
 const MAIN = "c".repeat(40);
 const passed = { state: "success", description: localTestDescription(MAIN) };
@@ -18,7 +18,7 @@ test("最新のコミットの local-test が合格で、確かめたときの m
 });
 
 test("local-test の記録が無い・合格でない・確かめた後に main が進んでいるときは止め、次にすることを返す", () => {
-  assert.match(localTestBlocker(undefined, MAIN) ?? "", /local-test の記録がありません。npm run verify/);
+  assert.match(localTestBlocker(undefined, MAIN) ?? "", /local-test の記録がありません。node kit\/verify\.mjs/);
   for (const state of ["failure", "error", "pending"]) {
     assert.match(localTestBlocker({ ...passed, state }, MAIN) ?? "", /合格していません/, state);
   }
@@ -35,7 +35,7 @@ test("記録の説明には、確かめたときの main の SHA を入れ、Git
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
 });
 
-/** 差分の指紋（scripts/review-fingerprint.mjs が返す SHA-256 の 16 進） */
+/** 差分の指紋（kit/review-fingerprint.mjs が返す SHA-256 の 16 進） */
 const FP = "f".repeat(64);
 const reviewed = { state: "success", description: agentReviewDescription(FP) };
 

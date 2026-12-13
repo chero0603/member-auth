@@ -1,0 +1,48 @@
+{
+  "project": { "owner": "chero0603", "number": 2 },
+  "commands": {
+    "install": "node kit/npm-install.mjs",
+    "check": "npm run -s check",
+    "test": "npm test",
+    "secrets": "npm run -s check:secrets",
+    "format": "node_modules/.bin/biome format --write --no-errors-on-unmatched"
+  },
+  "formatExtensions": [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".json", ".jsonc", ".css"],
+  "dependencyFiles": ["package.json", "package-lock.json"],
+  "nodeVersionFile": ".nvmrc",
+  "securityReviewPaths": [
+    "src/",
+    "migrations/",
+    "wrangler.jsonc",
+    "CLAUDE.md",
+    ".claude/",
+    ".githooks/",
+    ".github/",
+    "kit/",
+    "kit.config.json",
+    "package.json",
+    "package-lock.json",
+    "tsconfig.json",
+    "test/tsconfig.json",
+    ".oxlintrc.json",
+    "biome.json",
+    "knip.json",
+    ".gitignore",
+    "scripts/check-migrations.mjs"
+  ],
+  "docs": {
+    "rules": "docs/rules.md",
+    "devProcess": "docs/dev-process.md",
+    "shared": ["README.md", "docs"]
+  },
+  "bypass": {
+    "extensions": [".ts", ".js", ".mjs", ".cjs"],
+    "patterns": [
+      { "pattern": "\\b(?:oxlint|eslint)-(?:disable|enable)\\b", "why": "lint の抑止コメント" },
+      { "pattern": "\\bbiome-ignore\\b", "why": "整形の抑止コメント" },
+      { "pattern": "@ts-(?:ignore|expect-error|nocheck)\\b", "why": "型検査の抑止コメント" },
+      { "pattern": "\\b(?:test|it|describe|suite)\\.(?:only|skip|todo)\\s*\\(", "why": "テストの絞り込み・飛ばし" },
+      { "pattern": "\\{\\s*(?:only|skip|todo)\\s*:", "why": "テストの絞り込み・飛ばし（node:test のオプション）" }
+    ]
+  }
+}

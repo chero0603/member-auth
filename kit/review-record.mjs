@@ -1,15 +1,16 @@
 // 審査（/pr-merge）の合格を、PR の最新のコミットに agent-review として記録する。説明に、審査した PR の差分の指紋
-// （scripts/review-fingerprint.mjs）を入れ、マージの関門（.claude/hooks/merge-gate.mjs）が今の差分の指紋と比べる。
-// 使い方: node scripts/review-record.mjs <PR 番号>                     … 審査に合格した、今の PR の差分を記録する
-//         node scripts/review-record.mjs <PR 番号> --carry <前の SHA>  … main を取り込んだあと、前のコミットの合格を
-//                                                                       引き継ぐ（PR の差分の指紋が同じときだけ）
+// （kit/review-fingerprint.mjs）を入れ、マージの関門（.claude/hooks/merge-gate.mjs）が今の差分の指紋と比べる。
+// 使い方: node kit/review-record.mjs <PR 番号>                     … 審査に合格した、今の PR の差分を記録する
+//         node kit/review-record.mjs <PR 番号> --carry <前の SHA>  … main を取り込んだあと、前のコミットの合格を
+//                                                                   引き継ぐ（PR の差分の指紋が同じときだけ）
 // Claude Code が gh api で statuses に直接書き込むことは関門が止める。記録するのは、このスクリプトと npm run verify の
 // 子プロセスだけ（このフックを通らない）
 import { spawnSync } from "node:child_process";
-import { agentReviewBlocker, agentReviewDescription } from "../src/verify-gate.ts";
+import { agentReviewBlocker, agentReviewDescription } from "./gate.ts";
+import { repoName } from "./load-config.mjs";
 import { diffFingerprint } from "./review-fingerprint.mjs";
 
-const REPO = "chero0603/member-auth";
+const REPO = repoName();
 
 /** git・gh を実行し、出力を受け取る。シェルを通さない */
 const capture = (cmd, args) => {
@@ -24,7 +25,7 @@ const stop = (message) => {
 const [number, flag, since] = process.argv.slice(2);
 const usage =
   !/^\d+$/.test(number ?? "") || (flag !== undefined && (flag !== "--carry" || !/^[0-9a-f]{40}$/.test(since ?? "")));
-if (usage) stop("使い方: node scripts/review-record.mjs <PR 番号> [--carry <前に審査した 40 文字の SHA>]");
+if (usage) stop("使い方: node kit/review-record.mjs <PR 番号> [--carry <前に審査した 40 文字の SHA>]");
 
 const pr = capture("gh", ["pr", "view", number, "--json", "headRefName,headRefOid"]);
 if (!pr.ok) stop(`PR を読めませんでした（${pr.err}）。`);

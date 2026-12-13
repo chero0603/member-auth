@@ -123,8 +123,8 @@ npm test
 | 1 | 整形 | Biome（`biome.json`）。直すときは `npm run format` |
 | 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
-| 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
-| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `scripts/check-docs.mjs` |
+| 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `kit/check-bypass.mjs` |
+| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
 | 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
 | 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
 | 8 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
