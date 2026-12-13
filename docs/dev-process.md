@@ -36,7 +36,7 @@ Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨�
 
 登録はリポジトリの外の設定なので、作り直せるようにコマンドをここに書きます。どれも元の作業ツリーで実行します。定期の起動は、ログインのシェルの環境を読みません。`node`・`git`・`gh`（Orca が無いときは `npm`・`claude` も）のある PATH と、`gh` がこのリポジトリを読めるアカウント（`GH_CONFIG_DIR` でアカウントを分けているときはその値）を、登録に含めます。読めないと `kit/attention.mjs` は 2 で終わり、Claude Code は起動しません。
 
-Orca があれば、Orca の automation にします。precheck は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（`docs/setup.md`「worktree で並べて作業するとき」）を行い、Claude Code に指示の文を渡します。Claude Code の許可の動かし方は、Orca の設定の Claude の既定の引数で決まります（`--extra-agent-args` では変えられない）。指示の文を変えたら、`orca automations edit --id <id> --prompt "$(node kit/weekly.mjs --prompt)"` で入れ直します。
+Orca があれば、Orca の automation にします。precheck は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（`docs/setup.md`「worktree で並べて作業するとき」）を行い、Claude Code に指示の文を渡します。Claude Code の許可の動かし方は、Orca の設定の Claude の既定の引数で決まります（`--extra-agent-args` では変えられない）。指示の文を変えたら、`orca automations edit --id <id> --prompt "$(node kit/weekly.mjs --prompt)"` で入れ直します。Orca は、実行ごとの worktree と Claude Code の会話を、終わっても残します（消すのは Orca の画面か、`orca terminal close --worktree path:<場所> --all` のあとの `orca worktree rm --worktree path:<場所> --delete-branch`）。
 
 ```sh
 # GH_CONFIG_DIR を使わないときは、precheck の GH_CONFIG_DIR='…' を消す
