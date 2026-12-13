@@ -17,7 +17,7 @@
 
 - `/issue-new <やりたいこと>`: Claude Code が Issue の下書きを作り、人が会話で承認すると Todo にして、そのまま着手します。承認したことは Issue のコメントに残ります。
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
-- `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
+- `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います（週 1 回は、人が起動しなくても始まります。下の「週 1 回の定期の起動」）。
 
 審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc`・ガードのファイル（下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
@@ -26,6 +26,67 @@ Claude Code がマージするときは、マージの関門（`.claude/hooks/me
 Dependabot が毎週（月曜の朝）作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、npm の minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
 Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。人が `/retro` を打つと、Claude Code が直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します。結果の要約は、リポジトリではなく Project の状態更新に残します（#126）。
+
+### 週 1 回の定期の起動
+
+人が起動しなくても Claude Code が始めてよいのは、依存の更新（Dependabot の PR）と `main` の CI の赤だけです（2026-12-13 に決定、#122）。毎週月曜の 9:00（Dependabot が PR を作る 6:00 の後）に、どの方法でも `node kit/weekly.mjs` を動かします。
+
+- `node kit/attention.mjs` が、開いている Dependabot の PR と `main` の CI の最新を調べ、どちらかがあれば 0、どちらも無ければ 1、調べられなければ（`gh` が失敗した）2 で終わります。`kit/weekly.mjs` は 0 のときだけ Claude Code を起動するので、何も無い週は起動しません。
+- `kit/weekly.mjs` は、`origin/main` から一時の場所に新しい worktree を作って準備し（`/pr-merge` がブランチを切り替えるので、人の作業ツリーに触れないため）、`claude -p --permission-mode auto` に決まった指示の文（正本は `kit/weekly.ts`）を渡して、終わったら worktree を消します。Claude Code の出力は画面に出さず、git の共通のディレクトリ（`git rev-parse --git-common-dir`）の `kit-weekly/` に実行ごとのファイルで残し、終了コードとその場所だけを出します（出力は PR の本文を引用しうるので、weekly.mjs を動かした側に渡さないため）。`main` の CI が赤なら `/issue-run` の手順 1 のとおりに起票して終え、そうでなければ Dependabot の PR を 1 つずつ `/pr-merge` の手順で審査・マージします。人の承認が要る PR は、今までどおり PR コメントを残して止め、次の PR に進みます。見ている人がいないので、人には質問しません。
+- 許可の確認には、auto mode の判定で答えます。Dependabot の PR の本文やリリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませません（2026-12-13 の人の決定）。
+
+登録はリポジトリの外の設定なので、作り直せるようにコマンドをここに書きます。どれも元の作業ツリーで実行します。定期の起動はログインのシェルの環境を読まないので、次の 2 つを登録に含めます。
+
+- `node`: nvm を使う PC では `NODE_VERSION=default "$HOME/.nvm/nvm-exec" node …` で呼びます（nvm の既定の版を使うので、Node の版を変えても登録を直さなくてよい。`. "$HOME/.nvm/nvm.sh"` は dash の `sh` では読み込めない）。nvm を使わない PC では `node …` だけにして、`node` のディレクトリを PATH に足します。
+- `gh` のアカウント: `.claude/settings.local.json` に `env.GH_CONFIG_DIR` があれば、同じ値を `GH_CONFIG_DIR` に入れます（無ければ付けない）。このリポジトリを読めないアカウントでは、`kit/attention.mjs` が 2 で終わり、Claude Code は起動しません。
+
+Orca があれば、Orca の automation にします。precheck（`kit/attention.mjs`。PR の本文は読まない）は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（`docs/setup.md`「worktree で並べて作業するとき」）を行い、Claude Code に `node kit/weekly.mjs` を動かすことだけを指示します。Orca の Claude Code は、Orca の設定の Claude の既定の引数で動きます（この PC ではすべてを許す。`--extra-agent-args` では許可の動かし方を変えられない）。そのため PR は読ませず、PR を読む審査とマージは、`kit/weekly.mjs` が起動する auto mode の Claude Code が行います（その出力も、ログのファイルの場所しか受け取らない）。Orca は、実行ごとの worktree と Claude Code の会話を、終わっても残します（消すのは Orca の画面か、`orca terminal close --worktree path:<場所> --all` のあとの `orca worktree rm --worktree path:<場所> --delete-branch`）。
+
+```sh
+orca automations create --name "依存の更新と main の CI" --trigger weekly --day 1 --time 09:00 --timezone Asia/Tokyo \
+  --provider claude --repo path:"$PWD" --setup run \
+  --precheck "GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/attention.mjs" \
+  --prompt "node kit/weekly.mjs を実行し、終わったら終了コードと出力をそのまま伝える。審査とマージで数十分かかることがあるので、時間切れの無い形（Bash の run_in_background）で実行して、終わるのを待つ。出力に出るログのファイルは開かず、ほかのことはしない。"
+orca automations list               # 確かめる。消すときは orca automations remove --id <id>
+orca automations runs --id <id>     # 実行の履歴。何も無い週は skipped_precheck
+```
+
+Orca が無ければ、OS の定期実行にします。
+
+```sh
+# Linux（cron）: 出た行を crontab -e で足す（消すときはその行を消す）
+echo "0 9 * * 1 cd '$PWD' && PATH='$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin' GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/weekly.mjs >> \"\$HOME/member-auth-weekly.log\" 2>&1"
+
+# Mac（launchd）: GH_CONFIG_DIR が要らなければ、その key と string を消す。消すときは
+# launchctl bootout gui/$(id -u)/member-auth-weekly のあと、plist のファイルを消す
+cat > ~/Library/LaunchAgents/member-auth-weekly.plist <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>member-auth-weekly</string>
+  <key>WorkingDirectory</key><string>$PWD</string>
+  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
+    <string>NODE_VERSION=default "$HOME/.nvm/nvm-exec" node kit/weekly.mjs</string></array>
+  <key>EnvironmentVariables</key><dict>
+    <key>PATH</key><string>$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin</string>
+    <key>GH_CONFIG_DIR</key><string>上の値</string></dict>
+  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
+  <key>StandardOutPath</key><string>$HOME/member-auth-weekly.log</string>
+  <key>StandardErrorPath</key><string>$HOME/member-auth-weekly.log</string>
+</dict></plist>
+PLIST
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/member-auth-weekly.plist
+```
+
+```powershell
+# Windows（タスク スケジューラ。PowerShell）: 消すときは Unregister-ScheduledTask -TaskName member-auth-weekly
+$action = New-ScheduledTaskAction -Execute "cmd.exe" -WorkingDirectory (Get-Location).Path `
+  -Argument '/c node kit\weekly.mjs >> "%USERPROFILE%\member-auth-weekly.log" 2>&1'
+$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 9am
+Register-ScheduledTask -TaskName member-auth-weekly -Action $action -Trigger $trigger
+```
+
+Windows のタスク スケジューラは、ユーザーの環境変数（PATH など）で動きます（nvm-windows も、PATH に入る場所は版を変えても同じ）。`GH_CONFIG_DIR` が要るときは、ユーザーの環境変数に入れます。
 
 ### `main` を守っているものと、その限界
 
