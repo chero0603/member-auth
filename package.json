@@ -6,7 +6,7 @@
     "dev": "node scripts/dev.mjs",
     "test": "npm run check && node --no-warnings scripts/e2e.mjs",
     "verify": "node --no-warnings kit/verify.mjs",
-    "check": "biome ci . && oxlint && tsc --noEmit && tsc --noEmit -p test && node kit/check-bypass.mjs && node kit/check-docs.mjs && node scripts/check-migrations.mjs && knip && node --test --test-reporter=dot \"test/**/*.test.ts\"",
+    "check": "biome ci . && oxlint && tsc --noEmit && tsc --noEmit -p test && node kit/check-bypass.mjs && node kit/check-docs.mjs && node scripts/check-migrations.mjs && knip && node --test --test-reporter=dot --experimental-test-coverage --test-coverage-include=\"src/domain/**\" --test-coverage-include=\"src/usecases/**\" --test-coverage-include-all --test-coverage-lines=99 --test-coverage-branches=96 --test-coverage-functions=98 \"test/**/*.test.ts\"",
     "format": "biome format --write .",
     "dev:nodocker": "node scripts/dev.mjs --no-docker --var MAIL_TRANSPORT:console",
     "dev:isolated": "node scripts/dev-isolated.mjs",
