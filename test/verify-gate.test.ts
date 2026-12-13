@@ -1,7 +1,14 @@
 // npm run verify（scripts/verify.mjs）を始めてよいかの判定と、npm ci が要るかの判定（src/verify-gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needsCleanInstall, nodeVersionBlocker, type VerifyState, verifyBlockers } from "../src/verify-gate.ts";
+import { readFileSync } from "node:fs";
+import {
+  lockfileProblems,
+  needsCleanInstall,
+  nodeVersionBlocker,
+  type VerifyState,
+  verifyBlockers,
+} from "../src/verify-gate.ts";
 
 const SHA = "a".repeat(40);
 const READY: VerifyState = { dirty: false, head: SHA, prHead: SHA, containsMain: true };
@@ -63,4 +70,62 @@ test("Node のメジャー版が .nvmrc と違うときは、今の版・要る�
 test(".nvmrc から版を読めないときは、始めずに理由を返す", () => {
   assert.match(nodeVersionBlocker("lts/*", "26.15.0") ?? "", /\.nvmrc/);
   assert.match(nodeVersionBlocker("", "26.15.0") ?? "", /\.nvmrc/);
+});
+
+const R = "https://registry.npmjs.org";
+const INTEGRITY = "sha512-AbC0+/xyz==";
+/** レジストリから入る、決まった形のパッケージだけの lockfile。over で 1 つのパッケージの項目を差し替える */
+const lock = (over: Record<string, unknown> = {}) => ({
+  lockfileVersion: 3,
+  packages: {
+    "": { name: "app", dependencies: { hono: "5.0.1" } },
+    "node_modules/hono": { version: "5.0.1", resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY },
+    "node_modules/@scope/pkg": { version: "1.2.3", resolved: `${R}/@scope/pkg/-/pkg-1.2.3.tgz`, integrity: INTEGRITY },
+    "node_modules/a/node_modules/b": { version: "2.0.0", resolved: `${R}/b/-/b-2.0.0.tgz`, integrity: INTEGRITY },
+    // 別名（"alias": "npm:real@1.0.0"）は、本当の名前の URL から入る
+    "node_modules/alias": {
+      name: "real",
+      version: "1.0.0",
+      resolved: `${R}/real/-/real-1.0.0.tgz`,
+      integrity: INTEGRITY,
+    },
+    // 親の tarball に入っているものは、親の integrity で決まる
+    "node_modules/hono/node_modules/inner": { version: "1.0.0", inBundle: true },
+    ...over,
+  },
+});
+
+test("package-lock.json のすべてのパッケージが、レジストリの名前と版で決まる URL と sha512 の integrity を持てば通る", () => {
+  assert.deepEqual(lockfileProblems(lock()), []);
+  assert.deepEqual(
+    lockfileProblems(JSON.parse(readFileSync("package-lock.json", "utf8"))),
+    [],
+    "このリポジトリの今の lockfile",
+  );
+});
+
+test("レジストリの決まった形でないパッケージがあれば、そのパッケージを挙げて止める", () => {
+  const hono = (entry: Record<string, unknown>) => ({ "node_modules/hono": { version: "5.0.1", ...entry } });
+  const ok = { resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY };
+  const cases: [string, Record<string, unknown>][] = [
+    ["ほかのホスト", hono({ ...ok, resolved: "https://evil.example/hono-5.0.1.tgz" })],
+    ["ほかのパッケージの tarball", hono({ ...ok, resolved: `${R}/evil/-/evil-1.0.0.tgz` })],
+    ["ほかの版の tarball", hono({ ...ok, resolved: `${R}/hono/-/hono-4.0.0.tgz` })],
+    ["git の依存", hono({ ...ok, resolved: "git+https://github.com/x/hono.git#0123abc" })],
+    ["resolved が無い", hono({ integrity: INTEGRITY })],
+    ["integrity が無い", hono({ resolved: ok.resolved })],
+    ["integrity が sha1", hono({ ...ok, integrity: "sha1-AbC0+/xyz=" })],
+    ["リンクの依存", { "node_modules/hono": { resolved: "../hono", link: true } }],
+  ];
+  for (const [why, over] of cases) {
+    const problems = lockfileProblems(lock(over));
+    assert.equal(problems.length, 1, why);
+    assert.match(problems[0] ?? "", /node_modules\/hono/, why);
+  }
+});
+
+test("lockfile の形でなければ止める", () => {
+  for (const value of [null, {}, { packages: [] }, "text"]) {
+    assert.match(lockfileProblems(value).join(), /packages/, JSON.stringify(value));
+  }
 });
