@@ -9,9 +9,12 @@ import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
 import { isRecord } from "../kit/config.ts";
-import { cleanInstall, type RunNpm } from "../kit/npm.ts";
+import { cleanInstall, type Npm } from "../kit/npm.ts";
 
 const VERSION = "1.0.0";
+/** npm rebuild で止まったときの理由（載っていないパッケージで止まることと、人に判断を求めることを伝える） */
+const REBUILD_FAILED =
+  /npm rebuild[^\n]*失敗しました。package\.json の allowScripts に載っていないパッケージが[^\n]*動かさずに止まります[^\n]*人に判断を求めて[^\n]*依存のファイルの変更/;
 /** Windows の npm は .cmd なのでシェルを通す（引数は固定の文字列だけ） */
 const shell = platform() === "win32";
 /**
@@ -76,15 +79,22 @@ function install(names: string[], allowScripts: Record<string, boolean>): Result
     };
     const calls: string[] = [];
     let output = "";
-    const npm: RunNpm = (args) => {
-      calls.push(args.join(" "));
-      // 署名の確かめはレジストリに問い合わせるので、レジストリに無いパッケージだけのこのプロジェクトでは飛ばす
-      if (args[0] === "audit") return true;
+    const spawn = (args: string[]) => {
       const r = spawnSync("npm", args, { cwd: dir, env, encoding: "utf8", shell });
       output += `${r.stdout}${r.stderr}`;
-      return r.status === 0;
+      return r;
     };
-    const problem = cleanInstall(npm);
+    const problem = cleanInstall({
+      run: (args) => {
+        calls.push(args.join(" "));
+        // 署名の確かめはレジストリに問い合わせるので、レジストリに無いパッケージだけのこのプロジェクトでは飛ばす
+        return args[0] === "audit" || spawn(args).status === 0;
+      },
+      read: (args) => {
+        const r = spawn(args);
+        return r.status === 0 ? r.stdout : null;
+      },
+    });
     const ran = new Set(names.filter((name) => existsSync(join(dir, "node_modules", name, "ran"))));
     return { problem, npm: calls, output, ran: (name) => ran.has(name) };
   } finally {
@@ -98,11 +108,11 @@ test("allowScripts に載っていないパッケージがインストール時�
   const r = install(["allowed", "unlisted"], { "file:packages/allowed": true });
   assert.ok(!r.ran("unlisted"), `載っていないパッケージのスクリプトが動いた（npm ${npmVersion}）\n${r.output}`);
   assert.ok(!r.ran("allowed"), "許したものも、止まる前には動かさない");
-  assert.match(r.problem ?? "", /npm rebuild[^\n]*allowScripts/);
+  assert.match(r.problem ?? "", REBUILD_FAILED);
   assert.match(r.output, /unlisted@1\.0\.0/, "どのパッケージを許すか判断できるように、npm が一覧を出す");
   assert.deepEqual(
-    r.npm.map((args) => args.split(" ")[0]),
-    ["ci", "audit", "rebuild"],
+    r.npm,
+    ["ci --ignore-scripts", "audit signatures", "rebuild --strict-allow-scripts"],
     "スクリプトを止めて入れ、署名を確かめてから、スクリプトを動かす",
   );
 });
@@ -114,24 +124,49 @@ test("allowScripts で許したパッケージのスクリプトは動き、fals
   assert.ok(!r.ran("denied"), "断ったパッケージのスクリプトは動かさない");
 });
 
+/**
+ * 偽の npm。`npm config get strict-allow-scripts` には strict を返し（npm が知らない設定なら "undefined"）、先頭の語が
+ * failing の手順だけ失敗する。動かした手順（引数をつないだもの）を calls に残す
+ */
+const fakeNpm = (strict: string | null, failing = "") => {
+  const calls: string[] = [];
+  const npm: Npm = {
+    run: (args) => {
+      calls.push(args.join(" "));
+      return args[0] !== failing;
+    },
+    read: (args) => (args.join(" ") === "config get strict-allow-scripts" ? strict : null),
+  };
+  return { npm, calls };
+};
+
 test("入れ直しの途中で npm が失敗したら、その先は動かさずに止める理由を返す", () => {
   const cases: [string, RegExp][] = [
     ["ci", /npm ci が失敗しました。package-lock\.json が package\.json と合っているか/],
     ["audit", /npm audit signatures が失敗しました。署名の合わないパッケージは使わないで/],
-    ["rebuild", /npm rebuild（インストール時のスクリプト）が失敗しました/],
+    ["rebuild", REBUILD_FAILED],
   ];
   for (const [failing, expected] of cases) {
-    const calls: string[] = [];
-    const problem = cleanInstall((args) => {
-      calls.push(args[0] ?? "");
-      return args[0] !== failing;
-    });
-    assert.match(problem ?? "", expected, failing);
-    assert.equal(calls.at(-1), failing, `${failing} の後は npm を動かさない`);
+    const { npm, calls } = fakeNpm("false\n", failing);
+    assert.match(cleanInstall(npm) ?? "", expected, failing);
+    assert.equal(calls.at(-1)?.split(" ")[0], failing, `${failing} の後は npm を動かさない`);
   }
-  assert.equal(
-    cleanInstall(() => true),
-    null,
-    "すべて成功すれば入れ終える",
-  );
+  for (const strict of ["false\n", "true\n"]) {
+    const { npm, calls } = fakeNpm(strict);
+    assert.equal(cleanInstall(npm), null, `すべて成功すれば入れ終える（strict-allow-scripts=${strict.trim()}）`);
+    assert.equal(calls.length, 3);
+  }
+});
+
+test("npm が strict-allow-scripts の設定を知らなければ（古い npm）、何も入れずに止める", () => {
+  // 知らない設定を、npm は警告だけで無視し、すべてのスクリプトを動かすため
+  for (const strict of ["undefined\n", "", null]) {
+    const { npm, calls } = fakeNpm(strict);
+    assert.match(
+      cleanInstall(npm) ?? "",
+      /strict-allow-scripts の設定を知らない[^\n]*入れずに止めます/,
+      String(strict),
+    );
+    assert.deepEqual(calls, [], "npm ci も動かさない");
+  }
 });

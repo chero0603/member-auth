@@ -71,25 +71,38 @@ export function needsCleanInstall(s: { current: InstallHashes; installed: Instal
   return [...files].some((f) => s.current[f] !== installed[f]);
 }
 
-/** npm を引数で動かし、成功したか（kit/npm-install.mjs は本物の npm を動かし、出力をそのまま画面に出す） */
-export type RunNpm = (args: string[]) => boolean;
+/** npm の動かし方（kit/npm-install.mjs は本物の npm を動かす） */
+export type Npm = {
+  /** 引数で動かし、成功したか（出力はそのまま画面に出す） */
+  run: (args: string[]) => boolean;
+  /** 引数で動かし、標準出力を返す（失敗したら null） */
+  read: (args: string[]) => string | null;
+};
 
 /**
  * lockfile のとおりに入れ直す。失敗したら止める理由を返す（入れ終えたら null）。
  * パッケージのコード（インストール時のスクリプト）を動かす前にレジストリの署名を確かめるため、スクリプトを止めて npm ci し、
  * npm audit signatures の後に、package.json の allowScripts で許したパッケージのスクリプトだけを npm rebuild で動かす。
  * allowScripts は npm の既定では助言だけ（載っていないパッケージのスクリプトも動き、一覧が出るだけ）なので、
- * --strict-allow-scripts で、載っていないパッケージがスクリプトを持てば、どのスクリプトも動かさずに止める
- * （false で断ったパッケージは止めずに飛ばす）
+ * --strict-allow-scripts で、載っていない（許すとも断るとも書いていない）パッケージがスクリプトを持てば、どのスクリプトも
+ * 動かさずに止める（false で断ったパッケージは止めずに飛ばす）。npm は知らない設定を警告だけで無視し、すべてのスクリプトを
+ * 動かすので、npm がこの設定を知っている（値が true か false）ことを先に確かめ、知らなければ何も入れずに止める
  */
-export function cleanInstall(npm: RunNpm): string | null {
-  if (!npm(["ci", "--ignore-scripts"])) {
+export function cleanInstall(npm: Npm): string | null {
+  const strict = npm.read(["config", "get", "strict-allow-scripts"])?.trim();
+  if (strict !== "true" && strict !== "false") {
+    return (
+      "この npm は strict-allow-scripts の設定を知らないので、package.json の allowScripts に載っていないパッケージの" +
+      "インストール時のスクリプトを止められません。入れずに止めます。npm（Node の新しい版に入っているもの）に上げてください。"
+    );
+  }
+  if (!npm.run(["ci", "--ignore-scripts"])) {
     return "npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。";
   }
-  if (!npm(["audit", "signatures"])) {
+  if (!npm.run(["audit", "signatures"])) {
     return "npm audit signatures が失敗しました。署名の合わないパッケージは使わないでください（人に判断を求める）。";
   }
-  if (!npm(["rebuild", "--strict-allow-scripts"])) {
+  if (!npm.run(["rebuild", "--strict-allow-scripts"])) {
     return (
       "npm rebuild（インストール時のスクリプト）が失敗しました。package.json の allowScripts に載っていないパッケージが" +
       "スクリプトを持つと、どのスクリプトも動かさずに止まります（出力の一覧）。許すか断るかは人に判断を求めてください" +

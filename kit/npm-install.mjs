@@ -3,7 +3,8 @@
 // 2. 入れてある依存が今の依存のファイル（kit.config.json の dependencyFiles）のものと違うとき（前に入れたときの SHA-256 を
 //    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに入れ直す。パッケージのコードを動かす前に署名を
 //    確かめるため、スクリプトを止めて npm ci し、npm audit signatures の後に、package.json の allowScripts で許した
-//    パッケージのスクリプトだけを npm rebuild で動かす。載っていないパッケージがスクリプトを持てば、どれも動かさずに止まる
+//    パッケージのスクリプトだけを npm rebuild で動かす。載っていない（許すとも断るとも書いていない）パッケージがスクリプトを
+//    持てば、どれも動かさずに止まる。npm がこの決まり（strict-allow-scripts）を知らなければ、入れずに止まる
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -45,6 +46,11 @@ const treeOk = spawnSync("npm", ["ls", "--all"], { stdio: "ignore", shell: isWin
 if (!needsCleanInstall({ current, installed: existsSync(INSTALLED) ? readInstalled() : null, treeOk })) process.exit(0);
 
 console.log("入れてある依存が依存のファイルと合わない（か、まだ控えが無い）ので、npm ci で入れ直します。");
-const problem = cleanInstall((args) => npm(...args));
+/** npm を実行し、標準出力を返す（失敗したら null。エラーの出力はそのまま画面に出す） */
+const read = (args) => {
+  const r = spawnSync("npm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], shell: isWin });
+  return r.status === 0 ? r.stdout : null;
+};
+const problem = cleanInstall({ run: (args) => npm(...args), read });
 if (problem) stop(problem);
 writeFileSync(INSTALLED, `${JSON.stringify(current)}\n`);
