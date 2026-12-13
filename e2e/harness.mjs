@@ -5,12 +5,10 @@ import { readdirSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { reservePort, writeIsolatedEnv } from "../scripts/isolated-env.mjs";
+import { freePort, writeIsolatedEnv } from "../scripts/isolated-env.mjs";
 
-// E2E_PORT が無ければ、8788 が空いていれば 8788、ふさがっていれば空いているポートを、wrangler dev を起動する直前まで
-// 押さえておく（2 つの作業ツリーで同時に動かせる）
-const reserved = process.env.E2E_PORT ? null : await reservePort(8788);
-const PORT = reserved ? reserved.port : Number(process.env.E2E_PORT);
+// E2E_PORT が無ければ、OS が選ぶ空いているポート（2 つの作業ツリーで同時に動かしても取り合わない）
+const PORT = process.env.E2E_PORT ? Number(process.env.E2E_PORT) : await freePort();
 export const B = `http://localhost:${PORT}`;
 export const PERSIST = ".wrangler/e2e";
 const isWin = process.platform === "win32";
@@ -44,16 +42,12 @@ if (browserInstall.status !== 0) {
   process.exit(1);
 }
 
-// E2E_PORT で決めたポートだけ確かめる（押さえたポートには応答しないので確かめない）
-if (!reserved) {
-  try {
-    await fetch(`${B}/`);
-    console.error(
-      `ポート ${PORT} がすでに使われています。E2E_PORT=8790 npm test のように別のポートを指定してください。`,
-    );
-    process.exit(1);
-  } catch {}
-}
+// localhost は ::1 にも向くので、127.0.0.1 で空いていても、ほかのサーバーが答えるなら止める
+try {
+  await fetch(`${B}/`);
+  console.error(`ポート ${PORT} がすでに使われています。E2E_PORT=8790 npm test のように別のポートを指定してください。`);
+  process.exit(1);
+} catch {}
 
 export let log = "";
 let dev;
@@ -106,7 +100,6 @@ const LAUNCH_TRIES = 3;
 
 /** envFile の設定で wrangler dev を起動し、応答するまで待つ */
 async function startDev(envFile) {
-  await reserved?.release();
   for (let attempt = 1; ; attempt++) {
     const since = log.length;
     launchDev(envFile);

@@ -6,26 +6,18 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 
 /**
- * preferred（127.0.0.1）が空いていれば preferred を、ふさがっていれば OS が選んだ空いているポートを、release を呼ぶまで
- * 押さえておく。準備のあいだ押さえ、wrangler dev を起動する直前に放す。同時に始めたほかの npm test や
- * npm run dev:isolated（ほかの作業ツリー）は、押さえているポートを選ばない（空いているかを確かめるだけでは、
- * 確かめてから使うまでのあいだに同じポートを選び合う）
+ * OS が選ぶ 127.0.0.1 の空いているポートを返す。決まったポートを使わないので、2 つの作業ツリーで npm test や
+ * npm run dev:isolated を同時に動かしても、ポートを取り合わない
  */
-export async function reservePort(preferred) {
-  const listen = (port) =>
-    new Promise((resolve) => {
-      const server = createServer();
-      server.once("error", () => resolve(null));
-      server.listen(port, "127.0.0.1", () => resolve(server));
+export function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = createServer();
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close(() => resolve(port));
     });
-  const server = (await listen(preferred)) ?? (await listen(0));
-  // 放し忘れて終わるときに、押さえたままプロセスが残らないように
-  server.unref();
-  let released;
-  return {
-    port: server.address().port,
-    release: () => (released ??= new Promise((resolve) => server.close(() => resolve()))),
-  };
+  });
 }
 
 /**
