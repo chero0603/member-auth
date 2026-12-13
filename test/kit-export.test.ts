@@ -730,8 +730,11 @@ test(".kit-version は、写した元のコミット（-dirty を含む）と選
     presets: [],
   });
   assert.deepEqual(parseKitVersion(`${sha}\n`), { version: sha, commit: sha, presets: null }, "古い形");
+  // Windows のエディタで保存した（改行が CRLF の）ものも読む
+  assert.deepEqual(parseKitVersion(`${sha}\r\npresets: node\r\n`), { version: sha, commit: sha, presets: ["node"] });
   assert.equal(parseKitVersion("main\npresets: node\n"), null, "1 行目がコミットの形でなければ読めない");
   assert.equal(parseKitVersion(`${sha}x\n`), null);
+  assert.equal(parseKitVersion(`x${sha}\n`), null);
 });
 
 test("Issue のテンプレートの projects は、コピー先の Project にする（分からなければ消す）", () => {
