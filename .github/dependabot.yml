@@ -1,16 +1,29 @@
+# 依存の更新（README「開発の進め方」）。公開から 7 日待ってから PR にする（公開直後に取り下げられる版を避けるため。
+# セキュリティ更新には効かず、待たずに届く）。minor・patch は 1 つの PR にまとめ、メジャー版は人の承認が要るので個別の PR にする
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
     groups:
-      npm:
+      npm-minor-patch:
         patterns: ["*"]
+        update-types: ["minor", "patch"]
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]

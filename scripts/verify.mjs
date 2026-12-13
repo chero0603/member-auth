@@ -4,7 +4,7 @@
 // 1. Node のメジャー版が .nvmrc と同じこと（CI と同じ版で確かめる）、未コミットの変更が無いこと、HEAD が PR の最新の
 //    コミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
 // 2. 入れてある依存が今の package.json・package-lock.json のものと違うとき（前に npm ci したときの SHA-256 を
-//    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに npm ci をする
+//    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに npm ci をし、入れたものの署名を npm audit signatures で確かめる
 // 3. npm test（npm run check と e2e）と npm run check:secrets（secretlint）を行う
 // 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
 import { spawnSync } from "node:child_process";
@@ -67,6 +67,10 @@ if (needsCleanInstall({ current, installed: existsSync(INSTALLED) ? readInstalle
     "入れてある依存が package.json・package-lock.json と合わない（か、まだ控えが無い）ので、npm ci で入れ直します。",
   );
   if (!npm("ci")) stop("npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。");
+  // 入れたパッケージが、レジストリの署名と合うか（lockfile の resolved・integrity を書き換えた差し替えを見つける）
+  if (!npm("audit", "signatures")) {
+    stop("npm audit signatures が失敗しました。署名の合わないパッケージを入れないでください（人に判断を求める）。");
+  }
   writeFileSync(INSTALLED, `${JSON.stringify(current)}\n`);
 }
 if (!npm("test")) stop("npm test が失敗しました。直してコミット・push してから、もう一度実行してください。");

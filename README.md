@@ -407,7 +407,7 @@ Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm r
 
 Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで手元の確かめ（`local-test`。`npm run verify` が記録する）とエージェントレビュー（`agent-review`）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じことを確かめます。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
-Dependabot が毎週作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
+Dependabot が毎週（月曜の朝）作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、npm の minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
 Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `scripts/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
 
@@ -420,7 +420,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 | pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
 | permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
 | マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで `local-test` とエージェントレビュー（`agent-review`）が合格し、`local-test` を確かめたときの `main` が今の `main` と同じことを確かめる（マージで入る中身と、確かめた中身を同じにするため。判定は `src/verify-gate.ts`）。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージも止める。合格の記録に許可している `gh api repos/chero0603/member-auth/statuses/*` で始まるコマンドは、statuses の後ろが 40 文字の SHA の形だけを通す |
-| 手元の確かめ（`npm run verify`。`scripts/verify.mjs`） | PR のブランチで、未コミットの変更が無いこと、PR の最新のコミットであること、最新の `main` が入っていることを確かめ、`npm test`（e2e を含む）と secretlint を行う。依存を変えたときは先に `npm ci` で入れ直す。すべて通ったら `local-test` を記録する |
+| 手元の確かめ（`npm run verify`。`scripts/verify.mjs`） | PR のブランチで、未コミットの変更が無いこと、PR の最新のコミットであること、最新の `main` が入っていることを確かめ、`npm test`（e2e を含む）と secretlint を行う。依存を変えたときは先に `npm ci` で入れ直し、入れたものがレジストリの署名と合うかを `npm audit signatures` で確かめる。すべて通ったら `local-test` を記録する |
 | CI（`.github/workflows/ci.yml`） | GitHub Actions を節約するため、PR では動かさず、`main` への push（マージ）と手動のときだけ、きれいな環境で `npm ci`・`npm run check`・secretlint を行う。e2e は手元の確かめだけで行う（2026-12-12 に決定、#85） |
 
 限界:
