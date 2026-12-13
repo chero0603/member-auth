@@ -134,6 +134,24 @@ test("Node のプリセットで書き出した直後の JSON は、プリセッ
   });
 });
 
+test("Node のプリセットで書き出した先では、Node の組み込みのモジュール（node:test など）を読むテストが型検査を通る", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "node");
+    assert.equal(r.status, 0, r.stderr);
+    // 依存はこのリポジトリのもの（@types/node と typescript）を借りる
+    symlinkSync(join(ROOT, "node_modules"), join(dest, "node_modules"), "junction");
+    mkdirSync(join(dest, "test"));
+    writeFileSync(
+      join(dest, "test/a.test.ts"),
+      'import assert from "node:assert/strict";\nimport { test } from "node:test";\n\ntest("a", () => assert.equal(1, 1));\n',
+    );
+    const tsc = spawnSync("node", [join(ROOT, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", dest], {
+      encoding: "utf8",
+    });
+    assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
+  });
+});
+
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
   // このリポジトリは Node のプリセットを使うので、その規則（依存の追加・更新の承認）も含む
