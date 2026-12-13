@@ -207,7 +207,14 @@ test("Project に入っていない Issue に値を付けるときは、先に P
 /** GraphQL の Project の項目。指定しない値は、着手できる Issue のもの */
 const node = (
   number: number,
-  o: { status?: string | null; priority?: string | null; state?: string; blockedBy?: number; repo?: string } = {},
+  o: {
+    status?: string | null;
+    priority?: string | null;
+    state?: string;
+    blockedBy?: number;
+    repo?: string;
+    subIssues?: { total: number; completed: number };
+  } = {},
 ) => ({
   Status: o.status === null ? null : { name: o.status ?? "Todo" },
   Priority: o.priority === null ? null : { name: o.priority ?? "middle" },
@@ -217,6 +224,7 @@ const node = (
     state: o.state ?? "OPEN",
     repository: { nameWithOwner: o.repo ?? "o/r" },
     issueDependenciesSummary: { blockedBy: o.blockedBy ?? 0 },
+    subIssuesSummary: o.subIssues ?? { total: 0, completed: 0 },
   },
 });
 
@@ -270,4 +278,16 @@ test("--ready は、着手できる Issue を Priority の順に 1 行ずつ出�
 
 test("--ready は、着手できる Issue が無ければ、そう出す", () => {
   assert.equal(run({ 12: { status: "Done" } }, "--ready").stdout, "着手できる Issue はありません。\n");
+});
+
+test("開いている sub-issue のある親の Issue は、着手できるものに出さない（sub-issue ごとに PR を分けるため）", () => {
+  const items = projectIssues([
+    node(20, { subIssues: { total: 2, completed: 1 } }),
+    node(21, { subIssues: { total: 2, completed: 2 } }),
+    node(22),
+  ]);
+  assert.deepEqual(
+    readyIssues(items, "o/r").map((i) => i.number),
+    [21, 22],
+  );
 });

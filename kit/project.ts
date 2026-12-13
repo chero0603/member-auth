@@ -13,6 +13,8 @@ export type ProjectIssue = {
   priority: string | null;
   /** 未解決（開いている）の blocked by の数 */
   openBlockers: number;
+  /** まだ閉じていない sub-issue の数（親の Issue は、sub-issue ごとに PR を分けて進めるので、これが 0 になるまで着手しない） */
+  openSubIssues: number;
 };
 
 /** Priority の順（前ほど先に着手する） */
@@ -29,15 +31,18 @@ export function projectIssues(nodes: unknown[]): ProjectIssue[] {
   return nodes.flatMap((node) => {
     const content = isRecord(node) ? node["content"] : undefined;
     if (!isRecord(node) || !isRecord(content)) return [];
-    const { number, title, state, repository, issueDependenciesSummary: deps } = content;
+    const { number, title, state, repository, issueDependenciesSummary: deps, subIssuesSummary: subs } = content;
     if (typeof number !== "number" || typeof title !== "string" || typeof state !== "string") return [];
     const repo = isRecord(repository) ? repository["nameWithOwner"] : undefined;
     if (typeof repo !== "string") return [];
     const blockedBy = isRecord(deps) ? deps["blockedBy"] : undefined;
     const openBlockers = typeof blockedBy === "number" ? blockedBy : 0;
+    const total = isRecord(subs) ? subs["total"] : undefined;
+    const completed = isRecord(subs) ? subs["completed"] : undefined;
+    const openSubIssues = typeof total === "number" && typeof completed === "number" ? total - completed : 0;
     const status = optionName(node["Status"]);
     const priority = optionName(node["Priority"]);
-    return [{ number, title, state, repository: repo, status, priority, openBlockers }];
+    return [{ number, title, state, repository: repo, status, priority, openBlockers, openSubIssues }];
   });
 }
 
@@ -48,13 +53,20 @@ const rank = (priority: string | null) => {
 };
 
 /**
- * 着手できる Issue: repository の Issue で、Status が Todo で、開いていて、未解決の blocked by が無いもの。
+ * 着手できる Issue: repository の Issue で、Status が Todo で、開いていて、未解決の blocked by と閉じていない sub-issue が無いもの。
  * Priority の順（critical → low。無いものは最後）、同じなら番号の小さい順
  */
 export function readyIssues(items: ProjectIssue[], repository: string): ProjectIssue[] {
   return (
     items
-      .filter((i) => i.repository === repository && i.status === "Todo" && i.state === "OPEN" && i.openBlockers === 0)
+      .filter(
+        (i) =>
+          i.repository === repository &&
+          i.status === "Todo" &&
+          i.state === "OPEN" &&
+          i.openBlockers === 0 &&
+          i.openSubIssues === 0,
+      )
       // filter が新しい配列を返すので、その場で並べ替えてよい
       .sort((a, b) => rank(a.priority) - rank(b.priority) || a.number - b.number)
   );

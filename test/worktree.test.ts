@@ -144,10 +144,8 @@ test("worktree の準備: 挙げたファイルが写り、元に無いファイ
   assert.equal(readFileSync(join(worktree, "installed.txt"), "utf8"), "ok");
 });
 
-test("worktree の準備を同じ worktree で同時に 2 つ動かすと、後の方は前の方が終わるのを待つ（Orca の準備と作業者が重なっても、依存を入れる処理がぶつからない）", async (t) => {
-  const { worktree, cleanup } = repoWithWorktree();
-  t.after(cleanup);
-  // 依存を入れる処理の代わりに、始めと終わりの印を書き、あいだで 0.5 秒待つ
+/** worktree の依存を入れるコマンドを、始めと終わりの印を書き、あいだで 0.5 秒待つものに差し替える。印のファイルを返す */
+function slowInstall(worktree: string) {
   writeFileSync(
     join(worktree, "slow-install.cjs"),
     'const fs = require("node:fs");\nfs.appendFileSync("log.txt", "始め\\n");\n' +
@@ -160,12 +158,35 @@ test("worktree の準備を同じ worktree で同時に 2 つ動かすと、後�
   assert.ok(typeof commands === "object" && commands !== null);
   const slow = { ...config, commands: { ...commands, install: "node slow-install.cjs" } };
   writeFileSync(join(worktree, "kit.config.json"), JSON.stringify(slow));
+  return join(worktree, "log.txt");
+}
+
+/** worktree で準備を同時に 2 つ動かし、終了コードを返す */
+const setupTwice = (worktree: string) => {
   const run = () =>
     new Promise<number | null>((resolve) => {
       spawn("node", [SETUP], { cwd: worktree, stdio: "ignore" }).on("exit", (code) => resolve(code));
     });
-  assert.deepEqual(await Promise.all([run(), run()]), [0, 0]);
-  assert.equal(readFileSync(join(worktree, "log.txt"), "utf8"), "始め\n終わり\n始め\n終わり\n");
+  return Promise.all([run(), run()]);
+};
+
+test("worktree の準備を同じ worktree で同時に 2 つ動かすと、後の方は前の方が終わるのを待つ（Orca の準備と作業者が重なっても、依存を入れる処理がぶつからない）", async (t) => {
+  const { worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  const log = slowInstall(worktree);
+  assert.deepEqual(await setupTwice(worktree), [0, 0]);
+  assert.equal(readFileSync(log, "utf8"), "始め\n終わり\n始め\n終わり\n");
+});
+
+test("持ち主が落ちて残った鍵があるときに 2 つが同時に動いても、取り直せるのは 1 つだけで、依存を入れる処理は重ならない", async (t) => {
+  const { worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  const log = slowInstall(worktree);
+  const gitDir = git(worktree, "rev-parse", "--absolute-git-dir").trim();
+  writeFileSync(join(gitDir, "kit-worktree-setup.lock"), "2147483646");
+  assert.deepEqual(await setupTwice(worktree), [0, 0]);
+  assert.equal(readFileSync(log, "utf8"), "始め\n終わり\n始め\n終わり\n");
+  assert.ok(!existsSync(join(gitDir, "kit-worktree-setup.lock")), "終わったら鍵を外す");
 });
 
 test("worktree の準備: 持ち主のプロセスが落ちて残った鍵は外して進む（待ち続けない）", (t) => {

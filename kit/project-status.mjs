@@ -1,7 +1,8 @@
 // Issue の Project（kit.config.json の project）での Status と Priority を表示する・動かす。
 // 使い方: node kit/project-status.mjs <Issue 番号>         … 今の Status・Priority、種類、未解決の blocked by を表示
 //         node kit/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
-//         node kit/project-status.mjs --ready               … 着手できる Issue（Todo で、開いていて、未解決の blocked by が無い）を、
+//         node kit/project-status.mjs --ready               … 着手できる Issue（Todo で、開いていて、未解決の blocked by と
+//                                                             閉じていない sub-issue が無い）を、
 //                                                             Priority の順に 1 行ずつ表示（判定は kit/project.ts。/issue-loop が読む）
 // Status と Priority の選択肢は名前が重ならないので、値がどちらの選択肢かで動かす欄を決める。
 // 値を付ける Issue が Project に入っていなければ、先に Project に入れる（起票の後に Priority を付けるときなど）。
@@ -43,7 +44,10 @@ if (READY) {
       repositoryOwner(login: "${OWNER}") { ... on ProjectV2Owner { projectV2(number: ${PROJECT}) {
         items(first: 100${cursor}) { pageInfo { hasNextPage endCursor } nodes {
           ${valueSelections}
-          content { ... on Issue { number title state repository { nameWithOwner } issueDependenciesSummary { blockedBy } } }
+          content { ... on Issue {
+            number title state repository { nameWithOwner } issueDependenciesSummary { blockedBy }
+            subIssuesSummary { total completed }
+          } }
         } }
       } } }
     }`).repositoryOwner.projectV2.items;

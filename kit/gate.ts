@@ -99,27 +99,54 @@ export function ghApiBlocker(command: string): string | null {
   return null;
 }
 
-/** GitHub が Issue を閉じる書き方（Closes #1、fixed: #2、Resolves owner/repo#3 など）で指した番号 */
-const closedIssues = (text: string) =>
-  [...text.matchAll(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi)].map(
-    (m) => m[1] ?? "",
-  );
+/**
+ * GitHub が Issue を閉じる書き方（Closes #1、fixed: #2、Resolves owner/repo#3、Fixes https://github.com/owner/repo/issues/4
+ * など）で指した Issue を、`owner/repo#番号`（小文字）で返す。リポジトリを書いていなければ repo（この PR のリポジトリ）
+ */
+const closedIssues = (text: string, repo: string) =>
+  [
+    ...text.matchAll(
+      /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+(?:https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/issues\/|([\w.-]+\/[\w.-]+)#|#)(\d+)/gi,
+    ),
+  ].map((m) => `${(m[1] ?? m[2] ?? repo).toLowerCase()}#${m[3] ?? ""}`);
+
+/** 閉じる Issue の表示（このリポジトリのものは #番号、ほかは owner/repo#番号） */
+const label = (ref: string, repo: string) => (ref.startsWith(`${repo.toLowerCase()}#`) ? ref.slice(repo.length) : ref);
 
 /**
- * PR が閉じる Issue の確かめ。Issue のブランチ（<種類>/<番号>-…）の PR は、本文がその Issue を閉じ、本文とコミットの
- * メッセージ（squash マージのコミットに入る）がほかの Issue を閉じないときだけ通す。並列の作業者どうしで本文を取り違え、
- * 別の Issue を閉じてしまわないように。Issue のブランチでない PR（Dependabot など）は確かめない（null）
+ * PR が閉じる Issue の確かめ。Issue のブランチ（<種類>/<番号>-…）の PR は、本文がこのリポジトリ（repo は owner/repo）の
+ * その Issue を閉じ、本文とコミットのメッセージ（squash マージのコミットに入る）がほかの開いている Issue（isOpen が
+ * owner/repo#番号 で答える）を閉じないときだけ通す。並列の作業者どうしで本文を取り違え、別の Issue を閉じてしまわないように。
+ * もう閉じた Issue を閉じる書き方（経緯の説明など）は、main に入っても何も起きないので止めない。止めるときは直し方も返す。
+ * Issue のブランチでない PR（Dependabot など）は確かめない（null）
  */
-export function closesBlocker(branch: string, body: string, commitMessages: string[]): string | null {
+export function closesBlocker(
+  branch: string,
+  body: string,
+  commitMessages: string[],
+  repo: string,
+  isOpen: (ref: string) => boolean,
+): string | null {
   const issue = /^[a-z]+\/(\d+)-/.exec(branch)?.[1];
   if (!issue) return null;
-  if (!closedIssues(body).includes(issue)) {
-    return `本文に「Closes #${issue}」がありません（ブランチ ${branch} の Issue）。本文を確かめて直してください。`;
+  const own = `${repo.toLowerCase()}#${issue}`;
+  if (!closedIssues(body, repo).includes(own)) {
+    return `本文に「Closes #${issue}」がありません（ブランチ ${branch} の Issue）。gh pr edit <PR> --body-file <ファイル> で本文を直してください。`;
   }
-  const others = [...new Set([body, ...commitMessages].flatMap(closedIssues))].filter((n) => n !== issue);
-  if (others.length > 0) {
-    const list = others.map((n) => `#${n}`).join("、");
-    return `本文かコミットのメッセージが ${list} も閉じます。閉じるのはブランチの Issue（#${issue}）だけにしてください。`;
+  const others = (texts: string[]) =>
+    [...new Set(texts.flatMap((t) => closedIssues(t, repo)))].filter((r) => r !== own && isOpen(r));
+  const list = (refs: string[]) => refs.map((r) => label(r, repo)).join("、");
+  const inBody = others([body]);
+  if (inBody.length > 0) {
+    return `本文が開いている ${list(inBody)} も閉じます。閉じるのはブランチの Issue（#${issue}）だけにし、gh pr edit <PR> --body-file <ファイル> で本文を直してください。`;
+  }
+  const inCommits = others(commitMessages);
+  if (inCommits.length > 0) {
+    return (
+      `コミットのメッセージが開いている ${list(inCommits)} も閉じます（squash マージのコミットに入り、main で閉じる）。` +
+      "force push はできないので、新しいブランチ（origin/main から）にコミットを cherry-pick し、git commit --amend で" +
+      "メッセージを直して、PR を作り直してください。"
+    );
   }
   return null;
 }

@@ -75,14 +75,25 @@ if (!sha.startsWith(headCommit)) {
 
 // 手元の確かめ（local-test）と審査（agent-review）の記録。説明に入れた main の SHA と差分の指紋は、status から読む
 const { agentReviewBlocker, closesBlocker, localTestBlocker } = await gate();
-// Issue のブランチの PR が、その Issue だけを閉じるか（本文と、squash マージのコミットに入るコミットのメッセージ）
-const messages = (pr.commits ?? []).map((c) => `${c.messageHeadline ?? ""}\n\n${c.messageBody ?? ""}`);
-const closesReason = closesBlocker(String(pr.headRefName ?? ""), String(pr.body ?? ""), messages);
-if (closesReason) block(`#${pr.number}: ${closesReason}`);
 const { repoName } = await import("../../kit/load-config.mjs").catch((e) =>
   block(`kit/load-config.mjs を読み込めませんでした（${e.message}）。`),
 );
-const status = spawnSync("gh", ["api", `repos/${repoName(root)}/commits/${sha}/status`], {
+const repo = repoName(root);
+// Issue のブランチの PR が、その Issue だけを閉じるか（本文と、squash マージのコミットに入るコミットのメッセージ）
+const messages = (pr.commits ?? []).map((c) => `${c.messageHeadline ?? ""}\n\n${c.messageBody ?? ""}`);
+// 閉じる先が開いているか。このリポジトリの Issue だけ GitHub に聞き、閉じたと確かめられなければ開いているとみなす
+const isOpen = (ref) => {
+  const [refRepo, number] = ref.split("#");
+  if (refRepo !== repo.toLowerCase()) return true;
+  const issue = spawnSync("gh", ["issue", "view", number, "--repo", repo, "--json", "state", "--jq", ".state"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  return issue.status !== 0 || issue.stdout.trim() !== "CLOSED";
+};
+const closesReason = closesBlocker(String(pr.headRefName ?? ""), String(pr.body ?? ""), messages, repo, isOpen);
+if (closesReason) block(`#${pr.number}: ${closesReason}`);
+const status = spawnSync("gh", ["api", `repos/${repo}/commits/${sha}/status`], {
   cwd: root,
   encoding: "utf8",
 });
