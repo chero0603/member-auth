@@ -37,6 +37,7 @@ test("登録の途中の情報は 1 時間で無効になる", () => {
 test("入力を直して送り直したとき、前のコードを送ってから 4 分以内なら送り直さない（docs/rules.md「会員登録の流れ」）", () => {
   const MIN = 60_000;
   assert.equal(reusableAt(T0, T0 + 4 * MIN - 1), T0, "4 分たつ前は、前のコードを使ってもらう");
+  assert.equal(reusableAt(T0, T0 + 4 * MIN), T0, "4 分ちょうどは 4 分以内なので、前のコードを使ってもらう");
   assert.equal(reusableAt(T0, T0 + 4 * MIN + 1), undefined, "4 分を過ぎたら送り直す");
   assert.equal(reusableAt(undefined, T0), undefined, "まだ送っていなければ送る");
 });
