@@ -22,6 +22,7 @@
     "kit.config.json",
     "package.json",
     "package-lock.json",
+    ".npmrc",
     ".nvmrc",
     "tsconfig.json",
     ".oxlintrc.json",

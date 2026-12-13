@@ -27,6 +27,7 @@ import {
   missingSettings,
   parseManifest,
 } from "../kit/export.ts";
+import { securityReviewFiles } from "../kit/gate.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const EXPORT = join(ROOT, "kit/export.mjs");
@@ -326,5 +327,21 @@ test("Node のプリセットで書き出した先でも、依存を入れる手
     for (const file of ["kit/npm-install.mjs", "kit/npm.ts", ".npmrc"]) {
       assert.equal(readFileSync(join(dest, file), "utf8"), read(file), `${file} を同じ中身で写す`);
     }
+  });
+});
+
+test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で /security-review も行う", () => {
+  /** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
+  const reviewPaths = (text: string): string[] => {
+    const config: unknown = JSON.parse(text);
+    const paths = typeof config === "object" && config !== null && "securityReviewPaths" in config;
+    const value: unknown = paths ? config.securityReviewPaths : [];
+    return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
+  };
+  assert.deepEqual(securityReviewFiles([".npmrc"], reviewPaths(read("kit.config.json"))), [".npmrc"], "このリポジトリ");
+  withTemp((dest) => {
+    assert.equal(exportTo(dest, "--preset", "node").status, 0);
+    const exported = reviewPaths(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.deepEqual(securityReviewFiles([".npmrc"], exported), [".npmrc"], "書き出した先（ひな形）");
   });
 });

@@ -13,7 +13,7 @@ git に入らないものを、PC ごとに用意します。
 | 用意するもの | Mac | WSL2（Ubuntu） |
 | --- | --- | --- |
 | Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
-| パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない） | Mac と同じ |
+| パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
 | gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
 | Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
@@ -40,6 +40,16 @@ npm run dev
 
 - アプリ：http://localhost:8787
 - 届いたメール（ログインコード・新しい端末の通知など）：http://localhost:8025
+
+#### インストール時のスクリプトで止まったとき
+
+`package.json` の `allowScripts` に載っていない（許すとも断るとも書いていない）パッケージがインストール時のスクリプト（`postinstall` など）を持つと、依存の入れ方はどれも、どのスクリプトも動かさずに止まります。依存を足すときの `npm install <パッケージ>`、最初の準備の `npm install`、CI の `npm ci` はリポジトリの `.npmrc`（`strict-allow-scripts=true`。npm の既定では一覧を出すだけで動かすため。#160）で、`npm run verify` の入れ直しは `kit/npm-install.mjs` で止まります。`npm install <パッケージ>` は何も入れず、`package.json` も変えません。止まったら、人が次を行います（2026-12-14 に決定、#160）。
+
+1. 出力の一覧（`<名前>@<版> (postinstall: …)`）を見て、そのスクリプトを動かしてよいかを判断する
+2. `package.json` の `allowScripts` に手で書く。許すなら `"<名前>@<版>": true`（版ごとに許す。版が変わればまた止まる）、断るなら `"<名前>": false`（スクリプトを動かさずに入れる）。依存のファイルの編集なので、書くのは人です（Claude Code が書こうとすると、その場で人の承認を求める）
+3. 止まったコマンド（`npm install <パッケージ>` など）を、もう一度実行する
+
+npm の出力が案内する `npm install-scripts approve`（`npm approve-scripts`）は使いません。`node_modules` に入っているパッケージとしか照らさないので、止まって何も入らなかったパッケージには使えないためです。止める仕組みを外す `--dangerously-allow-all-scripts` も使いません。
 
 #### 秘密の値の置き場所
 
