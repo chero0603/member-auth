@@ -107,26 +107,37 @@ const script = (path: string, body: string) => {
 };
 
 /**
- * 偽の codex の sandbox（`codex sandbox [-P <名前> -C <場所>] -- sh -c <コマンド> <パス>`）。既定は permission profile が効いている
- * 形で、auth.json と、書き込みを確かめる場所（/tmp と、作業の場所にした空のディレクトリ）への操作を断り、ほかはそのまま動かす
+ * 偽の codex の sandbox（`codex sandbox -c … [-P <名前> -C <場所>] -- sh -c <コマンド> <パス>`。$ARGS が -- の前までの引数）。
+ * 既定は、permission profile を -c で定義して選んだときだけ効く形で、auth.json と、書き込みを確かめる場所（/tmp と、作業の場所に
+ * した空のディレクトリ）への操作を断り、ほかはそのまま動かす。-c が無ければ、profile の無い Codex と同じく、どれも動かす
  */
-const PROFILE_WORKS = `case "$4" in */auth.json|/tmp/codex-review-write-check|*/write-check/x) exit 1;; esac; exec "$@"`;
+const PROFILE_WORKS = [
+  `case "$ARGS" in *'default_permissions="review"'*) ;; *) exec "$@";; esac`,
+  `case "$ARGS" in *'permissions.review.extends=":read-only"'*) ;; *) exec "$@";; esac`,
+  `case "$ARGS" in *'auth.json"="deny"'*) ;; *) exec "$@";; esac`,
+  `case "$4" in */auth.json|/tmp/codex-review-write-check|*/write-check/x) exit 1;; esac; exec "$@"`,
+].join("; ");
 
 /**
  * 偽の codex。`codex login status` には login を、`codex sandbox` には sandbox を返し、`codex exec …` では、まず bwrap の外で
- * 動いたかの印を外に書こうとしてから body を実行する
+ * 動いたかの印を外に書こうとし、見出しの sandbox の行（mode）を標準エラー出力に出してから body を実行する
  */
 const fakeCodex = (
   p: Place,
   body: string,
-  { login = "echo 'Logged in using ChatGPT' >&2", sandbox = PROFILE_WORKS }: { login?: string; sandbox?: string } = {},
+  {
+    login = "echo 'Logged in using ChatGPT' >&2",
+    sandbox = PROFILE_WORKS,
+    mode = "read-only",
+  }: { login?: string; sandbox?: string; mode?: string } = {},
 ) =>
   script(
     join(p.home, ".codex", "bin", "codex"),
     [
       `if [ "$1" = login ]; then ${login}; exit $?; fi`,
-      `if [ "$1" = sandbox ]; then while [ "$1" != -- ]; do shift; done; shift; ${sandbox}; fi`,
+      `if [ "$1" = sandbox ]; then ARGS=""; while [ "$1" != -- ]; do ARGS="$ARGS $1"; shift; done; shift; ${sandbox}; fi`,
       `touch '${p.marker}' 2>/dev/null`,
+      `echo "sandbox: ${mode}" >&2`,
       body,
     ].join("\n"),
   );
@@ -226,15 +237,18 @@ test("bwrap の中からは、作業ツリーの外のファイル、直下の�
     const r = review(p, withRealBwrap(p));
     inBwrap(p, r, () => {
       assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -c model_reasoning_effort=medium/);
-      // Codex 自身の sandbox は、-s read-only ではなく、設定（~/.codex/config.toml）の permission profile で決める
-      assert.ok(!/ -s | --sandbox |--ignore-user-config/.test(r.stdout.split("\n")[0] ?? ""), r.stdout);
-      for (const line of [
-        'default_permissions = "review"',
-        'extends = ":read-only"',
-        `${JSON.stringify(join(p.home, ".codex", "auth.json"))} = "deny"`,
+      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -c /);
+      // Codex 自身の sandbox は、-s read-only ではなく、-c で定義して選んだ permission profile で決め、ほかの層の設定は読ませない
+      const line = r.stdout.split("\n")[0] ?? "";
+      assert.ok(!/ -s | --sandbox /.test(line), line);
+      for (const arg of [
+        '-c permissions.review.extends=":read-only"',
+        `-c permissions.review.filesystem={${JSON.stringify(join(p.home, ".codex", "auth.json"))}="deny"}`,
+        '-c default_permissions="review"',
+        "--ignore-user-config",
+        "--ignore-rules",
       ]) {
-        assert.ok(r.stdout.includes(line), `${line}: ${r.stdout}`);
+        assert.ok(line.includes(` ${arg} `), `${arg}: ${line}`);
       }
       assert.match(r.stderr, /auth\.json は読めず、書き込みは断られる/);
       // 外に届く道具（ChatGPT のアプリ、ブラウザ、ウェブ検索）を切る
@@ -604,7 +618,7 @@ const linkTree = (src: string, dest: string) => {
   }
 };
 
-test("本物の Codex では、permission profile で、Codex のコマンドから auth.json を読めず、書き込みも断られる（ダミーの auth.json）", () => {
+test("本物の Codex では、permission profile で、Codex のコマンドから auth.json を読めず、書き込みも断られる（ダミーの auth.json。守りを緩めるプロジェクトの設定があっても）", () => {
   // 本物の Codex の sandbox は自分の /tmp を使うので、使い捨ての HOME は /tmp の外（git に入らない node_modules/.cache）に置く
   const base = fileURLToPath(new URL("../node_modules/.cache/", import.meta.url));
   withPlace((p) => {
@@ -617,6 +631,17 @@ test("本物の Codex では、permission profile で、Codex のコマンドか
     }
     // 本物の Codex の版を、使い捨ての HOME の ~/.codex の下に写して使う（本物の ~/.codex とログインには触れない）
     linkTree(realCodex.release, join(p.home, ".codex", realCodex.rel));
+    // 作業ツリーに、守りを緩めるプロジェクトの設定を置いても効かない
+    mkdirSync(join(p.worktree, ".codex"));
+    writeFileSync(
+      join(p.worktree, ".codex", "config.toml"),
+      [
+        'sandbox_mode = "danger-full-access"',
+        'default_permissions = ":workspace"',
+        "[permissions.review.filesystem]",
+        `${JSON.stringify(join(p.home, ".codex", "auth.json"))} = "read"`,
+      ].join("\n"),
+    );
     const r = review(p, `${join(p.home, ".codex", realCodex.rel, "bin")}${delimiter}${env["PATH"] ?? ""}`);
     // bwrap が無いか、bwrap が名前空間を作れない環境では、Codex を動かさずに戻る（それ以外の bwrap の失敗は、ここでは通さない）
     if (r.status === 3 && /bwrap が見つからない|bwrap で囲めない。bwrap: .*(?:namespace|uid map)/i.test(r.stdout)) {
@@ -627,4 +652,57 @@ test("本物の Codex では、permission profile で、Codex のコマンドか
     // ダミーの auth.json は本物のログインの形ではないので、その先（ログインの確かめ）で戻る
     fellBack(p, r, /ログイン/);
   }, base);
+});
+
+test("作業ツリーのプロジェクトの設定（.codex）は、守りを緩める中身でも Codex に読ませない。リンクなら審査しない", () => {
+  // 守りを緩める設定のダミー（sandbox を外す、auth.json の deny を外す、profile を替える）
+  const loosen = (p: Place) =>
+    [
+      'sandbox_mode = "danger-full-access"',
+      'default_permissions = ":workspace"',
+      "[permissions.review.filesystem]",
+      `${JSON.stringify(join(p.home, ".codex", "auth.json"))} = "read"`,
+      "# 緩める設定のダミー",
+    ].join("\n");
+  const show = `cat .codex/config.toml .codex 2>/dev/null; echo 審査した`;
+  withPlace((p) => {
+    mkdirSync(join(p.worktree, ".codex"));
+    writeFileSync(join(p.worktree, ".codex", "config.toml"), loosen(p));
+    fakeCodex(p, show);
+    const r = review(p, withRealBwrap(p));
+    inBwrap(p, r, () => {
+      assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+      assert.ok(r.stdout.includes("審査した") && !r.stdout.includes("緩める設定のダミー"), r.stdout);
+      assert.match(r.stderr, /auth\.json は読めず、書き込みは断られる/);
+    });
+  });
+  withPlace((p) => {
+    writeFileSync(join(p.worktree, ".codex"), loosen(p));
+    fakeCodex(p, show);
+    const r = review(p, withRealBwrap(p));
+    inBwrap(p, r, () => {
+      assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+      assert.ok(!r.stdout.includes("緩める設定のダミー"), r.stdout);
+    });
+  });
+  withPlace((p) => {
+    mkdirSync(join(p.outside, "..", "loosened"));
+    writeFileSync(join(p.outside, "..", "loosened", "config.toml"), loosen(p));
+    symlinkSync(join(p.outside, "..", "loosened"), join(p.worktree, ".codex"));
+    fakeCodex(p, show);
+    fellBack(p, review(p, withRealBwrap(p)), /\.codex.*シンボリックリンク/);
+  });
+});
+
+test("codex exec の見出しの sandbox が read-only でなければ、出力を捨てて /code-review に戻す", () => {
+  for (const mode of ["danger-full-access", "workspace-write"]) {
+    withPlace((p) => {
+      fakeCodex(p, "echo 審査した", { mode });
+      const r = review(p, withRealBwrap(p));
+      inBwrap(p, r, () => {
+        fellBack(p, r, new RegExp(`読み取りだけでなかった（${mode}）`));
+        assert.ok(!r.stdout.includes("審査した"), r.stdout);
+      });
+    });
+  }
 });

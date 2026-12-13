@@ -6,7 +6,10 @@
 // Codex は bwrap の中で、Codex 自身の読み取りだけの sandbox で動かす（二重のサンドボックス。#125 で人が決めた見せる範囲）。
 // Codex 自身の sandbox は、:read-only を元に ~/.codex/auth.json だけを読めなくした permission profile（Codex の beta の機能）に
 // する（-s read-only の代わり。2026-12-13 に人が決めた。#156）。Codex の本体はログインを読めるが、Codex が動かすコマンドからは
-// 読めない。毎回、審査の前に、そうなっていること（auth.json を読めない、書き込みは断られる）を Codex の sandbox で確かめる
+// 読めない。profile は、設定のいちばん上の層（コマンドの -c）で定義して選び、ほかの層は読ませない（ユーザーの設定は
+// --ignore-user-config と空の ~/.codex、作業ツリーのプロジェクトの設定（.codex）は空の tmpfs で隠す。どちらも Codex の既定でも、
+// 信頼していないプロジェクトの設定は読まない）。毎回、審査の前に、同じ -c で動かした Codex の sandbox で、auth.json を読めず、
+// 書き込みは断られることを確かめ、審査の後に、codex exec の見出しの sandbox が read-only だったことを確かめる
 // - 見せるのは、作業ツリー（今のディレクトリ。読み取りだけ）、審査に渡すファイル（読み取りだけ）、Codex 自身とそのログイン
 //   （~/.codex）、OS の共通の場所（/usr・/etc（読み取りだけ）と /etc/resolv.conf が指す先）だけ。ホーム、/tmp・/run・/var/tmp は
 //   空にする。作業ツリーの直下に残った秘密の値のファイル（.env・.dev.vars で始まる名前）は、空のものに替えて見せない
@@ -27,19 +30,8 @@
 // - 上限に当たったとき、モデルが使えないとき、そのほかで Codex が動かないときも、ほかのモデルにせず 3 で終える
 //   （Codex は無くてもよいものにする。Codex と bwrap がそろう Linux の環境だけで使う）
 import { spawnSync } from "node:child_process";
-import {
-  existsSync,
-  lstatSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { homedir, tmpdir, userInfo } from "node:os";
+import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const MODEL = "gpt-6.3-astra";
@@ -151,30 +143,36 @@ for (const path of inputs) {
   }
 }
 
-// Codex の設定（~/.codex は tmpfs なので、これだけが Codex の設定になる）。permission profile を既定にする
-const configDir = mkdtempSync(join(tmpdir(), "codex-review-"));
-process.on("exit", () => rmSync(configDir, { recursive: true, force: true }));
-const configFile = join(configDir, "config.toml");
-writeFileSync(
-  configFile,
-  [
-    `default_permissions = "${PROFILE}"`,
-    "",
-    `[permissions.${PROFILE}]`,
-    'extends = ":read-only"',
-    "",
-    `[permissions.${PROFILE}.filesystem]`,
-    `${JSON.stringify(join(codexHome, "auth.json"))} = "deny"`,
-    "",
-  ].join("\n"),
-);
+// Codex 自身の sandbox の permission profile を、コマンドの -c（設定のいちばん上の層）で定義して選ぶ。codex sandbox（審査の前の
+// 確かめ）と codex exec（審査）に同じものを渡す
+const POLICY = [
+  "-c",
+  `permissions.${PROFILE}.extends=":read-only"`,
+  "-c",
+  `permissions.${PROFILE}.filesystem={${JSON.stringify(join(codexHome, "auth.json"))}="deny"}`,
+  "-c",
+  `default_permissions="${PROFILE}"`,
+];
+
+// 作業ツリーのプロジェクトの設定（.codex）。リンクだと、隠しても指す先が見えうるので、審査しない
+const project = join(worktree, ".codex");
+const projectKind = (() => {
+  try {
+    const stat = lstatSync(project);
+    return stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "directory" : "file";
+  } catch {
+    return null;
+  }
+})();
+if (projectKind === "link")
+  fallBack("作業ツリーの .codex（Codex のプロジェクトの設定）がシンボリックリンクになっている");
 
 /** 書き込みを断られるかを確かめる、空のディレクトリ（外側の bwrap では書ける。Codex の作業の場所にして確かめる） */
 const writeCheck = join(codexHome, "write-check");
 
 /** ~/.codex の見せ方（空の tmpfs に、実体のあるディレクトリとログインのファイルだけを戻す） */
 function codexHomeArgs() {
-  const args = ["--tmpfs", codexHome, "--ro-bind", configFile, join(codexHome, "config.toml"), "--dir", writeCheck];
+  const args = ["--tmpfs", codexHome, "--dir", writeCheck];
   if (inside(realCodexHome, real)) {
     const top = relative(realCodexHome, real).split(sep)[0] ?? "";
     args.push("--ro-bind", join(realCodexHome, top), join(codexHome, top));
@@ -202,6 +200,9 @@ function sandbox() {
   for (const dir of ["/tmp", "/run", "/var/tmp", "/home"]) args.push("--tmpfs", dir);
   args.push(...codexHomeArgs(), "--ro-bind", worktree, worktree);
   for (const path of inputs) args.push("--ro-bind", path, path);
+  // プロジェクトの設定は、空のものに替えて読ませない（審査される側が、Codex の sandbox や profile を書き換えられないように）
+  if (projectKind === "directory") args.push("--tmpfs", project);
+  if (projectKind === "file") args.push("--ro-bind", "/dev/null", project);
   for (const name of readdirSync(worktree)) {
     if (!SECRET.test(name)) continue;
     const path = join(worktree, name);
@@ -231,10 +232,13 @@ const run = (command, timeout) =>
 
 // bwrap で囲めるかと、Codex 自身の sandbox（permission profile）で、渡すファイルは読め、auth.json は読めず、書き込みは断られるか。
 // 出力は sandbox の中で捨てる（auth.json を読めてしまったときも、中身を外に出さない）
-// 既定の選び方（config.toml の default_permissions。codex exec と同じ）で動かす。workspace を付けたときは、profile を名前で選び、
-// 作業の場所を writeCheck にする（--cd は profile の名前と一緒にしか渡せない）
+// codex exec と同じ -c（POLICY）で動かす。workspace を付けたときは、作業の場所を writeCheck にする（--cd は profile の名前と
+// 一緒にしか渡せないので、-P も付ける）
 const inSandbox = (command, path, workspace = false) =>
-  run(["sandbox", ...(workspace ? ["-P", PROFILE, "-C", writeCheck] : []), "--", "sh", "-c", command, path], 60_000);
+  run(
+    ["sandbox", ...POLICY, ...(workspace ? ["-P", PROFILE, "-C", writeCheck] : []), "--", "sh", "-c", command, path],
+    60_000,
+  );
 const readable = inSandbox('cat "$0" > /dev/null', inputs[0] ?? "");
 const bwrapError = /^bwrap: .*$/m.exec(readable.stderr ?? "")?.[0];
 if (readable.status !== 0 && bwrapError) fallBack(`bwrap で囲めない。${bwrapError}`);
@@ -356,6 +360,7 @@ const r = run(
     "exec",
     "-m",
     MODEL,
+    ...POLICY,
     "-c",
     "model_reasoning_effort=medium",
     "-c",
@@ -363,6 +368,8 @@ const r = run(
     ...OUTWARD_FEATURES.flatMap((feature) => ["--disable", feature]),
     "--skip-git-repo-check",
     "--ephemeral",
+    "--ignore-user-config",
+    "--ignore-rules",
     "--color",
     "never",
     prompt,
@@ -391,6 +398,13 @@ if (r.status !== 0) {
   fallBack(`Codex が失敗した（終了コード ${r.status ?? r.signal}）${lastError ? `。${lastError}` : ""}`);
 }
 if (!r.stdout.trim()) fallBack("Codex が審査の結果を出さなかった");
+// 審査を動かした sandbox が、読み取りだけだったか（codex exec の見出しの sandbox の行。最初の 1 つ）
+const mode = /^sandbox: (.*)$/m.exec(r.stderr ?? "")?.[1]?.trim();
+if (mode !== "read-only") {
+  fallBack(
+    `codex exec の sandbox が読み取りだけでなかった（${mode ?? "見出しに sandbox の行が無い"}）ので、出力を捨てた`,
+  );
+}
 if (leaks(values, r.stdout)) {
   fallBack(
     "Codex の出力に、~/.codex のログインの値か、トークンに見える値（JWT・長い base64）が含まれていたので、出力を捨てた。審査の入力に Codex への指示が紛れていないかも確かめる",
