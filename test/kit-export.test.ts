@@ -187,26 +187,30 @@ test("--update は、手元で変えていないファイルを今の版にし�
       ).trim();
     const run = (...args: string[]) =>
       spawnSync("node", [join(src, "kit/export.mjs"), dest, ...args], { cwd: dir, encoding: "utf8" });
-    // 元: 書き出しのスクリプトと、中核が kit/ と docs/ だけの一覧の git リポジトリ
+    // 元: 書き出しのスクリプトと、中核が kit/・docs/・Issue のテンプレートだけの一覧の git リポジトリ
     mkdirSync(join(src, "kit"), { recursive: true });
     mkdirSync(dest);
     for (const file of ["kit/export.mjs", "kit/export.ts", "kit/config.ts"])
       copyFileSync(join(ROOT, file), join(src, file));
     const manifest = {
-      core: { files: ["kit/", "docs/"], settings: "kit/settings.core.json", create: {} },
+      core: { files: ["kit/", "docs/", ".github/ISSUE_TEMPLATE/"], settings: "kit/settings.core.json", create: {} },
       presets: {},
     };
     write(src, "kit/manifest.json", JSON.stringify(manifest));
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)"] } }));
     for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md"]) write(src, file, "1\n");
+    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 1\nprojects: ["me/2"]\n');
     git("init", "-q");
     git("add", "-A");
     git("commit", "-q", "-m", "1");
     assert.equal(run("--update").status, 1, ".kit-version が無いコピー先では止まる");
     assert.equal(run().status, 0);
     write(dest, "docs/local.md", "1\n手元\n");
+    // 書き出した後で Project を埋めても、Issue のテンプレートは手元で変えたものとして扱わない
+    write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 5 } }));
     // 元の版を上げる
     for (const file of ["docs/same.md", "docs/local.md", "docs/added.md"]) write(src, file, "2\n");
+    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
     rmSync(join(src, "docs/removed.md"));
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
     git("add", "-A");
@@ -215,6 +219,7 @@ test("--update は、手元で変えていないファイルを今の版にし�
     const r = run("--update");
     assert.equal(r.status, 1, "手元で変えたファイルがあれば 1 で終える");
     assert.equal(destText("docs/same.md"), "2\n", "手元で変えていないファイルは今の版で上書きする");
+    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/5"]\n');
     assert.equal(destText("docs/local.md"), "1\n手元\n", "手元で変えたファイルは上書きしない");
     // .kit-version の版からの手元の違いと、今の版からの違い
     assert.match(
