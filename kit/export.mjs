@@ -295,7 +295,9 @@ else {
 const removed = update ? [...base.files].filter((file) => !files.includes(file) && found(file)) : [];
 if (update) replace(".kit-version", Buffer.from(`${version}\n`), 0);
 else if (!found(".kit-version")) create(".kit-version", Buffer.from(`${version}\n`), 0);
-else if (readFileSync(target(".kit-version"), "utf8") !== `${version}\n`) kept.push(".kit-version");
+else if (!(found(".kit-version").isFile() && readFileSync(target(".kit-version"), "utf8") === `${version}\n`)) {
+  kept.push(".kit-version");
+}
 
 /** 見出しと、1 行ずつ字下げした一覧を出す（一覧が空なら出さない） */
 const report = (title, list) => {
