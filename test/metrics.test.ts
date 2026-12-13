@@ -1,0 +1,76 @@
+// 開発環境の数字（kit/metrics.mjs）の計算（kit/metrics.ts）。中央値・割合と、PR のコメントから 2 回目の審査に入ったかの判定、
+// permissions の規則とフックの数え方
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { median, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
+
+test("中央値: 数が奇数なら真ん中の値、偶数なら真ん中の 2 つの平均。並んでいない値でもよく、渡した配列は並べ替えない", () => {
+  const values = [30, 10, 20];
+  assert.equal(median(values), 20);
+  assert.deepEqual(values, [30, 10, 20]);
+  assert.equal(median([40, 10, 30, 20]), 25);
+  assert.equal(median([7]), 7);
+});
+
+test("中央値: 値が無ければ null（0 と取り違えない）", () => {
+  assert.equal(median([]), null);
+});
+
+test("割合: 分子 / 分母。分母が 0 なら null（0% と取り違えない）", () => {
+  assert.equal(ratio(1, 4), 0.25);
+  assert.equal(ratio(0, 3), 0);
+  assert.equal(ratio(3, 3), 1);
+  assert.equal(ratio(0, 0), null);
+});
+
+test("2 回目の審査: /pr-merge が書く「審査の結果（<回> 回目）」の見出しが 2 回目以上なら、入った", () => {
+  assert.equal(secondReview(["## 審査の結果（1 回目）\n\n- 止める指摘 2", "## 審査の結果（2 回目）\n\n- 合格"]), true);
+  assert.equal(secondReview(["## 審査の結果（1 回目）\n\n- 合格"]), false);
+  assert.equal(secondReview(["## 審査の結果（3 回目。c03bc65 → d058113）: 合格"]), true);
+  assert.equal(secondReview([]), false);
+});
+
+test("2 回目の審査: 以前の書き方（「2 回目の審査のまとめ」「エージェントレビュー 2 回目」）も数える", () => {
+  assert.equal(secondReview(["## 2 回目の審査のまとめ（SHA 37a599d）"]), true);
+  assert.equal(secondReview(["## エージェントレビュー（2 回目、323dbd4）"]), true);
+  assert.equal(secondReview(["2 回目の審査（f6b3d47）でも止める指摘が 1 件残ったため、止まります。"]), true);
+});
+
+test("2 回目の審査: 審査の見出しでない行の「2 回目」や、本文の途中の「2 回目」では入ったとしない", () => {
+  assert.equal(secondReview(["## 審査の結果（1 回目）\n\n直すのは 2 回目のコミットで行う"]), false);
+  assert.equal(secondReview(["人の操作: 2 回目の準備を変えた"]), false);
+  assert.equal(secondReview(["## 審査の結果\n\n- 合格"]), false);
+});
+
+test("permissions の規則は allow・ask・deny ごとに、フックはイベントをまたいだコマンドの数で数える", () => {
+  const settings = {
+    permissions: { allow: ["Bash(a)", "Bash(b)"], ask: ["Edit(/x)"], deny: ["Read(/y)", "Bash(c)", "Bash(d)"] },
+    hooks: {
+      PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "a" }] }],
+      PostToolUse: [
+        { matcher: "Edit", hooks: [{ type: "command", command: "b" }] },
+        { matcher: "Write", hooks: [{ type: "command", command: "c" }] },
+      ],
+      Stop: [
+        {
+          hooks: [
+            { type: "command", command: "d" },
+            { type: "command", command: "e" },
+          ],
+        },
+      ],
+    },
+  };
+  assert.deepEqual(settingsCounts(settings), { allow: 2, ask: 1, deny: 3, hooks: 5 });
+});
+
+test("permissions やフックが無い・形が違う設定は、その部分を 0 と数える（止めない）", () => {
+  assert.deepEqual(settingsCounts({}), { allow: 0, ask: 0, deny: 0, hooks: 0 });
+  assert.deepEqual(settingsCounts({ permissions: { allow: "Bash(a)" }, hooks: { Stop: {} } }), {
+    allow: 0,
+    ask: 0,
+    deny: 0,
+    hooks: 0,
+  });
+  assert.deepEqual(settingsCounts(null), { allow: 0, ask: 0, deny: 0, hooks: 0 });
+});

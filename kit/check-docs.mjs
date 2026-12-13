@@ -6,21 +6,20 @@
 // - kit.config.json の docs.rules・docs.devProcess が実在すること
 // 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-// パスは OS によらず / でつなぐ（Windows の readdirSync は \ でつなぐので直す。git ls-files とそろえる）
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+// パスは OS によらず / でつなぐ（git ls-files とそろえる）
 import { posix } from "node:path";
+import { claudeDocs, sharedDocs } from "./docs.mjs";
 import { loadConfig } from "./load-config.mjs";
 
 const { basename, dirname, join } = posix;
-/** readdirSync（recursive）の結果を / でつなぐ */
-const slash = (f) => f.replaceAll("\\", "/");
 
 const config = loadConfig();
 
 // 2026-12-12 に書き直したときの量（合計 11,723、最大は CLAUDE.md の 2,720）に、約 1 割の余裕を足した値（13,000）。
-// #121 で /issue-loop（人が打ったときだけ読まれる）を足すために、範囲外の問題の起票の手順を docs/dev-process.md に移して
-// 削った後の量（13,754）に合わせて上げた
-const TOTAL_LIMIT = 14000;
+// #126 で /retro、#121 で /issue-loop（どちらも人が打ったときだけ読まれる）を足すために、/issue-run と /pr-merge の説明の
+// 重なりを削り（#126）、範囲外の問題の起票の手順を docs/dev-process.md に移した（#121）後の量（14,261）に合わせて上げた
+const TOTAL_LIMIT = 14500;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
@@ -42,24 +41,10 @@ const PATH = new RegExp(
 // <番号>・*.client.js などの書き方の見本は、実在するファイルではないので確かめない
 const PLACEHOLDER = /[<>*…{}$]/;
 
-// 読むのは Claude Code が読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）
-const DIRS = [".claude/agents", ".claude/rules", ".claude/skills"];
-const docs = [
-  "CLAUDE.md",
-  ...DIRS.flatMap((dir) =>
-    readdirSync(dir, { recursive: true, encoding: "utf8" })
-      .filter((f) => f.endsWith(".md"))
-      .map((f) => join(dir, slash(f))),
-  ),
-].sort((a, b) => a.localeCompare(b));
-// 人と Claude Code の両方が読む文書（ディレクトリは、その下の Markdown）。合計の上限には数えない（毎回は読み込まれないため）
-const shared = config.docs.shared.flatMap((entry) => {
-  if (!existsSync(entry)) return [];
-  if (!statSync(entry).isDirectory()) return [entry];
-  return readdirSync(entry, { recursive: true, encoding: "utf8" })
-    .filter((f) => f.endsWith(".md"))
-    .map((f) => join(entry, slash(f)));
-});
+// どの文書を数えるかは kit/docs.mjs（kit/metrics.mjs と同じ一覧）
+const docs = claudeDocs();
+// 人と Claude Code の両方が読む文書は、合計の上限には数えない（毎回は読み込まれないため）
+const shared = sharedDocs(config.docs.shared);
 
 const problems = [];
 let total = 0;

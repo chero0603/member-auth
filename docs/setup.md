@@ -127,7 +127,7 @@ npm test
 | 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
 | 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
 | 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
-| 8 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+| 8 | 単体テストと、`src/domain`・`src/usecases` のカバレッジ（行・分岐・関数のどれかが下限を下回ると失敗。テストが読み込まないファイルも数える） | `node --test`（`test/**/*.test.ts`。下限は `package.json` の `check`） |
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 
