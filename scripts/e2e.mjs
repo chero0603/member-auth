@@ -572,8 +572,7 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   assert.equal(attempts.length, 1);
   assert.ok(!JSON.stringify(attempts).includes(token), "Cookie の値そのものは D1 に置かない");
   const ttl = Date.parse(attempts[0].expiresAt) - Date.now();
-  // e2e と wrangler（workerd）の時計は 1 秒ほどずれることがあるので、1 時間より 5 秒先までは許す
-  assert.ok(ttl > 59 * 60_000 && ttl <= 60 * 60_000 + 5_000, `期限は約 1 時間後（${ttl}）`);
+  assert.ok(ttl > 59 * 60_000 && ttl <= 60 * 60_000, `期限は約 1 時間後（${ttl}）`);
   const form = await A.get("/signup");
   assertNameFields(form.text);
   assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
