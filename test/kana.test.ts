@@ -23,7 +23,7 @@ test("前後の空白を除き、途中の空白は 1 つにまとめる（全�
 });
 
 test("カタカナでない文字は受け付けず、欄の名前と直し方を出す", () => {
-  for (const input of ["山田", "yamada", "ヤマダ1", "ヤマダ!", "<ヤマダ>"]) {
+  for (const input of ["山田", "yamada", "ヤマダ1", "ヤマダ!", "<ヤマダ>", "山田ヤマダ"]) {
     assert.equal(cleanKana(input), null, input);
     assert.equal(kanaError("セイ", input), "セイはカタカナで入力してください。", input);
   }
@@ -35,6 +35,7 @@ test("空なら入力を求め、31 文字以上なら 30 文字以内を求め�
     assert.equal(kanaError("メイ", input), "メイを入力してください。");
   }
   assert.equal(cleanKana("ア".repeat(30)), "ア".repeat(30));
+  assert.equal(kanaError("セイ", "ア".repeat(30)), null, "30 文字は受け付ける");
   assert.equal(cleanKana("ア".repeat(31)), null);
   assert.equal(kanaError("セイ", "ア".repeat(31)), "セイは30文字以内で入力してください。");
 });
