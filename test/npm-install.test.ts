@@ -154,7 +154,7 @@ test("入れ直しの途中で npm が失敗したら、その先は動かさず
 });
 
 test("npm が 11.16.0 以上（npm rebuild が --strict-allow-scripts を守ると確かめた版）なら入れ直す", () => {
-  for (const version of ["11.16.0\n", "11.16.1\n", "11.17.0\n", "11.21.3\n", "12.0.0\n"]) {
+  for (const version of ["11.16.0\n", "11.16.1\n", "11.16.10\n", "11.17.0\n", "11.21.3\n", "12.0.0\n"]) {
     const { npm, calls } = fakeNpm(version);
     assert.equal(cleanInstall(npm), null, version.trim());
     assert.equal(calls.length, 3, version.trim());

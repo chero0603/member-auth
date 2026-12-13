@@ -80,20 +80,19 @@ export type Npm = {
 };
 
 /**
- * npm rebuild が --strict-allow-scripts を守ると確かめた、最も古い npm の版（2026-12-13 に、手元の 11.16.0・11.19.1・
- * 11.21.3 の lib/commands/rebuild.js で確かめた。10.8.2 は持たない。#155）
+ * npm rebuild が --strict-allow-scripts を守ると確かめた、最も古い npm の版 11.16.0（2026-12-13 に、手元の 11.16.0・
+ * 11.19.1・11.21.3 の lib/commands/rebuild.js で確かめた。10.8.2 は持たない。#155）。パッチの版が 0 なので、比べるのは
+ * メジャーとマイナーの版だけ（境目を変えてパッチが 0 でなくなったら、パッチも比べる）
  */
-const STRICT_ALLOW_SCRIPTS_SINCE = { major: 11, minor: 16, patch: 0 };
+const STRICT_ALLOW_SCRIPTS_SINCE = { major: 11, minor: 16 };
 
 /** npm --version の出力が STRICT_ALLOW_SCRIPTS_SINCE 以上か。数字 3 つの形でなければ（読めなければ）false */
 function strictAllowScriptsSupported(version: string): boolean {
-  const m = /^(\d+)\.(\d+)\.(\d+)$/.exec(version);
+  const m = /^(\d+)\.(\d+)\.\d+$/.exec(version);
   if (!m) return false;
-  const [major, minor, patch] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const [major, minor] = [Number(m[1]), Number(m[2])];
   const since = STRICT_ALLOW_SCRIPTS_SINCE;
-  if (major !== since.major) return major > since.major;
-  if (minor !== since.minor) return minor > since.minor;
-  return patch >= since.patch;
+  return major > since.major || (major === since.major && minor >= since.minor);
 }
 
 /**
@@ -109,8 +108,8 @@ function strictAllowScriptsSupported(version: string): boolean {
 export function cleanInstall(npm: Npm): string | null {
   const version = npm.read(["--version"])?.trim() ?? "";
   if (!strictAllowScriptsSupported(version)) {
-    const { major, minor, patch } = STRICT_ALLOW_SCRIPTS_SINCE;
-    const since = `${major}.${minor}.${patch}`;
+    const { major, minor } = STRICT_ALLOW_SCRIPTS_SINCE;
+    const since = `${major}.${minor}.0`;
     return (
       `この npm（${version || "版を読めません"}）は、package.json の allowScripts に載っていないパッケージのインストール時の` +
       `スクリプトを止められない版です。入れずに止めます。npm を ${since} 以上に上げてください（Node の新しい版に入っているもの）。`
