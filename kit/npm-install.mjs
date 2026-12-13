@@ -2,12 +2,14 @@
 // 1. package-lock.json のすべてのパッケージが、レジストリの決まった URL と sha512 の integrity を持つことを確かめる
 // 2. 入れてある依存が今の依存のファイル（kit.config.json の dependencyFiles）のものと違うとき（前に入れたときの SHA-256 を
 //    node_modules/ に控えて比べる）と、npm ls --all が失敗したときに入れ直す。パッケージのコードを動かす前に署名を
-//    確かめるため、スクリプトを止めて npm ci し、npm audit signatures の後に、許したスクリプトを npm rebuild で動かす
+//    確かめるため、スクリプトを止めて npm ci し、npm audit signatures の後に、package.json の allowScripts で許した
+//    パッケージのスクリプトだけを npm rebuild で動かす。載っていない（許すとも断るとも書いていない）パッケージがスクリプトを
+//    持てば、どれも動かさずに止まる。npm がこの決まり（--strict-allow-scripts）を守る版でなければ、入れずに止まる
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { loadConfig } from "./load-config.mjs";
-import { lockfileProblems, needsCleanInstall } from "./npm.ts";
+import { cleanInstall, lockfileProblems, needsCleanInstall } from "./npm.ts";
 
 const isWin = process.platform === "win32";
 /** 前に入れたときの依存のファイルの SHA-256 の控え（npm ci で node_modules を作り直すと消える） */
@@ -44,13 +46,11 @@ const treeOk = spawnSync("npm", ["ls", "--all"], { stdio: "ignore", shell: isWin
 if (!needsCleanInstall({ current, installed: existsSync(INSTALLED) ? readInstalled() : null, treeOk })) process.exit(0);
 
 console.log("入れてある依存が依存のファイルと合わない（か、まだ控えが無い）ので、npm ci で入れ直します。");
-if (!npm("ci", "--ignore-scripts")) {
-  stop("npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。");
-}
-// パッケージのコード（インストール時のスクリプト）を動かす前に、レジストリの署名を確かめる
-if (!npm("audit", "signatures")) {
-  stop("npm audit signatures が失敗しました。署名の合わないパッケージは使わないでください（人に判断を求める）。");
-}
-// package.json の allowScripts で許したパッケージだけ、インストール時のスクリプトを動かす（npm ci と同じ決まり）
-if (!npm("rebuild")) stop("npm rebuild（インストール時のスクリプト）が失敗しました。出力を確かめてください。");
+/** npm を実行し、標準出力を返す（失敗したら null。エラーの出力はそのまま画面に出す） */
+const read = (args) => {
+  const r = spawnSync("npm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], shell: isWin });
+  return r.status === 0 ? r.stdout : null;
+};
+const problem = cleanInstall({ run: (args) => npm(...args), read });
+if (problem) stop(problem);
 writeFileSync(INSTALLED, `${JSON.stringify(current)}\n`);
