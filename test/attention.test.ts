@@ -1,0 +1,69 @@
+// 定期の起動が Claude Code を起動するかの判定（kit/attention.ts）。gh の出力（失敗なら null）から、終了コードと理由を決める。
+// 開いている PR は作成者ごと受け取り、Dependabot の PR に絞る（gh pr list --author は検索の API で、リポジトリを読めない
+// アカウントでも空の一覧を返して成功するため、無いと取り違える）
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { attention } from "../kit/attention.ts";
+
+const none = "[]";
+const dependabot = { login: "app/dependabot", is_bot: true };
+const person = { login: "chero0603", is_bot: false };
+const pr = (number: number, author = dependabot) => ({ number, author });
+const prs = (...numbers: number[]) => JSON.stringify(numbers.map((n) => pr(n)));
+const latest = (conclusion: string) => JSON.stringify([{ conclusion }]);
+
+test("開いている Dependabot の PR があれば 0。理由に PR の番号を出す", () => {
+  const result = attention(prs(12, 15), latest("success"));
+  assert.equal(result.code, 0);
+  assert.match(result.reasons.join("\n"), /#12, #15/);
+});
+
+test("Dependabot でない人の PR は数えない", () => {
+  assert.equal(attention(JSON.stringify([pr(20, person)]), latest("success")).code, 1);
+  const result = attention(JSON.stringify([pr(20, person), pr(21)]), latest("success"));
+  assert.equal(result.code, 0);
+  assert.match(result.reasons.join("\n"), /#21/);
+  assert.doesNotMatch(result.reasons.join("\n"), /#20/);
+});
+
+test("main の CI の最新が失敗なら 0", () => {
+  const result = attention(none, latest("failure"));
+  assert.equal(result.code, 0);
+  assert.match(result.reasons.join("\n"), /main の CI/);
+});
+
+test("どちらも無ければ 1（CI の最新が成功・実行中・まだ無い）", () => {
+  assert.equal(attention(none, latest("success")).code, 1);
+  // 実行中の run の conclusion は空。失敗と決まるまでは処理しない（/issue-run の手順 1 と同じく failure だけを見る）
+  assert.equal(attention(none, latest("")).code, 1);
+  assert.equal(attention(none, latest("cancelled")).code, 1);
+  assert.equal(attention(none, none).code, 1);
+});
+
+test("片方を調べられなくても、もう片方に処理するものがあれば 0", () => {
+  assert.equal(attention(prs(3), null).code, 0);
+  assert.equal(attention(null, latest("failure")).code, 0);
+});
+
+test("処理するものが見つからず、どちらかを調べられなければ 2（無いと言い切れない）", () => {
+  assert.equal(attention(null, latest("success")).code, 2);
+  assert.equal(attention(none, null).code, 2);
+  assert.equal(attention(null, null).code, 2);
+});
+
+test("gh の出力が JSON でない・形が違うときも、調べられなかったとして扱う", () => {
+  for (const broken of [
+    "",
+    "not json",
+    "{}",
+    "[null]",
+    JSON.stringify([{ number: "12", author: dependabot }]),
+    JSON.stringify([{ number: 12 }]),
+    JSON.stringify([{ number: 12, author: { is_bot: true } }]),
+  ]) {
+    assert.equal(attention(broken, latest("success")).code, 2, `Dependabot の PR: ${broken}`);
+  }
+  for (const broken of ["", "{}", '[{"conclusion":1}]', '[{"status":"completed"}]']) {
+    assert.equal(attention(none, broken).code, 2, `main の CI: ${broken}`);
+  }
+});
