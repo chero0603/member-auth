@@ -27,8 +27,8 @@ argument-hint: <PR 番号>
 ## 3. 修正と 2 回目
 
 1. 止める指摘と `node kit/verify.mjs` の失敗を 1 回のコミットで直す（直さない指摘は根拠のコマンドと出力を PR コメントに書く）。push して新しい SHA にする
-2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、`git rev-parse --git-dir` の下の `agent-review/pr-<PR>-blocking.md` に書く
-3. `node kit/verify.mjs` を裏で実行し、同時に `node kit/review-input.mjs <PR> <前の SHA>` の出力だけを `reviewer` に渡す。2 回目は変えたところだけを見る（`/code-review` はしない）
+2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、作業ツリーの外の一時の場所（scratchpad など）の `pr-<PR>-blocking.md` に Write で書く
+3. `node kit/verify.mjs` を裏で実行し、同時に `node kit/review-input.mjs <PR> <前の SHA> <2 のファイル>` の出力だけを `reviewer` に渡す（2 のファイルは写して渡す）。2 回目は変えたところだけを見る（`/code-review` はしない）
 
 ## 4. マージ
 
