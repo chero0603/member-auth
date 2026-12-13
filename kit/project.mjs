@@ -30,7 +30,14 @@ if (!REVIEW_DUE) {
   if (!body) fail(`${file} が空です。振り返りの要約を書いてから実行してください。`);
 }
 
-const { owner, number } = loadConfig().project;
+let config;
+try {
+  config = loadConfig();
+} catch (e) {
+  // 例外のまま終わると終了コードが 1 になり、--review-due では「まだ」と取り違えるので、fail で終える
+  fail(e.message);
+}
+const { owner, number } = config.project;
 /**
  * GraphQL を変数つきで呼ぶ（値は -f（文字列）・-F（数）で渡し、問い合わせの文に埋め込まない）。答えの data と、gh が失敗した
  * ときの誤りの文を返す。GitHub は見つからない項目を errors で知らせ、gh はそのとき終了コード 1 で終わるが、答えの data は
@@ -63,6 +70,12 @@ if (!project) {
 
 // ---------- 振り返りの時期 ----------
 
+/** 状態更新の 1 ページ（statusUpdates）が、一覧と、続きを読む位置（次のページがあるとき）を持つか */
+const readable = (connection) =>
+  Array.isArray(connection?.nodes) &&
+  typeof connection.pageInfo?.hasNextPage === "boolean" &&
+  (!connection.pageInfo.hasNextPage || typeof connection.pageInfo.endCursor === "string");
+
 if (REVIEW_DUE) {
   // 状態更新は、並びによらず判定できるよう、すべてのページを読む（振り返りは 30 日に 1 回なので多くない）
   const updates = [];
@@ -77,8 +90,8 @@ if (REVIEW_DUE) {
       ["-f", `project=${project.id}`, ...(after ? ["-f", `after=${after}`] : [])],
     );
     const connection = page.data?.node?.statusUpdates;
-    if (page.error || !connection)
-      fail(`状態更新を読めませんでした（${page.error ?? "答えに statusUpdates がありません"}）。`);
+    if (page.error || !readable(connection))
+      fail(`状態更新を読めませんでした（${page.error ?? "答えの statusUpdates の形が違います"}）。`);
     updates.push(...connection.nodes);
     after = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
   } while (after);

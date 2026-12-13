@@ -32,15 +32,17 @@ const parseCalls = (text: string): string[][] => {
 type GitHub = { projectV2: { id: string; url: string } } | { missing: "owner" | "number" };
 
 /**
- * 状態更新の一覧（ページごとの nodes。2 ページ目からは前のページの endCursor で読む）か、読むときに GitHub が断る文
+ * 状態更新の一覧（ページごとの nodes。2 ページ目からは前のページの endCursor で読む）か、読むときに GitHub が断る文。
+ * connection なら、それを statusUpdates としてそのまま答える（形の違う答え）
  */
-type Updates = { createdAt: string; body: string | null }[][] | string;
+type Updates = { createdAt: string; body: string | null }[][] | string | { connection: unknown };
 
 /**
  * 偽の gh。Project の問い合わせには、隣の github.json の状態で、GitHub と gh と同じ形で答える（owner が無ければ終了コード 0 で
  * repositoryOwner が null。番号が無ければ data と errors を出して終了コード 1）。状態更新の投稿には作った時刻で答え、
  * post.json に失敗の文があれば errors を出して終了コード 1 にする。状態更新の一覧の問い合わせには、updates.json のページで
- * 答える（文なら errors を出して終了コード 1）。呼び出しの引数は calls.json に残す。知らない呼び出しは失敗にする
+ * 答える（文なら errors を出して終了コード 1。connection ならそのまま）。呼び出しの引数は calls.json に残す。知らない呼び出しは
+ * 失敗にする
  */
 const FAKE_GH = `const fs = require("node:fs");
 const cp = require("node:child_process");
@@ -65,6 +67,7 @@ const answer = (args) => {
   if (query.startsWith("query=query") && query.includes("statusUpdates(")) {
     const pages = read("updates.json");
     if (typeof pages === "string") return failed({ node: null }, pages);
+    if (!Array.isArray(pages)) return ok({ node: { statusUpdates: pages.connection } });
     const after = args.find((a) => a.startsWith("after="));
     const index = after ? Number(after.slice("after=".length)) : 0;
     const hasNextPage = index + 1 < pages.length;
@@ -94,12 +97,17 @@ syncBuiltinESMExports();
 
 /**
  * 偽の gh が答える GitHub の状態（状態更新の一覧と、投稿の失敗の文（null なら成功））で、一時的なディレクトリを受け取って
- * 引数を返す args の引数で実行する。結果と、gh の呼び出しの引数を返す
+ * 引数を返す args の引数で実行する。outside なら、kit.config.json の無い一時的なディレクトリで実行する。結果と、gh の呼び出しの
+ * 引数を返す
  */
 const runScript = (
   github: GitHub,
   args: (dir: string) => string[],
-  { updates = [], postError = null }: { updates?: Updates; postError?: string | null } = {},
+  {
+    updates = [],
+    postError = null,
+    outside = false,
+  }: { updates?: Updates; postError?: string | null; outside?: boolean } = {},
 ) => {
   const dir = mkdtempSync(join(tmpdir(), "project-"));
   try {
@@ -109,7 +117,10 @@ const runScript = (
     writeFileSync(join(dir, "github.json"), JSON.stringify(github));
     writeFileSync(join(dir, "post.json"), JSON.stringify(postError));
     writeFileSync(join(dir, "updates.json"), JSON.stringify(updates));
-    const r = spawnSync("node", ["--require", fake, SCRIPT, ...args(dir)], { encoding: "utf8" });
+    const r = spawnSync("node", ["--require", fake, SCRIPT, ...args(dir)], {
+      encoding: "utf8",
+      ...(outside ? { cwd: dir } : {}),
+    });
     const calls = parseCalls(readFileSync(join(dir, "calls.json"), "utf8"));
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls };
   } finally {
@@ -287,4 +298,24 @@ test("--review-due は、調べられなければ（Project が無い・状態�
   assert.equal(usage.status, 2);
   assert.match(usage.stderr, /使い方: .*node kit\/project\.mjs --review-due/);
   assert.deepEqual(usage.calls, []);
+});
+
+test("--review-due は、kit.config.json を読めないときと、状態更新の答えの形が違うときも 2 で終わる（「まだ」の 1 と取り違えない）", () => {
+  const noConfig = runScript(PROJECT, () => ["--review-due"], { outside: true });
+  assert.equal(noConfig.status, 2, noConfig.stderr);
+  assert.match(noConfig.stderr, /kit\.config\.json を読めません/);
+  assert.doesNotMatch(noConfig.stderr, /at .+\.mjs:\d+/, "スタックトレースを出さない");
+  assert.deepEqual(noConfig.calls, []);
+  for (const connection of [
+    {},
+    { pageInfo: { hasNextPage: false, endCursor: null } },
+    { pageInfo: { hasNextPage: false, endCursor: null }, nodes: "一覧でない" },
+    { nodes: [] },
+    // 次のページがあるのに、続きを読む位置が無い（読み切れない）
+    { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] },
+  ]) {
+    const r = runReviewDue(PROJECT, { connection });
+    assert.equal(r.status, 2, `${JSON.stringify(connection)}: ${r.stderr}`);
+    assert.match(r.stderr, /状態更新を読めませんでした/, JSON.stringify(connection));
+  }
 });
