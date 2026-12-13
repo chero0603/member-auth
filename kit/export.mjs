@@ -1,19 +1,19 @@
 // 開発の仕組みを、ほかのプロジェクトへ書き出す。持ち出すファイルは kit/manifest.json（中核と、言語ごとのプリセット）。判定は
 // kit/export.ts。
-// 使い方: node kit/export.mjs <コピー先> [--preset <名前>]...            … 書き出す
-//         node kit/export.mjs <コピー先> [--preset <名前>]... --update   … 書き出した先（.kit-version がある）を今の版に上げる
-//         node kit/export.mjs <コピー先> [--preset <名前>]... --diff     … コピー先のファイルと今の中核（とプリセット）の違いを出す
+// 使い方: node kit/export.mjs <コピー先> [--preset <名前>]...                  … 書き出す
+//         node kit/export.mjs <コピー先> --update [--preset <名前>... | --no-preset] … 書き出した先を今の版に上げる
+//         node kit/export.mjs <コピー先> [--preset <名前>]... --diff           … コピー先のファイルと今の中核（とプリセット）の違い
 // - 中核の一覧（ディレクトリは、その下の git が扱うファイル）から、プリセットに書いたファイルを除いたものと、選んだプリセットの
 //   ファイルを写す。Issue のテンプレートの projects は、コピー先の kit.config.json の Project にする（無ければ消す）
-// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json のひな形など）と、写した元のコミット（.kit-version）
-//   を書く。.claude/settings.json（中核と選んだプリセットの settings の規則を足し合わせたもの）は、無ければ書き、あれば足りない
-//   規則だけを足す（既存の規則は残す）
+// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json のひな形など）と、写した元のコミットと選んだ
+//   プリセット（.kit-version）を書く。.claude/settings.json（中核と選んだプリセットの settings の規則を足し合わせたもの）は、
+//   無ければ書き、あれば足りない規則だけを足す（既存の規則は残す）
 // - 書き出すときは、コピー先にすでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出す（違いは --diff）
-// - --update は、.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で上書きし、今の版で増えたファイルを写し、
-//   .kit-version を今のコミットにする（書けなかったファイルがあれば前の版のまま）。手元で変えたファイルは上書きせず、
-//   .kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなったファイルは消さずに一覧を出す。
-//   書き出したときのプリセットを付け忘れたら（選んでいないプリセットのファイルが、写したときのままコピー先にあれば）、何も
-//   変えずに止まる
+// - --update は、.kit-version に記録したプリセットを使う（--preset・--no-preset を付けて記録と違えば止まる。記録の無い古い形の
+//   .kit-version では、どちらかを付けないと止まる）。.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で
+//   上書きし、今の版で増えたファイルを写し、.kit-version を今のコミットにする（書けなかったファイルがあれば前の版のまま）。
+//   手元で変えたファイルは上書きせず、.kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなった
+//   ファイルは消さずに一覧を出す
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -34,10 +34,12 @@ import {
   addSettings,
   createdFiles,
   exportedFiles,
+  formatKitVersion,
   issueTemplateProject,
   lineDiff,
   mergeSettings,
   missingSettings,
+  parseKitVersion,
   parseManifest,
   settingsFiles,
 } from "./export.ts";
@@ -46,22 +48,54 @@ const stop = (message) => {
   console.error(message);
   process.exit(1);
 };
-const USAGE = "使い方: node kit/export.mjs <コピー先> [--preset <名前>]... [--update | --diff]";
+const USAGE =
+  "使い方: node kit/export.mjs <コピー先> [--preset <名前>]... [--diff] / node kit/export.mjs <コピー先> --update [--preset <名前>... | --no-preset]";
 
 const args = process.argv.slice(2);
 const presets = [];
 let dest;
 let showDiff = false;
 let update = false;
+let noPreset = false;
 for (let i = 0; i < args.length; i++) {
   if (args[i] === "--diff") showDiff = true;
   else if (args[i] === "--update") update = true;
+  else if (args[i] === "--no-preset") noPreset = true;
   else if (args[i] === "--preset" && args[i + 1]) presets.push(args[++i]);
   else if (!args[i].startsWith("-") && dest === undefined) dest = resolve(args[i]);
   else stop(USAGE);
 }
-if (dest === undefined || (showDiff && update)) stop(USAGE);
+if (dest === undefined || (showDiff && update) || (noPreset && (presets.length || !update))) stop(USAGE);
 if (!existsSync(dest) || !statSync(dest).isDirectory()) stop(`コピー先のディレクトリ（${dest}）がありません。`);
+
+/** コピー先の .kit-version（無いか、ふつうのファイルでなければ undefined。1 行目がコミットの形でなければ null） */
+const kitVersion = (() => {
+  const path = join(dest, ".kit-version");
+  return lstatSync(path, { throwIfNoEntry: false })?.isFile() ? parseKitVersion(readFileSync(path, "utf8")) : undefined;
+})();
+if (update) {
+  if (kitVersion === undefined) {
+    stop(
+      "--update は、書き出した先（.kit-version があるコピー先）で使います。初めて入れるときは --update を付けません。",
+    );
+  }
+  if (kitVersion === null) stop("コピー先の .kit-version の 1 行目が、コミットの形ではありません。");
+  const recorded = kitVersion.presets;
+  const names = (list) => list.join("、") || "なし";
+  if (recorded === null && !presets.length && !noPreset) {
+    stop(
+      "コピー先の .kit-version に、書き出したときのプリセットの記録がありません（古い形）。書き出したときと同じ --preset <名前> を付けるか、プリセットを使っていなければ --no-preset を付けて実行してください（実行すると記録します）。",
+    );
+  }
+  const given = [...new Set(presets)];
+  const sameNames = (a, b) => a.length === new Set(b).size && a.every((name) => b.includes(name));
+  if (recorded !== null && (presets.length || noPreset) && !sameNames(given, recorded)) {
+    stop(
+      `コピー先の .kit-version に記録したプリセット（${names(recorded)}）と、指定したプリセット（${names(given)}）が違います。--preset と --no-preset を付けなければ、記録したプリセットを使います（プリセットを変えるときは、.kit-version の presets: の行を直してから実行してください）。`,
+    );
+  }
+  if (recorded !== null && !presets.length) presets.push(...recorded);
+}
 
 // 元はこのファイルのあるリポジトリ（どこから実行しても同じものを写す）
 const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
@@ -152,25 +186,19 @@ if (showDiff) {
       for (const rule of missing) console.log(`  ${rule}`);
     }
   } else console.log("無い: .claude/settings.json");
-  const version = existsSync(target(".kit-version")) ? readFileSync(target(".kit-version"), "utf8").trim() : "無い";
+  const recordedPresets = kitVersion?.presets === null ? "記録なし" : kitVersion?.presets.join("、") || "なし";
+  const version = kitVersion ? `${kitVersion.version}（プリセット: ${recordedPresets}）` : "無いか読めない";
   console.log(
     `\n同じファイル ${same} 件。コピー先の .kit-version: ${version}、今の元: ${git("rev-parse", "HEAD").trim()}`,
   );
   process.exit(0);
 }
 
-/** --update のときの、コピー先の .kit-version の版（書いてあるもの、コミット、そのとき書き出したファイル） */
+/** --update のときの、コピー先の .kit-version の版（1 行目、コミット、そのとき選んだプリセットで書き出したファイル） */
 const base = (() => {
-  if (!update) return null;
-  if (!found(".kit-version")?.isFile()) {
-    stop(
-      "--update は、書き出した先（.kit-version があるコピー先）で使います。初めて入れるときは --update を付けません。",
-    );
-  }
-  const text = readFileSync(target(".kit-version"), "utf8").trim();
+  if (!update || !kitVersion) return null;
   // 書き出した元に未コミットの変更があったときは -dirty が付く（そのファイルは、手元で変えたものとして扱われることがある）
-  const commit = /^([0-9a-f]{40})(?:-dirty)?$/.exec(text)?.[1];
-  if (!commit) stop(`コピー先の .kit-version（${text}）が、コミットの形ではありません。`);
+  const { version: text, commit } = kitVersion;
   if (spawnSync("git", ["cat-file", "-e", `${commit}^{commit}`], { cwd: root }).status !== 0) {
     stop(
       `元のリポジトリに、.kit-version のコミット（${commit}）がありません。git fetch で取ってから実行してください。`,
@@ -180,23 +208,6 @@ const base = (() => {
   if (!old) stop(`.kit-version のコミット（${commit}）に kit/manifest.json がありません。`);
   const tree = git("ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter(Boolean);
   const then = readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
-  // .kit-version はプリセットを書かないので、書き出したときのプリセットを付け忘れると、そのファイルを黙って更新しない。
-  // 選んでいないプリセットにだけあるファイルが、その版の中身のまま（kit が写したものと分かる形で）コピー先にあれば、何も
-  // 変えずに止まる。同じパスにあっても中身の違うファイルは、コピー先のもの（自前の ci.yml など）なので止めない
-  const core = new Set(exportedFiles(then, [], tree));
-  const copied = (file) => {
-    if (core.has(file) || !found(file)?.isFile()) return false;
-    const before = show(commit, file);
-    return before !== null && exported(file, before, null).equals(exported(file, readFileSync(target(file)), null));
-  };
-  for (const name of Object.keys(then.presets).filter((n) => !presets.includes(n))) {
-    const there = exportedFiles(then, [name], tree).find(copied);
-    if (there) {
-      stop(
-        `コピー先に、プリセット ${name} のファイル（${there} など）が、書き出したときのまま残っています。書き出したときと同じく --preset ${name} を付けてください（外すなら、そのプリセットのファイルを消してから）。`,
-      );
-    }
-  }
   return { text, commit, files: new Set(exportedFiles(then, presets, tree)) };
 })();
 /**
@@ -312,11 +323,13 @@ else if (!linkedSettings) {
 }
 
 const removed = update ? [...base.files].filter((file) => !files.includes(file) && found(file)) : [];
-// --update で書けなかったファイルがあれば、.kit-version は前の版のままにする（次の --update で、前の版と比べ直す）
-const advanced = update && !kept.length && !outside.length && replace(".kit-version", Buffer.from(`${version}\n`), 0);
+// .kit-version に、写した元のコミットと選んだプリセットを書く。--update で書けなかったファイルがあれば、前の版のままにする
+// （次の --update で、前の版と比べ直す）
+const record = formatKitVersion(version, [...new Set(presets)]);
+const advanced = update && !kept.length && !outside.length && replace(".kit-version", Buffer.from(record), 0);
 const versionAt = found(".kit-version");
-if (!update && !versionAt) create(".kit-version", Buffer.from(`${version}\n`), 0);
-else if (!update && !(versionAt.isFile() && readFileSync(target(".kit-version"), "utf8") === `${version}\n`)) {
+if (!update && !versionAt) create(".kit-version", Buffer.from(record), 0);
+else if (!update && !(versionAt.isFile() && readFileSync(target(".kit-version"), "utf8") === record)) {
   kept.push(".kit-version");
 }
 
