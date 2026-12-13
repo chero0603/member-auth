@@ -1,5 +1,6 @@
 // 審査役（.claude/agents/reviewer.md）に渡すファイルを書き出し、そのパスを 1 行ずつ出す（/pr-merge が使う）。
-// /security-review が要るか（PR が kit.config.json の securityReviewPaths を変えたか）は、標準エラー出力に出す。
+// /security-review が要るか（PR が kit.config.json の securityReviewPaths を変えたか）と、変異を当てたか（下）は、標準エラー
+// 出力に出す。
 // 使い方: node kit/review-input.mjs <PR 番号>                                  … 1 回目: PR の差分と要件
 //         node kit/review-input.mjs <PR 番号> <前の SHA> <前の回に止めた指摘のファイル>
 //                                                           … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
@@ -8,12 +9,18 @@
 // 前の回に止めた指摘は、/pr-merge が作業ツリーの外の一時の場所に書いたものを、ほかの入力と同じ出力先（git の管理場所の
 // agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。受け付けるのは名前が
 // pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+// ミューテーションテスト（kit.config.json の mutation。判定は kit/mutation.ts）: 対象のファイルを変えた PR では、ほかの入力を
+// 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
+// 変異を当て、生き残った変異の一覧（コマンドの標準出力）を pr-<番号>-mutants.txt に書く。Dependabot の PR では、新しい依存の
+// コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
+// 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
+import { MUTATION_MARKER, mutationRanges } from "./mutation.ts";
 
 const fail = (message) => {
   console.error(message);
@@ -57,7 +64,72 @@ if (head !== pr.headRefOid) {
   );
 }
 
-const dir = resolve(run("git", ["rev-parse", "--git-dir"]).trim(), "agent-review");
+const config = loadConfig();
+// 差分は main と分かれたところから。main を手元に取り込んだときは、今の main との差分になる（gh pr diff と同じ範囲）
+run("git", ["fetch", "--quiet", "origin", "main"]);
+const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
+const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
+
+/** 変異を当て、コマンドの標準出力を返す。当てないときは理由を出して null */
+function mutate() {
+  const skip = (why) => {
+    console.error(`変異: 当てません（${why}）`);
+    return null;
+  };
+  const { mutation } = config;
+  if (!mutation) return skip("kit.config.json に mutation が無い");
+  if (pr.author.login === "app/dependabot") return skip("Dependabot の PR");
+  // 行の範囲を読むので、利用者の git の設定（色・外部の差分の道具・パスの書き方）に依らない形で出す
+  const diff = run("git", [
+    "-c",
+    "core.quotePath=false",
+    "diff",
+    "--unified=0",
+    "--no-prefix",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-renames",
+    "origin/main...HEAD",
+  ]);
+  const ranges = mutationRanges(diff, mutation);
+  if (!ranges.length) return skip("対象のファイルを変えていない");
+  const before = dirtyFiles();
+  if (before) {
+    fail(
+      "変異を当てる前に、作業ツリーに未コミットの変更があります。前の実行が途中で切れたときは、変異を埋め込んだままの" +
+        `ファイルが残っているので、git restore で戻してください。ほかの変更は、コミットするか片付けてから実行してください。\n${before}`,
+    );
+  }
+  const [command = "", ...args] = mutation.command.split(/\s+/).filter(Boolean);
+  const started = Date.now();
+  const marker = join(gitDir, MUTATION_MARKER);
+  writeFileSync(marker, String(process.pid));
+  const r = spawnSync(command, [...args, ...ranges], {
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  rmSync(marker, { force: true });
+  const after = dirtyFiles();
+  if (after) {
+    fail(
+      `変異を当てたあと、作業ツリーが元に戻っていません。変異を埋め込んだままのファイルを git restore などで戻し、git status が空に` +
+        `なってから実行し直してください（ほかの確かめと審査は、まだ始めない）。\n${after}`,
+    );
+  }
+  if (r.status !== 0) {
+    fail(
+      `変異を当てるコマンド（${mutation.command}）が失敗しました。出力を確かめてください。\n${r.stdout ?? ""}${r.error ?? ""}`,
+    );
+  }
+  const files = [...new Set(ranges.map((range) => range.slice(0, range.lastIndexOf(":"))))];
+  const seconds = Math.round((Date.now() - started) / 1000);
+  console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
+  return `# 生き残った変異（PR の変えた行だけに変異を当てた結果）\n\n当てた範囲: ${ranges.join(", ")}\n\n${r.stdout}`;
+}
+const mutants = mutate();
+
+const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
 const paths = [];
 const write = (name, text) => {
@@ -70,15 +142,14 @@ if (since) {
   write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
   write(`pr-${number}-blocking.md`, blocking);
 } else {
-  // gh pr diff と同じ範囲（main と分かれたところから）。main を手元に取り込んだときは、今の main との差分になる
-  run("git", ["fetch", "--quiet", "origin", "main"]);
   write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD"]));
 }
+if (mutants !== null) write(`pr-${number}-mutants.txt`, mutants);
 
 if (pr.author.login === "app/dependabot") {
   write(`pr-${number}-body.md`, pr.body);
   paths.push(resolve(".claude/skills/pr-merge/dependency-review.md"));
-  const own = loadConfig().docs.dependencyReview;
+  const own = config.docs.dependencyReview;
   if (own) paths.push(resolve(own));
 } else {
   const issue = /\bCloses #(\d+)/i.exec(pr.body)?.[1];
@@ -89,7 +160,6 @@ if (pr.author.login === "app/dependabot") {
 }
 // /security-review が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
 // 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
-run("git", ["fetch", "--quiet", "origin", "main"]);
 const changed = run("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"]).split("\n").filter(Boolean);
 // 一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを消して外れないように）
 const mainPaths = (() => {
@@ -105,7 +175,7 @@ const mainPaths = (() => {
     return [];
   }
 })();
-const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...loadConfig().securityReviewPaths])]);
+const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...config.securityReviewPaths])]);
 console.error(
   sensitive.length
     ? `/security-review: 要る（${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`

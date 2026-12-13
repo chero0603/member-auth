@@ -39,6 +39,7 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
   assert.ok(!parsed.problems.some((p) => p.startsWith("nodeVersionFile（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("docs.dependencyReview（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("deployPaths（")), "書かなくてよい項目は挙げない");
+  assert.ok(!parsed.problems.some((p) => p.startsWith("mutation")), "書かなくてよい項目は挙げない");
 });
 
 test("本番に出るファイル（deployPaths）は、書くなら文字列の配列。書かなければ config に無い", () => {
@@ -65,6 +66,29 @@ test("依存の更新の固有の観点（docs.dependencyReview）は、書く�
   assert.ok("config" in right && right.config.docs.dependencyReview === "x.md", JSON.stringify(right));
   const none = parseKitConfig({ ...real, docs });
   assert.ok("config" in none && !("dependencyReview" in none.config.docs), JSON.stringify(none));
+});
+
+test("ミューテーションテスト（mutation）は、書くならパスと拡張子の配列とコマンド。書かなければ config に無い（行わない）", () => {
+  assert.ok(typeof real === "object" && real !== null);
+  const mutation = { paths: ["src/domain/", "kit/"], extensions: [".ts"], command: "node run.mjs" };
+  const right = parseKitConfig({ ...real, mutation });
+  assert.ok("config" in right, JSON.stringify(right));
+  assert.deepEqual(right.config.mutation, mutation);
+  // 足りない・形の違う項目は、名前と求める形で挙げる
+  const cases: [string, unknown][] = [
+    ["mutation.paths（文字列の配列）", { ...mutation, paths: [] }],
+    ["mutation.extensions（文字列の配列）", { ...mutation, extensions: "ts" }],
+    ["mutation.command（文字列）", { ...mutation, command: "" }],
+    ["mutation.paths（文字列の配列）", "src/"],
+  ];
+  for (const [problem, wrong] of cases) {
+    const parsed = parseKitConfig({ ...real, mutation: wrong });
+    assert.ok("problems" in parsed && parsed.problems.includes(problem), JSON.stringify(parsed));
+  }
+  const none: Record<string, unknown> = { ...real };
+  delete none["mutation"];
+  const parsed = parseKitConfig(none);
+  assert.ok("config" in parsed && !("mutation" in parsed.config), JSON.stringify(parsed));
 });
 
 test("抑止の書き方は、正規表現として読めないと止める", () => {

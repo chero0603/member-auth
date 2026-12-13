@@ -25,7 +25,7 @@
   },
   "presets": {
     "node": {
-      "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、main の CI）",
+      "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、main の CI、ミューテーションテスト）",
       "files": [
         "kit/node/",
         "kit/npm.ts",
