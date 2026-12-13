@@ -60,6 +60,8 @@ function repoWithWorktree(): { main: string; worktree: string; cleanup: () => vo
   const main = join(base, "main");
   mkdirSync(main);
   git(main, "init", "-q", "-b", "main");
+  // 取り出すときに改行を変えない（Windows の git は既定で CRLF にする）
+  git(main, "config", "core.autocrlf", "false");
   const config: unknown = JSON.parse(readFileSync(CONFIG, "utf8"));
   assert.ok(typeof config === "object" && config !== null && "commands" in config);
   const commands = config.commands;
