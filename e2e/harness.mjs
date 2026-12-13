@@ -57,9 +57,8 @@ if (!reserved) {
 
 export let log = "";
 let dev;
-/** envFile の設定で wrangler dev を起動し、応答するまで待つ */
-async function startDev(envFile) {
-  await reserved?.release();
+/** envFile の設定で wrangler dev を起動する（出力は log に足す） */
+function launchDev(envFile) {
   dev = spawn(
     "npx",
     [
@@ -86,15 +85,40 @@ async function startDev(envFile) {
     log += d;
     if (process.env.E2E_VERBOSE) process.stderr.write(d);
   });
-  for (let i = 0; ; i++) {
+}
+
+/** 起動した wrangler dev が応答するまで待つ。応答したら "ready"、ポートの取り合いで落ちたら "address-in-use"、ほかは "failed" */
+async function waitReady(since) {
+  for (let i = 0; i <= 90; i++) {
     try {
-      if ((await fetch(`${B}/assets/app.css`)).ok) return;
+      if ((await fetch(`${B}/assets/app.css`)).ok) return "ready";
     } catch {}
-    if (i > 90) {
-      console.error("wrangler dev が起動しませんでした\n" + log);
-      process.exit(1);
-    }
+    if (log.slice(since).includes("Address already in use")) return "address-in-use";
+    if (dev.exitCode !== null) return "failed";
     await sleep(1000);
+  }
+  return "failed";
+}
+
+// wrangler は中の接続口に空いているポートを選んで使うので、ほかの作業ツリーの wrangler dev とほぼ同時に起動すると、
+// 同じポートを選び合って落ちることがある（Address already in use）。そのときだけ、間をおいて起動し直す
+const LAUNCH_TRIES = 3;
+
+/** envFile の設定で wrangler dev を起動し、応答するまで待つ */
+async function startDev(envFile) {
+  await reserved?.release();
+  for (let attempt = 1; ; attempt++) {
+    const since = log.length;
+    launchDev(envFile);
+    const result = await waitReady(since);
+    if (result === "ready") return;
+    stopDev();
+    if (result === "address-in-use" && attempt < LAUNCH_TRIES) {
+      await sleep(1000 + Math.random() * 2000);
+      continue;
+    }
+    console.error(`wrangler dev が起動しませんでした\n${log.slice(since)}`);
+    process.exit(1);
   }
 }
 export const stopDev = () => {
