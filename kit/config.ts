@@ -7,13 +7,13 @@ export type KitConfig = {
   /** Issue を管理する GitHub の Project（owner はユーザーか organization） */
   project: { owner: string; number: number };
   /**
-   * 依存を入れる・検査（Stop フック）・通しの確かめ（npm run verify）・秘密の値の検査（どれもシェルで実行する）と、
+   * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
    * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
    */
   commands: { install: string; check: string; test: string; secrets: string; format: string };
   /** 編集したときに commands.format で整形するファイルの拡張子 */
   formatExtensions: string[];
-  /** 依存を決めるファイル（変えると依存の承認が要り、npm run verify が入れ直す） */
+  /** 依存を決めるファイル（変えると依存の承認が要り、node kit/verify.mjs が入れ直す） */
   dependencyFiles: string[];
   /** 手元の確かめを CI と同じ Node の版で行うための、版を書いたファイル（Node を使わないプロジェクトでは書かない） */
   nodeVersionFile?: string;
@@ -59,7 +59,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const docs = section("docs");
   const bypass = section("bypass");
   const command = (name: string) => need(`commands.${name}`, commands[name], isText, "文字列");
-  const patterns = need("bypass.patterns", bypass["patterns"], Array.isArray, "配列")?.map((p: unknown, i) => {
+  const isList = (v: unknown): v is unknown[] => Array.isArray(v) && v.length > 0;
+  const patterns = need("bypass.patterns", bypass["patterns"], isList, "1 つ以上の配列")?.map((p: unknown, i) => {
     const entry = isRecord(p) ? p : {};
     const pattern = need(`bypass.patterns[${i}].pattern`, entry["pattern"], isRegExp, "正規表現の文字列");
     const why = need(`bypass.patterns[${i}].why`, entry["why"], isText, "文字列");

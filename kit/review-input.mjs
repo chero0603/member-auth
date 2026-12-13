@@ -7,6 +7,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
 
@@ -70,10 +71,25 @@ if (pr.author.login === "app/dependabot") {
   const comments = run("gh", ["issue", "view", issue, "--comments"]);
   write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
 }
-// /security-review が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める
+// /security-review が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
+// 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
 run("git", ["fetch", "--quiet", "origin", "main"]);
-const changed = run("git", ["diff", "--name-only", "origin/main...HEAD"]).split("\n").filter(Boolean);
-const sensitive = securityReviewFiles(changed, loadConfig().securityReviewPaths);
+const changed = run("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"]).split("\n").filter(Boolean);
+// 一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを消して外れないように）
+const mainPaths = (() => {
+  try {
+    // main にまだ kit.config.json が無いとき（入れる PR）は、git の誤りの文を出さずに空の一覧にする
+    const text = execFileSync("git", ["show", "origin/main:kit.config.json"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const parsed = parseKitConfig(JSON.parse(text));
+    return "config" in parsed ? parsed.config.securityReviewPaths : [];
+  } catch {
+    return [];
+  }
+})();
+const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...loadConfig().securityReviewPaths])]);
 console.error(
   sensitive.length
     ? `/security-review: 要る（${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`

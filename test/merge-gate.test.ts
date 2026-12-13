@@ -18,7 +18,7 @@ test("最新のコミットの local-test が合格で、確かめたときの m
 });
 
 test("local-test の記録が無い・合格でない・確かめた後に main が進んでいるときは止め、次にすることを返す", () => {
-  assert.match(localTestBlocker(undefined, MAIN) ?? "", /local-test の記録がありません。npm run verify/);
+  assert.match(localTestBlocker(undefined, MAIN) ?? "", /local-test の記録がありません。node kit\/verify\.mjs/);
   for (const state of ["failure", "error", "pending"]) {
     assert.match(localTestBlocker({ ...passed, state }, MAIN) ?? "", /合格していません/, state);
   }

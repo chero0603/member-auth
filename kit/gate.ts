@@ -13,7 +13,7 @@ export type VerifyState = {
   containsMain: boolean;
 };
 
-/** 手元の確かめ（npm run verify）を始められない理由と、次にすること。始められるなら空 */
+/** 手元の確かめ（node kit/verify.mjs）を始められない理由と、次にすること。始められるなら空 */
 export function verifyBlockers(s: VerifyState): string[] {
   const blockers: string[] = [];
   if (s.dirty) blockers.push("未コミットの変更があります。コミットして push してから実行してください");
@@ -31,7 +31,7 @@ export function verifyBlockers(s: VerifyState): string[] {
 
 /**
  * Node のメジャー版が .nvmrc と違えば、止める理由と切り替え方を返す。同じなら null。
- * local-test を CI（.nvmrc の版）と同じ版での合格にするため。npm run check には入れない（Claude Code には直せないので、
+ * local-test を CI（.nvmrc の版）と同じ版での合格にするため。検査（commands.check）には入れない（Claude Code には直せないので、
  * Stop フックが止まり続けないように）
  */
 export function nodeVersionBlocker(nvmrc: string, version: string): string | null {
@@ -49,10 +49,10 @@ export function localTestBlocker(
   status: { state: string; description: string } | undefined,
   mainSha: string,
 ): string | null {
-  if (!status) return "local-test の記録がありません。npm run verify を実行してください";
-  if (status.state !== "success") return "local-test が合格していません。npm run verify の失敗を直してください";
+  if (!status) return "local-test の記録がありません。node kit/verify.mjs を実行してください";
+  if (status.state !== "success") return "local-test が合格していません。node kit/verify.mjs の失敗を直してください";
   if (status.description !== localTestDescription(mainSha)) {
-    return "local-test を確かめた後に main が進んでいます。main を取り込んで push し、npm run verify をやり直してください";
+    return "local-test を確かめた後に main が進んでいます。main を取り込んで push し、node kit/verify.mjs をやり直してください";
   }
   return null;
 }
@@ -66,7 +66,7 @@ export const agentReviewDescription = (fingerprint: string) => `審査の止め�
 /**
  * agent-review の記録を見て、止める理由を返す。通すなら null。マージの関門と、合格を新しいコミットに引き継ぐとき
  * （kit/review-record.mjs --carry）に使う。審査したのは PR の差分なので、main を取り込んでも PR の差分（指紋）が
- * 同じなら通す。取り込んだ後の中身は npm run verify（local-test）が確かめる
+ * 同じなら通す。取り込んだ後の中身は node kit/verify.mjs（local-test）が確かめる
  */
 export function agentReviewBlocker(
   status: { state: string; description: string } | undefined,
@@ -83,7 +83,7 @@ export function agentReviewBlocker(
 
 /**
  * gh api（と api.github.com を呼ぶコマンド）のうち、止めるものの理由を返す。通すなら null。
- * マージは gh pr merge だけで行い（関門が確かめる）、合格の記録（statuses）は npm run verify と
+ * マージは gh pr merge だけで行い（関門が確かめる）、合格の記録（statuses）は node kit/verify.mjs と
  * kit/review-record.mjs の子プロセスだけが書く（このフックを通らない）
  */
 export function ghApiBlocker(command: string): string | null {
@@ -94,14 +94,17 @@ export function ghApiBlocker(command: string): string | null {
     return "API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。";
   }
   if (/\bstatuses\b/.test(plain)) {
-    return "合格の記録（statuses）は、npm run verify（local-test）と node kit/review-record.mjs（agent-review）だけが書きます。";
+    return "合格の記録（statuses）は、node kit/verify.mjs（local-test）と node kit/review-record.mjs（agent-review）だけが書きます。";
   }
   return null;
 }
 
 /**
  * 変えたファイル（changed）のうち、/security-review も行うパス（kit.config.json の securityReviewPaths。/ で終わるものは
- * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う
+ * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う。kit.config.json（この一覧そのもの）は、
+ * 一覧に書いてなくても当たる（一覧からパスを消す変更を見逃さないように）
  */
 export const securityReviewFiles = (changed: string[], paths: string[]) =>
-  changed.filter((file) => paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)));
+  changed.filter(
+    (file) => file === "kit.config.json" || paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)),
+  );

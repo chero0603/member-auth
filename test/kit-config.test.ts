@@ -50,6 +50,12 @@ test("抑止の書き方は、正規表現として読めないと止める", ()
     parsed.problems.some((p) => p.startsWith("bypass.patterns[0].pattern（")),
     parsed.problems.join(" / "),
   );
+  // 空にすると抑止の検査が黙って外れるので、ほかの一覧と同じく 1 つ以上を求める
+  const empty = parseKitConfig({ ...real, bypass: { extensions: [".ts"], patterns: [] } });
+  assert.ok(
+    "problems" in empty && empty.problems.some((p) => p.startsWith("bypass.patterns（")),
+    JSON.stringify(empty),
+  );
 });
 
 test("kit.config.json の形でなければ止める", () => {

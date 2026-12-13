@@ -1,5 +1,5 @@
 // Claude Code 向けの文書（CLAUDE.md と .claude/ の Markdown）と、人と Claude Code の両方が読む文書（kit.config.json の
-// docs.shared。README.md と docs/ など）が膨らまず、古くならないように確かめる（npm run check の一部）。
+// docs.shared。README.md と docs/ など）が膨らまず、古くならないように確かめる（検査 commands.check の一部）。
 // - 文字数の上限（Claude Code 向けは合計と 1 ファイル。docs.shared は 1 ファイル）
 // - 文書に書いたリポジトリのパスが実在すること
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）

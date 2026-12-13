@@ -1,4 +1,4 @@
-// チェックを迂回する書き方がないか確かめる（npm run check の一部）。
+// チェックを迂回する書き方がないか確かめる（検査 commands.check の一部）。
 // lint・型検査の抑止コメントと、テストの絞り込み・飛ばし（kit.config.json の bypass.patterns）を見つけたら失敗する。
 // oxlint には抑止コメントそのものを禁じるルールがないため、ここで禁じる。
 import { readFileSync } from "node:fs";

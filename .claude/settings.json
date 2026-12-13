@@ -55,6 +55,7 @@
       "Bash(npm run check)",
       "Bash(npm test)",
       "Bash(npm run verify)",
+      "Bash(node kit/verify.mjs)",
       "Bash(npm run format)",
       "Bash(npm run check:secrets)",
       "Bash(npm run dev:isolated*)",

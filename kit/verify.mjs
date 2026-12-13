@@ -1,4 +1,4 @@
-// npm run verify: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
+// 手元の確かめ（node kit/verify.mjs。このリポジトリでは npm run verify）: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
 // マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は kit/gate.ts。
 // コマンドは kit.config.json の commands から読む（言語やパッケージマネージャーに依らない）。
 //
@@ -27,7 +27,7 @@ const config = loadConfig();
 
 if (config.nodeVersionFile) {
   const nodeBlocker = nodeVersionBlocker(readFileSync(config.nodeVersionFile, "utf8"), process.versions.node);
-  if (nodeBlocker) stop(`npm run verify を始められません。\n- ${nodeBlocker}`);
+  if (nodeBlocker) stop(`node kit/verify.mjs を始められません。\n- ${nodeBlocker}`);
 }
 
 if (!capture("git", ["fetch", "-q", "origin", "main"]).ok) {
@@ -45,7 +45,7 @@ const blockers = verifyBlockers({
   prHead: prInfo?.headRefOid ?? null,
   containsMain: capture("git", ["merge-base", "--is-ancestor", "origin/main", "HEAD"]).ok,
 });
-if (blockers.length) stop(`npm run verify を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
+if (blockers.length) stop(`node kit/verify.mjs を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
 
 if (!run(config.commands.install))
   stop(`依存を入れられませんでした（${config.commands.install}）。出力を確かめてください。`);
