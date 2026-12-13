@@ -5,6 +5,7 @@ import { test } from "node:test";
 import {
   agentReviewBlocker,
   agentReviewDescription,
+  closesBlocker,
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
@@ -93,4 +94,71 @@ test("API からのマージと、GraphQL の更新・ファイル入力は止�
   ]) {
     assert.equal(ghApiBlocker(command), null, command);
   }
+});
+
+const CO = "Co-Authored-By: Claude <noreply@anthropic.com>";
+const REPO = "o/r";
+/** 閉じる先の Issue が開いているか（既定はどれも開いている） */
+const OPEN = () => true;
+
+test("Issue のブランチの PR は、本文がそのブランチの Issue を閉じ、ほかの Issue を閉じないときだけ通す", () => {
+  assert.equal(
+    closesBlocker(
+      "chore/126-dev-metrics",
+      "Closes #126\n\n## Why\n#125 の試行は別に行う",
+      ["数字を出す\n\n" + CO],
+      REPO,
+      OPEN,
+    ),
+    null,
+  );
+  assert.equal(closesBlocker("fix/7-login", "CLOSES #7", [], REPO, OPEN), null, "大文字小文字を問わない");
+  assert.equal(closesBlocker("feat/8-x", "Resolved: #8", [], REPO, OPEN), null, "コロンの付いた書き方");
+  assert.equal(closesBlocker("feat/9-x", "Closes O/R#9", [], REPO, OPEN), null, "このリポジトリを名前で書いたもの");
+  assert.equal(
+    closesBlocker("feat/9-x", "Fixes https://github.com/o/r/issues/9", [], REPO, OPEN),
+    null,
+    "Issue の URL",
+  );
+});
+
+test("並列で動かした作業者どうしで本文を取り違え、ブランチと違う Issue を閉じる PR は止める", () => {
+  assert.match(closesBlocker("chore/126-dev-metrics", "Closes #123\n\n## Why", [], REPO, OPEN) ?? "", /Closes #126/);
+  assert.match(
+    closesBlocker("chore/126-x", "Closes other/repo#126", [], REPO, OPEN) ?? "",
+    /Closes #126/,
+    "別のリポジトリの同じ番号",
+  );
+});
+
+test("本文かコミットのメッセージ（squash マージのコミットに入る）が、ほかの Issue も閉じるときは止め、直し方を返す", () => {
+  const inBody = closesBlocker("chore/126-x", "Closes #126\n\nあわせて fixes #12", [], REPO, OPEN) ?? "";
+  assert.match(inBody, /#12/);
+  assert.match(inBody, /gh pr edit/, "本文は直せる");
+  const inCommit = closesBlocker("chore/126-x", "Closes #126", ["直す\n\nCloses #5"], REPO, OPEN) ?? "";
+  assert.match(inCommit, /#5/);
+  assert.match(inCommit, /新しいブランチ/, "コミットのメッセージは force push できないので、作り直す");
+  assert.match(
+    closesBlocker("chore/126-x", "Closes #126", ["Resolves https://github.com/o/r/issues/7"], REPO, OPEN) ?? "",
+    /#7/,
+  );
+  assert.match(closesBlocker("chore/126-x", "Closes #126", ["closed other/repo#9"], REPO, OPEN) ?? "", /other\/repo#9/);
+});
+
+test("Issue のブランチでない PR（Dependabot など）は、閉じる Issue を確かめない", () => {
+  assert.equal(closesBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono", [], REPO, OPEN), null);
+});
+
+test("ほかの Issue を閉じる書き方でも、その Issue がもう閉じていれば止めない（main に入っても何も起きない）", () => {
+  const closed = (ref: string) => ref !== "o/r#126";
+  // 経緯の説明に、閉じた Issue を閉じる書き方で引いたコミットのメッセージ
+  assert.equal(
+    closesBlocker("chore/121-x", "Closes #121", ["説明\n\n本文が一時的に Closes #126 になった"], REPO, closed),
+    null,
+  );
+  assert.match(
+    closesBlocker("chore/121-x", "Closes #121", ["fixes #5"], REPO, closed) ?? "",
+    /#5/,
+    "開いているものは止める",
+  );
 });

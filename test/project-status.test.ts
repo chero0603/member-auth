@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { projectIssues, readyIssues } from "../kit/project.ts";
 
 const SCRIPT = fileURLToPath(new URL("../kit/project-status.mjs", import.meta.url));
 
@@ -43,7 +44,25 @@ const answer = (args) => {
     const query = args[3];
     const issue = /issue\\(number: (\\d+)\\)/.exec(query);
     if (issue) return JSON.stringify({ data: { repository: { issue: issueNode(issue[1]) } } });
-    else if (/repositoryOwner[\\s\\S]*projectV2\\(number: 2\\)/.test(query))
+    else if (/items\\(first:/.test(query)) {
+      // Project の項目は 2 件ずつのページで返す（after の値は、そのページの最初の位置）
+      const all = Object.entries(state.issues).map(([number, i]) => ({
+        Status: { name: i.status },
+        Priority: i.priority ? { name: i.priority } : null,
+        content: {
+          number: Number(number),
+          title: "題 " + number,
+          state: i.closed ? "CLOSED" : "OPEN",
+          repository: { nameWithOwner: "o/r" },
+          issueDependenciesSummary: { blockedBy: i.blockedBy ?? 0 },
+        },
+      }));
+      const after = /after: "(\\d+)"/.exec(query);
+      const start = after ? Number(after[1]) : 0;
+      const end = start + 2;
+      const items = { pageInfo: { hasNextPage: end < all.length, endCursor: String(end) }, nodes: all.slice(start, end) };
+      return JSON.stringify({ data: { repositoryOwner: { projectV2: { items } } } });
+    } else if (/repositoryOwner[\\s\\S]*projectV2\\(number: 2\\)/.test(query))
       return JSON.stringify({ data: { repositoryOwner: { projectV2: { fields: { nodes: [
         { id: "status", name: "Status", options: options("status:", ["Backlog", "Todo", "In progress", "In review", "Done"]) },
         { id: "priority", name: "Priority", options: options("priority:", ["critical", "high", "middle", "low"]) },
@@ -85,7 +104,10 @@ cp.spawnSync = (cmd, args, options) => {
 syncBuiltinESMExports();
 `;
 
-type Issues = Record<number, { status: string; parent?: number; inProject?: false }>;
+type Issues = Record<
+  number,
+  { status: string; parent?: number; inProject?: false; priority?: string; blockedBy?: number; closed?: true }
+>;
 
 /** issues の状態で、スクリプトを args で実行する。表示と、実行後の Issue の状態と、動かした項目を返す */
 const run = (issues: Issues, ...args: string[]): { stdout: string; after: unknown } => {
@@ -180,4 +202,92 @@ test("Project に入っていない Issue に値を付けるときは、先に P
   const { stdout, after } = run({ 120: { status: "Backlog", inProject: false } }, "120", "high");
   assert.deepEqual(after, { issues: { 120: { status: "Backlog" } }, edits: ["120 added", "120 priority:high"] });
   assert.equal(stdout, "#120 を Project に入れました。\n#120 Priority: low → high\n");
+});
+
+/** GraphQL の Project の項目。指定しない値は、着手できる Issue のもの */
+const node = (
+  number: number,
+  o: {
+    status?: string | null;
+    priority?: string | null;
+    state?: string;
+    blockedBy?: number;
+    repo?: string;
+    subIssues?: { total: number; completed: number };
+  } = {},
+) => ({
+  Status: o.status === null ? null : { name: o.status ?? "Todo" },
+  Priority: o.priority === null ? null : { name: o.priority ?? "middle" },
+  content: {
+    number,
+    title: `題 ${number}`,
+    state: o.state ?? "OPEN",
+    repository: { nameWithOwner: o.repo ?? "o/r" },
+    issueDependenciesSummary: { blockedBy: o.blockedBy ?? 0 },
+    subIssuesSummary: o.subIssues ?? { total: 0, completed: 0 },
+  },
+});
+
+test("着手できる Issue は、Status が Todo で、開いていて、未解決の blocked by が無い、このリポジトリの Issue だけ", () => {
+  const items = projectIssues([
+    node(1),
+    node(2, { status: "In progress" }),
+    node(3, { state: "CLOSED" }),
+    node(4, { blockedBy: 1 }),
+    node(5, { repo: "o/other" }),
+    node(6, { status: null }),
+    // 下書きの Issue や PR（Issue でない項目は content が空になる）
+    { Status: { name: "Todo" }, Priority: null, content: {} },
+    node(7),
+  ]);
+  assert.deepEqual(
+    readyIssues(items, "o/r").map((i) => i.number),
+    [1, 7],
+  );
+});
+
+test("着手できる Issue は Priority の順（critical → low。Priority の無いものは最後）、同じなら番号の小さい順に並ぶ", () => {
+  const items = projectIssues([
+    node(9, { priority: "low" }),
+    node(8, { priority: null }),
+    node(5, { priority: "critical" }),
+    node(7, { priority: "high" }),
+    node(3, { priority: "high" }),
+    node(2, { priority: "middle" }),
+  ]);
+  assert.deepEqual(
+    readyIssues(items, "o/r").map((i) => `#${i.number} ${i.priority ?? "なし"}`),
+    ["#5 critical", "#3 high", "#7 high", "#2 middle", "#9 low", "#8 なし"],
+  );
+});
+
+test("--ready は、着手できる Issue を Priority の順に 1 行ずつ出す（Project の項目は何ページあっても読む）", () => {
+  const { stdout } = run(
+    {
+      10: { status: "Todo", priority: "low" },
+      11: { status: "Todo", priority: "high" },
+      12: { status: "In progress", priority: "critical" },
+      13: { status: "Todo", priority: "critical", blockedBy: 1 },
+      14: { status: "Todo", priority: "high" },
+      15: { status: "Todo", priority: "critical", closed: true },
+    },
+    "--ready",
+  );
+  assert.equal(stdout, "#11 high 題 11\n#14 high 題 14\n#10 low 題 10\n");
+});
+
+test("--ready は、着手できる Issue が無ければ、そう出す", () => {
+  assert.equal(run({ 12: { status: "Done" } }, "--ready").stdout, "着手できる Issue はありません。\n");
+});
+
+test("開いている sub-issue のある親の Issue は、着手できるものに出さない（sub-issue ごとに PR を分けるため）", () => {
+  const items = projectIssues([
+    node(20, { subIssues: { total: 2, completed: 1 } }),
+    node(21, { subIssues: { total: 2, completed: 2 } }),
+    node(22),
+  ]);
+  assert.deepEqual(
+    readyIssues(items, "o/r").map((i) => i.number),
+    [21, 22],
+  );
 });

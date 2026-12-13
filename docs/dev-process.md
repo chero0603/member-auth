@@ -138,7 +138,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです。起票の手順は CLAUDE.md「範囲外で見つけた問題」にあります。Priority を見直して Todo に動かすのは人です。`/issue-new` で起票する Issue も、下書きの承認のときに人が Priority を決め、起票と同時に付けます（#102）。
+作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです（下の「起票の手順」）。Priority を見直して Todo に動かすのは人です。`/issue-new` で起票する Issue も、下書きの承認のときに人が Priority を決め、起票と同時に付けます（#102）。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
@@ -148,3 +148,11 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 | high | 橙 | 会員が使えない・困る不具合（500、ログインできない）、影響が限られる個人情報の表示、開発の流れや守りがふだんの使い方で正しく働かない問題（意図的なすり抜け方は除く。「ガードの目的」） | 次に出すまでに |
 | middle | 黄 | 会員への影響が小さい不具合、開発環境の不具合 | 計画して |
 | low | 青 | 表示・文言の小さな改善、念のための整備、閉じてよいもの | 余裕があるときに |
+
+起票の手順（Claude Code が行う。その PR では直さない）:
+
+1. `gh issue list --state open --search "<語>"` で重複を探す。あればその Issue にコメントを足して終える
+2. 種類に合う `.github/ISSUE_TEMPLATE/` のファイルの `label` を見出しにして本文を書き、先頭に見つけた経緯と、その作業が持ち込んだか以前からかを書く。`gh issue create --type <Bug|Feature|Task>` で起票する
+3. `node kit/project-status.mjs <番号> <critical か high>` で Project に入れて Priority を付ける。Status は Backlog のまま（Todo にしてよいのは、人が承認した要件だけ）
+
+起票するのは、critical・high に当たり、再現か該当するコードで確かめたものだけです。middle・low と、確かめられなかった疑い（Priority の案と足りなかった情報を添える）は起票せず、1 行で残します（作業中に見つけたものは PR の Scope に、審査で見つけたものは PR コメントに）。
