@@ -20,8 +20,8 @@ export type MypageView = {
   methods: MethodRow[];
   passkeys: PasskeyRow[];
   canAddPasskey: boolean;
-  /** ログイン方法がメールアドレスだけなので、ほかの方法の登録を勧める */
-  recommendOthers: boolean;
+  /** ログイン方法がメールアドレスだけなら、勧めるほかの方法（「顔・指紋、LINE、Google のどれか」など）。勧めないなら null */
+  recommendOthers: string | null;
   sessions: SessionRow[];
   newDevices: NewDeviceRow[];
   notice?: string | null;
@@ -62,7 +62,7 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
 <h2>ログイン方法</h2>
 ${
   v.recommendOthers
-    ? html`<p class="callout">メールアドレスが使えなくなったときのために、顔・指紋、LINE、Google のどれかも登録しておくと、そちらでログインしてメールアドレスを変えられます。</p>`
+    ? html`<p class="callout">メールアドレスが使えなくなったときのために、${v.recommendOthers}も登録しておくと、そちらでログインしてメールアドレスを変えられます。</p>`
     : ""
 }
 <ul class="rows">

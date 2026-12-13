@@ -522,6 +522,16 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
    npx wrangler d1 execute DB --remote --command "UPDATE user SET email = '<新しいアドレス>', emailVerified = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = '<会員の id>'"
    ```
 
+   乗っ取られてメールアドレスを変えられたと分かったとき（前のアドレスに届く通知から問い合わせがあったときなど）は、続けて、その会員のログイン状態をすべて消し、乗っ取られたあとに足されたパスキーと LINE・Google を確かめて消す（`createdAt` で見分ける）
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "DELETE FROM session WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "SELECT id, name, createdAt FROM passkey WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "SELECT id, providerId, createdAt FROM account WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "DELETE FROM passkey WHERE id = '<消すパスキーの id>' AND userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "DELETE FROM account WHERE id = '<消すログイン方法の id>' AND userId = '<会員の id>'"
+   ```
+
 3. ほかの会員が登録している電話番号を、前の会員から外す（番号はハイフンなしの 11 桁）。外された会員は、次にログインしたときに電話番号の入力を求められる
 
    ```sh

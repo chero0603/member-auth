@@ -66,8 +66,17 @@ test("メールアドレスの変更の通知（前のアドレスへ）: 変え
   assert.match(m.text, new RegExp(`日時：${WHEN}（日本時間）`));
   assert.match(m.text, /新しいメールアドレス：ne\*@example\.jp/);
   assert.match(m.text, /ログイン画面の「メールアドレスが使えなくなった方」/);
-  // お問い合わせ先が設定されていないときは、お問い合わせを案内しない
+  // お問い合わせ先が設定されていないときは、お問い合わせを案内せず、ほかのログイン方法で戻せることを書く
   assert.doesNotMatch(m.text, /お問い合わせ/);
+  assert.match(m.text, /顔・指紋、LINE、Google のどれかでログインできれば/);
+  const emailOnly = emailChangedMail(
+    appConfig({ ...config, providers: { line: false, google: false } }),
+    "taro@example.jp",
+    WHEN,
+    "ne*@example.jp",
+  );
+  assert.match(emailOnly.text, /顔・指紋でログインできれば/, "設定していないログイン方法は書かない");
+  assert.doesNotMatch(emailOnly.text, /LINE|Google/);
   const withSupport = emailChangedMail(
     appConfig({ ...config, supportUrl: "https://example.jp/support" }),
     "taro@example.jp",

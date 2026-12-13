@@ -572,7 +572,8 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   assert.equal(attempts.length, 1);
   assert.ok(!JSON.stringify(attempts).includes(token), "Cookie の値そのものは D1 に置かない");
   const ttl = Date.parse(attempts[0].expiresAt) - Date.now();
-  assert.ok(ttl > 59 * 60_000 && ttl <= 60 * 60_000, `期限は約 1 時間後（${ttl}）`);
+  // e2e と wrangler（workerd）の時計は 1 秒ほどずれることがあるので、1 時間より 5 秒先までは許す
+  assert.ok(ttl > 59 * 60_000 && ttl <= 60 * 60_000 + 5_000, `期限は約 1 時間後（${ttl}）`);
   const form = await A.get("/signup");
   assertNameFields(form.text);
   assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
@@ -1245,6 +1246,7 @@ await step(
       "phone",
       "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
     );
+    assert.ok(takenPhone.text.includes(SUPPORT_HELP), "会員登録でも、お問い合わせ先を添える");
     assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', uid).phoneNumber, null);
     const fixed = await M.post("/onboarding", { phone: freshPhone() });
     assert.equal(fixed.location, "/mypage?done=registered");
@@ -1293,6 +1295,8 @@ await step(
     // ほかの会員のメールアドレスは、その場で知らせて何も保存しない（すでにいる会員の登録。新規登録とは別）
     const taken = await L.post("/onboarding", { ...names, email: NEW_EMAIL, phone: "070-1234-0001" });
     assert.equal(taken.status, 400);
+    // メールアドレスと電話番号の両方を確かめても、回数は 1 回と数える（合わせて 1 時間に 30 回まで）
+    assert.equal(one('SELECT "count" FROM "throttle" WHERE "key" LIKE ?', "taken:ip:%").count, 1);
     assert.match(taken.text, /このメールアドレスは、すでに別の会員情報で使われています。/);
     // ほかの会員のものかを確かめる回数は、メールアドレスでも同じ IP アドレスから 1 時間に 30 回まで
     db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
@@ -1340,6 +1344,19 @@ await step(
     const short = await L.post("/onboarding/verify", { emailOtp: "１２３" });
     assertFieldError(short.text, "emailOtp", "メールのコードは6桁の数字で入力してください。");
     assert.match(short.text, /<input id="emailOtp"[^>]*value="123"/, "整形して残す");
+    // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に、ページの上でお問い合わせ先を添えて知らせる
+    const holder = userId("missing.phone@example.com");
+    const holderPhone = one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', holder).phoneNumber;
+    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run("07012340001", holder);
+    const raced = await L.post("/onboarding/verify", { emailOtp: mail });
+    assert.equal(raced.status, 400);
+    assert.ok(
+      raced.text.includes(
+        '心当たりが無い場合（番号を新しく契約したときなど）は、<a href="mailto:support@example.jp">お問い合わせください</a></li>',
+      ),
+      "ページの上の誤りにも、お問い合わせ先を添える",
+    );
+    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run(holderPhone, holder);
     assert.equal((await L.post("/onboarding/verify", { emailOtp: mail })).location, "/mypage?done=registered");
     const me = JSON.parse((await L.get("/api/me")).text);
     assert.deepEqual(
@@ -1484,6 +1501,7 @@ await step(
       "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
     );
     assert.ok(r.text.includes(`${PHONE_EMAIL}（確認済み）`), "確かめたメールアドレスは残す");
+    assert.ok(r.text.includes(SUPPORT_HELP), "お問い合わせ先を添える");
     assert.doesNotMatch(r.text, /id="email"/);
     const done = await L.post("/signup", { ...names, phone: freshPhone() });
     assert.equal(done.location, "/mypage?done=registered");

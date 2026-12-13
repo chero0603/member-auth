@@ -1,5 +1,6 @@
 // メールの文面（送信は src/infra/mail.ts）
 import type { AppConfig } from "../config.ts";
+import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
 
@@ -62,7 +63,7 @@ export function emailChangedMail(config: AppConfig, to: string, when: string, ma
   const app = config.appName;
   const next = config.supportUrl
     ? `ほかのログイン方法が無い場合は、そのページからお問い合わせください。`
-    : `顔・指紋、LINE、Google のどれかでログインできれば、マイページでメールアドレスを戻せます。`;
+    : `${otherLoginsPhrase(config)}でログインできれば、マイページでメールアドレスを戻せます。`;
   return {
     to,
     subject: `【${app}】メールアドレスを変更しました`,

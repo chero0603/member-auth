@@ -147,23 +147,21 @@ const neededFields = (m: Missing): FieldSpec[] => [
 ];
 
 /** ほかの会員が使っているメールアドレスか。確認コードが送られないため、ここで知らせる */
-async function emailErrors(c: C, s: Session, email: string): Promise<FieldError[]> {
-  // 確かめる回数には上限がある（知らせると、そのアドレスが会員のものと分かるため）
-  const limited = await takenCheckLimit(c);
-  if (limited) return errorOn("email", limited);
-  return errorOn(
-    "email",
-    (await c.var.store.users.emailTaken(email, s.user.id))
-      ? "このメールアドレスは、すでに別の会員情報で使われています。"
-      : null,
-  );
-}
+const EMAIL_TAKEN = "このメールアドレスは、すでに別の会員情報で使われています。";
 
-/** ほかの会員が登録している電話番号か（確かめる回数には上限がある） */
-async function phoneErrors(c: C, s: Session, phone: string): Promise<FieldError[]> {
+/**
+ * 形の正しいメールアドレス・電話番号が、ほかの会員のものかを確かめる（確かめないものは null）。確かめる回数には上限があり
+ * （知らせると、そのアドレスや番号が会員のものと分かるため）、メールアドレスと電話番号を合わせて 1 回と数える
+ */
+async function takenErrors(c: C, s: Session, email: string | null, phone: string | null): Promise<FieldError[]> {
+  if (!email && !phone) return [];
   const limited = await takenCheckLimit(c);
-  if (limited) return errorOn("phone", limited);
-  return (await c.var.store.users.phoneTaken(phone, s.user.id)) ? phoneTakenError(c.env.config) : [];
+  if (limited) return errorOn(email ? "email" : "phone", limited);
+  const users = c.var.store.users;
+  return [
+    ...(email && (await users.emailTaken(email, s.user.id)) ? errorOn("email", EMAIL_TAKEN) : []),
+    ...(phone && (await users.phoneTaken(phone, s.user.id)) ? phoneTakenError(c.env.config) : []),
+  ];
 }
 
 /** 入力の誤りを、まとめて1回で知らせるために集める（欄の形を確かめ、形の正しい欄だけ、ほかの会員との重なりを確かめる） */
@@ -175,10 +173,9 @@ async function registerErrors(
   phone: string | null,
 ): Promise<FieldError[]> {
   const errors = checkFields(neededFields(m), values);
-  const invalid = (field: string) => errors.some((e) => e.field === field);
-  if (m.email && !invalid("email")) errors.push(...(await emailErrors(c, s, values.email)));
-  if (m.phone && phone && !invalid("phone")) errors.push(...(await phoneErrors(c, s, phone)));
-  return errors;
+  const valid = (field: string) => !errors.some((e) => e.field === field);
+  const email = m.email && valid("email") ? values.email : null;
+  return [...errors, ...(await takenErrors(c, s, email, m.phone && valid("phone") ? phone : null))];
 }
 
 /** 誤りがあったときに欄へ戻す値（入力し直しやすいよう、整形した形にする） */

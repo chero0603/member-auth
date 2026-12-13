@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canRemove,
+  otherLoginLabels,
   recommendsOtherLogins,
   canUseEmailLogin,
   cleanName,
@@ -106,4 +107,15 @@ test("ログイン方法がメールアドレスだけの会員にだけ、ほ�
     "メールアドレスでログインできない会員（LINE だけ）は対象でない",
   );
   assert.equal(recommendsOtherLogins(appConfig({ mail: OFF }), member(), [], 0), false, "メールを送れない環境");
+  assert.equal(
+    recommendsOtherLogins(appConfig({ providers: { line: false, google: true } }), member(), [line], 0),
+    true,
+    "止めている LINE のログイン方法は数えない（使えないため）",
+  );
+});
+
+test("メールアドレスのほかのログイン方法の名前は、設定済みのものだけを並べる（顔・指紋はいつも使える）", () => {
+  assert.deepEqual(otherLoginLabels(appConfig()), ["顔・指紋", "LINE", "Google"]);
+  assert.deepEqual(otherLoginLabels(appConfig({ providers: { line: false, google: true } })), ["顔・指紋", "Google"]);
+  assert.deepEqual(otherLoginLabels(appConfig({ providers: { line: false, google: false } })), ["顔・指紋"]);
 });
