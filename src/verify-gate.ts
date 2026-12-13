@@ -126,3 +126,49 @@ export function localTestBlocker(
   }
   return null;
 }
+
+/** git patch-id --stable の出力（「<差分の指紋> <コミット>」）から、差分の指紋を取り出す。差分が無ければ null */
+export const fingerprintOf = (patchId: string): string | null =>
+  patchId
+    .trim()
+    .split(/\s+/)[0]
+    ?.match(/^[0-9a-f]{40}$/)?.[0] ?? null;
+
+/** agent-review の記録の説明。審査した PR の差分の指紋を入れ、関門が今の差分の指紋と比べる */
+export const agentReviewDescription = (fingerprint: string) => `審査の止める指摘を解消（差分 ${fingerprint}）`;
+
+/**
+ * agent-review の記録を見て、止める理由を返す。通すなら null。マージの関門と、合格を新しいコミットに引き継ぐとき
+ * （scripts/review-record.mjs --carry）に使う。審査したのは PR の差分なので、main を取り込んでも PR の差分（指紋）が
+ * 同じなら通す。取り込んだ後の中身は npm run verify（local-test）が確かめる
+ */
+export function agentReviewBlocker(
+  status: { state: string; description: string } | undefined,
+  fingerprint: string | null,
+): string | null {
+  if (!status) return "agent-review の記録がありません。/pr-merge の手順で審査を通してください";
+  if (status.state !== "success") return "agent-review が合格していません。/pr-merge の手順で審査を通してください";
+  if (!fingerprint) return "PR の差分を読めませんでした。main を取り込んで push してから、もう一度実行してください";
+  if (status.description !== agentReviewDescription(fingerprint)) {
+    return "審査した後に PR の差分が変わっています。/pr-merge の 2 回目の審査を行ってください";
+  }
+  return null;
+}
+
+/**
+ * gh api（と api.github.com を呼ぶコマンド）のうち、止めるものの理由を返す。通すなら null。
+ * マージは gh pr merge だけで行い（関門が確かめる）、合格の記録（statuses）は npm run verify と
+ * scripts/review-record.mjs の子プロセスだけが書く（このフックを通らない）
+ */
+export function ghApiBlocker(command: string): string | null {
+  // 引用符やバックスラッシュで語を分けた書き方（g"h" api、stat\uses など）も同じものとして判定する
+  const plain = command.replace(/["'\\]/g, "");
+  if (!/\bgh\s+api\b|api\.github\.com/.test(plain)) return null;
+  if (/\/merge\b|mergePullRequest|AutoMerge|\bmutation\b|--input\b|=@/.test(plain)) {
+    return "API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。";
+  }
+  if (/\bstatuses\b/.test(plain)) {
+    return "合格の記録（statuses）は、npm run verify（local-test）と node scripts/review-record.mjs（agent-review）だけが書きます。";
+  }
+  return null;
+}

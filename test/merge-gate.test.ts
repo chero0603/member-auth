@@ -1,7 +1,15 @@
-// マージの関門（.claude/hooks/merge-gate.mjs）が、手元の確かめ（local-test）の記録を見て止めるかの判定（src/verify-gate.ts）
+// マージの関門（.claude/hooks/merge-gate.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
+// gh api のコマンドを見て止めるかの判定（src/verify-gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { localTestBlocker, localTestDescription } from "../src/verify-gate.ts";
+import {
+  agentReviewBlocker,
+  agentReviewDescription,
+  fingerprintOf,
+  ghApiBlocker,
+  localTestBlocker,
+  localTestDescription,
+} from "../src/verify-gate.ts";
 
 const MAIN = "c".repeat(40);
 const passed = { state: "success", description: localTestDescription(MAIN) };
@@ -26,4 +34,69 @@ test("local-test の記録が無い・合格でない・確かめた後に main 
 test("記録の説明には、確かめたときの main の SHA を入れ、GitHub の上限（140 文字）に収める", () => {
   assert.ok(localTestDescription(MAIN).includes(MAIN));
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
+});
+
+const FP = "f".repeat(40);
+const reviewed = { state: "success", description: agentReviewDescription(FP) };
+
+test("git patch-id --stable の出力から、差分の指紋を取り出す（差分が無ければ null）", () => {
+  assert.equal(fingerprintOf(`${FP} ${"0".repeat(40)}\n`), FP);
+  assert.equal(fingerprintOf(""), null);
+  assert.equal(fingerprintOf("not a patch id\n"), null);
+});
+
+test("agent-review の記録の説明には、審査した差分の指紋を入れ、GitHub の上限（140 文字）に収める", () => {
+  assert.ok(agentReviewDescription(FP).includes(FP));
+  assert.ok(agentReviewDescription(FP).length <= 140, agentReviewDescription(FP));
+});
+
+test("agent-review が合格で、審査した差分の指紋が今の差分と同じなら通す（main を取り込んでも、PR の差分が同じなら通す）", () => {
+  assert.equal(agentReviewBlocker(reviewed, FP), null);
+});
+
+test("agent-review の記録が無い・合格でない・審査した後に PR の差分が変わったときは止め、次にすることを返す", () => {
+  assert.match(agentReviewBlocker(undefined, FP) ?? "", /agent-review の記録がありません/);
+  for (const state of ["failure", "error", "pending"]) {
+    assert.match(agentReviewBlocker({ ...reviewed, state }, FP) ?? "", /合格していません/, state);
+  }
+  assert.match(agentReviewBlocker(reviewed, "e".repeat(40)) ?? "", /差分が変わっています。.*2 回目の審査/);
+  // 以前の形の記録（指紋の無い説明）は、どの差分を審査したか分からないので通さない
+  assert.match(
+    agentReviewBlocker({ state: "success", description: "審査の止める指摘を解消" }, FP) ?? "",
+    /差分が変わっています/,
+  );
+  assert.match(agentReviewBlocker(reviewed, null) ?? "", /差分を読めません/);
+});
+
+const SHA = "a".repeat(40);
+
+test("Claude Code が gh api で合格の記録（statuses）を書き込むコマンドは、どの形でも止める", () => {
+  for (const command of [
+    `gh api repos/o/r/statuses/${SHA} -f state=success -f context=agent-review`,
+    `gh api repos/o/r/statuses/${SHA} -f state=success -f context=local-test`,
+    `gh api repos/o/r/statuses/${SHA}/../../git/refs -f sha=x`,
+    `g"h" api repos/o/r/stat\\uses/${SHA} -f state=success`,
+    `curl -X POST https://api.github.com/repos/o/r/statuses/${SHA}`,
+    `echo ok && gh api repos/o/r/statuses/${SHA} -f state=success`,
+  ]) {
+    assert.match(ghApiBlocker(command) ?? "", /review-record\.mjs/, command);
+  }
+});
+
+test("API からのマージと、GraphQL の更新・ファイル入力は止める。読むだけの gh api は通す", () => {
+  for (const command of [
+    "gh api -X PUT repos/o/r/pulls/1/merge",
+    `gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'`,
+    "gh api repos/o/r/pulls/1 --input body.json",
+  ]) {
+    assert.match(ghApiBlocker(command) ?? "", /マージ/, command);
+  }
+  for (const command of [
+    `gh api repos/o/r/commits/${SHA}/status`,
+    "gh api repos/o/r/issues/1/dependencies/blocked_by",
+    "gh pr view 1 --json headRefOid",
+    "git status",
+  ]) {
+    assert.equal(ghApiBlocker(command), null, command);
+  }
 });
