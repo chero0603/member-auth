@@ -43,7 +43,7 @@ npm run dev
 
 #### インストール時のスクリプトで止まったとき
 
-`package.json` の `allowScripts` に載っていない（許すとも断るとも書いていない）パッケージがインストール時のスクリプト（`postinstall` など）を持つと、依存の入れ方はどれも、どのスクリプトも動かさずに止まります。依存を足すときの `npm install <パッケージ>`、最初の準備の `npm install`、CI の `npm ci` はリポジトリの `.npmrc`（`strict-allow-scripts=true`。npm の既定では一覧を出すだけで動かすため。#160）で、`npm run verify` の入れ直しは `kit/npm-install.mjs` で止まります。`npm install <パッケージ>` は何も入れず、`package.json` も変えません。止まったら、人が次を行います（2026-12-14 に決定、#160）。
+`package.json` の `allowScripts` に載っていない（許すとも断るとも書いていない）パッケージがインストール時のスクリプト（`postinstall` など）を持つと、次の入れ方は、どのスクリプトも動かさずに止まります。依存を足すときの `npm install <パッケージ>`、最初の準備の `npm install`、CI の `npm ci` はリポジトリの `.npmrc`（`strict-allow-scripts=true`。npm の既定では一覧を出すだけで動かすため。#160）で、`npm run verify` の入れ直しは `kit/npm-install.mjs` で止まります。`npm install <パッケージ>` は何も入れず、`package.json` も変えません。`npm uninstall`・`npm dedupe` はこの確かめをしない（npm 11.21.3）ので、`node_modules` に足りないパッケージがあると、それを入れて、載っていないパッケージのスクリプトも動かします。先に `npm install` が通ることを確かめてから使います。止まったら、人が次を行います（2026-12-14 に決定、#160）。
 
 1. 出力の一覧（`<名前>@<版> (postinstall: …)`）を見て、そのスクリプトを動かしてよいかを判断する
 2. `package.json` の `allowScripts` に手で書く。許すなら `"<名前>@<版>": true`（版ごとに許す。版が変わればまた止まる）、断るなら `"<名前>": false`（スクリプトを動かさずに入れる）。依存のファイルの編集なので、書くのは人です（Claude Code が書こうとすると、その場で人の承認を求める）
