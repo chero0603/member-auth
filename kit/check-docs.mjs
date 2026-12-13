@@ -17,8 +17,10 @@ const slash = (f) => f.replaceAll("\\", "/");
 
 const config = loadConfig();
 
-// 2026-12-12 に書き直したときの量（合計 11,723、最大は CLAUDE.md の 2,720）に、約 1 割の余裕を足した値
-const TOTAL_LIMIT = 13000;
+// 2026-12-12 に書き直したときの量（合計 11,723、最大は CLAUDE.md の 2,720）に、約 1 割の余裕を足した値（13,000）。
+// #121 で /issue-loop（人が打ったときだけ読まれる）を足すために、範囲外の問題の起票の手順を docs/dev-process.md に移して
+// 削った後の量（13,754）に合わせて上げた
+const TOTAL_LIMIT = 14000;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;

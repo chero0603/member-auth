@@ -37,13 +37,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ## 範囲外で見つけた問題
 
-作業中や審査で見つけた範囲外の問題（以前からのバグを含む）は、その PR では直さない。`docs/dev-process.md`「Issue の優先度」の critical・high に当たり、再現か該当するコードで確かめたものは起票する。
-
-1. `gh issue list --state open --search "<語>"` で重複を探す。あればその Issue にコメントを足して終える
-2. 種類に合う `.github/ISSUE_TEMPLATE/` のファイルの `label` を見出しにして本文を書き、先頭に見つけた経緯と、この作業が持ち込んだか以前からかを書く。`gh issue create --type <Bug|Feature|Task>` で起票する
-3. `node kit/project-status.mjs <番号> <critical か high>` で Project に入れて Priority を付ける。Status は Backlog のまま（Todo にしてよいのは、人が承認した要件だけ）
-
-middle・low と、確かめられなかった疑い（Priority の案と足りなかった情報を添える）は起票せず、1 行で残す（作業中に見つけたものは PR の Scope に、審査で見つけたものは PR コメントに）。
+作業中や審査で見つけた範囲外の問題（以前からのバグを含む）は、その PR では直さず、`docs/dev-process.md`「Issue の優先度」の起票の手順で扱う（critical・high は起票、ほかは 1 行で残す）。
 
 ## 規則を足すとき
 
