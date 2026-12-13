@@ -4,9 +4,6 @@ name: cross-platform
 # GitHub Actions は、非公開のリポジトリでは macOS を 10 倍、Windows を 2 倍で数えるので、main への push では動かさない（#85）。
 # ci とは別のワークフローにする（/issue-run は ci の main の最新の結果で着手を止めるので、ここが落ちても着手は止めない）
 on:
-  # 一時的: マージ前に、このブランチで Mac・Windows の検査を流す（流したら取り消す）
-  push:
-    branches: [chore/120-worktree]
   schedule:
     # 月曜 7:00（日本時間）
     - cron: "0 22 * * 0"
