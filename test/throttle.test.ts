@@ -64,11 +64,18 @@ test("いくつかの制限をまとめて判定する: 理由は並べた順で
 test("IP ごとの回数制限は、IPv6 では /64 をまとめて 1 つと数える（アドレスを変えて上限をすり抜けられないように）", () => {
   const key = limitKeyIp("2001:db8:1:2:aaaa:bbbb:cccc:1");
   assert.equal(key, "2001:db8:1:2::/64");
-  for (const same of ["2001:db8:1:2::2", "2001:0DB8:0001:0002:ffff::", "2001:db8:1:2:0:0:0:9"]) {
+  for (const same of [
+    "2001:db8:1:2::2",
+    "2001:0DB8:0001:0002:ffff::",
+    "2001:db8:1:2:0:0:0:9",
+    "2001:db8:1:2::abcd",
+    "2001:db8:1:2:3:4::5",
+  ]) {
     assert.equal(limitKeyIp(same), key, same);
   }
   assert.notEqual(limitKeyIp("2001:db8:1:3::1"), key, "別の /64 は別に数える");
   assert.equal(limitKeyIp("2001:db8::1"), "2001:db8:0:0::/64", "省略した 0 を補う");
+  assert.equal(limitKeyIp("2001::1:2:3:4:5"), "2001:0:0:1::/64", "省略した 0 のあとのまとまりも /64 に入る");
   assert.equal(limitKeyIp("::1"), "0:0:0:0::/64");
 });
 
