@@ -127,14 +127,10 @@ export function localTestBlocker(
   return null;
 }
 
-/** git patch-id --stable の出力（「<差分の指紋> <コミット>」）から、差分の指紋を取り出す。差分が無ければ null */
-export const fingerprintOf = (patchId: string): string | null =>
-  patchId
-    .trim()
-    .split(/\s+/)[0]
-    ?.match(/^[0-9a-f]{40}$/)?.[0] ?? null;
-
-/** agent-review の記録の説明。審査した PR の差分の指紋を入れ、関門が今の差分の指紋と比べる */
+/**
+ * agent-review の記録の説明。審査した PR の差分の指紋（scripts/review-fingerprint.mjs）を入れ、関門が今の差分の指紋と
+ * 比べる
+ */
 export const agentReviewDescription = (fingerprint: string) => `審査の止める指摘を解消（差分 ${fingerprint}）`;
 
 /**

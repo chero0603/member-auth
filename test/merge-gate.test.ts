@@ -5,7 +5,6 @@ import { test } from "node:test";
 import {
   agentReviewBlocker,
   agentReviewDescription,
-  fingerprintOf,
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
@@ -36,14 +35,9 @@ test("記録の説明には、確かめたときの main の SHA を入れ、Git
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
 });
 
-const FP = "f".repeat(40);
+/** 差分の指紋（scripts/review-fingerprint.mjs が返す SHA-256 の 16 進） */
+const FP = "f".repeat(64);
 const reviewed = { state: "success", description: agentReviewDescription(FP) };
-
-test("git patch-id --stable の出力から、差分の指紋を取り出す（差分が無ければ null）", () => {
-  assert.equal(fingerprintOf(`${FP} ${"0".repeat(40)}\n`), FP);
-  assert.equal(fingerprintOf(""), null);
-  assert.equal(fingerprintOf("not a patch id\n"), null);
-});
 
 test("agent-review の記録の説明には、審査した差分の指紋を入れ、GitHub の上限（140 文字）に収める", () => {
   assert.ok(agentReviewDescription(FP).includes(FP));
@@ -59,7 +53,7 @@ test("agent-review の記録が無い・合格でない・審査した後に PR 
   for (const state of ["failure", "error", "pending"]) {
     assert.match(agentReviewBlocker({ ...reviewed, state }, FP) ?? "", /合格していません/, state);
   }
-  assert.match(agentReviewBlocker(reviewed, "e".repeat(40)) ?? "", /差分が変わっています。.*2 回目の審査/);
+  assert.match(agentReviewBlocker(reviewed, "e".repeat(64)) ?? "", /差分が変わっています。.*2 回目の審査/);
   // 以前の形の記録（指紋の無い説明）は、どの差分を審査したか分からないので通さない
   assert.match(
     agentReviewBlocker({ state: "success", description: "審査の止める指摘を解消" }, FP) ?? "",

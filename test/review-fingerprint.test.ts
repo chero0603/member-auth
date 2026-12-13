@@ -2,7 +2,7 @@
 // 一時的な git リポジトリ（main と、PR のブランチ feature）を作り、その中で確かめる
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -33,7 +33,7 @@ test("main の関係のないファイルの変更を取り込んでも、PR の
   const dir = repo();
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const before = diffFingerprint("main", "feature", dir);
-  assert.match(before ?? "", /^[0-9a-f]{40}$/);
+  assert.match(before ?? "", /^[0-9a-f]{64}$/);
   git(dir, "switch", "-q", "main");
   writeFileSync(join(dir, "b.txt"), "b1\nb2\n");
   git(dir, "commit", "-q", "-am", "main moves");
@@ -49,6 +49,28 @@ test("PR の差分を変えると、指紋が変わる", (t) => {
   writeFileSync(join(dir, "a.txt"), "a1\nA2\nA3\n");
   git(dir, "commit", "-q", "-am", "more");
   assert.notEqual(diffFingerprint("main", "feature", dir), before);
+});
+
+test("空白だけ・バイナリの中身・ファイルのモードの変更でも、指紋が変わる（審査の後に意味を変えた差分を通さない）", (t) => {
+  const dir = repo();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "a.txt"), 'const s = "a b";\nkey:\n  child: 1\n');
+  writeFileSync(join(dir, "logo.bin"), new Uint8Array([0, 1, 2, 3, 255]));
+  git(dir, "add", ".");
+  git(dir, "commit", "-q", "-m", "reviewed");
+  const reviewed = diffFingerprint("main", "feature", dir);
+  const changes: [string, () => void][] = [
+    ["文字列の中の空白", () => writeFileSync(join(dir, "a.txt"), 'const s = "ab";\nkey:\n  child: 1\n')],
+    ["字下げ", () => writeFileSync(join(dir, "a.txt"), 'const s = "a b";\nkey:\nchild: 1\n')],
+    ["バイナリの中身", () => writeFileSync(join(dir, "logo.bin"), new Uint8Array([0, 1, 2, 3, 254]))],
+    ["ファイルのモード", () => chmodSync(join(dir, "a.txt"), 0o755)],
+  ];
+  for (const [why, change] of changes) {
+    git(dir, "switch", "-q", "--detach", "feature");
+    change();
+    git(dir, "commit", "-q", "-am", why);
+    assert.notEqual(diffFingerprint("main", "HEAD", dir), reviewed, why);
+  }
 });
 
 test("差分が無いか、コミットが無ければ null", (t) => {
