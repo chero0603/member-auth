@@ -1,10 +1,10 @@
-// 手元の確かめ（node kit/verify.mjs。このリポジトリでは npm run verify）: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
+// 手元の確かめ（node kit/verify.mjs）: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
 // マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は kit/gate.ts。
 // コマンドは kit.config.json の commands から読む（言語やパッケージマネージャーに依らない）。
 //
 // 1. Node のメジャー版が nodeVersionFile と同じこと（書いてあるとき。CI と同じ版で確かめる）、未コミットの変更が無いこと、
 //    HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
-// 2. 依存を入れる（commands.install。このリポジトリでは kit/npm-install.mjs）
+// 2. 依存を入れる（commands.install。Node のプリセットでは kit/npm-install.mjs）
 // 3. 通しの確かめ（commands.test）と秘密の値の検査（commands.secrets）を行う
 // 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
 import { spawnSync } from "node:child_process";

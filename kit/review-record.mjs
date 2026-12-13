@@ -3,7 +3,7 @@
 // 使い方: node kit/review-record.mjs <PR 番号>                     … 審査に合格した、今の PR の差分を記録する
 //         node kit/review-record.mjs <PR 番号> --carry <前の SHA>  … main を取り込んだあと、前のコミットの合格を
 //                                                                   引き継ぐ（PR の差分の指紋が同じときだけ）
-// Claude Code が gh api で statuses に直接書き込むことは関門が止める。記録するのは、このスクリプトと npm run verify の
+// Claude Code が gh api で statuses に直接書き込むことは関門が止める。記録するのは、このスクリプトと node kit/verify.mjs の
 // 子プロセスだけ（このフックを通らない）
 import { spawnSync } from "node:child_process";
 import { agentReviewBlocker, agentReviewDescription } from "./gate.ts";

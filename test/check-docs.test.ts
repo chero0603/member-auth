@@ -14,7 +14,7 @@ const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 const LIMIT = 20000;
 
 /**
- * 検査が読むディレクトリと CLAUDE.md、このリポジトリの kit.config.json、そこに書いた業務ルールと開発の進め方の文書、
+ * 検査が読むディレクトリと CLAUDE.md、このリポジトリの kit.config.json、そこに書いた業務ルール・開発の進め方・依存の更新の観点の文書、
  * git が管理する src/ だけがある、文書の置き場所（パスとして確かめるのは、git が管理するディレクトリで始まるもの）
  */
 function docs(files: Record<string, string>): string {
@@ -25,6 +25,7 @@ function docs(files: Record<string, string>): string {
   writeFileSync(join(dir, "CLAUDE.md"), "# 決まり\n");
   writeFileSync(join(dir, "docs/rules.md"), "# 業務ルール\n");
   writeFileSync(join(dir, "docs/dev-process.md"), "# 開発の進め方\n");
+  writeFileSync(join(dir, "docs/dependency-review.md"), "# 依存の更新の観点\n");
   writeFileSync(join(dir, "src/app.ts"), "export {};\n");
   for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
   execFileSync("git", ["init", "-q"], { cwd: dir });

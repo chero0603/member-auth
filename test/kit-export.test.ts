@@ -1,0 +1,234 @@
+// 開発の仕組みをほかのプロジェクトへ書き出す（kit/export.mjs。判定は kit/export.ts、持ち出すファイルは kit/manifest.json）。
+// 一時的なディレクトリへ書き出し、中核のファイルにこのリポジトリの固有名と道具（npm・wrangler）が混ざっていないこと、
+// 書き出した先で文書の検査が動くこと、すでにあるファイルを上書きしないこと、--diff が違いを出すことを確かめる
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { exportedFiles, issueTemplateProject, lineDiff, missingSettings, parseManifest } from "../kit/export.ts";
+
+const ROOT = fileURLToPath(new URL("..", import.meta.url));
+const EXPORT = join(ROOT, "kit/export.mjs");
+const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
+const json = (path: string): unknown => JSON.parse(read(path));
+
+/** このリポジトリの owner と名前（origin の URL から。gh を使わずに読む） */
+const [owner = "", repo = ""] =
+  /[/:]([^/:]+)\/([^/]+?)(?:\.git)?$/
+    .exec(execFileSync("git", ["remote", "get-url", "origin"], { cwd: ROOT, encoding: "utf8" }).trim())
+    ?.slice(1) ?? [];
+/** 中核に混ざってはいけない語（このリポジトリの名前と owner、このアプリの道具） */
+const FORBIDDEN = [repo, owner, "wrangler", "npm "];
+
+/** dir の下のファイル（/ でつないだ相対パス） */
+const filesIn = (dir: string) =>
+  readdirSync(dir, { recursive: true, encoding: "utf8" })
+    .map((f) => f.replaceAll("\\", "/"))
+    .filter((f) => statSync(join(dir, f)).isFile());
+
+/** words のどれかを含む行（ファイル:行: 語） */
+const hits = (dir: string, words: string[]) =>
+  filesIn(dir).flatMap((file) =>
+    readFileSync(join(dir, file), "utf8")
+      .split("\n")
+      .flatMap((line, i) =>
+        words.filter((w) => line.toLowerCase().includes(w.toLowerCase())).map((w) => `${file}:${i + 1}: ${w}`),
+      ),
+  );
+
+const exportTo = (dest: string, ...args: string[]) =>
+  spawnSync("node", [EXPORT, dest, ...args], { cwd: ROOT, encoding: "utf8" });
+
+const withTemp = (fn: (dir: string) => void) => {
+  const dir = mkdtempSync(join(tmpdir(), "kit-export-"));
+  try {
+    fn(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+test("固有名を読めている（origin の URL から owner と名前を取る）", () => {
+  assert.ok(owner && repo, `owner=${owner} repo=${repo}`);
+});
+
+test("中核だけを書き出すと、どのファイルにもこのリポジトリの名前・owner・wrangler・npm が無い", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(dest, "kit/verify.mjs")), "kit/ を写す");
+    assert.ok(existsSync(join(dest, ".claude/skills/issue-run/SKILL.md")), "スキルを写す");
+    assert.ok(existsSync(join(dest, "docs/dev-process.md")), "開発の進め方の文書を写す");
+    assert.ok(!existsSync(join(dest, "kit/npm.ts")), "Node のプリセットのファイルは写さない");
+    assert.deepEqual(hits(dest, FORBIDDEN), []);
+  });
+});
+
+test("Node のプリセットを足して書き出しても、このリポジトリの名前・owner・wrangler は無い", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "node");
+    assert.equal(r.status, 0, r.stderr);
+    for (const file of ["kit/npm.ts", "biome.json", ".github/workflows/ci.yml", "tsconfig.json", ".oxlintrc.json"]) {
+      assert.ok(existsSync(join(dest, file)), `${file} を書く`);
+    }
+    assert.deepEqual(hits(dest, [repo, owner, "wrangler"]), []);
+  });
+});
+
+test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
+  const core = json("kit/settings.core.json");
+  assert.deepEqual(missingSettings(core, json(".claude/settings.json")), []);
+  withTemp((dest) => {
+    exportTo(dest);
+    assert.deepEqual(missingSettings(core, JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"))), []);
+  });
+});
+
+test("足りない規則（permissions・フック・プラグイン）を挙げる", () => {
+  const core = {
+    enabledPlugins: { "p@m": false },
+    permissions: { deny: ["Bash(a)", "Bash(b)"], allow: ["Bash(c)"] },
+    hooks: { Stop: [{ hooks: [{ type: "command", command: "node stop.mjs" }] }] },
+  };
+  assert.deepEqual(
+    missingSettings(core, {
+      enabledPlugins: { "p@m": true },
+      permissions: { deny: ["Bash(a)"], allow: ["Bash(c)", "Bash(d)"] },
+      hooks: { Stop: [{ matcher: "x", hooks: [{ type: "command", command: "node stop.mjs" }] }] },
+    }),
+    ["enabledPlugins.p@m: false", "permissions.deny: Bash(b)", "hooks.Stop: node stop.mjs"],
+  );
+  assert.deepEqual(missingSettings(core, core), []);
+  assert.equal(missingSettings(core, null).length, 5, "設定の形でなければ、すべて足りない");
+});
+
+test("kit.config.json のひな形と .kit-version（写した元のコミット）を書く", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
+    assert.match(readFileSync(join(dest, ".kit-version"), "utf8"), new RegExp(`^${head}(?:-dirty)?\\n$`));
+    const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.ok(typeof config === "object" && config !== null && "project" in config, "ひな形を書く");
+    assert.match(r.stdout, /kit\.config\.json の埋める項目: .*project\.owner/);
+  });
+});
+
+test("コピー先にすでにあるファイルは、上書きせずに知らせる", () => {
+  withTemp((dest) => {
+    mkdirSync(join(dest, "kit"), { recursive: true });
+    writeFileSync(join(dest, "kit/verify.mjs"), "// コピー先で直したもの\n");
+    writeFileSync(join(dest, "kit.config.json"), "{}\n");
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(readFileSync(join(dest, "kit/verify.mjs"), "utf8"), "// コピー先で直したもの\n");
+    assert.equal(readFileSync(join(dest, "kit.config.json"), "utf8"), "{}\n");
+    assert.match(r.stdout, /上書きしなかった[^\n]*\n(?:.*\n)*?\s+kit\/verify\.mjs/);
+    assert.match(r.stdout, /\s+kit\.config\.json/);
+    assert.equal(exportTo(join(dest, "無い")).status, 1, "コピー先が無ければ止まる");
+    assert.equal(exportTo(dest, "--preset", "無い").status, 1, "無いプリセットは止まる");
+  });
+});
+
+test("--diff は、コピー先で変えたファイル・無いファイル・足りない規則を出し、同じファイルは出さない", () => {
+  withTemp((dest) => {
+    exportTo(dest);
+    writeFileSync(join(dest, "kit/verify.mjs"), `${readFileSync(join(dest, "kit/verify.mjs"), "utf8")}// 足した行\n`);
+    rmSync(join(dest, ".githooks/pre-push"));
+    writeFileSync(join(dest, ".claude/settings.json"), "{}\n");
+    const r = exportTo(dest, "--diff");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /kit\/verify\.mjs[^\n]*\n(?:.*\n)*?-\/\/ 足した行/);
+    assert.match(r.stdout, /無い: \.githooks\/pre-push/);
+    assert.match(r.stdout, /\.claude\/settings\.json[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)/);
+    assert.doesNotMatch(r.stdout, /kit\/gate\.ts/);
+  });
+});
+
+test("書き出した先（git のリポジトリ）で、文書の検査（kit/check-docs.mjs）が通る", () => {
+  withTemp((dest) => {
+    execFileSync("git", ["init", "-q"], { cwd: dest });
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.ok(typeof config === "object" && config !== null);
+    writeFileSync(
+      join(dest, "kit.config.json"),
+      JSON.stringify({
+        ...config,
+        project: { owner: "o", number: 1 },
+        commands: { install: "true", check: "true", test: "true", secrets: "true", format: "true" },
+        formatExtensions: [".md"],
+        dependencyFiles: ["deps.txt"],
+        docs: { rules: "docs/rules.md", devProcess: "docs/dev-process.md", shared: ["docs"] },
+        bypass: { extensions: [".txt"], patterns: [{ pattern: "skip-this", why: "例" }] },
+      }),
+    );
+    writeFileSync(join(dest, "CLAUDE.md"), "# 例\n");
+    writeFileSync(join(dest, "docs/rules.md"), "# 業務ルール\n");
+    writeFileSync(join(dest, ".gitignore"), ".claude/settings.local.json\n");
+    const checkDocs = () => spawnSync("node", ["kit/check-docs.mjs"], { cwd: dest, encoding: "utf8" });
+    // git がまだ何も管理していないとき（書き出した直後）と、書き出したファイルを git に足したとき
+    const fresh = checkDocs();
+    assert.equal(fresh.status, 0, fresh.stderr);
+    execFileSync("git", ["add", "-A"], { cwd: dest });
+    const added = checkDocs();
+    assert.equal(added.status, 0, added.stderr);
+  });
+});
+
+test("持ち出すファイルは、中核の一覧からプリセットに書いたものを除き、選んだプリセットのものを足す", () => {
+  const parsed = parseManifest({
+    core: { files: ["kit/", "docs/a.md"], create: { "kit.config.json": { project: {} } } },
+    presets: { node: { description: "Node", files: ["kit/npm.ts", "biome.json"], create: {} } },
+  });
+  assert.ok("manifest" in parsed, JSON.stringify(parsed));
+  const listed = ["kit/a.mjs", "kit/npm.ts", "docs/a.md", "docs/b.md", "biome.json", "src/app.ts"];
+  assert.deepEqual(exportedFiles(parsed.manifest, [], listed), ["docs/a.md", "kit/a.mjs"]);
+  assert.deepEqual(exportedFiles(parsed.manifest, ["node"], listed), [
+    "biome.json",
+    "docs/a.md",
+    "kit/a.mjs",
+    "kit/npm.ts",
+  ]);
+  const bad = parseManifest({ core: { files: [] }, presets: { x: { files: "a" } } });
+  assert.ok("problems" in bad && bad.problems.length >= 3, JSON.stringify(bad));
+});
+
+test("このリポジトリの kit/manifest.json は、形が正しく、書いたファイルがある", () => {
+  const parsed = parseManifest(json("kit/manifest.json"));
+  assert.ok("manifest" in parsed, JSON.stringify(parsed));
+  const { core, presets } = parsed.manifest;
+  for (const part of [core, ...Object.values(presets)]) {
+    for (const entry of part.files) assert.ok(existsSync(join(ROOT, entry)), `${entry} がある`);
+    for (const source of Object.values(part.create)) {
+      if (typeof source === "string") assert.ok(existsSync(join(ROOT, source)), `${source} がある`);
+    }
+  }
+});
+
+test("Issue のテンプレートの projects は、コピー先の Project にする（分からなければ消す）", () => {
+  const text = 'name: a\nprojects: ["me/2"]\nbody:\n';
+  assert.equal(issueTemplateProject(text, { owner: "you", number: 5 }), 'name: a\nprojects: ["you/5"]\nbody:\n');
+  assert.equal(issueTemplateProject(text, null), "name: a\nbody:\n");
+  assert.equal(issueTemplateProject("name: a\n", null), "name: a\n");
+});
+
+test("違いは、行の前に -（コピー先にだけある）と +（元にだけある）を付け、前後の行を添えて出す", () => {
+  const target = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
+  const source = "1\n2\n3\n4\nX\n6\n7\n8\n9\n";
+  assert.equal(lineDiff(target, source), "@@ 3 行目から @@\n 3\n 4\n-5\n+X\n 6\n 7\n");
+  assert.equal(lineDiff(target, target), "");
+});

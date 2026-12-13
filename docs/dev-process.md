@@ -1,6 +1,6 @@
 # 開発の流れと守り
 
-人と Claude Code の分担、`main` と秘密の値の守りとその限界、Issue の優先度です（索引は `README.md`）。
+人と Claude Code の分担、`main` と秘密の値の守りとその限界、Issue の優先度、ほかのプロジェクトへの書き出し方です。この文書はほかのプロジェクトへも写すので、このリポジトリに固有の値は `kit.config.json` に、固有の守り（秘密の値の置き場所、本番の操作）は `CLAUDE.md` から辿れる文書に書きます。
 
 ## 開発の進め方
 
@@ -11,7 +11,7 @@
 | 要件 | やりたいことを伝え、Issue の完了条件・範囲外と、判断の要る点を決めて承認する | 今の振る舞いを調べ、完了条件ごとに確かめるテストを決めた Issue を書く |
 | 実装と品質 | — | テストを先に書いて実装し、PR を出し、審査を通してマージする |
 | 見つけた問題 | Backlog の Issue の Priority を見直し、着手するものを Todo にする | critical・high を起票して Backlog に置く |
-| 本番と守り | デプロイ、実際の秘密の値、依存の追加（`package.json`・`package-lock.json` の編集）の承認 | ガードの設定の変更とマイグレーションの追加（PR の審査で見る） |
+| 本番と守り | デプロイ、実際の秘密の値、依存の追加（依存のファイル（`kit.config.json` の `dependencyFiles`）の編集）の承認 | ガードの設定の変更（PR の審査で見る） |
 
 作業は GitHub の Issue と Project（`kit.config.json` の `project`）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
@@ -19,13 +19,13 @@
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
 - `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います（週 1 回は、人が起動しなくても始まります。下の「週 1 回の定期の起動」）。
 
-審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`src`・`migrations`・`wrangler.jsonc`・ガードのファイル（下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
+審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`kit.config.json` の `securityReviewPaths`（アプリのコードとガードのファイル。下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
-Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで手元の確かめ（`local-test`。`npm run verify` が記録する）とエージェントレビュー（`agent-review`。`kit/review-record.mjs` が記録する）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じこと、審査した PR の差分の指紋（変えたファイルごとの、変更前後の blob とモード。`git diff --raw`）が今の差分と同じことを確かめます。審査したのは PR の差分なので、ほかの PR がマージされて `main` が進んだときは、`main` を取り込み、合格を新しいコミットに引き継いで（`node kit/review-record.mjs <PR> --carry <前の SHA>`。PR の差分が同じときだけ引き継げる）、`npm run verify` だけをやり直します（審査はやり直さない。#118）。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
+Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで手元の確かめ（`local-test`。`node kit/verify.mjs` が記録する）とエージェントレビュー（`agent-review`。`kit/review-record.mjs` が記録する）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じこと、審査した PR の差分の指紋（変えたファイルごとの、変更前後の blob とモード。`git diff --raw`）が今の差分と同じことを確かめます。審査したのは PR の差分なので、ほかの PR がマージされて `main` が進んだときは、`main` を取り込み、合格を新しいコミットに引き継いで（`node kit/review-record.mjs <PR> --carry <前の SHA>`。PR の差分が同じときだけ引き継げる）、`node kit/verify.mjs` だけをやり直します（審査はやり直さない。#118）。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
-Dependabot が毎週（月曜の朝）作る依存の更新の PR（`.github/dependabot.yml`）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、npm の minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、`allowScripts` に載ったパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
+Dependabot が毎週（月曜の朝）作る依存の更新の PR（設定は .github/dependabot.yml。Node のプリセットにある）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md` と、このリポジトリに固有の観点 `kit.config.json` の `docs.dependencyReview`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
-Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、`npm run check` の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。人が `/retro` を打つと、Claude Code が直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します。結果の要約は、リポジトリではなく Project の状態更新に残します（#126）。
+Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。人が `/retro` を打つと、Claude Code が直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します。結果の要約は、リポジトリではなく Project の状態更新に残します（#126）。
 
 ### 週 1 回の定期の起動
 
@@ -40,7 +40,7 @@ Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨�
 - `node`: nvm を使う PC では `NODE_VERSION=default "$HOME/.nvm/nvm-exec" node …` で呼びます（nvm の既定の版を使うので、Node の版を変えても登録を直さなくてよい。`. "$HOME/.nvm/nvm.sh"` は dash の `sh` では読み込めない）。nvm を使わない PC では `node …` だけにして、`node` のディレクトリを PATH に足します。
 - `gh` のアカウント: `.claude/settings.local.json` に `env.GH_CONFIG_DIR` があれば、同じ値を `GH_CONFIG_DIR` に入れます（無ければ付けない）。このリポジトリを読めないアカウントでは、`kit/attention.mjs` が 2 で終わり、Claude Code は起動しません。
 
-Orca があれば、Orca の automation にします。precheck（`kit/attention.mjs`。PR の本文は読まない）は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（`docs/setup.md`「worktree で並べて作業するとき」）を行い、Claude Code に `node kit/weekly.mjs` を動かすことだけを指示します。Orca の Claude Code は、Orca の設定の Claude の既定の引数で動きます（この PC ではすべてを許す。`--extra-agent-args` では許可の動かし方を変えられない）。そのため PR は読ませず、PR を読む審査とマージは、`kit/weekly.mjs` が起動する auto mode の Claude Code が行います（その出力も、ログのファイルの場所しか受け取らない）。Orca は、実行ごとの worktree と Claude Code の会話を、終わっても残します（消すのは Orca の画面か、`orca terminal close --worktree path:<場所> --all` のあとの `orca worktree rm --worktree path:<場所> --delete-branch`）。
+Orca があれば、Orca の automation にします。precheck（`kit/attention.mjs`。PR の本文は読まない）は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（Orca のリポジトリの設定の Setup。`node kit/worktree-setup.mjs` にしておく）を行い、Claude Code に `node kit/weekly.mjs` を動かすことだけを指示します。Orca の Claude Code は、Orca の設定の Claude の既定の引数で動きます（この PC ではすべてを許す。`--extra-agent-args` では許可の動かし方を変えられない）。そのため PR は読ませず、PR を読む審査とマージは、`kit/weekly.mjs` が起動する auto mode の Claude Code が行います（その出力も、ログのファイルの場所しか受け取らない）。Orca は、実行ごとの worktree と Claude Code の会話を、終わっても残します（消すのは Orca の画面か、`orca terminal close --worktree path:<場所> --all` のあとの `orca worktree rm --worktree path:<場所> --delete-branch`）。
 
 ```sh
 orca automations create --name "依存の更新と main の CI" --trigger weekly --day 1 --time 09:00 --timezone Asia/Tokyo \
@@ -54,16 +54,19 @@ orca automations runs --id <id>     # 実行の履歴。何も無い週は skipp
 Orca が無ければ、OS の定期実行にします。
 
 ```sh
+# 登録の名前は、元の作業ツリーのディレクトリの名前（下の <名前>）を付けて <名前>-weekly にする
+NAME=$(basename "$PWD")
+
 # Linux（cron）: 出た行を crontab -e で足す（消すときはその行を消す）
-echo "0 9 * * 1 cd '$PWD' && PATH='$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin' GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/weekly.mjs >> \"\$HOME/member-auth-weekly.log\" 2>&1"
+echo "0 9 * * 1 cd '$PWD' && PATH='$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin' GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/weekly.mjs >> \"\$HOME/$NAME-weekly.log\" 2>&1"
 
 # Mac（launchd）: GH_CONFIG_DIR が要らなければ、その key と string を消す。消すときは
-# launchctl bootout gui/$(id -u)/member-auth-weekly のあと、plist のファイルを消す
-cat > ~/Library/LaunchAgents/member-auth-weekly.plist <<PLIST
+# launchctl bootout gui/$(id -u)/<名前>-weekly のあと、plist のファイルを消す
+cat > ~/Library/LaunchAgents/$NAME-weekly.plist <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>Label</key><string>member-auth-weekly</string>
+  <key>Label</key><string>$NAME-weekly</string>
   <key>WorkingDirectory</key><string>$PWD</string>
   <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
     <string>NODE_VERSION=default "$HOME/.nvm/nvm-exec" node kit/weekly.mjs</string></array>
@@ -71,19 +74,20 @@ cat > ~/Library/LaunchAgents/member-auth-weekly.plist <<PLIST
     <key>PATH</key><string>$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin</string>
     <key>GH_CONFIG_DIR</key><string>上の値</string></dict>
   <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
-  <key>StandardOutPath</key><string>$HOME/member-auth-weekly.log</string>
-  <key>StandardErrorPath</key><string>$HOME/member-auth-weekly.log</string>
+  <key>StandardOutPath</key><string>$HOME/$NAME-weekly.log</string>
+  <key>StandardErrorPath</key><string>$HOME/$NAME-weekly.log</string>
 </dict></plist>
 PLIST
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/member-auth-weekly.plist
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$NAME-weekly.plist
 ```
 
 ```powershell
-# Windows（タスク スケジューラ。PowerShell）: 消すときは Unregister-ScheduledTask -TaskName member-auth-weekly
+# Windows（タスク スケジューラ。PowerShell）: 消すときは Unregister-ScheduledTask -TaskName "<名前>-weekly"
+$name = Split-Path -Leaf (Get-Location)
 $action = New-ScheduledTaskAction -Execute "cmd.exe" -WorkingDirectory (Get-Location).Path `
-  -Argument '/c node kit\weekly.mjs >> "%USERPROFILE%\member-auth-weekly.log" 2>&1'
+  -Argument "/c node kit\weekly.mjs >> `"%USERPROFILE%\$name-weekly.log`" 2>&1"
 $trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 9am
-Register-ScheduledTask -TaskName member-auth-weekly -Action $action -Trigger $trigger
+Register-ScheduledTask -TaskName "$name-weekly" -Action $action -Trigger $trigger
 ```
 
 Windows のタスク スケジューラは、ユーザーの環境変数（PATH など）で動きます（nvm-windows も、PATH に入る場所は版を変えても同じ）。`GH_CONFIG_DIR` が要るときは、ユーザーの環境変数に入れます。
@@ -94,11 +98,11 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 | 守り | すること |
 | --- | --- |
-| pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。`npm install`（`prepare`）で有効になる |
+| pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。git の `core.hooksPath` を `.githooks` にすると有効になる（どこで設定するかは、プロジェクトの準備の手順に書く） |
 | permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
 | マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで `local-test` とエージェントレビュー（`agent-review`）が合格し、`local-test` を確かめたときの `main` が今の `main` と同じで、審査した PR の差分の指紋が今の差分と同じことを確かめる（マージで入る中身と、確かめた中身を同じにするため。判定は `kit/gate.ts`）。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージと、Claude Code が `gh api` で合格の記録（statuses）に直接書き込むことも止める |
-| 手元の確かめ（`npm run verify`。`kit/verify.mjs`） | PR のブランチで、未コミットの変更が無いこと、PR の最新のコミットであること、最新の `main` が入っていることを確かめ、`npm test`（e2e を含む）と secretlint を行う。`package-lock.json` のすべてのパッケージが、レジストリの決まった URL（名前と版で決まる）と sha512 の integrity を持つことを確かめる。依存を変えたときは、スクリプトを止めて `npm ci` で入れ直し、`npm audit signatures`（レジストリの署名）を通してから、許したインストール時のスクリプトを `npm rebuild` で動かす。すべて通ったら `local-test` を記録する |
-| CI（`.github/workflows/ci.yml`） | GitHub Actions を節約するため、PR では動かさず、`main` への push（マージ）と手動のときだけ、きれいな環境で `npm ci`・`npm run check`・secretlint を行う。e2e は手元の確かめだけで行う（2026-12-12 に決定、#85） |
+| 手元の確かめ（`node kit/verify.mjs`） | PR のブランチで、未コミットの変更が無いこと、PR の最新のコミットであること、最新の `main` が入っていることを確かめ、依存を入れて（`commands.install`。依存を変えたときの入れ直しと、入れる前に確かめること（lockfile の取得元、レジストリの署名など）は、そのコマンドが行う）、通しの確かめ（`commands.test`。e2e を含む）と秘密の値の検査（`commands.secrets`）を行う。すべて通ったら `local-test` を記録する |
+| CI（GitHub Actions のワークフロー `ci`） | GitHub Actions を節約するため、PR では動かさず、`main` への push（マージ）と手動のときだけ、きれいな環境で依存の入れ直し・検査（`commands.check`）・秘密の値の検査を行う。e2e は手元の確かめだけで行う（2026-12-12 に決定、#85） |
 
 限界:
 
@@ -106,35 +110,34 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
 - `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が `node kit/review-record.mjs <PR>` で記録します（permissions で許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。関門が確かめるのは、記録した差分の指紋が今の差分と同じこと（審査の後に PR の中身を変えていないこと）までです。Claude Code が `gh api` で statuses に直接書き込むコマンドは、関門が止めます（文字列の照合なので、書き方によっては抜けられます。以前は statuses の API を permissions で許可していて、その `*` がパスの `..` で refs など別の API にも当たったので、2026-12-13 に許可ごと外しました。#38・#118）。
-- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `npm run verify` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`kit/gate.ts`）と記録するスクリプト（`kit/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `npm run verify` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
-- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`kit/gate.ts`・`kit/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`.claude/settings.json` の拒否を自分で消すことや、許可している npm のコマンドの中身を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
+- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `node kit/verify.mjs` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`kit/gate.ts`）と記録するスクリプト（`kit/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `node kit/verify.mjs` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
+- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`kit/gate.ts`・`kit/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`.claude/settings.json` の拒否を自分で消すことや、許可しているコマンドの中身（`kit.config.json` の `commands` が呼ぶスクリプトなど）を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値は、リポジトリの外（`~/.config/member-auth/dev.vars`）に置いています（`docs/setup.md` の「秘密の値の置き場所」）。それを読むことは、Claude Code の permissions でも止めています（deny）。ガードの設定（`.claude/` など）の編集とマイグレーションの追加は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（`npm install` などと、`package.json`・`package-lock.json` の編集）だけは、その場で人の承認が要ります（`.claude/settings.json` の `permissions.ask`）。当て済みのマイグレーションの書き換えは `npm run check` が止めます。以前の置き場所（リポジトリの直下の `.dev.vars`）の読み込みも、拒否したままにしています。
+実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置き、それを読むことは Claude Code の permissions でも止めます（deny）。置き場所と拒否の一覧は、このリポジトリに固有のことなので、`CLAUDE.md` から辿れる文書に書きます。ガードの設定（`.claude/` など）の編集は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（依存を入れるコマンドと、依存のファイルの編集）だけは、その場で人の承認が要ります（`.claude/settings.json` の `permissions.ask`）。
 
 限界:
 
-- 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置いたので、作業ディレクトリを走査する道具（Biome・secretlint・リポジトリの中の検索など）がうっかり読むことは無くなりました。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、`~/.config` 全体を検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
-- `npm run dev` は、秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
+- 秘密の値のファイルは、Claude Code と同じユーザーの権限で読めます。作業ディレクトリの外に置けば、作業ディレクトリを走査する道具（整形・秘密の値の検査・リポジトリの中の検索など）がうっかり読むことは無くなります。ただし、同じユーザーで動くコード（フック、Claude が書いたテストなど）は、ホームの下のファイルも読めます。Claude Code の Bash から読むことを止めているのは permissions の拒否（柵）で、パスの文字列で判定するので、ホームの下を広く検索するコマンドなどには当たりません。逆に、このパスを書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡します。
 - permissions は、ツールの呼び出しとコマンドの文字列で判定します。名前をぼかしたコマンドで秘密を読むことは止まりません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せ、どちらでもレビューで見ます。
-- Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは、作業ツリーに変更が残っているとき（`git status --porcelain` が空でないとき）だけ `npm run check`（テストを含む）を実行します。そのため、Claude が書いたテストのコードも、人の操作なしに動きます。
-- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に移しました（#37）。
+- Claude Code のフック（`.claude/hooks/`）は、Claude と同じ権限で動きます。Stop フックは、作業ツリーに変更が残っているとき（`git status --porcelain` が空でないとき）だけ検査（`commands.check`。テストを含む）を実行します。そのため、Claude が書いたテストのコードも、人の操作なしに動きます。
+- Claude Code のサンドボックスは使っていません。Bash のコマンドだけを囲う仕組みで、秘密の値が作業ディレクトリにある限り、フックなどからは守れず、合わせるための変更が増えるためです（2026-12-12 に決定）。代わりに、秘密の値をリポジトリの外に置きます（#37）。
 
 ### ガードの目的
 
 lint の層の規則、permissions、フック、マージの関門は、人や Claude のうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
 
-ガードのファイルは、`kit.config.json` の `securityReviewPaths` に書いたもの（`CLAUDE.md`・`.claude/`・`.githooks/`・`.github/`・`kit/`・`kit.config.json`・依存のファイル・lint と型と整形の設定など。アプリの `src/`・`migrations/`・`wrangler.jsonc` も同じく見る）です。これらを変えた PR は、`kit/review-input.mjs` が `/security-review: 要る` と出し、`/pr-merge` が `/security-review` でも見ます。編集に人の承認が要るのは、依存に関わる `package.json`・`package-lock.json` だけです（#98）。
+ガードのファイルは、`kit.config.json` の `securityReviewPaths` に書いたもの（`CLAUDE.md`・`.claude/`・`.githooks/`・`.github/`・`kit/`・`kit.config.json`・依存のファイル・lint と型と整形の設定など。アプリのコードも同じく見る）です。これらを変えた PR は、`kit/review-input.mjs` が `/security-review: 要る` と出し、`/pr-merge` が `/security-review` でも見ます。編集に人の承認が要るのは、依存のファイル（`dependencyFiles`）だけです（#98）。
 
-破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。
+破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。このリポジトリでの置き場所と、拒否しているコマンドの一覧は、`CLAUDE.md` から辿れる文書に書きます。
 
-| 守るもの | 守り方 | 今の状態 |
-| --- | --- | --- |
-| 実際の秘密の値 | 作業ディレクトリの外に置く | `~/.config/member-auth/dev.vars` に置く（`npm run dev` は直下に残っていれば止まる）。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）で止めている |
-| 本番（デプロイ、秘密の登録、`--remote` など、Cloudflare に届く操作） | 人だけが行う | 本番の操作のときだけ人が `wrangler login` し、終わったら `wrangler logout` する（`docs/production.md`）。ふだんは Claude Code が動く端末に認証情報が無い（以前にログインしたままの PC は、一度ログアウトしてから）。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残している。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`tail`（本番のログ）と `--remote` を含むコマンド。文字列の照合なので、これらの語を書いただけのコマンド（コミットの件名など）も止まる。本文はファイルで渡す |
-| `main` | PR と、手元の確かめ・審査を通す | 「`main` を守っているものと、その限界」のとおり |
+| 守るもの | 守り方 |
+| --- | --- |
+| 実際の秘密の値 | 作業ディレクトリの外に置く。同じユーザーの権限で読めるので、Claude Code の Bash からの読み込みは permissions の拒否（柵）でも止める |
+| 本番（デプロイ、秘密の登録など、本番に届く操作） | 人だけが行う。ふだんは Claude Code が動く端末に本番の認証情報を置かず、本番の操作のときだけ人がログインし、終わったらログアウトする。ログインしているあいだは Claude と同じユーザーの権限で読めるので、そのあいだは Claude Code で作業しない。permissions の拒否（柵）も残す。文字列の照合なので、拒否した語を書いただけのコマンド（コミットの件名など）も止まる。本文はファイルで渡す |
+| `main` | PR と、手元の確かめ・審査を通す（「`main` を守っているものと、その限界」） |
 
 ### Issue の優先度
 
@@ -156,3 +159,17 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 3. `node kit/project-status.mjs <番号> <critical か high>` で Project に入れて Priority を付ける。Status は Backlog のまま（Todo にしてよいのは、人が承認した要件だけ）
 
 起票するのは、critical・high に当たり、再現か該当するコードで確かめたものだけです。middle・low と、確かめられなかった疑い（Priority の案と足りなかった情報を添える）は起票せず、1 行で残します（作業中に見つけたものは PR の Scope に、審査で見つけたものは PR コメントに）。
+
+### ほかのプロジェクトへ書き出す
+
+この開発の仕組みは、言語を問わず、ほかのプロジェクトへ写せます（#127）。持ち出すファイルは `kit/manifest.json` に書きます。中核は `kit/`、`.claude/` のスキル・エージェント・フック、`.githooks/`、Issue と PR のテンプレート、この文書と、権限とフックの中核 `kit/settings.core.json` です。言語ごとの設定はプリセットに分けます（今は Node.js と TypeScript の `node`。依存の入れ方、整形・lint・型の設定の基本、Dependabot、main の CI）。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れません。どちらのコマンドも、元のリポジトリで実行します。
+
+```sh
+node kit/export.mjs <コピー先> [--preset node]          # 書き出す
+node kit/export.mjs <コピー先> [--preset node] --diff   # 元の更新を取り込むときに、違いを見る
+```
+
+- 書き出すと、コピー先に無いファイルだけを写し、`kit.config.json` のひな形、`.claude/settings.json`（`kit/settings.core.json` と同じもの）、写した元のコミット（`.kit-version`）を書きます。すでにあるファイルは上書きせず、その一覧を出します。Issue のテンプレートの `projects` は、コピー先の `kit.config.json` の Project にします（まだひな形なら、その行を消します）。
+- コピー先では、人が次を行います: GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（下の「Issue の優先度」）の欄を用意する。`kit.config.json` を埋める（書き出したときに埋める項目が出る）。業務ルールの文書と `CLAUDE.md` を用意する。`kit.config.json` の `commands` が呼ぶコマンドを用意し、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る）。git の `core.hooksPath` を `.githooks` にする。
+- `--diff` は、コピー先のファイルと今の中核（と選んだプリセット）の違いを、ファイルごとに出します。`.claude/settings.json` は、`kit/settings.core.json` の規則のうち、コピー先に無いものを出します。
+- 中核に、このリポジトリの名前・owner やアプリの道具の名前が混ざると、コピー先で動きません。このリポジトリの単体テスト（test/kit-export.test.ts）が、一時的なディレクトリへ書き出して止めます。中核の文書には中核のファイルのパスだけを書きます（書き出した先で `kit/check-docs.mjs` が通ることも、同じテストで確かめます）。

@@ -14,7 +14,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ## 人だけが行う操作
 
-本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、permissions で拒否している（一覧は `docs/dev-process.md`「ガードの目的」）。必要になったら、何をしてほしいかを人に伝える。拒否している語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す。
+本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、permissions で拒否している（一覧は `.claude/settings.json` の `deny`）。必要になったら、何をしてほしいかを人に伝える。拒否している語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す。
 
 依存の追加・更新（`npm install` など、`package.json`・`package-lock.json` の編集）は、その場で人の承認が要る。ほかのガードの設定とマイグレーションの追加に承認は要らないが、変えたことを PR の説明に書く（審査で見る）。当て済みのマイグレーションは書き換えず、新しいファイルを足す（`npm run check` が止める）。ガード（lint、permissions、フック、マージの関門）は、うっかりを止める柵として置いている。柵を迂回しない。抜け道は、事故で書いてしまう形のときだけ問題として扱う。
 
@@ -31,7 +31,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 人は要件を決め、Claude が実装・品質・セキュリティを担う（`docs/dev-process.md`）。
 
 - 要件定義: `/issue-new <やりたいこと>`。人が承認したら、そのまま `/issue-run` の手順で続ける
-- 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイは人が行う
+- 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイ（`src`・`migrations`・`wrangler.jsonc` を変えたとき）は人が行う
 - 1 つの Issue は 1 つの PR で終える（PR の `Closes` で Issue が閉じるため）。分けたいときは、先に PR ごとの sub-issue を作る
 - 運用方針・権限の範囲・秘密の扱い・ツールや依存の採否・外部サービスの設定・業務ルールの変更など、人の判断が要る点は推測で進めずに聞く。質問は 1 回にまとめ、推奨案を添える
 

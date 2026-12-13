@@ -42,7 +42,7 @@ argument-hint: <PR 番号>
 - コミットがすべて `dependabot[bot]` でなければ止まる（`gh pr view <PR> --json commits --jq '.commits[].authors[].login'`）
 - チェックアウトは `gh pr checkout --force <PR>`。`git fetch origin main && git merge-base --is-ancestor origin/main HEAD` が失敗する（main より古い）なら、`@dependabot rebase` とコメントして止まる（作り直されたらやり直す）
 - Dependabot のブランチには push しない。止める指摘があれば、理由を PR コメントに書いて止まる
-- 止める指摘が 0 件のとき、次のどれかに当たれば審査のまとめを添えて人の承認を求める: メジャー版（0.x はマイナー版）の更新、`package.json` の `allowScripts` に載ったパッケージの版の変更、インストール時のスクリプト（`package-lock.json` の `hasInstallScript`）を持つパッケージの追加
+- 止める指摘が 0 件のとき、次のどれかに当たれば審査のまとめを添えて人の承認を求める: メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加（見分け方は依存の更新の観点）
 - `node kit/verify.mjs` は、止める指摘が 0 件で、要る承認を得てから行う（新しい依存のコードが手元で動くため）。通ったらマージする
 - 最後は Issue の代わりに `gh pr view <PR> --json state` が `MERGED` か確かめる
 
