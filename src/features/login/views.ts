@@ -25,6 +25,7 @@ ${v.google ? postButton("/login/google", "Googleでログイン", "btn btn-googl
 ${v.email ? html`<a class="btn btn-plain" href="/login/email">メールアドレスでログイン</a>` : ""}
 ${!v.line && !v.google && !v.email ? html`<p class="alert error">ログイン方法が設定されていません（管理者向け：README の手順で認証情報を登録してください）。</p>` : ""}
 </div>
+<p class="small"><a href="/help/recovery">メールアドレスが使えなくなった方</a></p>
 ${termsNote(v)}`;
 }
 

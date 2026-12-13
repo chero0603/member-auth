@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   canRemove,
+  recommendsOtherLogins,
   canUseEmailLogin,
   cleanName,
   type LinkedAccount,
@@ -92,4 +93,17 @@ test("お名前は全角英数・空白をそろえ、空・31 文字以上・�
   assert.equal(cleanName("<b>山田</b>"), null);
   assert.equal(cleanName(undefined), null);
   assert.equal(cleanName(123), null);
+});
+
+test("ログイン方法がメールアドレスだけの会員にだけ、ほかのログイン方法の登録を勧める", () => {
+  const line: LinkedAccount = { id: "a1", providerId: "line", accountId: "L1" };
+  assert.equal(recommendsOtherLogins(appConfig(), member(), [], 0), true, "メールアドレスだけ");
+  assert.equal(recommendsOtherLogins(appConfig(), member(), [line], 0), false, "LINE もある");
+  assert.equal(recommendsOtherLogins(appConfig(), member(), [], 1), false, "パスキーもある");
+  assert.equal(
+    recommendsOtherLogins(appConfig(), member({ email: PLACEHOLDER_EMAIL }), [line], 0),
+    false,
+    "メールアドレスでログインできない会員（LINE だけ）は対象でない",
+  );
+  assert.equal(recommendsOtherLogins(appConfig({ mail: OFF }), member(), [], 0), false, "メールを送れない環境");
 });

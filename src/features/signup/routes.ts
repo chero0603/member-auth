@@ -23,7 +23,7 @@ import {
 import { formatJst } from "../../domain/ua.ts";
 import { apiError, authHeaders, otpError, redirectWithCookies, sessionToken } from "../../http/auth-response.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { emailForm, kanaForm, nameForm, otpForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
+import { emailForm, kanaForm, nameForm, otpForm, phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
@@ -96,8 +96,8 @@ async function signUpErrors(c: C, values: SignUpValues, needEmail: boolean): Pro
   const phone = normalizePhone(values.phone);
   if (phone && !errors.some((e) => e.field === "phone")) {
     const limited = await takenCheckLimit(c);
-    const taken = !limited && (await c.var.store.users.phoneTaken(phone));
-    errors.push(...errorOn("phone", limited ?? (taken ? PHONE_TAKEN : null)));
+    if (limited) errors.push(...errorOn("phone", limited));
+    else if (await c.var.store.users.phoneTaken(phone)) errors.push(...phoneTakenError(c.env.config));
   }
   return errors;
 }
@@ -129,7 +129,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
       const { entered: _entered, ...rest } = s.data;
       const data = { ...rest, email };
       await saveSignUp(c, s.tokenHash, data);
-      return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, errorOn("phone", PHONE_TAKEN));
+      return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, phoneTakenError(c.env.config));
     }
     // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
     if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {

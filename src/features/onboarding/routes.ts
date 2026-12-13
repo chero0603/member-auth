@@ -10,7 +10,7 @@ import { normalizePhone } from "../../domain/phone.ts";
 import { apiError, otpError } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
-import { code, emailForm, kanaForm, nameForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
+import { code, emailForm, kanaForm, nameForm, phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
@@ -147,17 +147,23 @@ const neededFields = (m: Missing): FieldSpec[] => [
 ];
 
 /** ほかの会員が使っているメールアドレスか。確認コードが送られないため、ここで知らせる */
-async function emailTakenError(c: C, s: Session, email: string): Promise<string | null> {
-  return (await c.var.store.users.emailTaken(email, s.user.id))
-    ? "このメールアドレスは、すでに別の会員情報で使われています。"
-    : null;
+async function emailErrors(c: C, s: Session, email: string): Promise<FieldError[]> {
+  // 確かめる回数には上限がある（知らせると、そのアドレスが会員のものと分かるため）
+  const limited = await takenCheckLimit(c);
+  if (limited) return errorOn("email", limited);
+  return errorOn(
+    "email",
+    (await c.var.store.users.emailTaken(email, s.user.id))
+      ? "このメールアドレスは、すでに別の会員情報で使われています。"
+      : null,
+  );
 }
 
 /** ほかの会員が登録している電話番号か（確かめる回数には上限がある） */
-async function phoneTakenError(c: C, s: Session, phone: string): Promise<string | null> {
+async function phoneErrors(c: C, s: Session, phone: string): Promise<FieldError[]> {
   const limited = await takenCheckLimit(c);
-  if (limited) return limited;
-  return (await c.var.store.users.phoneTaken(phone, s.user.id)) ? PHONE_TAKEN : null;
+  if (limited) return errorOn("phone", limited);
+  return (await c.var.store.users.phoneTaken(phone, s.user.id)) ? phoneTakenError(c.env.config) : [];
 }
 
 /** 入力の誤りを、まとめて1回で知らせるために集める（欄の形を確かめ、形の正しい欄だけ、ほかの会員との重なりを確かめる） */
@@ -170,8 +176,8 @@ async function registerErrors(
 ): Promise<FieldError[]> {
   const errors = checkFields(neededFields(m), values);
   const invalid = (field: string) => errors.some((e) => e.field === field);
-  if (m.email && !invalid("email")) errors.push(...errorOn("email", await emailTakenError(c, s, values.email)));
-  if (m.phone && phone && !invalid("phone")) errors.push(...errorOn("phone", await phoneTakenError(c, s, phone)));
+  if (m.email && !invalid("email")) errors.push(...(await emailErrors(c, s, values.email)));
+  if (m.phone && phone && !invalid("phone")) errors.push(...(await phoneErrors(c, s, phone)));
   return errors;
 }
 
@@ -228,7 +234,7 @@ onboarding.post("/onboarding", async (c) => {
   if (!m.email) {
     // 確かめたあとに、ほかの会員が同じ番号を登録したときは、登録せずに知らせる
     if (m.phone && phone && (await applyPhone(c, s.user, phone)) === "taken") {
-      return registerPage(c, s, shownValues(values), errorOn("phone", PHONE_TAKEN));
+      return registerPage(c, s, shownValues(values), phoneTakenError(c.env.config));
     }
     return c.redirect("/mypage?done=registered");
   }
@@ -290,7 +296,7 @@ onboarding.post("/onboarding/verify", async (c) => {
   const phone = m.phone ? pending.phone : undefined;
   // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に知らせる（「入力した内容を直す」で直してもらう）
   if (phone && (await c.var.store.users.phoneTaken(phone, s.user.id))) {
-    return verifyPage(c, pending, { errors: pageError(PHONE_TAKEN) });
+    return verifyPage(c, pending, { errors: phoneTakenError(c.env.config, null) });
   }
   const form = await readForm(c, z.object({ emailOtp: code }));
   const invalid = checkFields([codeField("emailOtp", "メールのコード")], form);

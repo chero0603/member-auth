@@ -6,7 +6,12 @@ import { type FieldRule, fieldError } from "../../domain/fields.ts";
 import type { Html } from "./layout.ts";
 
 /** 送ったときの誤り。field は誤りのある欄の id（欄に結び付かない誤りは null） */
-export type FieldError = { field: string | null; message: string };
+/** 誤りに添える案内のリンク（お問い合わせ先など）。text のあとに、label のリンクを続ける */
+type ErrorHelp = { text: string; href: string; label: string };
+
+export type FieldError = { field: string | null; message: string; help?: ErrorHelp | undefined };
+
+const helpLink = (help: ErrorHelp) => html`${help.text}<a href="${help.href}">${help.label}</a>`;
 
 export type FieldSpec = {
   id: string;
@@ -100,15 +105,21 @@ export const checkFields = (specs: FieldSpec[], values: Record<string, string>):
     return message ? [{ field: s.id, message }] : [];
   });
 
+/** 欄の決まりによって付ける入力の属性（自動入力・キーボードの種類・長さ・確認コードの見た目） */
+const inputOptions = (spec: FieldSpec) =>
+  html`${spec.autocomplete ? html` autocomplete="${spec.autocomplete}"` : ""}${spec.inputmode ? html` inputmode="${spec.inputmode}"` : ""}${spec.maxlength ? html` maxlength="${spec.maxlength}"` : ""}${spec.code ? html` class="code"` : ""}`;
+
 /** 欄 1 つ。errors のうち、この欄のものを欄のそばに出す */
 export function textField(spec: FieldSpec, value: string | undefined, errors: FieldError[] = []): Html {
-  const error = errors.find((e) => e.field === spec.id)?.message ?? null;
+  const found = errors.find((e) => e.field === spec.id);
+  const error = found?.message ?? null;
   const { id } = spec;
   return html`<div class="field${error ? " field-invalid" : ""}">
 <label for="${id}">${spec.label}<span class="req">必須</span></label>
 <p class="hint" id="${id}-hint">${spec.hint}</p>
 <p class="field-error" id="${id}-error"${error ? "" : html` hidden`}>${error ?? ""}</p>
-<input id="${id}" name="${id}" type="${spec.type ?? "text"}"${spec.autocomplete ? html` autocomplete="${spec.autocomplete}"` : ""}${spec.inputmode ? html` inputmode="${spec.inputmode}"` : ""}${spec.maxlength ? html` maxlength="${spec.maxlength}"` : ""}${spec.code ? html` class="code"` : ""} data-rule="${spec.rule}" data-label="${spec.label}" aria-required="true" aria-describedby="${id}-hint ${id}-error"${error ? html` aria-invalid="true"` : ""} value="${value ?? ""}">
+<input id="${id}" name="${id}" type="${spec.type ?? "text"}"${inputOptions(spec)} data-rule="${spec.rule}" data-label="${spec.label}" aria-required="true" aria-describedby="${id}-hint ${id}-error"${error ? html` aria-invalid="true"` : ""} value="${value ?? ""}">
+${found?.help ? html`<p class="field-help">${helpLink(found.help)}</p>` : ""}
 </div>`;
 }
 
@@ -117,7 +128,11 @@ export function errorSummary(errors: FieldError[]): Html | string {
   if (!errors.length) return "";
   return html`<div class="error-summary" role="alert" tabindex="-1" data-error-summary>
 <p class="error-summary-title">入力内容を確かめてください</p>
-<ul>${errors.map((e) => (e.field ? html`<li><a href="#${e.field}">${e.message}</a></li>` : html`<li>${e.message}</li>`))}</ul>
+<ul>${errors.map((e) =>
+    e.field
+      ? html`<li><a href="#${e.field}">${e.message}</a></li>`
+      : html`<li>${e.message}${e.help ? html` ${helpLink(e.help)}` : ""}</li>`,
+  )}</ul>
 </div>`;
 }
 

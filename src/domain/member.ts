@@ -60,6 +60,15 @@ export const onboarded = (config: AppConfig, user: Member) => {
   return !m.name && !m.kana && !m.email && !m.phone;
 };
 
+/**
+ * ほかのログイン方法（顔・指紋、LINE、Google）の登録を勧めるか。ログイン方法がメールアドレスだけの会員にだけ勧める
+ * （メールアドレスが使えなくなったときに、ほかの方法で入って変えられるように）
+ */
+export const recommendsOtherLogins = (config: AppConfig, user: Member, accounts: LinkedAccount[], passkeys: number) =>
+  canUseEmailLogin(config, user) &&
+  passkeys === 0 &&
+  !accounts.some((a) => providerSchema.safeParse(a.providerId).success);
+
 /** その会員がほかのログイン方法を残せるか（最後のログイン方法は外せない） */
 export function canRemove(config: AppConfig, user: Member, accounts: LinkedAccount[], providerId: string) {
   const enabled = (id: string) => {

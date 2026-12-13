@@ -32,6 +32,8 @@
     "TURNSTILE_SITE_KEY": "",
     // ログイン画面からリンクする利用規約・プライバシーポリシー
     "TERMS_URL": "",
-    "PRIVACY_URL": ""
+    "PRIVACY_URL": "",
+    // お問い合わせ先（https: のページか mailto:）。空なら、お問い合わせの案内を出さない（値が決まったら人が設定する。#94）
+    "SUPPORT_URL": ""
   }
 }

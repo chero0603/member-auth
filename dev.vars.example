@@ -38,3 +38,6 @@ TURNSTILE_SECRET_KEY=
 # ログイン画面に出す利用規約・プライバシーポリシーの URL（空なら出さない）
 # TERMS_URL=
 # PRIVACY_URL=
+
+# お問い合わせ先（https: のページか mailto:）。空なら、お問い合わせの案内を出さない
+# SUPPORT_URL=

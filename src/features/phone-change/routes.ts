@@ -4,7 +4,7 @@ import { normalizeField } from "../../domain/fields.ts";
 import { phoneOf } from "../../domain/member.ts";
 import { normalizePhone } from "../../domain/phone.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
-import { PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
+import { phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { requireFresh } from "../../http/session.ts";
@@ -40,6 +40,6 @@ phoneChange.post("/phone/change", async (c) => {
   const limited = await takenCheckLimit(c);
   if (limited) return phoneChangeEntry(c, s, errorOn("phone", limited), shown);
   if ((await applyPhone(c, s.user, phone)) === "taken")
-    return phoneChangeEntry(c, s, errorOn("phone", PHONE_TAKEN), shown);
+    return phoneChangeEntry(c, s, phoneTakenError(c.env.config), shown);
   return c.redirect("/mypage?done=phone");
 });

@@ -54,6 +54,27 @@ export function signUpTakenMail(config: AppConfig, to: string, provider: "LINE" 
   };
 }
 
+/**
+ * メールアドレスを変えたときの、前のアドレスへの通知（乗っ取りで変えられたときに気づけるようにする）。リンクは入れず、
+ * お問い合わせ先が設定されているときだけ、お問い合わせを案内する（お問い合わせ先はログイン画面の案内のページに出す）
+ */
+export function emailChangedMail(config: AppConfig, to: string, when: string, maskedNew: string): Mail {
+  const app = config.appName;
+  const next = config.supportUrl
+    ? `ほかのログイン方法が無い場合は、そのページからお問い合わせください。`
+    : `顔・指紋、LINE、Google のどれかでログインできれば、マイページでメールアドレスを戻せます。`;
+  return {
+    to,
+    subject: `【${app}】メールアドレスを変更しました`,
+    text:
+      `${app}の会員情報のメールアドレスを変更しました。このアドレスには、今後はお知らせが届きません。\n\n` +
+      `日時：${when}（日本時間）\n新しいメールアドレス：${maskedNew}\n\n` +
+      `ご自身の操作であれば、対応は不要です。\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開き、ログイン画面の「メールアドレスが使えなくなった方」をご覧ください。${next}` +
+      FOOTER(app),
+  };
+}
+
 /** 電話番号を登録・変更したときの通知（乗っ取りで番号を差し替えられたときに気づけるようにする） */
 export function phoneChangedMail(config: AppConfig, to: string, when: string, masked: string, first: boolean): Mail {
   const app = config.appName;

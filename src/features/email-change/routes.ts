@@ -1,11 +1,14 @@
 // メールアドレスの登録・変更
 import { Hono } from "hono";
 import { maskEmail } from "../../domain/email.ts";
-import { mailEnabled } from "../../domain/member.ts";
+import { emailChangedMail } from "../../domain/mail.ts";
+import { canUseEmailLogin, mailEnabled } from "../../domain/member.ts";
+import { formatJst } from "../../domain/ua.ts";
 import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, otpForm, readForm } from "../../http/forms.ts";
+import { sendLater } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { requireFresh } from "../../http/session.ts";
@@ -101,5 +104,12 @@ emailChange.post("/email/change/verify", async (c) => {
     return emailChangeCode(c, newEmail, { errors: errorOn("otp", message), otp });
   }
   clearCookie(c, CHANGE_COOKIE);
+  // 前のアドレスに知らせる（乗っ取りで変えられたときに気づけるように）。確認済みの実アドレスだったときだけ
+  if (canUseEmailLogin(c.env.config, s.user)) {
+    sendLater(c)(
+      emailChangedMail(c.env.config, s.user.email, formatJst(new Date()), maskEmail(newEmail)),
+      "メールアドレスの変更通知",
+    );
+  }
   return redirectWithCookies(c, "/mypage?done=email", res.headers);
 });

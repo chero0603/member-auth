@@ -24,5 +24,6 @@ export interface Env {
   /** ログイン画面に表示する利用規約・プライバシーポリシーの URL（空なら表示しない） */
   TERMS_URL?: string;
   PRIVACY_URL?: string;
+  SUPPORT_URL?: string;
   TURNSTILE_SECRET_KEY?: string;
 }
