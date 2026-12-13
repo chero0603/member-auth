@@ -28,10 +28,12 @@
     "biome.json",
     "knip.json",
     ".gitignore",
-    "scripts/check-migrations.mjs"
+    "scripts/check-migrations.mjs",
+    "scripts/codex-review.mjs"
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
   "mutation": { "paths": ["src/domain/", "kit/"], "extensions": [".ts"], "command": "node kit/node/mutate.mjs" },
+  "codeReview": "node scripts/codex-review.mjs",
   "docs": {
     "rules": "docs/rules.md",
     "devProcess": "docs/dev-process.md",
