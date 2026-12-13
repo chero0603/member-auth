@@ -88,8 +88,6 @@ const lock = (over: Record<string, unknown> = {}) => ({
       resolved: `${R}/pre/-/pre-1.0.0-beta.1+build.5.tgz`,
       integrity: INTEGRITY,
     },
-    // 親の tarball に入っているものは、親の integrity で決まる
-    "node_modules/hono/node_modules/inner": { version: "1.0.0", inBundle: true },
     ...over,
   },
 });
@@ -115,6 +113,8 @@ test("レジストリの決まった形でないパッケージがあれば、�
     ["integrity が無い", hono({ resolved: ok.resolved })],
     ["integrity が sha1", hono({ ...ok, integrity: "sha1-AbC0+/xyz=" })],
     ["リンクの依存", { "node_modules/hono": { resolved: "../hono", link: true } }],
+    // 「親の tarball に入っている」の印は lockfile の中の自己申告で、直下の項目に書いても npm は resolved から取る
+    ["inBundle の印", hono({ ...ok, resolved: "https://evil.example/hono-5.0.1.tgz", inBundle: true })],
     // 別名（"npm:<本当の名前>@<版>"）の欄で、ほかのパッケージの tarball を、この場所の正しい形に見せる
     [
       "別名の欄",
@@ -135,6 +135,12 @@ test("レジストリの決まった形でないパッケージがあれば、�
     assert.equal(problems.length, 1, why);
     assert.match(problems[0] ?? "", /node_modules\/hono/, why);
   }
+  // 本当に親の tarball に入っているもの（resolved・integrity が無い）も、使っていないので止めて人が確かめる
+  const bundled = lockfileProblems(lock({ "node_modules/a/node_modules/inner": { version: "1.0.0", inBundle: true } }));
+  assert.ok(
+    bundled.length > 0 && bundled.every((p) => p.startsWith("node_modules/a/node_modules/inner:")),
+    "親の tarball",
+  );
   // 場所の名前に URL の区切りを入れて、組み立てた URL をほかのパッケージの tarball に向ける
   const traversal = { version: "1.0.0", resolved: `${R}/../evil/-/evil-1.0.0.tgz`, integrity: INTEGRITY };
   assert.equal(lockfileProblems(lock({ "node_modules/../evil": traversal })).length, 1, "名前に URL の区切り");

@@ -90,8 +90,8 @@ export function lockfileProblems(lock: unknown): string[] {
     // "" はこのリポジトリ自身
     if (path === "") return [];
     if (!isRecord(entry)) return [`${path}: 形が違います`];
-    // 親の tarball に入っているもの（inBundle）は、親の integrity で決まる
-    if (entry["inBundle"] === true) return [];
+    // inBundle（親の tarball に入っている）の印でも飛ばさない。印は lockfile の中の自己申告で、直下の項目に書いても
+    // npm は resolved から取るため。本当に親の tarball に入っているもの（resolved が無い）は、使っていないので止まる
     return packageProblems(path, entry);
   });
 }
