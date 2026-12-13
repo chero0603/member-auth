@@ -2,7 +2,7 @@
 // 判定は kit/worktree.ts。一時的な git リポジトリ（GitHub の代わりの bare リポジトリを origin にする）と worktree を作り、
 // その中でスクリプトを実行する
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -142,6 +142,42 @@ test("worktree の準備: 挙げたファイルが写り、元に無いファイ
   assert.match(r.stdout, /写さない: localdir（ディレクトリ/);
   assert.match(r.stdout, /写さない: \*\.local（パターン/);
   assert.equal(readFileSync(join(worktree, "installed.txt"), "utf8"), "ok");
+});
+
+test("worktree の準備を同じ worktree で同時に 2 つ動かすと、後の方は前の方が終わるのを待つ（Orca の準備と作業者が重なっても、依存を入れる処理がぶつからない）", async (t) => {
+  const { worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  // 依存を入れる処理の代わりに、始めと終わりの印を書き、あいだで 0.5 秒待つ
+  writeFileSync(
+    join(worktree, "slow-install.cjs"),
+    'const fs = require("node:fs");\nfs.appendFileSync("log.txt", "始め\\n");\n' +
+      "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);\n" +
+      'fs.appendFileSync("log.txt", "終わり\\n");\n',
+  );
+  const config: unknown = JSON.parse(readFileSync(join(worktree, "kit.config.json"), "utf8"));
+  assert.ok(typeof config === "object" && config !== null && "commands" in config);
+  const commands = config.commands;
+  assert.ok(typeof commands === "object" && commands !== null);
+  const slow = { ...config, commands: { ...commands, install: "node slow-install.cjs" } };
+  writeFileSync(join(worktree, "kit.config.json"), JSON.stringify(slow));
+  const run = () =>
+    new Promise<number | null>((resolve) => {
+      spawn("node", [SETUP], { cwd: worktree, stdio: "ignore" }).on("exit", (code) => resolve(code));
+    });
+  assert.deepEqual(await Promise.all([run(), run()]), [0, 0]);
+  assert.equal(readFileSync(join(worktree, "log.txt"), "utf8"), "始め\n終わり\n始め\n終わり\n");
+});
+
+test("worktree の準備: 持ち主のプロセスが落ちて残った鍵は外して進む（待ち続けない）", (t) => {
+  const { worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  const gitDir = git(worktree, "rev-parse", "--absolute-git-dir").trim();
+  // 動いていないプロセスの番号を書いた鍵
+  writeFileSync(join(gitDir, "kit-worktree-setup.lock"), "2147483646");
+  const r = spawnSync("node", [SETUP], { cwd: worktree, encoding: "utf8", timeout: 30000 });
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.stdout, /終わるのを待ちます/);
+  assert.ok(!existsSync(join(gitDir, "kit-worktree-setup.lock")), "終わったら鍵を外す");
 });
 
 test("ブランチを作る: worktree の、まだコミットの無い作業用のブランチは、名前を変えて最新の origin/main に合わせる（追跡先を外し、使わないブランチを残さない）", (t) => {
