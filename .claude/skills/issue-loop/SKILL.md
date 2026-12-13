@@ -12,5 +12,5 @@ argument-hint: "[--orca] [Issue 番号 ...]"
    - 既定: Agent に `isolation: "worktree"` と `run_in_background: true` を付ける。問いは、止まって返させる
    - `--orca` で、Orca があるとき（`$ORCA_CLI_COMMAND` がある。無ければ既定にする）: `orca orchestration worker-start --environment local --worktree new-child --base-branch origin/main --name issue-<番号> --agent claude --spec-file <指示のファイル>`（手順は `orca skills get orchestration`）。問いは `orca orchestration ask` で受ける
 3. 問いは、Issue・コメント・文書から答えられるものだけ答えて続けさせる（既定は SendMessage、Orca は `orca orchestration reply`）。ほかはまとめて人に聞く。依存のファイルは、人の承認を得てから自分が作業者の worktree で Edit する
-4. 作業者が終わるたびに、その worktree を `git worktree remove` で片付け、対象を取り直して 2 に戻る（後からマージする PR は、`/pr-merge` の 4 の `--carry` で着地する）
+4. 作業者が終わるたびに、その worktree を `git worktree remove` で片付け（Orca は `orca orchestration worker-release` のあと `orca worktree rm`）、対象を取り直して 2 に戻る（後からマージする PR は、`/pr-merge` の 4 の `--carry` で着地する）
 5. 対象も作業中のものも無くなったら、マージした PR、止まった Issue と理由、本番へのデプロイが要るか（`/issue-run` の 8）をまとめる
