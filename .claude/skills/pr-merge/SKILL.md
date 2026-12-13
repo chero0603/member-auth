@@ -34,8 +34,8 @@ argument-hint: <PR 番号>
 
 1. `gh pr view <PR> --json headRefOid` が審査した SHA と同じことを確かめる（違えば 3 へ。2 回目の後なら止まる）
 2. `node kit/review-record.mjs <PR>`
-3. `gh pr merge <PR> --squash --delete-branch --match-head-commit <SHA>` を、ほかのコマンドとつなげずに実行する（関門が合否・main・差分の指紋を確かめる）。main が進んでいたら、取り込んで push し、`node kit/review-record.mjs <PR> --carry <前の SHA>` と `node kit/verify.mjs` だけをやり直す（引き継げなければ 3 へ）
-4. `git fetch origin` のあと、Issue が Done になったことを `node kit/project-status.mjs <Issue 番号>` で確かめる
+3. `gh pr merge <PR> --squash --match-head-commit <SHA>` を、ほかのコマンドとつなげずに実行する（関門が合否・main・差分の指紋を確かめる）。main が進んでいたら、取り込んで push し、`node kit/review-record.mjs <PR> --carry <前の SHA>` と `node kit/verify.mjs` だけをやり直す（引き継げなければ 3 へ）
+4. `node kit/finish-branch.mjs <PR>` で手元を片付けたあと、Issue が Done になったことを `node kit/project-status.mjs <Issue 番号>` で確かめる
 
 ## Dependabot の PR
 

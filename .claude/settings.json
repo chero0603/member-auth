@@ -64,6 +64,7 @@
       "Bash(node kit/review-input.mjs *)",
       "Bash(node kit/review-record.mjs *)",
       "Bash(node kit/start-branch.mjs *)",
+      "Bash(node kit/finish-branch.mjs *)",
       "Bash(node kit/worktree-setup.mjs)",
       "Bash(git push -u origin *)",
       "Bash(git push origin *)",

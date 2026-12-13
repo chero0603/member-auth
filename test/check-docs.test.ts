@@ -64,3 +64,22 @@ test("README.md か docs/*.md に、実在しないパスを書くと止める",
     assert.match(r.stderr, /src\/nothing\.ts がありません/, name);
   }
 });
+
+test("パスが実在するかは git から見て決める: git に入らない手元のファイル（.gitignore で外したもの）は、無くても書いてよい", (t) => {
+  // 手元にファイルがあっても無くても同じ結果にする（手元では通り、CI では落ちる、を無くす）
+  const dir = docs({
+    ".gitignore": "src/local.json\n",
+    "README.md": "# 概要\n\n手元の設定は `src/local.json` に置く。\n",
+  });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const r = check(dir);
+  assert.equal(r.status, 0, r.stderr);
+});
+
+test("まだ git に足していない新しいファイルも、実在するものとして扱う（足す前の検査で止めない）", (t) => {
+  const dir = docs({ "README.md": "# 概要\n\n新しい手順は `docs/new.md` にある。\n" });
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "docs/new.md"), "# 新しい手順\n");
+  const r = check(dir);
+  assert.equal(r.status, 0, r.stderr);
+});

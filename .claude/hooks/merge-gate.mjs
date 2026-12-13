@@ -36,7 +36,8 @@ if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
 }
 if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 
-const FORM = "gh pr merge <番号> --squash --delete-branch --match-head-commit <SHA>";
+// ブランチはマージの後に GitHub が消す（リポジトリの設定）。--delete-branch は、worktree の中では手元の後始末で失敗しうるので案内しない
+const FORM = "gh pr merge <番号> --squash --match-head-commit <SHA>";
 const tokens = command.trim().split(/\s+/);
 if (tokens[0] !== "gh" || tokens[1] !== "pr" || tokens[2] !== "merge") {
   block(`ほかのコマンドとつなげずに、単独で ${FORM} の形で実行してください。`);

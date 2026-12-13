@@ -147,7 +147,7 @@ Issue ごとに別の作業ツリー（git の worktree）を作ると、複数�
 
 `node kit/worktree-setup.mjs` は、`.worktreeinclude` に挙げた git に入らないファイル（手元の設定 `.claude/settings.local.json`。gh の接続先が入っている）を元の作業ツリーから写し、依存を入れます。秘密の値のファイル（`.env`・`.dev.vars` で始まる名前）は、挙げてあっても写しません。Issue のブランチは `node kit/start-branch.mjs <ブランチ>` で作ります（worktree の、まだコミットの無い作業用のブランチは、名前を変えて使います）。
 
-Mac と Windows（ネイティブ）でも開発の仕組みが動くことは、CI が週 1 回と手動のときに確かめます（`.github/workflows/ci.yml` の `cross-platform`。GitHub Actions の時間を多く数えるので、main への push では動かしません）。
+Mac と Windows（ネイティブ）でも開発の仕組みが動くことは、`.github/workflows/cross-platform.yml` が週 1 回と手動のときに確かめます（GitHub Actions の時間を多く数えるので、main への push では動かしません）。
 
 ### マイグレーションを足すとき
 
