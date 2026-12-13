@@ -19,8 +19,11 @@ export type KitConfig = {
   nodeVersionFile?: string;
   /** 変えた PR で /security-review も行うパス（/ で終わるものはディレクトリ） */
   securityReviewPaths: string[];
-  /** 業務ルールの正本、開発の進め方、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。ディレクトリも可） */
-  docs: { rules: string; devProcess: string; shared: string[] };
+  /**
+   * 業務ルールの正本、開発の進め方、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。ディレクトリも可）と、
+   * 依存の更新の PR を審査するときの、このリポジトリに固有の観点（あれば。Dependabot の PR の審査役に渡す）
+   */
+  docs: { rules: string; devProcess: string; shared: string[]; dependencyReview?: string };
   /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
 };
@@ -68,6 +71,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   });
   const nodeVersionFile = root["nodeVersionFile"];
   if (nodeVersionFile !== undefined) need("nodeVersionFile", nodeVersionFile, isText, "文字列");
+  const dependencyReview = docs["dependencyReview"];
+  if (dependencyReview !== undefined) need("docs.dependencyReview", dependencyReview, isText, "文字列");
   const config = {
     project: {
       owner: need("project.owner", project["owner"], isText, "文字列"),
@@ -114,6 +119,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
         rules: checked(config.docs.rules),
         devProcess: checked(config.docs.devProcess),
         shared: checked(config.docs.shared),
+        ...(isText(dependencyReview) ? { dependencyReview } : {}),
       },
       bypass: { extensions: checked(config.bypass.extensions), patterns: checked(config.bypass.patterns).map(checked) },
     },

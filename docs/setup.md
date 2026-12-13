@@ -43,7 +43,7 @@ npm run dev
 
 #### 秘密の値の置き場所
 
-実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めるので、守りの限界は `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」を見てください。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めます（守りの限界は、下と `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
 
 以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
 
@@ -57,6 +57,8 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 
 見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
+
+Claude Code の permissions は、このファイル（`~/.config/member-auth/` の下）と以前の置き場所（直下の `.dev.vars`・`.env` の類）を読むことと、それを使う起動（`npm run dev`・`wrangler dev`）を拒否しています（`.claude/settings.json` の `deny`）。パスの文字列で判定するので、`~/.config` の全体を検索するコマンドなどには当たりません。また、`npm run dev` は秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
 
 #### iPhone など、同じネットワークの端末から開く
 

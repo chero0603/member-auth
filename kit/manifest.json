@@ -1,0 +1,51 @@
+{
+  "core": {
+    "files": [
+      "kit/",
+      ".claude/agents/",
+      ".claude/hooks/",
+      ".claude/skills/",
+      ".githooks/",
+      ".github/ISSUE_TEMPLATE/",
+      ".github/pull_request_template.md",
+      "docs/dev-process.md"
+    ],
+    "settings": "kit/settings.core.json",
+    "create": {
+      "kit.config.json": {
+        "project": { "owner": "", "number": 0 },
+        "commands": { "install": "", "check": "", "test": "", "secrets": "", "format": "" },
+        "formatExtensions": [],
+        "dependencyFiles": [],
+        "securityReviewPaths": ["CLAUDE.md", ".claude/", ".githooks/", ".github/", "kit/", "kit.config.json"],
+        "docs": { "rules": "", "devProcess": "docs/dev-process.md", "shared": ["docs"] },
+        "bypass": { "extensions": [], "patterns": [] }
+      }
+    }
+  },
+  "presets": {
+    "node": {
+      "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、main の CI）",
+      "files": [
+        "kit/node/",
+        "kit/npm.ts",
+        "kit/npm-install.mjs",
+        ".nvmrc",
+        "biome.json",
+        ".github/dependabot.yml",
+        ".github/workflows/ci.yml"
+      ],
+      "settings": "kit/node/settings.json",
+      "create": {
+        "kit.config.json": "kit/node/kit.config.template.json",
+        "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },
+        ".oxlintrc.json": {
+          "$schema": "./node_modules/oxlint/configuration_schema.json",
+          "extends": ["./kit/node/oxlintrc.base.json"],
+          "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
+          "env": { "es2024": true }
+        }
+      }
+    }
+  }
+}

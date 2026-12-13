@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(npm install*)",
+      "Bash(npm i *)",
+      "Bash(npm uninstall*)",
+      "Bash(npm update*)",
+      "Edit(/package.json)",
+      "Edit(/package-lock.json)"
+    ]
+  }
+}

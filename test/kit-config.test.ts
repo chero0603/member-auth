@@ -37,6 +37,18 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
   }
   assert.ok(!parsed.problems.some((p) => p.startsWith("project.owner（")), "正しい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("nodeVersionFile（")), "書かなくてよい項目は挙げない");
+  assert.ok(!parsed.problems.some((p) => p.startsWith("docs.dependencyReview（")), "書かなくてよい項目は挙げない");
+});
+
+test("依存の更新の固有の観点（docs.dependencyReview）は、書くなら文字列。書かなければ config に無い", () => {
+  assert.ok(typeof real === "object" && real !== null && "docs" in real);
+  const docs = { rules: "r.md", devProcess: "d.md", shared: ["docs"] };
+  const wrong = parseKitConfig({ ...real, docs: { ...docs, dependencyReview: 1 } });
+  assert.ok("problems" in wrong && wrong.problems.some((p) => p.startsWith("docs.dependencyReview（")));
+  const right = parseKitConfig({ ...real, docs: { ...docs, dependencyReview: "x.md" } });
+  assert.ok("config" in right && right.config.docs.dependencyReview === "x.md", JSON.stringify(right));
+  const none = parseKitConfig({ ...real, docs });
+  assert.ok("config" in none && !("dependencyReview" in none.config.docs), JSON.stringify(none));
 });
 
 test("抑止の書き方は、正規表現として読めないと止める", () => {

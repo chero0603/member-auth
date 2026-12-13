@@ -2,7 +2,8 @@
 // /security-review が要るか（PR が kit.config.json の securityReviewPaths を変えたか）は、標準エラー出力に出す。
 // 使い方: node kit/review-input.mjs <PR 番号>              … 1 回目: PR の差分と要件
 //         node kit/review-input.mjs <PR 番号> <前の SHA>   … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
-// 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点。
+// 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点（と、kit.config.json の
+// docs.dependencyReview に書いた、このリポジトリに固有の観点）。
 // 前の回に止めた指摘は、/pr-merge が出力先の pr-<番号>-blocking.md に書いておく。
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -64,6 +65,8 @@ if (since) {
 if (pr.author.login === "app/dependabot") {
   write(`pr-${number}-body.md`, pr.body);
   paths.push(resolve(".claude/skills/pr-merge/dependency-review.md"));
+  const own = loadConfig().docs.dependencyReview;
+  if (own) paths.push(resolve(own));
 } else {
   const issue = /\bCloses #(\d+)/i.exec(pr.body)?.[1];
   if (!issue) fail("PR の本文に Closes #<Issue 番号> がありません。");

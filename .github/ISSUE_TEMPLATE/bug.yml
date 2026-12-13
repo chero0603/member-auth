@@ -7,7 +7,7 @@ body:
     id: steps
     attributes:
       label: 再現手順
-      description: どの画面で何をしたか。npm run dev:isolated で再現できるなら、その手順
+      description: どの画面で何をしたか。手元で動かして再現できるなら、その手順（動かし方は CLAUDE.md）
       value: |
         1. 
     validations:
@@ -32,7 +32,7 @@ body:
       description: 直ったと判断できる条件。失敗する再現テストを先に足し、それが通ることを含める
       value: |
         - [ ] 再現テストを追加し、修正前に失敗することを確かめた
-        - [ ] 修正後に再現テストと npm test が通る
+        - [ ] 修正後に再現テストと通しの確かめ（kit.config.json の commands.test）が通る
     validations:
       required: true
   - type: textarea

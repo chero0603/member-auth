@@ -3,7 +3,7 @@
 // - 文字数の上限（Claude Code 向けは合計と 1 ファイル。docs.shared は 1 ファイル）
 // - 文書に書いたリポジトリのパスが実在すること
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）
-// - kit.config.json の docs.rules・docs.devProcess が実在すること
+// - kit.config.json の docs.rules・docs.devProcess・docs.dependencyReview（書いたとき）が実在すること
 // 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -26,7 +26,8 @@ const FILE_LIMIT = 3000;
 const SHARED_FILE_LIMIT = 20000;
 
 // パスとして確かめる語: git が管理しているファイルの直下のディレクトリで始まるものと、ディレクトリの付かないファイル名
-// （手元にだけあるディレクトリ（.wrangler など）は数えない。手元と CI で結果が変わらないように）
+// （手元にだけあるディレクトリ（ビルドの出力など）は数えない。手元と CI で結果が変わらないように）。
+// git がまだ何も管理していない（書き出した直後のリポジトリなど）ときは、ディレクトリで始まる語を確かめない
 const TOP_DIRS = [
   ...new Set(
     execFileSync("git", ["ls-files"], { encoding: "utf8" })
@@ -36,9 +37,8 @@ const TOP_DIRS = [
   ),
 ];
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const PATH = new RegExp(
-  `^(?:(?:${TOP_DIRS.map(escape).join("|")})\\/[\\w./-]+|[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.nvmrc)$`,
-);
+const IN_DIR = TOP_DIRS.length ? `(?:${TOP_DIRS.map(escape).join("|")})\\/[\\w./-]+|` : "";
+const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.nvmrc)$`);
 // <番号>・*.client.js などの書き方の見本は、実在するファイルではないので確かめない
 const PLACEHOLDER = /[<>*…{}$]/;
 
@@ -119,8 +119,9 @@ for (const [file, name] of named) {
 for (const [key, file] of [
   ["docs.rules", config.docs.rules],
   ["docs.devProcess", config.docs.devProcess],
+  ["docs.dependencyReview", config.docs.dependencyReview],
 ]) {
-  if (!existsSync(file)) problems.push(`kit.config.json の ${key}（${file}）がありません`);
+  if (file !== undefined && !existsSync(file)) problems.push(`kit.config.json の ${key}（${file}）がありません`);
 }
 
 if (problems.length) {

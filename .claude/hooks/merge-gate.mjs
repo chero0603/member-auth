@@ -1,4 +1,4 @@
-// PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。npm run verify が記録する）と
+// PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。node kit/verify.mjs が記録する）と
 // エージェントレビュー（agent-review。kit/review-record.mjs が記録する）が合格し、local-test を確かめたときの main が
 // 今の main と同じで、審査した PR の差分の指紋が今の差分と同じで、Issue のブランチの PR がその Issue だけを閉じるときだけ
 // 通す（判定は kit/gate.ts）。

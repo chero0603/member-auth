@@ -14,5 +14,5 @@ argument-hint: <Issue 番号>
 5. 画面の見た目を変えたら、画面写真を撮って見る。e2e を含む確かめは、PR を作ったあとに `/pr-merge` で行う
 6. `git push -u origin HEAD`。本文を `.github/pull_request_template.md` の見出しで書き（1 行目は `Closes #<番号>`、最後の行は `🤖 Generated with [Claude Code](https://claude.com/claude-code)`）、`gh pr create --base main --title "<日本語の 1 文>" --body-file <ファイル> --assignee @me` のあと、`node kit/project-status.mjs <番号> "In review"`
 7. `.claude/skills/pr-merge/SKILL.md` を読み、その手順で審査とマージを行う
-8. マージした PR、起票した Issue、本番へのデプロイが要るか（`src`・`migrations`・`wrangler.jsonc` を変えたとき）を伝える
+8. マージした PR、起票した Issue、本番へのデプロイが要るか（CLAUDE.md に書いた、本番に出るファイルを変えたとき）を伝える
 9. `node kit/project.mjs --review-due` が 0 なら、`.claude/skills/process-review/SKILL.md` を読み、その手順で行う
