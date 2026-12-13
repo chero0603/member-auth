@@ -97,6 +97,25 @@ test("Node のプリセットを足して書き出しても、このリポジト
   });
 });
 
+test("Node のプリセットで書き出した直後の JSON は、プリセットの整形（biome）のとおり（コピー先の検査が整形で止まらない）", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "node");
+    assert.equal(r.status, 0, r.stderr);
+    const biome = join(ROOT, "node_modules/@biomejs/biome/bin/biome");
+    for (const file of ["kit.config.json", "tsconfig.json", ".oxlintrc.json", ".claude/settings.json"]) {
+      const text = readFileSync(join(dest, file), "utf8");
+      // プリセットの biome.json はこのリポジトリのものと同じなので、ここで整形した結果と比べる
+      const formatted = spawnSync("node", [biome, "format", `--stdin-file-path=${file}`], {
+        cwd: ROOT,
+        input: text,
+        encoding: "utf8",
+      });
+      assert.equal(formatted.status, 0, formatted.stderr);
+      assert.equal(text, formatted.stdout, `${file} が整形のとおり`);
+    }
+  });
+});
+
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
   // このリポジトリは Node のプリセットを使うので、その規則（依存の追加・更新の承認）も含む
