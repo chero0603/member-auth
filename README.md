@@ -21,7 +21,7 @@
 
 | いつ | コマンド | すること |
 | --- | --- | --- |
-| 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる |
+| 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる。`package.json` の `allowScripts` に載っていないパッケージがインストール時のスクリプトを持つと、どれも動かさずに止まる（人が許すか断るかを決めて書いてから入れ直す。`docs/setup.md` の「インストール時のスクリプトで止まったとき」） |
 | 開発するとき | `npm run dev` | アプリとメール受信箱（Mailpit）を起動する |
 | 変更を確かめるとき | `npm test` | 整形・lint・型・単体テストと通しの確認（`docs/setup.md` の「確認」） |
 | PR をマージする前 | `npm run verify` | PR のブランチで `npm test` と secretlint を行い、合格を最新のコミットに `local-test` として記録する（`docs/dev-process.md` の「`main` を守っているものと、その限界」） |
