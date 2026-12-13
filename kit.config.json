@@ -30,7 +30,7 @@
     ".gitignore",
     "scripts/check-migrations.mjs"
   ],
-  "deployPaths": ["src/", "migrations/", "wrangler.jsonc"],
+  "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
   "docs": {
     "rules": "docs/rules.md",
     "devProcess": "docs/dev-process.md",

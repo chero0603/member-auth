@@ -34,7 +34,7 @@ function commit(dir: string, path: string, subject: string) {
  * origin と、本番に出るファイル（deployPaths。null なら書かない）を書いた kit.config.json がある clone（確かめる側）と、
  * 人がデプロイする側の clone
  */
-function repos(deployPaths: string[] | null = ["src/", "app.jsonc"]) {
+function repos(deployPaths: string[] | null = ["src/", "app.jsonc", "deps.lock"]) {
   const base = mkdtempSync(join(tmpdir(), "deploy-pending-"));
   const origin = join(base, "origin.git");
   const work = join(base, "work");
@@ -94,12 +94,14 @@ test("タグから origin/main までに、本番に出るファイルの変更�
   commit(work, "docs/a.md", "文書だけを変える");
   commit(work, "src/b.ts", "src を変える");
   commit(work, "app.jsonc", "設定を変える");
+  commit(work, "deps.lock", "依存を更新する");
   // 確かめる側の origin/main が古くても、origin の main までを見る
-  git(work, "update-ref", "refs/remotes/origin/main", "HEAD~2");
+  git(work, "update-ref", "refs/remotes/origin/main", "HEAD~3");
   const r = pending(work);
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, /src を変える/);
   assert.match(r.stdout, /設定を変える/);
+  assert.match(r.stdout, /依存を更新する/);
   assert.doesNotMatch(r.stdout, /文書だけを変える|デプロイ済み|デプロイするものはありません/);
 });
 
