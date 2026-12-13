@@ -1,11 +1,11 @@
-// worktree の準備（kit/worktree-setup.mjs）、ブランチの作り方（kit/start-branch.mjs）、マージの後始末（kit/finish-branch.mjs）。
-// 判定は kit/worktree.ts。一時的な git リポジトリ（GitHub の代わりの bare リポジトリを origin にする）と worktree を作り、
-// その中でスクリプトを実行する
+// worktree の準備（kit/worktree-setup.mjs）、ブランチの作り方（kit/start-branch.mjs）、マージの後始末（kit/finish-branch.mjs）、
+// worktree での審査の入力（kit/review-input.mjs）。判定は kit/worktree.ts。一時的な git リポジトリ（GitHub の代わりの bare
+// リポジトリを origin にする）と worktree を作り、その中でスクリプトを実行する
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { copyPlan, includeEntries, mainWorktree } from "../kit/worktree.ts";
@@ -13,6 +13,7 @@ import { copyPlan, includeEntries, mainWorktree } from "../kit/worktree.ts";
 const SETUP = fileURLToPath(new URL("../kit/worktree-setup.mjs", import.meta.url));
 const START = fileURLToPath(new URL("../kit/start-branch.mjs", import.meta.url));
 const FINISH = fileURLToPath(new URL("../kit/finish-branch.mjs", import.meta.url));
+const INPUT = fileURLToPath(new URL("../kit/review-input.mjs", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 
 /** dir のリポジトリで git を動かす（コミットの名前は仮のもの） */
@@ -244,7 +245,10 @@ test("ブランチを作る: worktree の、コミットのあるブランチは
   assert.equal(git(worktree, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "origin/main").trim());
 });
 
-/** 偽の gh（node --require で先に読み込む）。隣の pr.json を gh pr view の答えにし、ほかの gh の呼び出しは失敗にする */
+/**
+ * 偽の gh（node --require で先に読み込む）。隣の pr.json を gh pr view の答えに、決まった文を gh issue view の答えにし、
+ * ほかの gh の呼び出しは失敗にする
+ */
 const FAKE_GH = `const cp = require("node:child_process");
 const fs = require("node:fs");
 const { syncBuiltinESMExports } = require("node:module");
@@ -252,19 +256,24 @@ const file = require("node:path").join(__dirname, "pr.json");
 const real = cp.execFileSync;
 cp.execFileSync = (command, args, options) => {
   if (command !== "gh") return real(command, args, options);
-  if (args[0] !== "pr" || args[1] !== "view") throw new Error("偽の gh が知らない呼び出し");
-  return fs.readFileSync(file, "utf8");
+  if (args[0] === "pr" && args[1] === "view") return fs.readFileSync(file, "utf8");
+  if (args[0] === "issue" && args[1] === "view") return "Issue の本文";
+  throw new Error("偽の gh が知らない呼び出し");
 };
 syncBuiltinESMExports();
 `;
 
-/** dir で kit/finish-branch.mjs を実行する（gh pr view の答えは pr） */
-function finish(base: string, dir: string, pr: { state: string; headRefName: string; headRefOid: string }) {
+/** dir で script を args で実行する（gh pr view の答えは pr） */
+function withGh(base: string, dir: string, pr: object, script: string, ...args: string[]) {
   const fake = mkdtempSync(join(base, "gh-"));
   writeFileSync(join(fake, "gh.cjs"), FAKE_GH);
   writeFileSync(join(fake, "pr.json"), JSON.stringify(pr));
-  return spawnSync("node", ["--require", join(fake, "gh.cjs"), FINISH, "7"], { cwd: dir, encoding: "utf8" });
+  return spawnSync("node", ["--require", join(fake, "gh.cjs"), script, ...args], { cwd: dir, encoding: "utf8" });
 }
+
+/** dir で kit/finish-branch.mjs を実行する（gh pr view の答えは pr） */
+const finish = (base: string, dir: string, pr: { state: string; headRefName: string; headRefOid: string }) =>
+  withGh(base, dir, pr, FINISH, "7");
 
 /** dir のブランチに作業をコミットして送り、GitHub が squash マージしてブランチを消したのと同じ状態にする。PR の先頭を返す */
 function landWork(base: string, origin: string, dir: string, branch: string) {
@@ -313,4 +322,52 @@ test("マージの後始末: 元の作業ツリーでは main に切り替えて
   assert.equal(git(main, "branch", "--show-current").trim(), "main");
   assert.equal(git(main, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "origin/main").trim());
   assert.ok(git(main, "branch", "--list", "chore/8-done").trim(), "マージに入っていないコミットのあるブランチは残す");
+});
+
+/** dir のブランチにファイルを 1 つ足してコミットし、その SHA を返す */
+function commitFile(dir: string, name: string, text: string) {
+  writeFileSync(join(dir, name), text);
+  git(dir, "add", name);
+  git(dir, "commit", "-q", "-m", name);
+  return git(dir, "rev-parse", "HEAD").trim();
+}
+
+test("審査の入力: worktree の 2 回目は、作業ツリーの外（scratchpad など）に書いた前の回の指摘のファイルを、ほかの入力と同じ git の管理場所に写して渡す（作業者は worktree の外の git の管理場所に書かなくてよい）", (t) => {
+  const { base, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(worktree, "switch", "-q", "-c", "fix/9-sample");
+  const reviewed = commitFile(worktree, "first.txt", "1 回目に審査した変更\n");
+  const head = commitFile(worktree, "fix.txt", "指摘を直した変更\n");
+  const pr = { headRefName: "fix/9-sample", headRefOid: head, author: { login: "someone" }, body: "Closes #9" };
+  const gitDir = realpathSync(git(worktree, "rev-parse", "--absolute-git-dir").trim());
+  assert.ok(relative(realpathSync(worktree), gitDir).startsWith(".."), "worktree の git の管理場所は作業ツリーの外");
+  // 作業者が Write で書ける、作業ツリーの外の一時の場所（Claude Code の scratchpad の代わり）
+  const scratch = mkdtempSync(join(base, "scratch-"));
+  const noted = join(scratch, "pr-9-blocking.md");
+  writeFileSync(noted, "## 止める指摘\n\n- fix.txt:1 完了条件 1 のテストが無い\n");
+
+  const r = withGh(base, worktree, pr, INPUT, "9", reviewed, noted);
+  assert.equal(r.status, 0, r.stderr);
+  const paths = r.stdout.trim().split("\n");
+  const blocking = paths.find((p) => p.endsWith("pr-9-blocking.md"));
+  assert.ok(blocking, r.stdout);
+  assert.equal(realpathSync(blocking), join(gitDir, "agent-review", "pr-9-blocking.md"));
+  assert.equal(readFileSync(blocking, "utf8"), "## 止める指摘\n\n- fix.txt:1 完了条件 1 のテストが無い\n");
+  const delta = readFileSync(paths.find((p) => p.endsWith("pr-9-delta.diff")) ?? "", "utf8");
+  assert.match(delta, /指摘を直した変更/);
+  assert.doesNotMatch(delta, /1 回目に審査した変更/, "差分は前に審査した SHA から");
+
+  const missing = withGh(base, worktree, pr, INPUT, "9", reviewed);
+  assert.equal(missing.status, 1, "前の SHA だけでは止まる（前の回の指摘を渡し忘れない）");
+  assert.match(missing.stderr, /前の回に止めた指摘のファイル/);
+  const absent = withGh(base, worktree, pr, INPUT, "9", reviewed, join(scratch, "gone", "pr-9-blocking.md"));
+  assert.equal(absent.status, 1);
+  assert.match(absent.stderr, /gone/);
+  // 許可したコマンドで、指摘のファイルでないもの（Read を拒否した秘密の値など）を写して読み出せないようにする
+  const other = join(scratch, "secret.txt");
+  writeFileSync(other, "秘密の値\n");
+  const named = withGh(base, worktree, pr, INPUT, "9", reviewed, other);
+  assert.equal(named.status, 1, "名前が pr-<番号>-blocking.md でないファイルは受け付けない");
+  assert.match(named.stderr, /pr-9-blocking\.md/);
+  assert.equal(readFileSync(blocking, "utf8"), "## 止める指摘\n\n- fix.txt:1 完了条件 1 のテストが無い\n", "写さない");
 });
