@@ -28,13 +28,13 @@ argument-hint: <PR 番号>
 
 1. 止める指摘と `npm run verify` の失敗を 1 回のコミットで直す（直さない指摘は根拠のコマンドと出力を PR コメントに書く）。push して新しい SHA にする
 2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、`git rev-parse --git-dir` の下の `agent-review/pr-<PR>-blocking.md` に書く
-3. `npm run verify` を裏で実行し、同時に `node scripts/review-input.mjs <PR> <前の SHA>` の出力だけを `reviewer` に渡す。2 回目は変えたところだけを見る（`/code-review` はしない）。main を取り込んだときは、2 の全体をやり直す
+3. `npm run verify` を裏で実行し、同時に `node scripts/review-input.mjs <PR> <前の SHA>` の出力だけを `reviewer` に渡す。2 回目は変えたところだけを見る（`/code-review` はしない）
 
 ## 4. マージ
 
 1. `gh pr view <PR> --json headRefOid` が審査した SHA と同じことを確かめる（違えば 3 へ。2 回目の後なら止まる）
-2. `gh api repos/chero0603/member-auth/statuses/<SHA> -f state=success -f context=agent-review -f description="審査の止める指摘を解消"`
-3. `gh pr merge <PR> --squash --delete-branch --match-head-commit <SHA>` を、ほかのコマンドとつなげずに実行する（関門が合否と main を確かめる。main が進んでいたら取り込んで 3 へ）
+2. `node scripts/review-record.mjs <PR>`
+3. `gh pr merge <PR> --squash --delete-branch --match-head-commit <SHA>` を、ほかのコマンドとつなげずに実行する（関門が合否・main・差分の指紋を確かめる）。main が進んでいたら、取り込んで push し、`node scripts/review-record.mjs <PR> --carry <前の SHA>` と `npm run verify` だけをやり直す（引き継げなければ 3 へ）
 4. `git switch main && git pull` のあと、Issue が Done になったことを `node scripts/project-status.mjs <Issue 番号>` で確かめる
 
 ## Dependabot の PR

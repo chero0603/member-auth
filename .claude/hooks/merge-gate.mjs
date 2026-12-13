@@ -1,6 +1,8 @@
 // PreToolUse（Bash）: PR のマージは、最新コミットで手元の確かめ（local-test。npm run verify が記録する）と
-// エージェントレビュー（agent-review）が合格し、local-test を確かめたときの main が今の main と同じときだけ通す
-// （判定は src/verify-gate.ts）。合格の後に push すると新しいコミットには記録が無いので止まる。
+// エージェントレビュー（agent-review。scripts/review-record.mjs が記録する）が合格し、local-test を確かめたときの main が
+// 今の main と同じで、審査した PR の差分の指紋が今の差分と同じときだけ通す（判定は src/verify-gate.ts）。
+// 合格の後に push すると新しいコミットには記録が無いので止まる。Claude Code が gh api で合格の記録（statuses）に
+// 直接書き込むことも止める。
 //
 // 許す形は、単独で書いた次のコマンドだけ（ほかのコマンドとつなげたもの、ほかのオプションは止める）:
 //   gh pr merge <番号> --squash [--delete-branch] --match-head-commit <SHA>
@@ -22,26 +24,15 @@ const command = JSON.parse(readFileSync(0, "utf8")).tool_input?.command;
 if (typeof command !== "string") process.exit(0);
 // 引用符やバックスラッシュで語を分けた書き方（g"h" pr mer\ge など）も同じものとして判定する
 const plain = command.replace(/["'\\]/g, "");
+/** 関門の判定（src/verify-gate.ts）。読み込めなければ止める */
+const gate = () =>
+  import("../../src/verify-gate.ts").catch((e) => block(`関門の判定を読み込めませんでした（${e.message}）。`));
 
-// gh pr merge 以外の経路（API）でのマージは認めない。手で GraphQL の更新やファイル入力を送ることも止める
+// gh pr merge 以外の経路（API）でのマージと、合格の記録（statuses）への直接の書き込みは認めない（判定は ghApiBlocker）。
+// 判定を読み込むのは gh api などに当たるときだけにする（判定のファイルが壊れても、ほかのコマンドは止めない）
 if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
-  if (/\/merge\b|mergePullRequest|AutoMerge|\bmutation\b|--input\b|=@/.test(plain)) {
-    block("API からのマージや、GraphQL の更新・ファイル入力はできません。必要なら人に頼んでください。");
-  }
-  // 合格の記録に許可している `gh api repos/…/statuses/*`（.claude/settings.json）の `*` は、パスの `..` や
-  // その符号化（`%2e`・`%2f`）で statuses 以外の API（refs など）にも当たる。拒む書き方を数え上げずに、
-  // この許可で始まるコマンドは、statuses の後ろが 40 文字の SHA で、その後に空白か終わりが続く形だけを通す
-  const STATUSES = "gh api repos/chero0603/member-auth/statuses/";
-  for (const s of [command, plain].map((c) => c.trim().replace(/\s+/g, " "))) {
-    if (s.startsWith(STATUSES) && !/^[0-9a-f]{40}(\s|$)/.test(s.slice(STATUSES.length))) {
-      block(`statuses の API は ${STATUSES}<40 文字の SHA> の形だけを使えます。`);
-    }
-  }
-  // local-test（手元の確かめの合格）は、npm run verify が確かめたあとに、その子プロセスから記録する（このフックを通らない）。
-  // Claude Code が確かめずに直接記録すると、関門が確かめたことにしてしまうので止める
-  if (/\bstatuses\b/.test(plain) && /local-test/.test(plain)) {
-    block("local-test は npm run verify だけが記録します。npm run verify を実行してください。");
-  }
+  const reason = (await gate()).ghApiBlocker(command);
+  if (reason) block(reason);
 }
 if (!/\bpr\s+merge\b/.test(plain)) process.exit(0);
 
@@ -65,7 +56,7 @@ for (let i = 4; i < tokens.length; i++) {
 if (!squash) block("squash マージ（--squash）だけを使います。");
 if (!headCommit) block(`レビューしたコミットを --match-head-commit <SHA> で指定してください（${FORM}）。`);
 
-const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft,statusCheckRollup"], {
+const view = spawnSync("gh", ["pr", "view", target, "--json", "number,headRefOid,isDraft"], {
   cwd: root,
   encoding: "utf8",
 });
@@ -80,28 +71,31 @@ if (!sha.startsWith(headCommit)) {
   );
 }
 
-// 手元の確かめ（npm run verify）の記録。説明に入れた main の SHA は statusCheckRollup に載らないので、status から読む
-const { localTestBlocker } = await import("../../src/verify-gate.ts").catch((e) =>
-  block(`関門の判定を読み込めませんでした（${e.message}）。`),
-);
+// 手元の確かめ（local-test）と審査（agent-review）の記録。説明に入れた main の SHA と差分の指紋は、status から読む
+const { agentReviewBlocker, localTestBlocker } = await gate();
 const status = spawnSync("gh", ["api", `repos/chero0603/member-auth/commits/${sha}/status`], {
   cwd: root,
   encoding: "utf8",
 });
 if (status.status !== 0) block(`コミットの状態を取得できませんでした（${status.stderr.trim()}）。`);
-const local = JSON.parse(status.stdout).statuses?.find((s) => s.context === "local-test");
+const statuses = JSON.parse(status.stdout).statuses ?? [];
+/** 記録（context）の state と説明。無ければ undefined */
+const recorded = (context) => {
+  const s = statuses.find((x) => x.context === context);
+  return s && { state: s.state, description: s.description ?? "" };
+};
 const remoteMain = spawnSync("git", ["ls-remote", "origin", "refs/heads/main"], { cwd: root, encoding: "utf8" });
 const mainSha = remoteMain.status === 0 ? remoteMain.stdout.split(/\s/)[0] : "";
 if (!/^[0-9a-f]{40}$/.test(mainSha))
   block(`origin の main の SHA を取得できませんでした（${remoteMain.stderr.trim()}）。`);
-const localReason = localTestBlocker(local && { state: local.state, description: local.description ?? "" }, mainSha);
+const localReason = localTestBlocker(recorded("local-test"), mainSha);
 if (localReason) block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}）: ${localReason}`);
 
-const rollup = pr.statusCheckRollup ?? [];
-const review = rollup.filter((c) => c.__typename === "StatusContext" && c.context === "agent-review");
-
-if (!review.length || !review.every((c) => c.state === "SUCCESS")) {
-  block(
-    `#${pr.number} の最新コミット（${sha.slice(0, 7)}）に agent-review の合格がありません。/pr-merge の手順でレビューを通してください。`,
-  );
-}
+// 審査したのは PR の差分なので、記録した差分の指紋が、今の main との差分の指紋と同じことを確かめる（main を取り込んだ
+// だけなら同じ）。指紋を計算するため、main と PR の最新コミットを手元に取ってくる
+spawnSync("git", ["fetch", "-q", "origin", "main", `pull/${pr.number}/head`], { cwd: root });
+const { diffFingerprint } = await import("../../scripts/review-fingerprint.mjs").catch((e) =>
+  block(`差分の指紋の計算を読み込めませんでした（${e.message}）。`),
+);
+const reviewReason = agentReviewBlocker(recorded("agent-review"), diffFingerprint(mainSha, sha, root));
+if (reviewReason) block(`#${pr.number} の最新コミット（${sha.slice(0, 7)}）: ${reviewReason}`);

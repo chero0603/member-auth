@@ -61,6 +61,7 @@
       "Bash(node --test *)",
       "Bash(node scripts/project-status.mjs *)",
       "Bash(node scripts/review-input.mjs *)",
+      "Bash(node scripts/review-record.mjs *)",
       "Bash(git push -u origin *)",
       "Bash(git push origin *)",
       "Bash(gh pr create *)",
@@ -73,8 +74,7 @@
       "Bash(gh issue view *)",
       "Bash(gh issue list *)",
       "Bash(gh issue create *)",
-      "Bash(gh issue edit * --add-assignee @me)",
-      "Bash(gh api repos/chero0603/member-auth/statuses/*)"
+      "Bash(gh issue edit * --add-assignee @me)"
     ]
   },
   "hooks": {
