@@ -316,13 +316,14 @@ test("違いは、行の前に -（コピー先にだけある）と +（元に�
   assert.equal(lineDiff(target, target), "");
 });
 
-test("Node のプリセットで書き出した先でも、依存を入れる手順は allowScripts に載っていないスクリプトを動かさずに止める", () => {
+test("Node のプリセットで書き出した先でも、依存を入れる手順と npm install・npm ci は allowScripts に載っていないスクリプトを動かさずに止める", () => {
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "node");
     assert.equal(r.status, 0, r.stderr);
     assert.match(readFileSync(join(dest, "kit.config.json"), "utf8"), /"install": "node kit\/npm-install\.mjs"/);
-    // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルが同じなら、同じ守りになる
-    for (const file of ["kit/npm-install.mjs", "kit/npm.ts"]) {
+    // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルと、npm install・npm ci が
+    // 読む .npmrc が同じなら、同じ守りになる
+    for (const file of ["kit/npm-install.mjs", "kit/npm.ts", ".npmrc"]) {
       assert.equal(readFileSync(join(dest, file), "utf8"), read(file), `${file} を同じ中身で写す`);
     }
   });
