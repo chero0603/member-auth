@@ -17,6 +17,7 @@
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -114,7 +115,8 @@ const readManifest = (text, where) => {
   return parsed.manifest;
 };
 const manifest = readManifest(readFileSync(join(root, "kit/manifest.json"), "utf8"), "kit/manifest.json");
-const unknown = presets.filter((name) => !(name in manifest.presets));
+// 名前は .kit-version（コピー先）からも来るので、オブジェクトが継承する名前（constructor など）をプリセットと見なさない
+const unknown = presets.filter((name) => !Object.hasOwn(manifest.presets, name));
 if (unknown.length) {
   const names = Object.entries(manifest.presets).map(([name, p]) => `${name}（${p.description}）`);
   stop(`プリセット ${unknown.join("、")} はありません。あるのは ${names.join("、")} です。`);
@@ -140,11 +142,10 @@ const destProject = (() => {
     return null;
   }
 })();
+const isIssueTemplate = (file) => /^\.github\/ISSUE_TEMPLATE\/.*\.ya?ml$/.test(file);
 /** 元の中身 text の file を、Project が project のコピー先へ書き出すときの中身 */
 const exported = (file, text, project = destProject) =>
-  /^\.github\/ISSUE_TEMPLATE\/.*\.ya?ml$/.test(file)
-    ? Buffer.from(issueTemplateProject(text.toString("utf8"), project))
-    : text;
+  isIssueTemplate(file) ? Buffer.from(issueTemplateProject(text.toString("utf8"), project)) : text;
 /** file を今の版で書き出すときの中身 */
 const content = (file) => exported(file, readFileSync(join(root, file)));
 /** 中核と選んだプリセットの、権限とフックの規則（コピー先の .claude/settings.json） */
@@ -210,13 +211,20 @@ const base = (() => {
   const then = readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
   return { text, commit, files: new Set(exportedFiles(then, presets, tree)) };
 })();
+/** Issue のテンプレートの projects の行が、書き出しが書く形（無いか、Project を 1 つだけ入れたもの）か */
+const generatedProjects = (text) => {
+  const line = /^projects:.*$/m.exec(text.toString("utf8"))?.[0];
+  return line === undefined || /^projects: \["[A-Za-z0-9-]+\/[1-9][0-9]*"\]$/.test(line);
+};
 /**
  * file のコピー先の中身 actual が、.kit-version の版で書き出したときのままか。Issue のテンプレートの projects の行は、
- * コピー先の kit.config.json の Project から作る（書き出した後で埋めたり変えたりする）ので、比べるときは外す
+ * コピー先の kit.config.json の Project から作る（書き出した後で埋めたり変えたりする）ので、書き出しが書く形なら比べるときに
+ * 外す（Project を足したなど、その形でなければ手元の変更）
  */
 const unchangedSinceBase = (file, actual) => {
   const old = base?.files.has(file) ? show(base.commit, file) : null;
-  return old !== null && exported(file, old, null).equals(exported(file, actual, null));
+  if (old === null || (isIssueTemplate(file) && !generatedProjects(actual))) return false;
+  return exported(file, old, null).equals(exported(file, actual, null));
 };
 
 const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
@@ -247,6 +255,14 @@ const makeParent = (file) => {
   return inDest(parent);
 };
 const fileMode = (mode) => (mode & 0o111 ? 0o755 : 0o644);
+/**
+ * 置き換えるときのアクセス権。今のファイルのものを引き継ぎ（持ち主だけが読める設定を、ほかの人も読める形にしない）、
+ * 実行できるかだけを元（mode）に合わせる（読める人が実行できる）
+ */
+const keptMode = (current, mode) => {
+  const readWrite = current & 0o666;
+  return mode & 0o111 ? readWrite | ((readWrite & 0o444) >> 2) : readWrite;
+};
 /** コピー先に無い file を書く。'wx' で開くので、確かめた後に置かれたファイルやリンクも上書きしない */
 const create = (file, data, mode) => {
   if (!makeParent(file)) {
@@ -271,8 +287,12 @@ const replace = (file, data, mode) => {
     return false;
   }
   const temp = `${path}.kit-export-${process.pid}`;
+  const current = lstatSync(path, { throwIfNoEntry: false });
+  const perm = current ? keptMode(current.mode, mode) : fileMode(mode);
   try {
-    writeFileSync(temp, data, { flag: "wx", mode: fileMode(mode) });
+    writeFileSync(temp, data, { flag: "wx", mode: perm });
+    // 作るときのアクセス権は umask で狭まるので、置き換える前に合わせる
+    chmodSync(temp, perm);
     renameSync(temp, path);
     return true;
   } catch (error) {
@@ -349,9 +369,18 @@ const printDiff = (a, b) => {
     console.log(`  行が多いので、違いは出しません（${lines(a)} 行と ${lines(b)} 行）。`);
   else process.stdout.write(lineDiff(a, b));
 };
+/**
+ * 秘密の値（認証のトークンなど）を書くことのあるファイルの名前。コピー先の中身の違いを出すと、その値が画面と、そこで動く
+ * Claude Code の会話に出るので、出さない
+ */
+const SECRET_FILES = [".npmrc"];
 for (const file of changed) {
   const actual = found(file)?.isFile() ? readFileSync(target(file)).toString("utf8") : null;
   console.log(`\n手元で変えたファイル: ${file}`);
+  if (SECRET_FILES.includes(file.split("/").at(-1) ?? "")) {
+    console.log("  秘密の値（認証のトークンなど）を含みうるので、違いは出しません。コピー先で確かめてください。");
+    continue;
+  }
   if (actual === null) {
     console.log("  ファイルではない（シンボリックリンクなど）ので、比べていません。");
     continue;

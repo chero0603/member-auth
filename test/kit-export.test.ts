@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  chmodSync,
   copyFileSync,
   existsSync,
   mkdirSync,
@@ -16,7 +17,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -285,8 +286,11 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
     };
     mkdirSync(join(dest, ".claude"));
     writeFileSync(join(dest, ".claude/settings.json"), JSON.stringify(own));
+    // 持ち主だけが読める設定は、足した後もそのまま（Windows はアクセス権の形が違うので、ほかの OS で確かめる）
+    chmodSync(join(dest, ".claude/settings.json"), 0o600);
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
+    if (platform() !== "win32") assert.equal(statSync(join(dest, ".claude/settings.json")).mode & 0o777, 0o600);
     const text = readFileSync(join(dest, ".claude/settings.json"), "utf8");
     const settings: unknown = JSON.parse(text);
     assert.deepEqual(missingSettings(own, settings), [], "既存の規則を残す");
@@ -345,7 +349,11 @@ test("--update は、手元で変えていないファイルを今の版にし�
     const manifest = {
       core: { files: ["kit/", "docs/", ".github/ISSUE_TEMPLATE/"], settings: "kit/settings.core.json", create: {} },
       presets: {
-        p: { description: "p", files: ["preset/", ".nvmrc", "biome.json", ".github/workflows/ci.yml"], create: {} },
+        p: {
+          description: "p",
+          files: ["preset/", ".npmrc", ".nvmrc", "biome.json", ".github/workflows/ci.yml"],
+          create: {},
+        },
         q: { description: "q", files: ["other/"], create: {} },
       },
     };
@@ -354,6 +362,7 @@ test("--update は、手元で変えていないファイルを今の版にし�
     for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md", "preset/a.md", "other/b.md"])
       write(src, file, "1\n");
     write(src, ".nvmrc", "26\n");
+    write(src, ".npmrc", "registry=https://registry.example/\n");
     write(src, "biome.json", '{ "kit": 1 }\n');
     write(src, ".github/workflows/ci.yml", "name: kit\n");
     // 前の版の中身を git から読むときの既定の上限（1 MiB）より大きいファイル
@@ -377,6 +386,9 @@ test("--update は、手元で変えていないファイルを今の版にし�
     writeFileSync(join(old, ".kit-version"), `${head1}\n`);
     write(dest, "docs/local.md", "1\n手元\n");
     write(dest, "docs/big-local.md", `${big("1\n")}手元\n`);
+    // コピー先で .npmrc に認証のトークンを足した（秘密の値）
+    const npmrc = "registry=https://registry.example/\n//registry.example/:_authToken=SECRET-TOKEN\n";
+    write(dest, ".npmrc", npmrc);
     // 書き出した後で Project を埋めても、Issue のテンプレートは手元で変えたものとして扱わない
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 5 } }));
     // 元の版を上げる
@@ -417,6 +429,11 @@ test("--update は、手元で変えていないファイルを今の版にし�
     const declared = runAt(old, "--update", "--no-preset");
     assert.equal(declared.status, 0, declared.stdout + declared.stderr);
     assert.equal(readFileSync(join(old, ".kit-version"), "utf8"), `${head2}\npresets:\n`);
+    // 記録したプリセットも、元のリポジトリの manifest のプリセットの名前でなければ止まる（オブジェクトが継承する名前も）
+    writeFileSync(join(old, ".kit-version"), `${head2}\npresets: constructor\n`);
+    const inherited = runAt(old, "--update");
+    assert.equal(inherited.status, 1, inherited.stdout);
+    assert.match(inherited.stderr, /プリセット constructor はありません/);
 
     // 記録したプリセットで上げる（--preset を付けなくてよい）
     const r = run("--update");
@@ -427,6 +444,10 @@ test("--update は、手元で変えていないファイルを今の版にし�
     assert.ok(!existsSync(join(dest, "other/b.md")), "記録に無いプリセットのファイルは写さない");
     assert.equal(destText("docs/big.md"), big("2\n"), "大きなファイルも、手元で変えていなければ今の版にする");
     // 大きなファイルを手元で変えていたら、違いは出さずに知らせる（違いを求めるのに時間が掛かりすぎるので）
+    // 秘密の値を含みうるファイル（.npmrc）は、手元で変えていても違いを出さない
+    assert.doesNotMatch(r.stdout, /SECRET-TOKEN/);
+    assert.match(r.stdout, /手元で変えたファイル: \.npmrc\n\s+秘密の値/);
+    assert.equal(destText(".npmrc"), npmrc, "手元で変えた .npmrc は上書きしない");
     assert.match(r.stdout, /docs\/big-local\.md: [^\n]*\n\s+行が多いので、違いは出しません/);
     assert.equal(destText("docs/big-local.md"), `${big("1\n")}手元\n`);
     assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/5"]\n');
@@ -449,6 +470,7 @@ test("--update は、手元で変えていないファイルを今の版にし�
     // 扱わず、今の Project を入れ直す
     write(dest, "docs/local.md", "2\n");
     write(dest, "docs/big-local.md", big("2\n"));
+    write(dest, ".npmrc", "registry=https://registry.example/\n");
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
     // 記録と同じ --preset を付けてもよい
     const again = run("--update", "--preset", "p");
@@ -462,6 +484,10 @@ test("--update は、手元で変えていないファイルを今の版にし�
     symlinkSync(join(dir, "outside"), join(dest, "docs/out"), "junction");
     write(src, "docs/out/x.md", "3\n");
     write(src, "docs/same.md", "3\n");
+    // コピー先で Issue のテンプレートの projects に Project を足した（書き出しが書く 1 つの形でない）のは、手元の変更として残す
+    const projects = 'name: 2\nprojects: ["you/6", "you/7"]\n';
+    write(dest, ".github/ISSUE_TEMPLATE/task.yml", projects);
+    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 3\nprojects: ["me/2"]\n');
     commit("3");
     const blocked = run("--update");
     assert.equal(blocked.status, 1, blocked.stdout);
@@ -469,6 +495,8 @@ test("--update は、手元で変えていないファイルを今の版にし�
     assert.deepEqual(readdirSync(join(dir, "outside")), [], "リンクの先には書かない");
     assert.equal(destText("docs/same.md"), "3\n", "ほかのファイルは今の版にする");
     assert.equal(destText(".kit-version"), second, ".kit-version は前の版のまま");
+    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), projects, "projects を変えたテンプレートは上書きしない");
+    assert.match(blocked.stdout, /手元で変えたファイル: \.github\/ISSUE_TEMPLATE\/task\.yml/);
   });
 });
 
