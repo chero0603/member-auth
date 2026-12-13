@@ -145,9 +145,16 @@ test("Node のプリセットで書き出した先では、Node の組み込み�
       join(dest, "test/a.test.ts"),
       'import assert from "node:assert/strict";\nimport { test } from "node:test";\n\ntest("a", () => assert.equal(1, 1));\n',
     );
-    const tsc = spawnSync("node", [join(ROOT, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", dest], {
-      encoding: "utf8",
-    });
+    // 書き出した tsconfig.json の設定のまま、型を検査するのはテストのファイルだけにする（変異を当てているあいだは、書き出す
+    // kit/ の .ts が、道具が変異を埋め込んだ中身になり、それ自体は型検査を通らないため）
+    writeFileSync(join(dest, "test/tsconfig.json"), JSON.stringify({ extends: "../tsconfig.json", include: ["."] }));
+    const tsc = spawnSync(
+      "node",
+      [join(ROOT, "node_modules/typescript/bin/tsc"), "--noEmit", "-p", join(dest, "test")],
+      {
+        encoding: "utf8",
+      },
+    );
     assert.equal(tsc.status, 0, tsc.stdout + tsc.stderr);
   });
 });
