@@ -1,6 +1,7 @@
 // Project の状態更新に投稿するスクリプト（kit/project.mjs --status-update）が、ファイルの中身を、kit.config.json の Project に
-// 投稿するか。GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを偽物に差し替え、
-// 呼び出しを一時的なファイルに残す（test/project-status.test.ts と同じ）
+// 投稿するか。振り返りの時期か（kit/project.mjs --review-due と、判定の kit/project.ts の reviewDue）が、状態更新の一覧から
+// 終了コードを決めるか。GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを
+// 偽物に差し替え、呼び出しを一時的なファイルに残す（test/project-status.test.ts と同じ）
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -9,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { parseKitConfig } from "../kit/config.ts";
+import { reviewDue } from "../kit/project.ts";
 
 const SCRIPT = fileURLToPath(new URL("../kit/project.mjs", import.meta.url));
 const parsed = parseKitConfig(JSON.parse(readFileSync(new URL("../kit.config.json", import.meta.url), "utf8")));
@@ -30,9 +32,17 @@ const parseCalls = (text: string): string[][] => {
 type GitHub = { projectV2: { id: string; url: string } } | { missing: "owner" | "number" };
 
 /**
+ * 状態更新の一覧（ページごとの nodes。2 ページ目からは前のページの endCursor で読む）か、読むときに GitHub が断る文。
+ * connection なら、それを statusUpdates としてそのまま答える（形の違う答え）
+ */
+type Updates = { createdAt: string; body: string | null }[][] | string | { connection: unknown };
+
+/**
  * 偽の gh。Project の問い合わせには、隣の github.json の状態で、GitHub と gh と同じ形で答える（owner が無ければ終了コード 0 で
  * repositoryOwner が null。番号が無ければ data と errors を出して終了コード 1）。状態更新の投稿には作った時刻で答え、
- * post.json に失敗の文があれば errors を出して終了コード 1 にする。呼び出しの引数は calls.json に残す。知らない呼び出しは失敗にする
+ * post.json に失敗の文があれば errors を出して終了コード 1 にする。状態更新の一覧の問い合わせには、updates.json のページで
+ * 答える（文なら errors を出して終了コード 1。connection ならそのまま）。呼び出しの引数は calls.json に残す。知らない呼び出しは
+ * 失敗にする
  */
 const FAKE_GH = `const fs = require("node:fs");
 const cp = require("node:child_process");
@@ -53,6 +63,16 @@ const answer = (args) => {
     const error = read("post.json");
     if (error) return failed({ createProjectV2StatusUpdate: null }, error);
     return ok({ createProjectV2StatusUpdate: { statusUpdate: { createdAt: "2026-12-13T00:00:00Z" } } });
+  }
+  if (query.startsWith("query=query") && query.includes("statusUpdates(")) {
+    const pages = read("updates.json");
+    if (typeof pages === "string") return failed({ node: null }, pages);
+    if (!Array.isArray(pages)) return ok({ node: { statusUpdates: pages.connection } });
+    const after = args.find((a) => a.startsWith("after="));
+    const index = after ? Number(after.slice("after=".length)) : 0;
+    const hasNextPage = index + 1 < pages.length;
+    const pageInfo = { hasNextPage, endCursor: hasNextPage ? String(index + 1) : null };
+    return ok({ node: { statusUpdates: { pageInfo, nodes: pages[index] } } });
   }
   if (query.startsWith("query=query") && query.includes("projectV2(number: $number)")) {
     const github = read("github.json");
@@ -76,10 +96,19 @@ syncBuiltinESMExports();
 `;
 
 /**
- * GitHub の状態と、渡すファイルの中身（null ならファイルを作らない）、投稿の失敗の文（null なら成功）で実行する。結果と、
- * gh の呼び出しの引数を返す
+ * 偽の gh が答える GitHub の状態（状態更新の一覧と、投稿の失敗の文（null なら成功））で、一時的なディレクトリを受け取って
+ * 引数を返す args の引数で実行する。outside なら、kit.config.json の無い一時的なディレクトリで実行する。結果と、gh の呼び出しの
+ * 引数を返す
  */
-const run = (github: GitHub, text: string | null, postError: string | null = null) => {
+const runScript = (
+  github: GitHub,
+  args: (dir: string) => string[],
+  {
+    updates = [],
+    postError = null,
+    outside = false,
+  }: { updates?: Updates; postError?: string | null; outside?: boolean } = {},
+) => {
   const dir = mkdtempSync(join(tmpdir(), "project-"));
   try {
     const fake = join(dir, "fake-gh.cjs");
@@ -87,15 +116,33 @@ const run = (github: GitHub, text: string | null, postError: string | null = nul
     writeFileSync(join(dir, "calls.json"), "[]");
     writeFileSync(join(dir, "github.json"), JSON.stringify(github));
     writeFileSync(join(dir, "post.json"), JSON.stringify(postError));
-    const file = join(dir, "summary.md");
-    if (text !== null) writeFileSync(file, text);
-    const r = spawnSync("node", ["--require", fake, SCRIPT, "--status-update", file], { encoding: "utf8" });
+    writeFileSync(join(dir, "updates.json"), JSON.stringify(updates));
+    const r = spawnSync("node", ["--require", fake, SCRIPT, ...args(dir)], {
+      encoding: "utf8",
+      ...(outside ? { cwd: dir } : {}),
+    });
     const calls = parseCalls(readFileSync(join(dir, "calls.json"), "utf8"));
     return { status: r.status, stdout: r.stdout, stderr: r.stderr, calls };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 };
+
+/** --status-update を、渡すファイルの中身（null ならファイルを作らない）と、投稿の失敗の文（null なら成功）で実行する */
+const run = (github: GitHub, text: string | null, postError: string | null = null) =>
+  runScript(
+    github,
+    (dir) => {
+      const file = join(dir, "summary.md");
+      if (text !== null) writeFileSync(file, text);
+      return ["--status-update", file];
+    },
+    { postError },
+  );
+
+/** --review-due（args で引数を替えられる）を、状態更新の一覧で実行する */
+const runReviewDue = (github: GitHub, updates: Updates, args = ["--review-due"]) =>
+  runScript(github, () => args, { updates });
 
 const PROJECT = { projectV2: { id: "PVT_test", url: "https://github.com/users/someone/projects/9" } };
 
@@ -145,5 +192,130 @@ test("--status-update とファイルの 1 つのほかの使い方は、使い�
     const r = spawnSync("node", [SCRIPT, ...args], { encoding: "utf8" });
     assert.equal(r.status, 1, args.join(" "));
     assert.match(r.stderr, /使い方: node kit\/project\.mjs --status-update <ファイル>/, args.join(" "));
+  }
+});
+
+// ---------- 振り返りの時期（--review-due） ----------
+
+const DAY = 24 * 60 * 60 * 1000;
+const NOW = new Date("2027-01-12T08:28:32Z");
+/** NOW から ms だけ前の時刻（GitHub の createdAt と同じ形） */
+const before = (ms: number) => new Date(NOW.getTime() - ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+const review = (createdAt: string) => ({
+  createdAt,
+  body: `## 振り返り（${createdAt.slice(0, 10)}、/process-review）\n\n- 数字`,
+});
+
+test("「## 振り返り」で始まる状態更新の最新が、30 日ちょうど前なら時期が来た（0）", () => {
+  assert.equal(reviewDue([review(before(30 * DAY))], NOW).code, 0);
+  assert.equal(reviewDue([review(before(45 * DAY))], NOW).code, 0);
+});
+
+test("最新の振り返りが 30 日より新しければ、まだ（1）。29 日前も、30 日に 1 秒足りないときも", () => {
+  assert.equal(reviewDue([review(before(29 * DAY))], NOW).code, 1);
+  assert.equal(reviewDue([review(before(30 * DAY - 1000))], NOW).code, 1);
+  assert.equal(reviewDue([review(before(0))], NOW).code, 1);
+});
+
+test("振り返りが 1 つも無ければ時期が来た（0）。状態更新が無いときも、「## 振り返り」で始まらないものだけのときも", () => {
+  assert.equal(reviewDue([], NOW).code, 0);
+  const others = [
+    { createdAt: before(DAY), body: "## 今週の状況\n\n順調" },
+    { createdAt: before(DAY), body: "振り返り（見出しでない）" },
+    { createdAt: before(DAY), body: "前置き\n\n## 振り返り（2027-01-11）" },
+    { createdAt: before(DAY), body: "# 振り返り（2027-01-11）" },
+    // 本文の無い状態更新（Status だけを付けたもの）
+    { createdAt: before(DAY), body: null },
+  ];
+  assert.equal(reviewDue(others, NOW).code, 0);
+});
+
+test("振り返りが複数あれば、並びによらず最新のもので決める", () => {
+  const old = review(before(40 * DAY));
+  const recent = review(before(10 * DAY));
+  assert.equal(reviewDue([old, recent], NOW).code, 1);
+  assert.equal(reviewDue([recent, old], NOW).code, 1);
+  // 振り返りでない新しい状態更新は、間隔を縮めない
+  assert.equal(reviewDue([{ createdAt: before(DAY), body: "## 今週の状況" }, old], NOW).code, 0);
+});
+
+test("状態更新の一覧の形が違えば、調べられなかった（2）", () => {
+  for (const broken of [
+    null,
+    {},
+    [null],
+    [{ body: "## 振り返り" }],
+    [{ createdAt: 1, body: "## 振り返り" }],
+    [{ createdAt: "いつか", body: "## 振り返り" }],
+    [{ createdAt: before(DAY), body: 3 }],
+    [review(before(DAY)), "## 振り返り"],
+  ]) {
+    assert.equal(reviewDue(broken, NOW).code, 2, JSON.stringify(broken));
+  }
+});
+
+/** 今（スクリプトを動かす時刻）から days 日前の振り返り */
+const reviewDaysAgo = (days: number) => {
+  const createdAt = new Date(Date.now() - days * DAY).toISOString();
+  return { createdAt, body: `## 振り返り（${createdAt.slice(0, 10)}、/process-review）` };
+};
+
+test("--review-due は、Project の状態更新を読み、時期が来ていれば 0、まだなら 1 で終わる。理由を出す", () => {
+  const due = runReviewDue(PROJECT, [[reviewDaysAgo(40)]]);
+  assert.equal(due.status, 0, due.stderr);
+  assert.match(due.stdout, /振り返り/);
+  const notDue = runReviewDue(PROJECT, [[reviewDaysAgo(1)]]);
+  assert.equal(notDue.status, 1, notDue.stderr);
+  assert.match(notDue.stdout, /振り返り/);
+  assert.equal(runReviewDue(PROJECT, [[]]).status, 0);
+  // kit.config.json の Project を探し、見つけた id の状態更新を、値を変数で渡して読む
+  const [lookup, read] = notDue.calls;
+  assert.deepEqual(lookup?.slice(4), ["-f", `owner=${project.owner}`, "-F", `number=${project.number}`]);
+  assert.ok(read?.includes(`project=${PROJECT.projectV2.id}`), JSON.stringify(read));
+});
+
+test("--review-due は、状態更新の一覧の次のページも読む", () => {
+  // 1 ページ目は振り返りでないものだけ、2 ページ目に新しい振り返りがある
+  const r = runReviewDue(PROJECT, [
+    [{ createdAt: new Date().toISOString(), body: "## 今週の状況" }],
+    [reviewDaysAgo(1)],
+  ]);
+  assert.equal(r.status, 1, r.stdout);
+  assert.equal(r.calls.length, 3);
+  assert.ok(r.calls[2]?.includes("after=1"), JSON.stringify(r.calls[2]));
+});
+
+test("--review-due は、調べられなければ（Project が無い・状態更新を読めない・使い方が違う）2 で終わる", () => {
+  for (const missing of ["owner", "number"] as const) {
+    const r = runReviewDue({ missing }, [[]]);
+    assert.equal(r.status, 2, missing);
+    assert.match(r.stderr, /が見つかりません/, missing);
+  }
+  const refused = runReviewDue(PROJECT, "Resource not accessible by integration");
+  assert.equal(refused.status, 2);
+  assert.match(refused.stderr, /状態更新を読めませんでした（gh: Resource not accessible by integration）/);
+  const usage = runReviewDue(PROJECT, [[]], ["--review-due", "extra"]);
+  assert.equal(usage.status, 2);
+  assert.match(usage.stderr, /使い方: .*node kit\/project\.mjs --review-due/);
+  assert.deepEqual(usage.calls, []);
+});
+
+test("--review-due は、kit.config.json を読めないときと、状態更新の答えの形が違うときも 2 で終わる（「まだ」の 1 と取り違えない）", () => {
+  const noConfig = runScript(PROJECT, () => ["--review-due"], { outside: true });
+  assert.equal(noConfig.status, 2, noConfig.stderr);
+  assert.match(noConfig.stderr, /kit\.config\.json を読めません/);
+  assert.doesNotMatch(noConfig.stderr, /at .+\.mjs:\d+/, "スタックトレースを出さない");
+  assert.deepEqual(noConfig.calls, []);
+  for (const connection of [
+    {},
+    { pageInfo: { hasNextPage: false, endCursor: null } },
+    { pageInfo: { hasNextPage: false, endCursor: null }, nodes: "一覧でない" },
+    { nodes: [] },
+    // 次のページがあるのに、続きを読む位置が無い（読み切れない）
+    { pageInfo: { hasNextPage: true, endCursor: null }, nodes: [] },
+  ]) {
+    const r = runReviewDue(PROJECT, { connection });
+    assert.equal(r.status, 2, `${JSON.stringify(connection)}: ${r.stderr}`);
+    assert.match(r.stderr, /状態更新を読めませんでした/, JSON.stringify(connection));
   }
 });

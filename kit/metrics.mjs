@@ -1,4 +1,4 @@
-// 開発環境の直近 30 日の数字を、GitHub とリポジトリから毎回計算して出す（/retro が読む）。何も保存しない。
+// 開発環境の直近 30 日の数字を、GitHub とリポジトリから毎回計算して出す（/process-review が読む）。何も保存しない。
 // 使い方: node kit/metrics.mjs
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { execFileSync, spawnSync } from "node:child_process";
