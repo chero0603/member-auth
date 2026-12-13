@@ -11,3 +11,6 @@ dist/
 # Claude Code の個人設定
 CLAUDE.local.md
 .claude/settings.local.json
+
+# Claude Code が作る作業者の worktree（中は別の作業ツリーなので、取り込まず、検査の対象にもしない）
+.claude/worktrees/

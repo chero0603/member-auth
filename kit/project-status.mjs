@@ -1,11 +1,14 @@
 // Issue の Project（kit.config.json の project）での Status と Priority を表示する・動かす。
 // 使い方: node kit/project-status.mjs <Issue 番号>         … 今の Status・Priority、種類、未解決の blocked by を表示
 //         node kit/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
+//         node kit/project-status.mjs --ready               … 着手できる Issue（Todo で、開いていて、未解決の blocked by が無い）を、
+//                                                             Priority の順に 1 行ずつ表示（判定は kit/project.ts。/issue-loop が読む）
 // Status と Priority の選択肢は名前が重ならないので、値がどちらの選択肢かで動かす欄を決める。
 // 値を付ける Issue が Project に入っていなければ、先に Project に入れる（起票の後に Priority を付けるときなど）。
 // sub-issue を In progress にしたときは、親の Issue が着手前（Backlog・Todo）なら、親も In progress にする。
 import { execFileSync } from "node:child_process";
 import { loadConfig, repoName } from "./load-config.mjs";
+import { projectIssues, readyIssues } from "./project.ts";
 
 const { owner: OWNER, number: PROJECT } = loadConfig().project;
 const REPO = repoName();
@@ -13,8 +16,11 @@ const [REPO_OWNER, REPO_NAME] = REPO.split("/");
 const FIELDS = ["Status", "Priority"];
 
 const [issueArg, value] = process.argv.slice(2);
-if (!issueArg || !/^\d+$/.test(issueArg)) {
-  console.error("使い方: node kit/project-status.mjs <Issue 番号> [Status か Priority の値]");
+const READY = issueArg === "--ready" && !value;
+if (!READY && !/^\d+$/.test(issueArg ?? "")) {
+  console.error(
+    "使い方: node kit/project-status.mjs <Issue 番号> [Status か Priority の値] / node kit/project-status.mjs --ready",
+  );
   process.exit(1);
 }
 const issue = Number(issueArg);
@@ -25,6 +31,30 @@ const graphql = (query) => JSON.parse(gh(["api", "graphql", "-f", `query=${query
 const valueSelections = FIELDS.map(
   (f) => `${f}: fieldValueByName(name: "${f}") { ... on ProjectV2ItemFieldSingleSelectValue { name } }`,
 ).join(" ");
+
+// ---------- 着手できる Issue ----------
+
+if (READY) {
+  const nodes = [];
+  let after = null;
+  do {
+    const cursor = after ? `, after: "${after}"` : "";
+    const page = graphql(`query {
+      repositoryOwner(login: "${OWNER}") { ... on ProjectV2Owner { projectV2(number: ${PROJECT}) {
+        items(first: 100${cursor}) { pageInfo { hasNextPage endCursor } nodes {
+          ${valueSelections}
+          content { ... on Issue { number title state repository { nameWithOwner } issueDependenciesSummary { blockedBy } } }
+        } }
+      } } }
+    }`).repositoryOwner.projectV2.items;
+    nodes.push(...page.nodes);
+    after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+  } while (after);
+  const ready = readyIssues(projectIssues(nodes), REPO);
+  const lines = ready.map((i) => `#${i.number} ${i.priority ?? "（なし）"} ${i.title}`);
+  console.log(lines.length ? lines.join("\n") : "着手できる Issue はありません。");
+  process.exit(0);
+}
 
 /** Issue の題・状態・種類・親の番号と、この Project での項目（Project に入っていなければ item は undefined）。Issue が無ければ null */
 const loadIssue = (number) => {
