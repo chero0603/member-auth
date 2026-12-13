@@ -4,13 +4,12 @@ import {
   canRemove,
   canUseEmailLogin,
   cleanName,
-  isNewAccount,
   type LinkedAccount,
   missing,
   onboarded,
   phoneOf,
 } from "../src/domain/member.ts";
-import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
+import { appConfig, member, PLACEHOLDER_EMAIL } from "./helpers.ts";
 
 const OFF = { transport: "off" } as const;
 
@@ -93,13 +92,4 @@ test("お名前は全角英数・空白をそろえ、空・31 文字以上・�
   assert.equal(cleanName("<b>山田</b>"), null);
   assert.equal(cleanName(undefined), null);
   assert.equal(cleanName(123), null);
-});
-
-test("「登録をやめる」で削除してよいのは、作ってから 24 時間以内の会員だけ", (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: T0 });
-  // ちょうど 24 時間を含むかは README の「24時間以内」から決まらないので、その前後 1 分で確かめる
-  const DAY = 24 * 3600_000;
-  const MIN = 60_000;
-  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY + MIN) })), true);
-  assert.equal(isNewAccount(member({ createdAt: new Date(T0 - DAY - MIN) })), false);
 });

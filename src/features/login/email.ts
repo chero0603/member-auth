@@ -94,7 +94,7 @@ emailLogin.post("/login/email/verify", async (c) => {
     // コードは正しく、そのアドレスの会員がいない（Better Auth が会員の作成を止めた）。会員を作らずに新規登録へ進む
     if (code === SIGNUP_REQUIRED) {
       clearCookie(c, OTP_COOKIE);
-      await startSignUp(c, email);
+      await startSignUp(c, { email });
       return c.redirect("/signup");
     }
     return loginCodePage(c, email, { errors: errorOn("otp", otpError(code)), otp });

@@ -42,4 +42,9 @@ export const sessionStore = (db: D1Database) => ({
   remove: async (id: string, userId: string) => {
     await db.prepare('DELETE FROM "session" WHERE "id" = ? AND "userId" = ?').bind(id, userId).run();
   },
+
+  /** トークンで指したセッションを消す（作ったが、画面には渡さないログイン状態） */
+  removeByToken: async (token: string) => {
+    await db.prepare('DELETE FROM "session" WHERE "token" = ?').bind(token).run();
+  },
 });

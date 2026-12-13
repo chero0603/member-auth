@@ -1,6 +1,9 @@
 // 新規登録の途中（README「会員は、必須の情報がそろって確かめられた時点で作る」）。
-// メールのコードで本人を確かめた時点では会員を作らず、確かめたメールアドレスを期限つきで持つ。会員を作るのは登録の完了の処理だけ
+// メールのコード・LINE・Google で本人を確かめた時点では会員を作らず、確かめた情報を期限つきで持つ。会員を作るのは登録の完了の処理だけ
+import { z } from "zod";
 import type { AppConfig } from "../config.ts";
+import { isEmail, isPlaceholderEmail } from "./email.ts";
+import { cleanName } from "./member.ts";
 
 /** 登録の途中の情報を持つ時間（秒） */
 export const SIGNUP_TTL_SEC = 60 * 60;
@@ -20,14 +23,83 @@ export const SIGNUP_METHOD = "signup";
 /** 登録の完了の時点で、同じメールアドレス・電話番号の会員がすでにいたときの誤りの code */
 export const SIGNUP_EMAIL_TAKEN = "SIGNUP_EMAIL_TAKEN";
 export const SIGNUP_PHONE_TAKEN = "SIGNUP_PHONE_TAKEN";
+/** 登録の完了の時点で、同じ LINE・Google のアカウントの会員がすでにいたときの誤りの code */
+export const SIGNUP_ACCOUNT_TAKEN = "SIGNUP_ACCOUNT_TAKEN";
 
 /**
  * 会員を作ってよいか（Better Auth の user.validateUserInfo）。止めるなら誤り、通すなら undefined。
- * メールのコードでのログインからは作らず、登録の途中に回す。LINE・Google での新規登録は、ここでは止めない
+ * Better Auth が自分で会員を作る経路（メールのコード、LINE・Google のコールバックなど）は、すべて止めて登録の途中に回す。
+ * すでにいる会員へのログイン方法の追加（link-account）とログイン（sign-in）は止めない
  */
 export function signUpGate(source: { action: string; method: string }): { error: string } | undefined {
-  return source.action === "create-user" && source.method === "email-otp" ? { error: SIGNUP_REQUIRED } : undefined;
+  return source.action === "create-user" && source.method !== SIGNUP_METHOD ? { error: SIGNUP_REQUIRED } : undefined;
 }
+
+/** 新規登録を始められる LINE・Google */
+const signUpProvider = z.enum(["google", "line"]);
+
+/** 本人を確かめる前に入力してもらった内容（LINE など、メールアドレスをコードで確かめるとき） */
+const enteredSchema = z.object({
+  familyName: z.string(),
+  givenName: z.string(),
+  familyNameKana: z.string(),
+  givenNameKana: z.string(),
+  email: z.string(),
+  phoneNumber: z.string(),
+  /** コードを送った時刻（ミリ秒） */
+  sentAt: z.number(),
+  /** コードの代わりにお知らせを送ったか（送った時点で、ほかの会員のアドレスだった） */
+  notified: z.boolean(),
+});
+export type SignUpEntered = z.infer<typeof enteredSchema>;
+
+/** 登録の途中の情報（D1 に JSON で置く。src/infra/db/signups.ts） */
+export const signUpDataSchema = z.object({
+  /** 本人を確かめたメールアドレス（メールのコード、Google が確認済みと返したもの）。無ければ入力してもらい、コードで確かめる */
+  email: z.string().optional(),
+  /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
+  account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
+  /** お名前の下書き（Google のお名前） */
+  draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
+  /** メールアドレスのコードを送ったときの入力 */
+  entered: enteredSchema.optional(),
+});
+export type SignUpData = z.infer<typeof signUpDataSchema>;
+
+/**
+ * LINE・Google から戻ったときの登録の途中の情報。メールアドレスは、プロバイダーが確認済みと返した実アドレスだけを持つ
+ * （LINE は内部用のアドレスしか持たない）。お名前の下書きは Google の姓・名（受け付ける形のときだけ）。
+ * 登録の途中にできない（LINE・Google 以外、識別子が空）なら null
+ */
+export function socialSignUpData(v: {
+  providerId: string;
+  accountId: string;
+  email: string;
+  emailVerified: boolean;
+  profile: Record<string, unknown>;
+}): SignUpData | null {
+  const providerId = signUpProvider.safeParse(v.providerId);
+  if (!providerId.success || !v.accountId) return null;
+  const email = v.email.normalize("NFKC").trim().toLowerCase();
+  const verifiedEmail = v.emailVerified && isEmail(email) && !isPlaceholderEmail(email) ? email : null;
+  const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
+  const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
+  return {
+    account: { providerId: providerId.data, accountId: v.accountId },
+    ...(verifiedEmail ? { email: verifiedEmail } : {}),
+    ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
+  };
+}
+
+/**
+ * 入力を直して送り直したとき、送り先が同じで前のコードがまだ使えるなら、送り直さない時間（有効期限5分のうち4分まで）。
+ * 会員登録（/onboarding）と新規登録（/signup）で使う
+ */
+const CODE_REUSE_MS = 4 * 60_000;
+
+/** まだ使えるコードを送った時刻。使えなければ undefined */
+export const reusableAt = (at: number | undefined, now = Date.now()) =>
+  at !== undefined && now - at < CODE_REUSE_MS ? at : undefined;
 
 /** 登録の途中の情報の期限 */
 export const signUpExpiresAt = (now: Date) => new Date(now.getTime() + SIGNUP_TTL_SEC * 1000);

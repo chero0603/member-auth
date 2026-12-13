@@ -11,11 +11,12 @@ export const userStore = (db: D1Database) => ({
       .bind(phone, userId ?? "")
       .first()) !== null,
 
-  /** そのメールアドレスを、ほかの会員が使っているか */
-  emailTaken: async (email: string, userId: string) =>
+  /** そのメールアドレスを、ほかの会員が使っているか。userId を省くと（新規登録で、まだ会員がいない）すべての会員から探す */
+  emailTaken: async (email: string, userId?: string) =>
     (await db
       .prepare('SELECT 1 AS "ok" FROM "user" WHERE lower("email") = ? AND "id" != ?')
-      .bind(email, userId)
+      // 会員の id は空にならないので、省いたときは誰も除かない
+      .bind(email, userId ?? "")
       .first()) !== null,
 
   saveName: async (userId: string, familyName: string, givenName: string) => {

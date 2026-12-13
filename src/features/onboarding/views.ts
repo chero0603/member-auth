@@ -28,8 +28,6 @@ export type RegisterView = {
   /** お名前を Google から下書きしたか */
   prefilled?: boolean;
   errors?: FieldError[];
-  /** 作ったばかりの会員情報なら「登録をやめる」を出す */
-  canCancel: boolean;
 };
 
 export function registerBody(v: RegisterView): Html {
@@ -58,12 +56,11 @@ ${
 }
 <button type="submit" class="btn">${sendsCode ? "確認コードを送る" : "登録する"}</button>
 </form>
-${registerFooter(v.canCancel)}`;
+${registerFooter()}`;
 }
 
-const registerFooter = (canCancel: boolean) => html`
+const registerFooter = () => html`
 <div class="stack">
-${canCancel ? postButton("/onboarding/cancel", "登録をやめる", "btn btn-plain") : ""}
 ${postButton("/logout", "ログアウト", "btn btn-plain")}
 </div>`;
 
@@ -76,7 +73,6 @@ export type RegisterVerifyView = {
   notice?: string | null;
   /** 誤りがあるときに欄へ戻す、送ったコード（整形したもの） */
   emailOtp?: string;
-  canCancel: boolean;
 };
 
 export function registerVerifyBody(v: RegisterVerifyView): Html {
@@ -91,5 +87,5 @@ ${textField(codeField("emailOtp", "メールのコード"), v.emailOtp ?? "", v.
 ${resendButton("/onboarding/resend", "メールのコードを再送する", v.emailWait)}
 ${mailHelp()}
 <p><a href="/onboarding">入力した内容を直す</a></p>
-${registerFooter(v.canCancel)}`;
+${registerFooter()}`;
 }

@@ -17,6 +17,7 @@ import { throttleStore } from "./db/throttle.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
 import { SIGNUP_COMPLETE_PATH, signUpCompletion } from "./signup-completion.ts";
+import { startSocialSignUp } from "./social-signup.ts";
 
 const DAY = 24 * 60 * 60;
 
@@ -197,8 +198,15 @@ function betterAuthFor(
 
     user: {
       deleteUser: { enabled: true },
-      // 会員を作るのは新規登録の完了の処理だけ。メールのコードでのログインからは作らず、登録の途中に回す（src/domain/signup.ts）
-      validateUserInfo: ({ source }) => signUpGate(source),
+      // 会員を作るのは新規登録の完了の処理だけ。Better Auth が自分で作る経路（メールのコード、LINE・Google のコールバック）は
+      // 止めて登録の途中に回す（src/domain/signup.ts）。LINE・Google は、ここで確かめた識別子を登録の途中の情報にする
+      validateUserInfo: async ({ user, source }, ctx) => {
+        const verdict = signUpGate(source);
+        if (verdict && source.method === "oauth" && source.oauth) {
+          await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth });
+        }
+        return verdict;
+      },
     },
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）

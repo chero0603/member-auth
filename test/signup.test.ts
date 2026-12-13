@@ -9,11 +9,14 @@ import {
   signUpCookieName,
   signUpExpiresAt,
   signUpGate,
+  socialSignUpData,
 } from "../src/domain/signup.ts";
 import { appConfig } from "./helpers.ts";
 
-test("メールのコードでのログインからは会員を作らず、登録の途中に回す", () => {
-  assert.deepEqual(signUpGate({ action: "create-user", method: "email-otp" }), { error: SIGNUP_REQUIRED });
+test("Better Auth が自分で会員を作る経路（メールのコード、LINE・Google のコールバックなど）は、すべて止めて登録の途中に回す", () => {
+  for (const method of ["email-otp", "oauth", "magic-link", "anonymous"]) {
+    assert.deepEqual(signUpGate({ action: "create-user", method }), { error: SIGNUP_REQUIRED }, method);
+  }
 });
 
 test("登録の完了の処理は会員を作れる", () => {
@@ -23,10 +26,6 @@ test("登録の完了の処理は会員を作れる", () => {
 test("すでにいる会員へのログイン方法の追加と、ログインは止めない", () => {
   assert.equal(signUpGate({ action: "link-account", method: "oauth" }), undefined);
   assert.equal(signUpGate({ action: "sign-in", method: "oauth" }), undefined);
-});
-
-test("LINE・Google での新規登録は、ここでは止めない（#93 で登録の途中に回す）", () => {
-  assert.equal(signUpGate({ action: "create-user", method: "oauth" }), undefined);
 });
 
 test("登録の途中の情報は 1 時間で無効になる", () => {
@@ -42,4 +41,62 @@ test("登録の途中を指す Cookie は、HTTPS で公開しているときは
 test("登録の途中を指す Cookie は、途中の情報より 1 日長く持つ（期限が過ぎたことを、ログイン画面で知らせるため）", () => {
   assert.equal(SIGNUP_TTL_SEC, 3600);
   assert.equal(SIGNUP_COOKIE_MAX_AGE_SEC, 3600 + 86400);
+});
+
+const GOOGLE_PROFILE = { sub: "g-1", family_name: " 高橋 ", given_name: "花子", email: "hanako@gmail.com" };
+
+test("Google から戻ったとき: 確かめた識別子と、Google が確認済みと返したメールアドレスと、お名前の下書きを持つ", () => {
+  assert.deepEqual(
+    socialSignUpData({
+      providerId: "google",
+      accountId: "g-1",
+      email: "Hanako@Gmail.com",
+      emailVerified: true,
+      profile: GOOGLE_PROFILE,
+    }),
+    {
+      account: { providerId: "google", accountId: "g-1" },
+      email: "hanako@gmail.com",
+      draft: { familyName: "高橋", givenName: "花子" },
+    },
+  );
+});
+
+test("Google がメールアドレスを確認済みと返さなければ、メールアドレスは持たない（入力してコードで確かめてもらう）", () => {
+  const data = socialSignUpData({
+    providerId: "google",
+    accountId: "g-1",
+    email: "hanako@gmail.com",
+    emailVerified: false,
+    profile: GOOGLE_PROFILE,
+  });
+  assert.equal(data?.email, undefined);
+  assert.deepEqual(data?.draft, { familyName: "高橋", givenName: "花子" });
+});
+
+test("LINE から戻ったとき: 識別子だけを持つ（内部用のアドレスは使わず、表示名は下書きにしない）", () => {
+  assert.deepEqual(
+    socialSignUpData({
+      providerId: "line",
+      accountId: "U123",
+      email: "line-U123@noemail.invalid",
+      emailVerified: false,
+      profile: { sub: "U123", name: "たろう" },
+    }),
+    { account: { providerId: "line", accountId: "U123" } },
+  );
+});
+
+test("受け付けない形のお名前は下書きにしない。LINE・Google 以外と、識別子が空のときは登録の途中にしない", () => {
+  const data = socialSignUpData({
+    providerId: "google",
+    accountId: "g-1",
+    email: "hanako@gmail.com",
+    emailVerified: true,
+    profile: { family_name: "<b>", given_name: "花子" },
+  });
+  assert.equal(data?.draft, undefined);
+  const base = { email: "a@example.com", emailVerified: true, profile: {} };
+  assert.equal(socialSignUpData({ ...base, providerId: "github", accountId: "1" }), null);
+  assert.equal(socialSignUpData({ ...base, providerId: "google", accountId: "" }), null);
 });
