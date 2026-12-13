@@ -1,12 +1,14 @@
 // 審査役（.claude/agents/reviewer.md）に渡すファイルを書き出し、そのパスを 1 行ずつ出す（/pr-merge が使う）。
 // /security-review が要るか（PR が kit.config.json の securityReviewPaths を変えたか）は、標準エラー出力に出す。
-// 使い方: node kit/review-input.mjs <PR 番号>              … 1 回目: PR の差分と要件
-//         node kit/review-input.mjs <PR 番号> <前の SHA>   … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
+// 使い方: node kit/review-input.mjs <PR 番号>                                  … 1 回目: PR の差分と要件
+//         node kit/review-input.mjs <PR 番号> <前の SHA> <前の回に止めた指摘のファイル>
+//                                                           … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
 // 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点（と、kit.config.json の
 // docs.dependencyReview に書いた、このリポジトリに固有の観点）。
-// 前の回に止めた指摘は、/pr-merge が出力先の pr-<番号>-blocking.md に書いておく。
+// 前の回に止めた指摘は、/pr-merge が作業ツリーの外の一時の場所に書いたものを、ほかの入力と同じ出力先（git の管理場所の
+// agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
@@ -18,9 +20,22 @@ const fail = (message) => {
 };
 const run = (command, args) => execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 
-const [number, since] = process.argv.slice(2);
-if (!/^\d+$/.test(number ?? "") || (since !== undefined && !/^[0-9a-f]{7,40}$/.test(since))) {
-  fail("使い方: node kit/review-input.mjs <PR 番号> [<前に審査した SHA>]");
+const USAGE = "使い方: node kit/review-input.mjs <PR 番号> [<前に審査した SHA> <前の回に止めた指摘のファイル>]";
+const [number, since, noted, ...rest] = process.argv.slice(2);
+if (!/^\d+$/.test(number ?? "") || (since !== undefined && !/^[0-9a-f]{7,40}$/.test(since)) || rest.length) fail(USAGE);
+if (since !== undefined && noted === undefined) {
+  fail(
+    `前の回に止めた指摘のファイルを、前の SHA の次に渡してください（審査が書いた指摘を本文のまま書いたもの）。${USAGE}`,
+  );
+}
+// 先に読む（無ければ、ほかの入力を書き出す前に止まる）
+let blocking;
+if (noted !== undefined) {
+  try {
+    blocking = readFileSync(noted, "utf8");
+  } catch (e) {
+    fail(`前の回に止めた指摘のファイル（${resolve(noted)}）を読めません（${e.message}）。`);
+  }
 }
 
 const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,author,body"]));
@@ -48,14 +63,8 @@ const write = (name, text) => {
 };
 
 if (since) {
-  const blocking = join(dir, `pr-${number}-blocking.md`);
-  if (!existsSync(blocking)) {
-    fail(
-      `前の回に止めた指摘のファイル（${blocking}）がありません。審査が書いた指摘を、本文のまま書いてから実行してください。`,
-    );
-  }
   write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
-  paths.push(blocking);
+  write(`pr-${number}-blocking.md`, blocking);
 } else {
   // gh pr diff と同じ範囲（main と分かれたところから）。main を手元に取り込んだときは、今の main との差分になる
   run("git", ["fetch", "--quiet", "origin", "main"]);
