@@ -10,6 +10,15 @@ import { loginBody } from "./views.ts";
 
 export const login = new Hono<AppEnv>();
 
+/** 退会・登録の取り消しのあとの案内（?done=） */
+const DONE_NOTICES = new Map(
+  Object.entries({
+    deleted: "退会しました。ご利用ありがとうございました。",
+    cancelled: "会員登録を取り消しました。以前に登録した方法でログインしてください。",
+    signup_cancelled: "会員登録をやめました。入力した内容は保存していません。",
+  }),
+);
+
 login.get("/", async (c) => {
   if (await getSession(c)) return c.redirect("/mypage");
   const enabled = c.env.config.providers;
@@ -20,12 +29,7 @@ login.get("/", async (c) => {
       ...enabled,
       email: mailEnabled(c.env.config),
       error: loginError(c.req.query("error")),
-      notice:
-        c.req.query("done") === "deleted"
-          ? "退会しました。ご利用ありがとうございました。"
-          : c.req.query("done") === "cancelled"
-            ? "会員登録を取り消しました。以前に登録した方法でログインしてください。"
-            : null,
+      notice: DONE_NOTICES.get(c.req.query("done") ?? "") ?? null,
       termsUrl: c.env.config.termsUrl,
       privacyUrl: c.env.config.privacyUrl,
     }),

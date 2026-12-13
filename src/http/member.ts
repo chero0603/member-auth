@@ -1,5 +1,6 @@
 // 会員の情報を、画面のために読む・変える共通の処理
 import { sha256 } from "../domain/hash.ts";
+import type { Mail } from "../domain/mail.ts";
 import type { LinkedAccount, Member } from "../domain/member.ts";
 import { deviceCookieName } from "../domain/session.ts";
 import { registerPhone } from "../usecases/register-phone.ts";
@@ -28,19 +29,13 @@ function decodeCookieValue(raw: string): string | null {
   }
 }
 
+/** メールを後ろで送る。失敗しても画面の操作は続ける（what は失敗したときにログに出す名前） */
+export const sendLater = (c: C) => (mail: Mail, what: string) =>
+  c.executionCtx.waitUntil(c.var.sendMail(mail).catch((e) => console.error(`${what}の送信に失敗しました`, e)));
+
 /** 電話番号を会員に登録する（src/usecases/register-phone.ts）。ほかの会員の番号なら "taken"。通知のメールは後ろで送る */
 export const applyPhone = (c: C, user: Member, phone: string) =>
-  registerPhone(
-    {
-      users: c.var.store.users,
-      config: c.env.config,
-      // 失敗しても画面の操作は続ける
-      notify: (mail, what) =>
-        c.executionCtx.waitUntil(c.var.sendMail(mail).catch((e) => console.error(`${what}の送信に失敗しました`, e))),
-    },
-    user,
-    phone,
-  );
+  registerPhone({ users: c.var.store.users, config: c.env.config, notify: sendLater(c) }, user, phone);
 
 /** ほかの会員のものかを確かめる前の回数制限（src/usecases/taken-check.ts）。確かめてよければ null、上限なら画面に出す文 */
 export const takenCheckLimit = (c: C) => limitTakenCheck(c.var.store.throttle, clientIp(c));

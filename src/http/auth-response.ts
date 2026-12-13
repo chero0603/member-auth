@@ -47,6 +47,9 @@ const LOGIN_ERRORS = new Map(
     account_already_linked_to_different_user: "このアカウントは、すでに別の会員情報で使われています。",
     unable_to_link_account: "ログイン方法を追加できませんでした。もう一度お試しください。",
     session_expired: "ログインの有効期限が切れました。もう一度ログインしてください。",
+    // 新規登録の途中（src/features/signup）
+    signup_expired: "会員登録の手続きの有効期限（1時間）が切れました。お手数ですが、もう一度はじめからお試しください。",
+    signup_registered: "このメールアドレスは、すでに会員登録されています。メールアドレスでログインしてください。",
   }),
 );
 export const loginError = (code?: string | null) =>

@@ -3,11 +3,12 @@ import { z } from "zod";
 import { one } from "./rows.ts";
 
 export const userStore = (db: D1Database) => ({
-  /** その電話番号を、ほかの会員が登録しているか */
-  phoneTaken: async (phone: string, userId: string) =>
+  /** その電話番号を、ほかの会員が登録しているか。userId を省くと（新規登録で、まだ会員がいない）すべての会員から探す */
+  phoneTaken: async (phone: string, userId?: string) =>
     (await db
       .prepare('SELECT 1 AS "ok" FROM "user" WHERE "phoneNumber" = ? AND "id" != ?')
-      .bind(phone, userId)
+      // 会員の id は空にならないので、省いたときは誰も除かない
+      .bind(phone, userId ?? "")
       .first()) !== null,
 
   /** そのメールアドレスを、ほかの会員が使っているか */
