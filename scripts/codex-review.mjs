@@ -31,6 +31,10 @@
 //   （Codex は無くてもよいものにする。Codex と bwrap がそろう Linux の環境だけで使う）
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
+
+// パスは OS の正規化でそろえる（Windows の 8.3 形式の短い名前（RUNNER~1 など）も展開する。JS の realpathSync は展開しないので、
+// git が .git に書いた長い名前と、短い名前のままのパスとで、中か外かの判定が食い違う）
+const realpath = (path) => realpathSync.native(path);
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
@@ -74,7 +78,7 @@ const inside = (base, path) => {
   return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
 };
 
-const worktree = realpathSync(process.cwd());
+const worktree = realpath(process.cwd());
 // git の管理場所。worktree では .git がファイルで、元の作業ツリーの .git/worktrees/<名前> を指す（git を呼ばずに読む）
 const dotGit = join(worktree, ".git");
 const gitDir = !existsSync(dotGit)
@@ -82,9 +86,9 @@ const gitDir = !existsSync(dotGit)
   : statSync(dotGit).isDirectory()
     ? dotGit
     : resolve(worktree, /^gitdir: (.+)$/m.exec(readFileSync(dotGit, "utf8"))?.[1]?.trim() ?? ".");
-const inputDir = gitDir && existsSync(join(gitDir, "agent-review")) ? realpathSync(join(gitDir, "agent-review")) : null;
+const inputDir = gitDir && existsSync(join(gitDir, "agent-review")) ? realpath(join(gitDir, "agent-review")) : null;
 const inputs = files.map((file) => {
-  const path = existsSync(file) ? realpathSync(file) : null;
+  const path = existsSync(file) ? realpath(file) : null;
   const ok = path && statSync(path).isFile() && (inside(worktree, path) || (inputDir && inside(inputDir, path)));
   if (!ok) {
     console.error(
@@ -129,8 +133,8 @@ const home = process.env["HOME"] || homedir();
 const codexHome = join(home, ".codex");
 if (!existsSync(codexHome)) fallBack("~/.codex が無い");
 // Codex の実体を、bwrap の中から見える場所のパスにする
-const real = realpathSync(found);
-const realCodexHome = realpathSync(codexHome);
+const real = realpath(found);
+const realCodexHome = realpath(codexHome);
 const codex = inside(realCodexHome, real)
   ? join(codexHome, relative(realCodexHome, real))
   : inside("/usr", real)
@@ -180,7 +184,7 @@ function codexHomeArgs() {
   }
   for (const name of LOGIN_FILES) {
     const path = join(realCodexHome, name);
-    if (existsSync(path)) args.push("--bind", realpathSync(path), join(codexHome, name));
+    if (existsSync(path)) args.push("--bind", realpath(path), join(codexHome, name));
   }
   return args;
 }
@@ -192,7 +196,7 @@ function sandbox() {
   args.push("--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc");
   // /etc/resolv.conf が /etc・/usr の外を指す（WSL の /mnt/wsl/resolv.conf、Ubuntu の /run/systemd/resolve/ の下など）ときは、
   // その先も見せる（名前を引くため）
-  const resolv = existsSync("/etc/resolv.conf") ? realpathSync("/etc/resolv.conf") : null;
+  const resolv = existsSync("/etc/resolv.conf") ? realpath("/etc/resolv.conf") : null;
   if (resolv && !inside("/etc", resolv) && !inside("/usr", resolv)) args.push("--ro-bind", resolv, resolv);
   // /bin・/lib などは、/usr を指すリンクならリンクのまま、ディレクトリなら読み取りだけで見せる
   for (const name of ["/bin", "/sbin", "/lib", "/lib32", "/lib64", "/libx32"]) {
