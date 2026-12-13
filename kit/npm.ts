@@ -70,3 +70,31 @@ export function needsCleanInstall(s: { current: InstallHashes; installed: Instal
   const files = new Set([...Object.keys(s.current), ...Object.keys(installed)]);
   return [...files].some((f) => s.current[f] !== installed[f]);
 }
+
+/** npm を引数で動かし、成功したか（kit/npm-install.mjs は本物の npm を動かし、出力をそのまま画面に出す） */
+export type RunNpm = (args: string[]) => boolean;
+
+/**
+ * lockfile のとおりに入れ直す。失敗したら止める理由を返す（入れ終えたら null）。
+ * パッケージのコード（インストール時のスクリプト）を動かす前にレジストリの署名を確かめるため、スクリプトを止めて npm ci し、
+ * npm audit signatures の後に、package.json の allowScripts で許したパッケージのスクリプトだけを npm rebuild で動かす。
+ * allowScripts は npm の既定では助言だけ（載っていないパッケージのスクリプトも動き、一覧が出るだけ）なので、
+ * --strict-allow-scripts で、載っていないパッケージがスクリプトを持てば、どのスクリプトも動かさずに止める
+ * （false で断ったパッケージは止めずに飛ばす）
+ */
+export function cleanInstall(npm: RunNpm): string | null {
+  if (!npm(["ci", "--ignore-scripts"])) {
+    return "npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。";
+  }
+  if (!npm(["audit", "signatures"])) {
+    return "npm audit signatures が失敗しました。署名の合わないパッケージは使わないでください（人に判断を求める）。";
+  }
+  if (!npm(["rebuild", "--strict-allow-scripts"])) {
+    return (
+      "npm rebuild（インストール時のスクリプト）が失敗しました。package.json の allowScripts に載っていないパッケージが" +
+      "スクリプトを持つと、どのスクリプトも動かさずに止まります（出力の一覧）。許すか断るかは人に判断を求めてください" +
+      "（allowScripts の編集は依存のファイルの変更）。ほかの失敗なら、出力を確かめてください。"
+    );
+  }
+  return null;
+}
