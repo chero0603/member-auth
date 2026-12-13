@@ -45,25 +45,27 @@ export function nodeVersionBlocker(nvmrc: string, version: string): string | nul
 const REGISTRY = "https://registry.npmjs.org/";
 const NODE_MODULES = "node_modules/";
 const SHA512 = /^sha512-[A-Za-z0-9+/]+={0,2}$/;
+// URL を組み立てる前に、名前と版に URL の区切り（/ の余分・..・? など）が入っていないことを確かめる
+const PACKAGE_NAME = /^(?:@[\w~-][\w.~-]*\/)?[\w~-][\w.~-]*$/;
+const SEMVER = /^\d+\.\d+\.\d+(?:-[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?(?:\+[\dA-Za-z-]+(?:\.[\dA-Za-z-]+)*)?$/;
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** lockfile のパッケージ 1 つ（path は node_modules/… の場所）の問題。レジストリの決まった形なら空 */
 function packageProblems(path: string, entry: Record<string, unknown>): string[] {
   if (entry["link"] === true) return [`${path}: レジストリから入るパッケージではありません（リンクなど）`];
-  // 別名（"npm:<本当の名前>@<版>"）は、本当の名前が name に入る
-  const name =
-    typeof entry["name"] === "string"
-      ? entry["name"]
-      : path.slice(path.lastIndexOf(NODE_MODULES) + NODE_MODULES.length);
+  // 名前は場所から取る（別名 "npm:<本当の名前>@<版>" の name の欄は使わない。別名は resolved が合わずに止まる）
+  const name = path.slice(path.lastIndexOf(NODE_MODULES) + NODE_MODULES.length);
   const { version, resolved, integrity } = entry;
   const problems: string[] = [];
   const wanted =
-    typeof version === "string" ? `${REGISTRY}${name}/-/${name.slice(name.lastIndexOf("/") + 1)}-${version}.tgz` : "";
+    typeof version === "string" && SEMVER.test(version) && PACKAGE_NAME.test(name)
+      ? `${REGISTRY}${name}/-/${name.slice(name.lastIndexOf("/") + 1)}-${version}.tgz`
+      : "";
   if (!wanted || resolved !== wanted) {
     const actual = typeof resolved === "string" ? resolved : "なし";
     problems.push(
-      `${path}: resolved が、レジストリの決まった URL（${wanted || "版がありません"}）ではありません（${actual}）`,
+      `${path}: resolved が、レジストリの決まった URL（${wanted || "名前か版が決まった形ではありません"}）ではありません（${actual}）`,
     );
   }
   if (typeof integrity !== "string" || !SHA512.test(integrity)) {

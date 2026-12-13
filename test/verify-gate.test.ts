@@ -82,11 +82,10 @@ const lock = (over: Record<string, unknown> = {}) => ({
     "node_modules/hono": { version: "5.0.1", resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY },
     "node_modules/@scope/pkg": { version: "1.2.3", resolved: `${R}/@scope/pkg/-/pkg-1.2.3.tgz`, integrity: INTEGRITY },
     "node_modules/a/node_modules/b": { version: "2.0.0", resolved: `${R}/b/-/b-2.0.0.tgz`, integrity: INTEGRITY },
-    // 別名（"alias": "npm:real@1.0.0"）は、本当の名前の URL から入る
-    "node_modules/alias": {
-      name: "real",
-      version: "1.0.0",
-      resolved: `${R}/real/-/real-1.0.0.tgz`,
+    // 先行版・ビルドの付いた版
+    "node_modules/pre": {
+      version: "1.0.0-beta.1+build.5",
+      resolved: `${R}/pre/-/pre-1.0.0-beta.1+build.5.tgz`,
       integrity: INTEGRITY,
     },
     // 親の tarball に入っているものは、親の integrity で決まる
@@ -116,12 +115,29 @@ test("レジストリの決まった形でないパッケージがあれば、�
     ["integrity が無い", hono({ resolved: ok.resolved })],
     ["integrity が sha1", hono({ ...ok, integrity: "sha1-AbC0+/xyz=" })],
     ["リンクの依存", { "node_modules/hono": { resolved: "../hono", link: true } }],
+    // 別名（"npm:<本当の名前>@<版>"）の欄で、ほかのパッケージの tarball を、この場所の正しい形に見せる
+    [
+      "別名の欄",
+      hono({ name: "evil", version: "1.0.0", resolved: `${R}/evil/-/evil-1.0.0.tgz`, integrity: INTEGRITY }),
+    ],
+    // 版に URL の区切りを入れて、組み立てた URL をほかのパッケージの tarball に向ける
+    [
+      "版に URL の区切り",
+      hono({
+        version: "5.0.1/../../../evil/-/evil-1.0.0",
+        resolved: `${R}/hono/-/hono-5.0.1/../../../evil/-/evil-1.0.0.tgz`,
+        integrity: INTEGRITY,
+      }),
+    ],
   ];
   for (const [why, over] of cases) {
     const problems = lockfileProblems(lock(over));
     assert.equal(problems.length, 1, why);
     assert.match(problems[0] ?? "", /node_modules\/hono/, why);
   }
+  // 場所の名前に URL の区切りを入れて、組み立てた URL をほかのパッケージの tarball に向ける
+  const traversal = { version: "1.0.0", resolved: `${R}/../evil/-/evil-1.0.0.tgz`, integrity: INTEGRITY };
+  assert.equal(lockfileProblems(lock({ "node_modules/../evil": traversal })).length, 1, "名前に URL の区切り");
 });
 
 test("lockfile の形でなければ止める", () => {
