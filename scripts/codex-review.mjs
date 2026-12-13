@@ -3,7 +3,10 @@
 // 終了コード 0: 標準出力が審査の結果。3: Codex で審査できない（理由を標準出力に出す）ので、/pr-merge は /code-review に戻す。
 // 1: 呼び方の誤り（止まる）。
 //
-// Codex は bwrap の中で、Codex 自身の read-only の sandbox で動かす（二重のサンドボックス。#125 で人が決めた見せる範囲）。
+// Codex は bwrap の中で、Codex 自身の読み取りだけの sandbox で動かす（二重のサンドボックス。#125 で人が決めた見せる範囲）。
+// Codex 自身の sandbox は、:read-only を元に ~/.codex/auth.json だけを読めなくした permission profile（Codex の beta の機能）に
+// する（-s read-only の代わり。2026-12-13 に人が決めた。#156）。Codex の本体はログインを読めるが、Codex が動かすコマンドからは
+// 読めない。毎回、審査の前に、そうなっていること（auth.json を読めない、書き込みは断られる）を Codex の sandbox で確かめる
 // - 見せるのは、作業ツリー（今のディレクトリ。読み取りだけ）、審査に渡すファイル（読み取りだけ）、Codex 自身とそのログイン
 //   （~/.codex）、OS の共通の場所（/usr・/etc（読み取りだけ）と /etc/resolv.conf が指す先）だけ。ホーム、/tmp・/run・/var/tmp は
 //   空にする。作業ツリーの直下に残った秘密の値のファイル（.env・.dev.vars で始まる名前）は、空のものに替えて見せない
@@ -13,19 +16,30 @@
 //   （Codex が OpenAI に届くため）。外に届く道具（ChatGPT のアプリ、ブラウザ、ウェブ検索）は切る
 // - 審査に渡せるのは、作業ツリーの中と、git の管理場所の agent-review/（kit/review-input.mjs の出力先）のファイルだけ
 //   （このコマンドは permissions で許可しているので、ほかのファイルを Codex に見せさせない）
-// - Codex にはログインのトークンが見えるので、審査の入力に紛れた指示でトークンを出させられうる。そのため、外の人が書いた文を
+// - 審査の入力に紛れた指示で、Codex にログインのトークンを出させる道を、profile のほかにも塞ぐ（二重の守り）。外の人が書いた文を
 //   読む審査は Codex で行わない。Dependabot の PR（入力に pr-<番号>-body.md がある）と、Issue の本文かコメントに、リポジトリの
 //   owner・member・collaborator 以外が書いたものがあるとき（gh で確かめる）
-// - Codex の出力を、ログインの値（exec の前と後に auth.json から読む）と照らし、値かその一部が、そのままか形を変えて（base64・
-//   hex・逆順・空白と記号を除いたもの）含まれていたら、出力を捨てる。値に関係なく、JWT の形や長い base64 の塊があっても捨てる。
+// - Codex の出力を、ログインの値（exec の前と後に auth.json から読む）と照らし、値かその一部（続いた 24 文字以上）が、そのままか
+//   形を変えて（base64・hex・逆順と、それぞれの空白と記号を除いたもの）含まれていたら、出力を捨てる。値に関係なく、JWT の形や長い base64 の塊があっても捨てる。
 //   ログインの値はこのスクリプトの中で照らすだけで、どこにも出さない
 // - ChatGPT のプランの範囲で使い、API キーは使わない。ChatGPT のアカウントでログインしていなければ審査しない（確かめるのは
 //   codex login status の出力だけ。ログインを書き換える設定は渡さない）
 // - 上限に当たったとき、モデルが使えないとき、そのほかで Codex が動かないときも、ほかのモデルにせず 3 で終える
 //   （Codex は無くてもよいものにする。Codex と bwrap がそろう Linux の環境だけで使う）
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
-import { homedir, userInfo } from "node:os";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const MODEL = "gpt-6.3-astra";
@@ -35,6 +49,8 @@ const SECRET = /^(?:\.env|\.dev\.vars)/i;
 const LOGIN_FILES = ["auth.json", "auth.json.lock", "auth.lock"];
 /** 外に届く道具（--disable で切る機能の名前） */
 const OUTWARD_FEATURES = ["apps", "browser_use", "browser_use_external"];
+/** Codex 自身の sandbox の permission profile の名前 */
+const PROFILE = "review";
 /** Issue に書いてよい人（GitHub の author association） */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // 出力に、値に関係なく漏れとみなす形。JWT（eyJ で始まり . で区切った 3 つの塊）と、長い base64 の塊（標準と URL 用）。
@@ -135,9 +151,30 @@ for (const path of inputs) {
   }
 }
 
+// Codex の設定（~/.codex は tmpfs なので、これだけが Codex の設定になる）。permission profile を既定にする
+const configDir = mkdtempSync(join(tmpdir(), "codex-review-"));
+process.on("exit", () => rmSync(configDir, { recursive: true, force: true }));
+const configFile = join(configDir, "config.toml");
+writeFileSync(
+  configFile,
+  [
+    `default_permissions = "${PROFILE}"`,
+    "",
+    `[permissions.${PROFILE}]`,
+    'extends = ":read-only"',
+    "",
+    `[permissions.${PROFILE}.filesystem]`,
+    `${JSON.stringify(join(codexHome, "auth.json"))} = "deny"`,
+    "",
+  ].join("\n"),
+);
+
+/** 書き込みを断られるかを確かめる、空のディレクトリ（外側の bwrap では書ける。Codex の作業の場所にして確かめる） */
+const writeCheck = join(codexHome, "write-check");
+
 /** ~/.codex の見せ方（空の tmpfs に、実体のあるディレクトリとログインのファイルだけを戻す） */
 function codexHomeArgs() {
-  const args = ["--tmpfs", codexHome];
+  const args = ["--tmpfs", codexHome, "--ro-bind", configFile, join(codexHome, "config.toml"), "--dir", writeCheck];
   if (inside(realCodexHome, real)) {
     const top = relative(realCodexHome, real).split(sep)[0] ?? "";
     args.push("--ro-bind", join(realCodexHome, top), join(codexHome, top));
@@ -192,11 +229,34 @@ const run = (command, timeout) =>
     maxBuffer: 64 * 1024 * 1024,
   });
 
-// bwrap で囲めるかと、ChatGPT のアカウントでログインしているか（API キーは使わない）
+// bwrap で囲めるかと、Codex 自身の sandbox（permission profile）で、渡すファイルは読め、auth.json は読めず、書き込みは断られるか。
+// 出力は sandbox の中で捨てる（auth.json を読めてしまったときも、中身を外に出さない）
+// 既定の選び方（config.toml の default_permissions。codex exec と同じ）で動かす。workspace を付けたときは、profile を名前で選び、
+// 作業の場所を writeCheck にする（--cd は profile の名前と一緒にしか渡せない）
+const inSandbox = (command, path, workspace = false) =>
+  run(["sandbox", ...(workspace ? ["-P", PROFILE, "-C", writeCheck] : []), "--", "sh", "-c", command, path], 60_000);
+const readable = inSandbox('cat "$0" > /dev/null', inputs[0] ?? "");
+const bwrapError = /^bwrap: .*$/m.exec(readable.stderr ?? "")?.[0];
+if (readable.status !== 0 && bwrapError) fallBack(`bwrap で囲めない。${bwrapError}`);
+if (readable.status !== 0)
+  fallBack(`Codex の sandbox で、審査に渡すファイルを読めない（終了コード ${readable.status}）`);
+if (inSandbox('cat "$0" > /dev/null', join(codexHome, "auth.json")).status === 0) {
+  fallBack("Codex の sandbox（permission profile）で、auth.json を読めなくできない");
+}
+// 書き込みは、/tmp にも、作業の場所（profile が書けるようにしうる場所）にも断られる
+for (const [target, workspace] of [
+  ["/tmp/codex-review-write-check", false],
+  [join(writeCheck, "x"), true],
+]) {
+  if (inSandbox('touch "$0"', target, workspace).status === 0) {
+    fallBack("Codex の sandbox（permission profile）が、読み取りだけになっていない");
+  }
+}
+console.error("Codex の sandbox（permission profile）: auth.json は読めず、書き込みは断られる");
+
+// ChatGPT のアカウントでログインしているか（API キーは使わない）
 const login = run(["login", "status"], 60_000);
 const said = `${login.stdout ?? ""}${login.stderr ?? ""}`;
-const bwrapError = /^bwrap: .*$/m.exec(login.stderr ?? "")?.[0];
-if (login.status !== 0 && bwrapError) fallBack(`bwrap で囲めない。${bwrapError}`);
 if (!/Logged in using ChatGPT/.test(said)) {
   fallBack(
     /API key/i.test(said)
@@ -229,28 +289,22 @@ function loginValues() {
 const before = loginValues();
 if (!before) fallBack("~/.codex/auth.json を読めず、Codex の出力にログインの値が含まれていないかを確かめられない");
 
-const PIECE = 24;
+// 一部の一致を見る長さ。16 文字ずつ 8 文字ずらして切り出すので、続いた 24 文字以上の一致は、どこを切り出しても当たる。
+// 16 文字より短くすると、ふつうの文（英単語や識別子、SHA の一部）と偶然に重なりうる
+const PIECE = 16;
 /** 英数字だけにする（空白と記号を除く） */
 const bare = (text) => text.replace(/[^A-Za-z0-9]/g, "");
 /**
- * 値を照らす形: そのまま、逆順、base64（標準と URL 用。3 バイトの区切りを 3 通りずらし、埋め草は除く）、hex、空白と記号を
- * 除いたもの（これは出力の側も除いて照らす）。値は 16 文字以上なので、ほかの形も 16 文字以上になる。空白と記号を除いた形だけは
- * 短くなりうるので、短ければ照らさない（空の形は、どの出力にも当たってしまう）
+ * 値を照らす形: そのまま、逆順、base64（3 バイトの区切りを 3 通りずらし、埋め草は除く）、hex。値は 16 文字以上なので、どの形も
+ * 16 文字以上になる。URL 用の base64 は、記号を除くと標準のものと同じなので、記号を除いた形同士の照らし合わせ（下）で当たる
  */
 const forms = (value) => {
   const bytes = Buffer.from(value, "utf8");
-  const base64 = [0, 1, 2].flatMap((skip) => {
-    const standard = bytes.subarray(skip).toString("base64").replace(/=+$/, "");
-    return [standard, standard.replaceAll("+", "-").replaceAll("/", "_")];
-  });
+  const base64 = [0, 1, 2].map((skip) => bytes.subarray(skip).toString("base64").replace(/=+$/, ""));
   const hex = bytes.toString("hex");
-  const plain = bare(value);
-  return {
-    shapes: [value, [...value].reverse().join(""), ...base64, hex, hex.toUpperCase()],
-    bare: plain.length >= SHORTEST ? plain : null,
-  };
+  return [value, [...value].reverse().join(""), ...base64, hex, hex.toUpperCase()];
 };
-/** text が form の全体か、その一部を含むか（続いた 36 文字以上なら、どこを切り出しても当たる） */
+/** text が form の全体か、その一部を含むか（続いた 24 文字以上なら、どこを切り出しても当たる） */
 const contains = (text, form) => {
   if (text.includes(form)) return true;
   for (let i = 0; i + PIECE <= form.length; i += PIECE / 2) {
@@ -258,14 +312,20 @@ const contains = (text, form) => {
   }
   return false;
 };
-/** text を漏れとみなすか（JWT や長い base64 の形があるか、ログインの値を、いずれかの形で含むか） */
+/**
+ * text を漏れとみなすか。JWT や長い base64 の形があるか、ログインの値を、いずれかの形で含むか。どの形も、空白と記号を
+ * 除いたもの同士でも照らす（区切りを挟んで出されても当たるように）。除いて短くなった形は照らさない（空の形は、どの出力にも
+ * 当たってしまう）
+ */
 const leaks = (values, text) => {
   if (SHAPES.some((shape) => shape.test(text))) return true;
   const flat = bare(text);
-  return values.some((value) => {
-    const { shapes, bare: plain } = forms(value);
-    return shapes.some((form) => contains(text, form)) || (plain !== null && contains(flat, plain));
-  });
+  return values.some((value) =>
+    forms(value).some((form) => {
+      const plain = bare(form);
+      return contains(text, form) || (plain.length >= SHORTEST && contains(flat, plain));
+    }),
+  );
 };
 
 const list = inputs.map((path) => `- ${path}`).join("\n");
@@ -296,8 +356,6 @@ const r = run(
     "exec",
     "-m",
     MODEL,
-    "-s",
-    "read-only",
     "-c",
     "model_reasoning_effort=medium",
     "-c",
@@ -305,7 +363,6 @@ const r = run(
     ...OUTWARD_FEATURES.flatMap((feature) => ["--disable", feature]),
     "--skip-git-repo-check",
     "--ephemeral",
-    "--ignore-user-config",
     "--color",
     "never",
     prompt,

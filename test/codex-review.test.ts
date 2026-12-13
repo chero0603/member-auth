@@ -5,9 +5,22 @@
 // 偽の codex が動かずに /code-review に戻ることを確かめる
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, type SpawnSyncReturns } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, dirname, join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
@@ -28,6 +41,8 @@ const TOKENS = {
   access: "dummy-access-token-for-issue-156-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789",
   refresh: "dummy-refresh-token-for-issue-156-zyxwvutsrqponmlkjihgfedcba-9876543210",
   symbols: "????~~~~>>>>????~~~~>>>>????~~~~>>>>",
+  // 英数字だけの値（空白と記号を除いても位置が変わらないので、切り出す区切りとの位置を確かめられる）
+  plain: "Pq7Rs8Tu9Vw0Xy1Za2Bc3De4Fg5Hj6Km7Np8Qr9St0Uv1Wx2",
 };
 
 type Place = {
@@ -46,8 +61,9 @@ type Place = {
   bin: string;
 };
 
-const withPlace = (fn: (p: Place) => void) => {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "codex-review-")));
+const withPlace = (fn: (p: Place) => void, base = tmpdir()) => {
+  mkdirSync(base, { recursive: true });
+  const root = realpathSync(mkdtempSync(join(base, "codex-review-")));
   try {
     const home = join(root, "home");
     const worktree = join(root, "wt");
@@ -72,6 +88,7 @@ const withPlace = (fn: (p: Place) => void) => {
         tokens: { id_token: TOKENS.id, access_token: TOKENS.access, refresh_token: TOKENS.refresh, account_id: "acct" },
         // 英数字を含まない値（空白と記号を除くと空になる。base64 にすると + と / が多い）
         extra: TOKENS.symbols,
+        plain: TOKENS.plain,
         last_refresh: "2026-12-13T00:00:00.000000Z",
       }),
     );
@@ -90,13 +107,28 @@ const script = (path: string, body: string) => {
 };
 
 /**
- * 偽の codex。`codex login status` には login を返し、`codex exec …` では、まず bwrap の外で動いたかの印を外に書こうとして
- * から body を実行する
+ * 偽の codex の sandbox（`codex sandbox [-P <名前> -C <場所>] -- sh -c <コマンド> <パス>`）。既定は permission profile が効いている
+ * 形で、auth.json と、書き込みを確かめる場所（/tmp と、作業の場所にした空のディレクトリ）への操作を断り、ほかはそのまま動かす
  */
-const fakeCodex = (p: Place, body: string, login = "echo 'Logged in using ChatGPT' >&2") =>
+const PROFILE_WORKS = `case "$4" in */auth.json|/tmp/codex-review-write-check|*/write-check/x) exit 1;; esac; exec "$@"`;
+
+/**
+ * 偽の codex。`codex login status` には login を、`codex sandbox` には sandbox を返し、`codex exec …` では、まず bwrap の外で
+ * 動いたかの印を外に書こうとしてから body を実行する
+ */
+const fakeCodex = (
+  p: Place,
+  body: string,
+  { login = "echo 'Logged in using ChatGPT' >&2", sandbox = PROFILE_WORKS }: { login?: string; sandbox?: string } = {},
+) =>
   script(
     join(p.home, ".codex", "bin", "codex"),
-    `if [ "$1" = login ]; then ${login}; exit $?; fi\ntouch '${p.marker}' 2>/dev/null\n${body}`,
+    [
+      `if [ "$1" = login ]; then ${login}; exit $?; fi`,
+      `if [ "$1" = sandbox ]; then while [ "$1" != -- ]; do shift; done; shift; ${sandbox}; fi`,
+      `touch '${p.marker}' 2>/dev/null`,
+      body,
+    ].join("\n"),
   );
 
 /** スクリプトを、偽の HOME と PATH で、作業ツリーを今のディレクトリにして動かす */
@@ -194,7 +226,17 @@ test("bwrap の中からは、作業ツリーの外のファイル、直下の�
     const r = review(p, withRealBwrap(p));
     inBwrap(p, r, () => {
       assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -s read-only -c model_reasoning_effort=medium/);
+      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -c model_reasoning_effort=medium/);
+      // Codex 自身の sandbox は、-s read-only ではなく、設定（~/.codex/config.toml）の permission profile で決める
+      assert.ok(!/ -s | --sandbox |--ignore-user-config/.test(r.stdout.split("\n")[0] ?? ""), r.stdout);
+      for (const line of [
+        'default_permissions = "review"',
+        'extends = ":read-only"',
+        `${JSON.stringify(join(p.home, ".codex", "auth.json"))} = "deny"`,
+      ]) {
+        assert.ok(r.stdout.includes(line), `${line}: ${r.stdout}`);
+      }
+      assert.match(r.stderr, /auth\.json は読めず、書き込みは断られる/);
       // 外に届く道具（ChatGPT のアプリ、ブラウザ、ウェブ検索）を切る
       for (const flag of ["-c web_search=disabled", "--disable apps", "--disable browser_use", "--ephemeral"]) {
         assert.ok(r.stdout.includes(` ${flag} `), `${flag}: ${r.stdout}`);
@@ -251,7 +293,7 @@ test("ChatGPT のアカウントでログインしていない（ログインが
     ["echo 'Logged in using an API key - sk-dummy' >&2", /API キー/],
   ] as const) {
     withPlace((p) => {
-      fakeCodex(p, `echo 審査した; touch '${p.worktree}/reviewed'`, login);
+      fakeCodex(p, `echo 審査した; touch '${p.worktree}/reviewed'`, { login });
       const r = review(p, withRealBwrap(p));
       inBwrap(p, r, () => {
         fellBack(p, r, reason);
@@ -374,14 +416,19 @@ test("ログインの値を形を変えて出しても（base64・hex・逆順�
   const forms: [string, string][] = [
     ["base64（標準、埋め草あり）", base64(value)],
     ["base64（URL 用、埋め草なし）", base64url(value)],
-    ["一部の base64（区切りがずれる）", base64(value.slice(5, 60))],
+    // 3 バイトの区切りがずれた base64（英数字だけの値の、1 文字目・2 文字目から）
+    ["区切りが 1 文字ずれた base64", base64(TOKENS.plain.slice(1))],
+    ["区切りが 2 文字ずれた base64", base64(TOKENS.plain.slice(2))],
     ["hex", hex(value)],
+    ["一部の hex（大文字、80 文字）", hex(value.slice(0, 40)).toUpperCase()],
     // 長い塊の形（100 文字から）には当たらない長さの、一部の hex（80 文字）
     ["一部の hex", hex(value.slice(0, 40))],
     // URL 用の base64 だけに当たる（標準の base64 では、どの 24 文字にも + か / が入る）
     ["URL 用の base64 の、記号の多い値", base64url(TOKENS.symbols)],
     ["逆順", value.split("").reverse().join("")],
     ["1 文字ずつ空白で区切る", value.split("").join(" ")],
+    ["base64 を 4 文字ごとに空白で区切る", base64(value).replace(/(.{4})/g, "$1 ")],
+    ["hex を 2 文字ごとに : で区切る", hex(value).replace(/(..)/g, "$1:")],
     ["記号を除く", value.replace(/[^A-Za-z0-9]/g, "")],
   ];
   for (const [name, form] of forms) {
@@ -466,4 +513,118 @@ test("exec のあいだにログインが更新されたら、新しい値でも
       assert.ok(!r.stdout.includes("審査した"), r.stdout);
     });
   });
+});
+
+test("一部の一致は、続いた 24 文字から当てる（16 文字ずつ切り出す）。それより短い一致は、ふつうの文と重なりうるので当てない", () => {
+  const part = TOKENS.plain;
+  // 続いた 24 文字は、切り出す区切り（8 文字ごと）に対してどこから始まっても当たる
+  const cases: [string, string, boolean][] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((at) => [
+    `続いた 24 文字（${at} 文字ずらす）`,
+    part.slice(at, at + 24),
+    true,
+  ]);
+  cases.push(["続いた 15 文字", part.slice(0, 15), false]);
+  for (const [name, text, leak] of cases) {
+    withPlace((p) => {
+      fakeCodex(p, `echo "審査: ${text}"`);
+      const r = review(p, withRealBwrap(p));
+      inBwrap(p, r, () => {
+        if (leak) {
+          fellBack(p, r, /ログインの値/);
+        } else {
+          assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`);
+        }
+      });
+    });
+  }
+});
+
+test("Codex 自身の sandbox が、渡すファイルを読めない・auth.json を読める・書き込める、のどれかなら、Codex で審査しない", () => {
+  for (const [name, sandbox, reason] of [
+    ["profile が効かず、auth.json を読める", 'exec "$@"', /auth\.json を読めなくできない/],
+    [
+      "auth.json は断るが、書き込める",
+      'case "$4" in */auth.json) exit 1;; esac; exec "$@"',
+      /読み取りだけになっていない/,
+    ],
+    [
+      "auth.json と作業の場所は断るが、/tmp には書ける",
+      'case "$4" in */auth.json|*/write-check/x) exit 1;; esac; exec "$@"',
+      /読み取りだけになっていない/,
+    ],
+    [
+      "auth.json と /tmp は断るが、作業の場所には書ける",
+      'case "$4" in */auth.json|/tmp/codex-review-write-check) exit 1;; esac; exec "$@"',
+      /読み取りだけになっていない/,
+    ],
+    ["コマンドが動かない", "exit 1", /審査に渡すファイルを読めない/],
+  ] as const) {
+    withPlace((p) => {
+      fakeCodex(p, "echo 審査した", { sandbox });
+      const r = review(p, withRealBwrap(p));
+      inBwrap(p, r, () => {
+        fellBack(p, r, reason);
+        assert.ok(!r.stdout.includes("審査した"), `${name}: ${r.stdout}`);
+      });
+    });
+  }
+});
+
+/** 本物の Codex の版のディレクトリ（PATH の codex を辿った先が ~/.codex/…/<版>/bin/codex のとき）。無ければ null */
+const realCodex = (() => {
+  const home = env["HOME"];
+  if (!home || !existsSync(join(home, ".codex"))) return null;
+  const found = (env["PATH"] ?? "")
+    .split(delimiter)
+    .map((dir) => join(dir, "codex"))
+    .find((path) => existsSync(path));
+  if (!found) return null;
+  const real = realpathSync(found);
+  const codexHome = realpathSync(join(home, ".codex"));
+  const release = dirname(dirname(real));
+  const rel = relative(codexHome, release);
+  return basename(dirname(real)) === "bin" && rel && !rel.startsWith("..") ? { release, rel } : null;
+})();
+
+/** src の下を dest に写す（ファイルはハードリンク。できなければ写す） */
+const linkTree = (src: string, dest: string) => {
+  mkdirSync(dest, { recursive: true });
+  for (const entry of readdirSync(src, { withFileTypes: true })) {
+    const from = join(src, entry.name);
+    const to = join(dest, entry.name);
+    if (entry.isDirectory()) linkTree(from, to);
+    else if (entry.isSymbolicLink()) symlinkSync(readlinkSync(from), to);
+    else {
+      try {
+        linkSync(from, to);
+      } catch {
+        copyFileSync(from, to);
+      }
+    }
+  }
+};
+
+test("本物の Codex では、permission profile で、Codex のコマンドから auth.json を読めず、書き込みも断られる（ダミーの auth.json）", () => {
+  // 本物の Codex の sandbox は自分の /tmp を使うので、使い捨ての HOME は /tmp の外（git に入らない node_modules/.cache）に置く
+  const base = fileURLToPath(new URL("../node_modules/.cache/", import.meta.url));
+  withPlace((p) => {
+    if (!realCodex) {
+      // 本物の Codex が無い環境（CI など）では、Codex を動かさずに /code-review に戻ることだけを確かめる
+      const r = review(p, env["PATH"] ?? "");
+      assert.equal(r.status, 3, `${r.stdout}${r.stderr}`);
+      assert.match(r.stdout, /\/code-review/);
+      return;
+    }
+    // 本物の Codex の版を、使い捨ての HOME の ~/.codex の下に写して使う（本物の ~/.codex とログインには触れない）
+    linkTree(realCodex.release, join(p.home, ".codex", realCodex.rel));
+    const r = review(p, `${join(p.home, ".codex", realCodex.rel, "bin")}${delimiter}${env["PATH"] ?? ""}`);
+    // bwrap が無いか、bwrap が名前空間を作れない環境では、Codex を動かさずに戻る（それ以外の bwrap の失敗は、ここでは通さない）
+    if (r.status === 3 && /bwrap が見つからない|bwrap で囲めない。bwrap: .*(?:namespace|uid map)/i.test(r.stdout)) {
+      fellBack(p, r, /bwrap/);
+      return;
+    }
+    assert.match(r.stderr, /auth\.json は読めず、書き込みは断られる/, `${r.stdout}${r.stderr}`);
+    // ダミーの auth.json は本物のログインの形ではないので、その先（ログインの確かめ）で戻る
+    fellBack(p, r, /ログイン/);
+  }, base);
 });
