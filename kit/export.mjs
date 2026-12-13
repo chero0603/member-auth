@@ -12,7 +12,8 @@
 // - --update は、.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で上書きし、今の版で増えたファイルを写し、
 //   .kit-version を今のコミットにする（書けなかったファイルがあれば前の版のまま）。手元で変えたファイルは上書きせず、
 //   .kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなったファイルは消さずに一覧を出す。
-//   書き出したときのプリセットを付け忘れたら（選んでいないプリセットのファイルがコピー先にあれば）、何も変えずに止まる
+//   書き出したときのプリセットを付け忘れたら（選んでいないプリセットのファイルが、写したときのままコピー先にあれば）、何も
+//   変えずに止まる
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -180,13 +181,19 @@ const base = (() => {
   const tree = git("ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter(Boolean);
   const then = readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
   // .kit-version はプリセットを書かないので、書き出したときのプリセットを付け忘れると、そのファイルを黙って更新しない。
-  // 選んでいないプリセットにだけあるファイルがコピー先にあれば、何も変えずに止まる
+  // 選んでいないプリセットにだけあるファイルが、その版の中身のまま（kit が写したものと分かる形で）コピー先にあれば、何も
+  // 変えずに止まる。同じパスにあっても中身の違うファイルは、コピー先のもの（自前の ci.yml など）なので止めない
   const core = new Set(exportedFiles(then, [], tree));
+  const copied = (file) => {
+    if (core.has(file) || !found(file)?.isFile()) return false;
+    const before = show(commit, file);
+    return before !== null && exported(file, before, null).equals(exported(file, readFileSync(target(file)), null));
+  };
   for (const name of Object.keys(then.presets).filter((n) => !presets.includes(n))) {
-    const there = exportedFiles(then, [name], tree).find((file) => !core.has(file) && found(file));
+    const there = exportedFiles(then, [name], tree).find(copied);
     if (there) {
       stop(
-        `コピー先に、プリセット ${name} のファイル（${there} など）があります。書き出したときと同じく --preset ${name} を付けてください（外すなら、そのプリセットのファイルを消してから）。`,
+        `コピー先に、プリセット ${name} のファイル（${there} など）が、書き出したときのまま残っています。書き出したときと同じく --preset ${name} を付けてください（外すなら、そのプリセットのファイルを消してから）。`,
       );
     }
   }

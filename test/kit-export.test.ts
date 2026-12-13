@@ -323,8 +323,12 @@ test("--update は、手元で変えていないファイルを今の版にし�
           encoding: "utf8",
         },
       ).trim();
-    const run = (...args: string[]) =>
-      spawnSync("node", [join(src, "kit/export.mjs"), dest, ...args], { cwd: dir, encoding: "utf8" });
+    const runAt = (to: string, ...args: string[]) =>
+      spawnSync("node", [join(src, "kit/export.mjs"), to, ...args], { cwd: dir, encoding: "utf8" });
+    const run = (...args: string[]) => runAt(dest, ...args);
+    // プリセットを選ばずに書き出す、プリセットのパスに自前のファイルを持つ既存のプロジェクト
+    const own = join(dir, "own");
+    write(own, "preset/a.md", "自前\n");
     // 元: 書き出しのスクリプトと、中核が kit/・docs/・Issue のテンプレート、プリセット p が preset/ の git リポジトリ
     mkdirSync(join(src, "kit"), { recursive: true });
     mkdirSync(dest);
@@ -349,6 +353,7 @@ test("--update は、手元で変えていないファイルを今の版にし�
     commit("1");
     assert.equal(run("--update", "--preset", "p").status, 1, ".kit-version が無いコピー先では止まる");
     assert.equal(run("--preset", "p").status, 0);
+    assert.equal(runAt(own).status, 0);
     write(dest, "docs/local.md", "1\n手元\n");
     write(dest, "docs/big-local.md", `${big("1\n")}手元\n`);
     // 書き出した後で Project を埋めても、Issue のテンプレートは手元で変えたものとして扱わない
@@ -367,6 +372,11 @@ test("--update は、手元で変えていないファイルを今の版にし�
     assert.match(forgot.stderr, /プリセット p のファイル（preset\/a\.md など）[^\n]*--preset p/);
     assert.equal(destText(".kit-version"), first, "止まったときは .kit-version を変えない");
     assert.equal(destText("docs/same.md"), "1\n", "止まったときはファイルを変えない");
+    // プリセットのパスのファイルが kit の写したもの（.kit-version の版の中身）でなければ、付け忘れとは見なさない
+    const ownUpdate = runAt(own, "--update");
+    assert.equal(ownUpdate.status, 0, ownUpdate.stdout + ownUpdate.stderr);
+    assert.equal(readFileSync(join(own, "preset/a.md"), "utf8"), "自前\n", "自前のファイルは変えない");
+    assert.equal(readFileSync(join(own, "docs/same.md"), "utf8"), "2\n", "中核のファイルは今の版にする");
 
     const r = run("--update", "--preset", "p");
     assert.equal(r.status, 1, "手元で変えたファイルがあれば 1 で終える");
