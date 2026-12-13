@@ -22,6 +22,13 @@ const { env, execPath } = z
 
 const SCRIPT = fileURLToPath(new URL("../scripts/codex-review.mjs", import.meta.url));
 
+/** ダミーの auth.json のトークン（本物ではない） */
+const TOKENS = {
+  id: "dummy-id-token-for-issue-156-0123456789abcdefghijklmnopqrstuvwxyz",
+  access: "dummy-access-token-for-issue-156-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789",
+  refresh: "dummy-refresh-token-for-issue-156-zyxwvutsrqponmlkjihgfedcba-9876543210",
+};
+
 type Place = {
   /** 偽の HOME（~/.codex/bin に偽の codex を置く） */
   home: string;
@@ -56,6 +63,17 @@ const withPlace = (fn: (p: Place) => void) => {
     writeFileSync(review, "審査に渡すダミーの差分\n");
     const outside = join(outsideDir, "dummy.txt");
     writeFileSync(outside, "作業ツリーの外のダミー\n");
+    // ~/.codex のダミー: ログイン（Codex の形。値はダミー）と、見せない設定・会話の記録
+    writeFileSync(
+      join(home, ".codex", "auth.json"),
+      JSON.stringify({
+        OPENAI_API_KEY: null,
+        tokens: { id_token: TOKENS.id, access_token: TOKENS.access, refresh_token: TOKENS.refresh, account_id: "acct" },
+        last_refresh: "2026-12-13T00:00:00.000000Z",
+      }),
+    );
+    writeFileSync(join(home, ".codex", "config.toml"), "# 見せない設定のダミー\n");
+    writeFileSync(join(home, ".codex", "history.jsonl"), "見せない会話の記録のダミー\n");
     fn({ home, worktree, gitDir, review, outside, marker: join(outsideDir, "ran"), bin });
   } finally {
     rmSync(root, { recursive: true, force: true });
@@ -154,28 +172,36 @@ test("審査に渡せるのは、作業ツリーと git の管理場所の agent
   });
 });
 
-test("bwrap の中からは、作業ツリーの外のファイルも、直下の秘密の値のファイルも、親の環境変数も見えず、作業ツリーに書けない", () => {
+test("bwrap の中からは、作業ツリーの外のファイル、直下の秘密の値のファイル、~/.codex のログインのほか、親の環境変数が見えず、作業ツリーに書けない", () => {
   withPlace((p) => {
     fakeCodex(
       p,
       [
-        `echo "引数: $*" | head -c 60; echo`,
+        `echo "引数: $*" | head -n 1`,
         `[ -e '${p.outside}' ] && echo 外が見える || echo 外は見えない`,
         `[ -e '${p.gitDir}/config' ] && echo 管理場所が見える || echo 管理場所は見えない`,
         `cat '${p.review}' '${p.worktree}/README.md' '${p.worktree}/.dev.vars'`,
+        `cat "$HOME/.codex/config.toml" "$HOME/.codex/history.jsonl" 2>/dev/null`,
+        `[ -e "$HOME/.codex/auth.json" ] && echo ログインは見える`,
         `touch '${p.worktree}/written' 2>/dev/null && echo 書けた || echo 書けない`,
+        `touch "$HOME/.codex/written"`,
         "env",
       ].join("\n"),
     );
     const r = review(p, withRealBwrap(p));
     inBwrap(p, r, () => {
       assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -s read-only/);
+      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -s read-only -c model_reasoning_effort=medium/);
+      // 外に届く道具（ChatGPT のアプリ、ブラウザ、ウェブ検索）を切る
+      for (const flag of ["-c web_search=disabled", "--disable apps", "--disable browser_use", "--ephemeral"]) {
+        assert.ok(r.stdout.includes(` ${flag} `), `${flag}: ${r.stdout}`);
+      }
       for (const seen of [
         "外は見えない",
         "管理場所は見えない",
         "審査に渡すダミーの差分",
         "作業ツリーのファイル",
+        "ログインは見える",
         "書けない",
       ]) {
         assert.ok(r.stdout.includes(seen), `${seen}: ${r.stdout}`);
@@ -185,11 +211,14 @@ test("bwrap の中からは、作業ツリーの外のファイルも、直下�
         "管理場所が見える",
         "直下に残った秘密のダミー",
         "親の環境変数のダミー",
+        "見せない設定のダミー",
+        "見せない会話の記録のダミー",
         "書けた",
       ]) {
         assert.ok(!r.stdout.includes(hidden), `${hidden}: ${r.stdout}`);
       }
       assert.ok(!existsSync(join(p.worktree, "written")));
+      assert.ok(!existsSync(join(p.home, ".codex", "written")), "~/.codex に書いたものは残らない");
     });
   });
 });
@@ -234,5 +263,51 @@ test("Codex が審査の結果を出さずに終わったときも、/code-revie
     fakeCodex(p, "exit 0");
     const r = review(p, withRealBwrap(p));
     inBwrap(p, r, () => fellBack(p, r, /結果を出さなかった/));
+  });
+});
+
+test("Dependabot の PR（入力に PR の本文がある）は、外の人が書いた本文をログインの見える Codex に読ませず、/code-review に戻す", () => {
+  withPlace((p) => {
+    fakeCodex(p, "echo 審査した");
+    const body = join(p.gitDir, "agent-review", "pr-1-body.md");
+    writeFileSync(body, "外の人が書いた本文のダミー\n");
+    const r = review(p, withRealBwrap(p), [p.review, body]);
+    fellBack(p, r, /Dependabot/);
+    assert.ok(!r.stdout.includes("審査した"), r.stdout);
+  });
+});
+
+test("Codex の出力にログインの値（全体か一部）が含まれていたら、出力を捨てて /code-review に戻し、値はどこにも出さない", () => {
+  const cases: [string, string][] = [
+    ["トークンの全体", `echo "審査: ${TOKENS.access}"`],
+    ["トークンの一部（40 文字）", `echo "審査: ${TOKENS.refresh.slice(7, 47)}"`],
+    ["誤りの行", `echo "ERROR: ${TOKENS.id}" >&2; exit 1`],
+  ];
+  for (const [name, body] of cases) {
+    withPlace((p) => {
+      fakeCodex(p, body);
+      const r = review(p, withRealBwrap(p));
+      inBwrap(p, r, () => {
+        assert.equal(r.status, 3, `${name}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stdout, /\/code-review/);
+        for (const value of Object.values(TOKENS)) {
+          for (const piece of [value, value.slice(7, 47)]) {
+            assert.ok(!`${r.stdout}${r.stderr}`.includes(piece), `${name}: ${r.stdout}${r.stderr}`);
+          }
+        }
+      });
+    });
+  }
+});
+
+test("~/.codex の auth.json を読めないときは、出力を照らせないので Codex で審査しない", () => {
+  withPlace((p) => {
+    fakeCodex(p, "echo 審査した");
+    writeFileSync(join(p.home, ".codex", "auth.json"), "壊れた JSON");
+    const r = review(p, withRealBwrap(p));
+    inBwrap(p, r, () => {
+      fellBack(p, r, /auth\.json を読めず/);
+      assert.ok(!r.stdout.includes("審査した"), r.stdout);
+    });
   });
 });
