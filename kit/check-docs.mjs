@@ -7,8 +7,13 @@
 // 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
 import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+// パスは OS によらず / でつなぐ（Windows の readdirSync は \ でつなぐので直す。git ls-files とそろえる）
+import { posix } from "node:path";
 import { loadConfig } from "./load-config.mjs";
+
+const { basename, dirname, join } = posix;
+/** readdirSync（recursive）の結果を / でつなぐ */
+const slash = (f) => f.replaceAll("\\", "/");
 
 const config = loadConfig();
 
@@ -42,7 +47,7 @@ const docs = [
   ...DIRS.flatMap((dir) =>
     readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".md"))
-      .map((f) => join(dir, f)),
+      .map((f) => join(dir, slash(f))),
   ),
 ].sort((a, b) => a.localeCompare(b));
 // 人と Claude Code の両方が読む文書（ディレクトリは、その下の Markdown）。合計の上限には数えない（毎回は読み込まれないため）
@@ -51,7 +56,7 @@ const shared = config.docs.shared.flatMap((entry) => {
   if (!statSync(entry).isDirectory()) return [entry];
   return readdirSync(entry, { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(".md"))
-    .map((f) => join(entry, f));
+    .map((f) => join(entry, slash(f)));
 });
 
 const problems = [];

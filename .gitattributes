@@ -1,0 +1,2 @@
+# どの OS で取り出しても改行を LF にする（Windows の git は既定で CRLF にし、整形の検査が落ちるため。#120）
+* text=auto eol=lf
