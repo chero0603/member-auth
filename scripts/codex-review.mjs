@@ -124,7 +124,8 @@ const bwrap = which("bwrap");
 if (!bwrap) fallBack("bwrap が見つからない。Codex は bwrap の中でだけ動かす");
 const found = which("codex");
 if (!found) fallBack("Codex が見つからない");
-const home = homedir();
+// bwrap に渡す HOME と同じ値（Linux では os.homedir() も HOME を見る。Windows の os.homedir() は USERPROFILE を見る）
+const home = process.env["HOME"] || homedir();
 const codexHome = join(home, ".codex");
 if (!existsSync(codexHome)) fallBack("~/.codex が無い");
 // Codex の実体を、bwrap の中から見える場所のパスにする

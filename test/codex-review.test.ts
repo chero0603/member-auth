@@ -740,6 +740,11 @@ test("空にする場所（/tmp・/run・/var/tmp・/home）は、ほかに見�
     const record = join(p.outside, "..", "bwrap-args.txt");
     script(join(p.bin, "bwrap"), `printf '%s\\n' "$@" >> '${record}'; exit 0`);
     const r = review(p, `${p.bin}${delimiter}${join(p.home, ".codex", "bin")}`);
+    // 偽の bwrap（シェルのスクリプト）を動かせない環境（Windows（ネイティブ）など）では、Codex を動かさずに戻ったことだけを確かめる
+    if (!existsSync(record)) {
+      fellBack(p, r, /Codex で審査できません/);
+      return;
+    }
     assert.equal(r.status, 3, `${r.stdout}${r.stderr}`);
     const argv = readFileSync(record, "utf8").split("\n");
     const firstShown = argv.findIndex((a) => a === "--ro-bind" || a === "--bind" || a === "--symlink");
