@@ -1,4 +1,4 @@
-// アプリが置く Cookie の属性（README「登録・認証の守り」(3)）。e2e は http で動くので、https の Secure はここで確かめる
+// アプリが置く Cookie の属性（docs/security.md「登録・認証の守り」(3)）。e2e は http で動くので、https の Secure はここで確かめる
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hono } from "hono";

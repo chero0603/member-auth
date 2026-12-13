@@ -6,7 +6,7 @@ import { consoleTransportNotice } from "../src/dev-origin.ts";
 const opts = { varsFile: ".dev.vars", port: 8787 };
 
 test("BASE_URL が localhost でなければ、送信方法が off になり、その機能が出ないことと直し方を伝える", () => {
-  // LAN のアドレス・*.local・トンネルの https（README「スマホ実機で試す」）
+  // LAN のアドレス・*.local・トンネルの https（docs/setup.md「iPhone など、同じネットワークの端末から開く」）
   for (const baseUrl of ["http://192.168.1.10:8787", "http://my-mac.local:8787", "https://abc.trycloudflare.com"]) {
     assert.equal(
       consoleTransportNotice(baseUrl, { ...opts, noDocker: false }),

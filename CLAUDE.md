@@ -14,7 +14,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ## 人だけが行う操作
 
-本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、permissions で拒否している（一覧は README「ガードの目的」）。必要になったら、何をしてほしいかを人に伝える。拒否している語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す。
+本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、permissions で拒否している（一覧は `docs/dev-process.md`「ガードの目的」）。必要になったら、何をしてほしいかを人に伝える。拒否している語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す。
 
 依存の追加・更新（`npm install` など、`package.json`・`package-lock.json` の編集）は、その場で人の承認が要る。ほかのガードの設定とマイグレーションの追加に承認は要らないが、変えたことを PR の説明に書く（審査で見る）。当て済みのマイグレーションは書き換えず、新しいファイルを足す（`npm run check` が止める）。ガード（lint、permissions、フック、マージの関門）は、うっかりを止める柵として置いている。柵を迂回しない。抜け道は、事故で書いてしまう形のときだけ問題として扱う。
 
@@ -24,11 +24,11 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 - `*.client.js` は wrangler の `rules` で文字列として取り込まれ、Worker から配信される
 - `src/infra/schema.ts` は `scripts/generate-migration.mjs` から Node で直接読まれる
 - 相対 import には `.ts` を付ける（Node から `src` を直接読むため）
-- 業務ルール（10 分ルール、新しい端末の通知、電話番号の重複、再送の間隔など）の正本は README の「設計書からの変更点・実装で決めたこと」。変えるのは、Issue にそう書かれているときだけ
+- 業務ルールの正本は `docs/rules.md`。変えるのは、Issue にそう書かれているときだけ
 
 ## 作業の流れ
 
-人は要件を決め、Claude が実装・品質・セキュリティを担う（README「開発の進め方」）。
+人は要件を決め、Claude が実装・品質・セキュリティを担う（`docs/dev-process.md`）。
 
 - 要件定義: `/issue-new <やりたいこと>`。人が承認したら、そのまま `/issue-run` の手順で続ける
 - 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイは人が行う
@@ -37,7 +37,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ## 範囲外で見つけた問題
 
-作業中や審査で見つけた範囲外の問題（以前からのバグを含む）は、その PR では直さない。README「Issue の優先度」の critical・high に当たり、再現か該当するコードで確かめたものは起票する。
+作業中や審査で見つけた範囲外の問題（以前からのバグを含む）は、その PR では直さない。`docs/dev-process.md`「Issue の優先度」の critical・high に当たり、再現か該当するコードで確かめたものは起票する。
 
 1. `gh issue list --state open --search "<語>"` で重複を探す。あればその Issue にコメントを足して終える
 2. 種類に合う `.github/ISSUE_TEMPLATE/` のファイルの `label` を見出しにして本文を書き、先頭に見つけた経緯と、この作業が持ち込んだか以前からかを書く。`gh issue create --type <Bug|Feature|Task> --project member-auth` で起票する

@@ -1,11 +1,11 @@
-// メールの送信の時間の上限（README「運用メモ」）。送り先（fetch）と時刻（AbortSignal.timeout）を差し替える
+// メールの送信の時間の上限（docs/production.md「運用メモ」）。送り先（fetch）と時刻（AbortSignal.timeout）を差し替える
 import assert from "node:assert/strict";
 import { afterEach, mock, test } from "node:test";
 import type { Secrets } from "../src/config.ts";
 import { sendCodeMail, sendMail } from "../src/infra/mail.ts";
 import { appConfig, unusedConnect } from "./helpers.ts";
 
-/** 送信にかける時間の上限（README「運用メモ」の 5 秒） */
+/** 送信にかける時間の上限（docs/production.md「運用メモ」の 5 秒） */
 const LIMIT_MS = 5000;
 
 const secrets: Secrets = {

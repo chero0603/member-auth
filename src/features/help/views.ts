@@ -1,4 +1,4 @@
-// 案内のページ（メールアドレス・電話番号が使えなくなった方。README「設計書からの変更点」）
+// 案内のページ（メールアドレス・電話番号が使えなくなった方。docs/rules.md「設計書からの変更点」）
 import { html } from "hono/html";
 import type { Html } from "../../http/views/layout.ts";
 

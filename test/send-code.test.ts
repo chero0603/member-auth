@@ -1,4 +1,4 @@
-// 確認コードの送信と回数制限（README「確認コードの再送」）。回数の記録（D1）と送信（メール）、時刻を差し替える
+// 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」）。回数の記録（D1）と送信（メール）、時刻を差し替える
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";
 import { emailWait, resendNotice, sendEmailCode, sendError } from "../src/usecases/send-code.ts";

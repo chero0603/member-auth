@@ -119,7 +119,7 @@ const jstDate = new Intl.DateTimeFormat("ja-JP", { timeZone: "Asia/Tokyo", dateS
 
 /**
  * 今から sec 秒後に再開できる時刻（日本時間の HH:MM）。今日でなければ「明日 」を前に付ける。
- * 回数制限の期間は最長 1 日なので、再開は今日か明日のどちらか（README「確認コードの再送」）
+ * 回数制限の期間は最長 1 日なので、再開は今日か明日のどちらか（docs/rules.md「確認コードの再送」）
  */
 export function resumeTime(sec: number): string {
   const now = Date.now();

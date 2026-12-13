@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { judge, judgeAll, type Limit, limitKeyIp } from "../src/domain/throttle.ts";
 
-// README「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
+// docs/rules.md「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
 const RESEND: Limit = { windowSec: 3600, max: 5, minGapSec: [30, 60, 120] };
 const S = 1000;
 

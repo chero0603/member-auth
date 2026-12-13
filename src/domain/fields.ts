@@ -1,4 +1,4 @@
-// 入力欄の整形と検査（README「会員登録の流れ」）。サーバーが送られた値を確かめるときに使う。
+// 入力欄の整形と検査（docs/rules.md「会員登録の流れ」）。サーバーが送られた値を確かめるときに使う。
 // 画面の側（src/client/field-rules.client.js）も同じ規則で動く。両者が同じ結果になることは test/field-rules.test.ts が確かめる
 import { isEmail } from "./email.ts";
 import { kanaError, normalizeKana } from "./kana.ts";

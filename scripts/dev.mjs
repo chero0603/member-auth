@@ -18,7 +18,7 @@ import { consoleTransportNotice } from "../src/dev-origin.ts";
 import { changedByExpand, envFileIgnored, secretLeftovers } from "../src/dev-vars.ts";
 
 const PORT = Number(process.env.PORT ?? 8787);
-// 実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置く（README「ローカルで動かす」）
+// 実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置く（docs/setup.md「ローカルで動かす」）
 const VARS_DIR = join(homedir(), ".config", "member-auth");
 const VARS = join(VARS_DIR, "dev.vars");
 /** 画面に出す名前 */
@@ -48,7 +48,7 @@ const run = (cmd, cmdArgs, label) => {
 // ---------- 1. 秘密の値 ----------
 
 if (leftovers.length) {
-  // 直下の .dev.vars だけで、新しい置き場所にまだ無ければ、そのまま移せる（README「秘密の値の置き場所」）
+  // 直下の .dev.vars だけで、新しい置き場所にまだ無ければ、そのまま移せる（docs/setup.md「秘密の値の置き場所」）
   const movable = leftovers.length === 1 && leftovers[0] === OLD_VARS && !existsSync(VARS);
   console.error(
     [
@@ -116,7 +116,7 @@ if (missingKeys.length) {
 const changed = changedByExpand(vars);
 if (changed.length) {
   warnings.push(
-    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります。README「秘密の値の置き場所」の書き方（$ は \\$、\\$ は \\\\$）で書いてあれば、そのままでかまいません: ${changed.join(", ")}`,
+    `${VARS_LABEL} の次の値は、wrangler が $NAME を展開するか \\$ を $ にするので、書いた文字とは違う値が Worker に渡ります。docs/setup.md「秘密の値の置き場所」の書き方（$ は \\$、\\$ は \\\\$）で書いてあれば、そのままでかまいません: ${changed.join(", ")}`,
   );
 }
 // 送信方法が console のとき。BASE_URL が localhost でなければ off になることも知らせる（src/dev-origin.ts）
@@ -180,7 +180,7 @@ if (transport === "mailpit" && !noDocker) lines.push("  メール: http://localh
 console.log(`\n${lines.join("\n")}\n`);
 for (const w of warnings) console.warn(`  ⚠ ${w}\n`);
 console.log(
-  "  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（README 参照）。\n",
+  "  ※ iPhone からは http のためパスキーは使えません。LINE・Google ログインも Mac で確かめてください（docs/setup.md「iPhone など、同じネットワークの端末から開く」）。\n",
 );
 
 // ---------- 5. wrangler dev ----------

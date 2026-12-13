@@ -1,4 +1,4 @@
-// ほかの会員のものかを知らせる確認の回数制限（README「確認コードの再送」の上限）。回数の記録（D1）と時刻を差し替える
+// ほかの会員のものかを知らせる確認の回数制限（docs/rules.md「確認コードの再送」の上限）。回数の記録（D1）と時刻を差し替える
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { limitTakenCheck } from "../src/usecases/taken-check.ts";

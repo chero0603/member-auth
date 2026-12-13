@@ -1,5 +1,5 @@
 // 新規登録の完了: 会員・ログイン方法（LINE・Google のとき）・ログイン状態（セッション）をまとめて作る
-// （README「会員は、必須の情報がそろって確かめられた時点で作る」）。
+// （docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」）。
 // 画面（src/features/signup）が、登録の途中の情報と入力を確かめてから呼ぶ。SERVER_ONLY なので /api/auth では受け付けない。
 // 端末の記録は、ほかのログインと同じく src/infra/auth.ts の after フックが行う（最初の端末なので通知しない）
 import type { BetterAuthPlugin, GenericEndpointContext } from "better-auth";

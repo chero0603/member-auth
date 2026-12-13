@@ -1,4 +1,4 @@
-// 確認コードの送信と回数制限（README「再送の間隔」「送信回数の上限」）。
+// 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」「送信回数の上限」）。
 // 外部（回数の記録と実際の送信）は引数で受け取る。画面からの呼び出しは src/http/send-code.ts
 import { sha256 } from "../domain/hash.ts";
 import type { Limit, Verdict } from "../domain/throttle.ts";
