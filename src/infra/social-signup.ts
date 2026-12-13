@@ -1,4 +1,4 @@
-// LINE・Google から戻ったときの新規登録の始まり（README「会員は、必須の情報がそろって確かめられた時点で作る」）。
+// LINE・Google から戻ったときの新規登録の始まり（docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」）。
 // Better Auth のコールバックが新しい会員を作ろうとした時点（user.validateUserInfo の create-user）で、作らずに、確かめた
 // 識別子などを登録の途中の情報として D1 に置き、それを指す Cookie を渡す。Cookie は、コールバックが返す転送
 // （errorCallbackURL の ?error=SIGNUP_REQUIRED）に載る。続きは新規登録の画面（src/features/signup）

@@ -1,4 +1,4 @@
-// 電話番号の形（README「電話番号は日本の携帯電話番号（070・080・090）だけを受け付ける」）
+// 電話番号の形（docs/rules.md「電話番号は日本の携帯電話番号（070・080・090）だけを受け付ける」）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { maskPhone, normalizePhone } from "../src/domain/phone.ts";

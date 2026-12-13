@@ -1,4 +1,4 @@
-// 入力欄の整形と検査（src/domain/fields.ts。README「会員登録の流れ」）
+// 入力欄の整形と検査（src/domain/fields.ts。docs/rules.md「会員登録の流れ」）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { fieldError, normalizeField } from "../src/domain/fields.ts";

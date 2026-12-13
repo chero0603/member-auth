@@ -1,4 +1,4 @@
-// 重要操作の前の本人確認（README「10分ルール」）。入口の requireFresh と続きの操作の保存は src/http/session.ts
+// 重要操作の前の本人確認（docs/rules.md「10分ルール」）。入口の requireFresh と続きの操作の保存は src/http/session.ts
 import { Hono } from "hono";
 import { maskEmail } from "../../domain/email.ts";
 import { canUseEmailLogin, providerSchema } from "../../domain/member.ts";

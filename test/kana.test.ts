@@ -1,4 +1,4 @@
-// お名前の読み（セイ・メイ）の整形と検査（README「メールアドレス・電話番号・お名前を必須にする」）
+// お名前の読み（セイ・メイ）の整形と検査（docs/rules.md「メールアドレス・電話番号・お名前を必須にする」）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { cleanKana, kanaError } from "../src/domain/kana.ts";

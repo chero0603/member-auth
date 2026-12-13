@@ -17,8 +17,8 @@ argument-hint: <PR 番号>
 1. `npm run verify`（e2e を含む。合格を `local-test` に記録する）を裏で実行し、下の審査と同時に進める。止まったら出た指示に従う。Dependabot の PR では審査の後に行う（下の「Dependabot の PR」）
 2. `node scripts/review-input.mjs <PR>` を実行し、出たパスだけを `reviewer` サブエージェントに渡す。自分の説明や PR の本文は渡さない
 3. `/code-review medium <PR>` を実行する（深さは省かない）
-4. `src`・`migrations`・`wrangler.jsonc`・ガードのファイル（README「ガードの目的」）を変えた PR では、`/security-review` も実行する
-5. `reviewer` の止める指摘は、すべて止める（書いた側が判定を絞らない）。`/code-review`・`/security-review` の指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・README の業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけを止める。迷うものは止める。それ以外の指摘は扱わない
+4. `src`・`migrations`・`wrangler.jsonc`・ガードのファイル（`docs/dev-process.md`「ガードの目的」）を変えた PR では、`/security-review` も実行する
+5. `reviewer` の止める指摘は、すべて止める（書いた側が判定を絞らない）。`/code-review`・`/security-review` の指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけを止める。迷うものは止める。それ以外の指摘は扱わない
 6. 以前からの問題とするときは、`git show origin/main:<ファイル>` で同じ振る舞いを示す。示せなければ止める指摘にする。以前からの問題は直さず、CLAUDE.md の手順で扱う
 7. 止める指摘と以前からの問題を、1 つの PR コメントにまとめる（`gh pr comment <PR> --body-file <ファイル>`）
 

@@ -23,7 +23,7 @@ body:
     id: rules
     attributes:
       label: 業務ルールへの影響
-      description: README「設計書からの変更点・実装で決めたこと」のどれを変えるか。変えないなら「なし」
+      description: docs/rules.md「設計書からの変更点・実装で決めたこと」のどれを変えるか。変えないなら「なし」
     validations:
       required: true
   - type: textarea

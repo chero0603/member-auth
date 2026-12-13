@@ -1,4 +1,4 @@
-// 新規登録の途中（README「会員は、必須の情報がそろって確かめられた時点で作る」）。会員の作成を止める判定と、途中の情報の期限
+// 新規登録の途中（docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」）。会員の作成を止める判定と、途中の情報の期限
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

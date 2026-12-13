@@ -1,7 +1,7 @@
 // 手元の確かめ（npm run verify。scripts/verify.mjs）と、マージの関門（.claude/hooks/merge-gate.mjs）が使う判定。
 // マージの前の確かめ（e2e を含む）は手元で行い、合格を最新のコミットに local-test として記録する。関門はその記録と、
 // 確かめたときの main が今の main と同じことを見る（マージで入る中身と、確かめた中身を同じにするため）。
-// CI は main へのマージのあとに軽く流すだけ（README「main を守っているものと、その限界」）
+// CI は main へのマージのあとに軽く流すだけ（docs/dev-process.md「main を守っているものと、その限界」）
 
 export type VerifyState = {
   /** 未コミットの変更があるか */

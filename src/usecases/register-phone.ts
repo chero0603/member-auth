@@ -1,4 +1,4 @@
-// 電話番号の登録・変更（README「ほかの会員が登録している電話番号は受け付けない」）
+// 電話番号の登録・変更（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）
 import type { AppConfig } from "../config.ts";
 import { phoneChangedMail, type Mail } from "../domain/mail.ts";
 import { canUseEmailLogin, phoneOf, type Member } from "../domain/member.ts";

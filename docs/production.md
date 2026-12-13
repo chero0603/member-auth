@@ -1,0 +1,197 @@
+# 本番と運用
+
+本番環境に出す手順と、運用のメモです。本番に届く操作は人だけが行います（索引は `README.md`）。
+
+## 本番環境に出す
+
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。一覧は `docs/dev-process.md` の「ガードの目的」）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
+
+以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
+
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 2 つを行い、最後に「7. ログアウトする」をすべて行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`wrangler login` の同意でブラウザのダッシュボードにもログインするので、7 の 1 も毎回行う）。
+
+```bash
+npx wrangler login
+```
+
+```bash
+npm run deploy
+```
+
+### 1. Cloudflare にログインし、D1 を作る
+
+```bash
+npx wrangler login
+```
+
+```bash
+npx wrangler d1 create member-auth
+```
+
+出力された `database_id` を控え、ログアウトします（「7. ログアウトする」）。`database_id` は、2 で `wrangler.jsonc` の `d1_databases` に貼ります。
+
+### 2. `wrangler.jsonc` の `vars` を本番の値にする
+
+| 名前 | 内容 |
+| --- | --- |
+| `APP_NAME` | 画面とメールに出すサービス名 |
+| `BASE_URL` | 公開する URL の Origin（例 `https://member.example.jp`）。大文字や末尾の `/` は直して使う。パス・クエリ・`#` を付けると設定の誤り（下のとおり 500 になる） |
+| `MAIL_TRANSPORT` | `ses`（Amazon SES）か `smtp`（レンタルサーバーのメールアカウントなど）。空にするとメール機能（メールでのログイン・通知）を止める。必要な値（SES は `SES_REGION` と鍵、SMTP は `SMTP_HOST`・`SMTP_PORT`・`SMTP_USER`・`SMTP_PASSWORD`）が欠けたときも止める。SMTP では、`MAIL_FROM` がアドレスだけの形でない（表示名つきなど）ときや、`SMTP_HOST` がホスト名の形でない（`https://` やポートつきなど）ときも止める |
+| `MAIL_FROM` | 送信元アドレス（SES は認証済みのドメインのアドレス、SMTP は送るメールアカウントのアドレス）。SMTP では、差出人の名前に `APP_NAME` を付ける |
+| `SES_REGION` | SES のリージョン（既定 `ap-northeast-1`）。`ses` のときだけ使う |
+| `SMTP_HOST` | SMTP サーバーのホスト名（`smtp` のときだけ使う）。サーバーの証明書に載っている名前にする（下の「4. 外部サービスの設定」） |
+| `SMTP_PORT` | `465`（最初から TLS）か `587`（STARTTLS）。ほかのポートでは送らない（25 番は Cloudflare が止めている。暗号化しないで送るのは、送り先がこの PC（`localhost`・`127.0.0.1`）のときだけ） |
+| `TURNSTILE_SITE_KEY` | Turnstile を使う場合のサイトキー。空なら使わない |
+| `SUPPORT_URL` | お問い合わせ先（`https:` のページか `mailto:` のアドレス）。設定すると、案内のページ（`/help/recovery`）と、電話番号がほかの会員のものだと知らせる案内に、お問い合わせ先のリンクを出す。空や、ほかの形（`http:`・`javascript:` など）は設定なしとして扱い、お問い合わせの案内を出さない（今は空。値が決まったら設定する） |
+| `TERMS_URL`、`PRIVACY_URL` | 利用規約・プライバシーポリシーの URL。ログイン画面に「ログインすると…に同意したものとみなします」と表示する。空なら表示しない |
+
+`APP_NAME`・`BASE_URL`・`BETTER_AUTH_SECRET`（手順 3）が無いか誤っていると、すべての画面がエラー（500）になり、ログに項目名が出ます（`src/config.ts`）。ほかの項目は、空や文字列以外の値なら設定なしとして扱います。
+
+独自ドメインで公開する場合は、`wrangler.jsonc` に `"routes": [{ "pattern": "member.example.jp", "custom_domain": true }]` を足します。パスキーは `BASE_URL` のホスト名に結び付くため、公開後にドメインを変えると登録済みのパスキーが使えなくなります。
+
+### 3. 秘密の値を登録する
+
+4（外部サービスの設定。`wrangler login` は要らない）を先に済ませておき、3・5・6 は、改めて `npx wrangler login` してから続けて行います。6 が終わったら「7. ログアウトする」を行います。
+
+次のコマンドを1つずつ実行し、聞かれたら値を入力します。使わない機能の値は登録しなくてかまいません（LINE を登録しなければ LINE のボタンは出ません）。
+
+```bash
+npx wrangler secret put BETTER_AUTH_SECRET
+```
+
+```bash
+npx wrangler secret put LINE_CHANNEL_ID
+```
+
+```bash
+npx wrangler secret put LINE_CHANNEL_SECRET
+```
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_ID
+```
+
+```bash
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+```
+
+```bash
+npx wrangler secret put SES_ACCESS_KEY_ID
+```
+
+```bash
+npx wrangler secret put SES_SECRET_ACCESS_KEY
+```
+
+メールを SMTP で送るときは、SES の 2 つの代わりに次の 2 つを登録します（メールアカウントのユーザー名とパスワード）。
+
+```bash
+npx wrangler secret put SMTP_USER
+```
+
+```bash
+npx wrangler secret put SMTP_PASSWORD
+```
+
+```bash
+npx wrangler secret put TURNSTILE_SECRET_KEY
+```
+
+`BETTER_AUTH_SECRET` は `openssl rand -base64 32` で作った新しい値にし、ローカルの値を使い回さないでください。変えると全員がログアウトされ、保存済みの OAuth トークンも読めなくなります。
+
+### 4. 外部サービスの設定
+
+`wrangler login` は要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。Turnstile のサイトキーはブラウザの Cloudflare ダッシュボードで作るので、そのあいだも Claude Code は止めておき、終わったらダッシュボードからログアウトします。
+
+- **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は `docs/rules.md` の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
+- **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
+- **Amazon SES**（`MAIL_TRANSPORT=ses`）：送信元ドメインを認証（DKIM）し、サンドボックスを解除します。アクセスキーは `ses:SendEmail` だけを許可した IAM ユーザーで発行します。
+- **レンタルサーバーの SMTP**（`MAIL_TRANSPORT=smtp`）：送信に使うメールアカウントを作り（`MAIL_FROM` のアドレス）、次を確かめます。
+  - `SMTP_HOST` は、サーバーの証明書に載っているホスト名にします（`sv1234.example-server.jp` のような、契約したサーバーの名前）。独自ドメインの名前（`mail.example.jp` など）では、証明書の検証で失敗することがあります。
+  - 送信元ドメインの SPF（と、使えるなら DKIM）を、そのサーバーから送る設定にします。迷惑メールとして扱われにくくするためです。
+  - 契約の送信数の上限（1 時間あたりの通数など）を確かめます。上限を超えると確認コードが届かなくなります（SMTP では送り直しません。下の「運用メモ」）。
+  - 国外の IP アドレスからの SMTP 認証を制限する設定があれば、外します。Cloudflare から送るので、送信元が国内とは限らず、制限していると送れないことがあります。
+- **Cloudflare Turnstile**（任意）：メールアドレスでのログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
+
+### 5. デプロイ
+
+```bash
+npm run deploy
+```
+
+### 6. 本番で確かめる
+
+ログイン画面を開き、LINE・Google・メールアドレスでそれぞれ会員登録・ログインできること、マイページでパスキーを登録できることを確かめます。ログは Cloudflare のダッシュボード（Workers & Pages → member-auth → Logs）で見られます。
+
+### 7. ログアウトする
+
+本番の操作（6 を含む）が終わったら、Cloudflare の認証情報を、ブラウザと端末から消します。コマンドはリポジトリの直下で実行します（wrangler はそこの `.env` なども読むため）。
+
+1. ブラウザの Cloudflare ダッシュボード（`wrangler login` の同意、Turnstile、ログを見るときに使った）からログアウトする。ダッシュボードでは本番のすべての操作ができ、ブラウザによっては同じユーザーの権限で Cookie を読めるため
+2. wrangler からログアウトする
+
+```bash
+npx wrangler logout
+```
+
+3. ログインしたままのプロファイルが無いことを確かめる（`wrangler logout` が消すのは既定のプロファイルだけで、`CLOUDFLARE_AUTH_PROFILE` やディレクトリとの対応で、別の名前のプロファイルを使っていることがあるため）。残っていれば `npx wrangler auth delete <名前>` で消し、ディレクトリと対応させていたなら `npx wrangler auth deactivate <ディレクトリ>` で対応も外す
+
+```bash
+npx wrangler auth list
+```
+
+4. 認証されていないことを確かめる
+
+```bash
+npx wrangler whoami
+```
+
+3 の `auth list` に何も残っておらず、4 の `whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません（`whoami` が見るのは今使っているプロファイルだけなので、3 と 4 の両方で確かめる）。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
+
+`whoami` がまだアカウントを表示するときや、誤りで終わるときは、消えるまで Claude Code の作業に戻らず、次を確かめます。
+
+- 環境変数か `.env` の類（`.env`・`.env.local`・`.env.<env>`・`.env.<env>.local`）に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY` と `CLOUDFLARE_EMAIL`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`・`CF_EMAIL`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さない。ファイルなら消し、シェルの設定なら消して端末を開き直してから、もう一度 `logout` と `whoami` を行う
+- `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、`whoami` が表示する認証情報の場所（`Credentials are stored in: …`。Mac・WSL2 や設定で場所が違う）のファイルを人が消す。OS のキーチェーンに置く設定（`npx wrangler auth keyring`）なら、キーチェーンの wrangler の項目も消す。そのあと 3 と 4 で確かめる
+
+## 運用メモ
+
+- 通知メールの送信に失敗しても、ログイン自体は続きます（失敗はログに出ます）。確認コード（ログイン・本人確認・会員登録・メールアドレスの登録と変更のメール）が送れなかった場合は、画面にその旨を出します。そのため、これらの画面は送信が終わるまで応答を待ちます。確認コードの送信は 5 秒ほどで打ち切り、それまでに送れなければ送れなかったものとして扱います（送り先が応答しないときと、SES が 429・5xx を返したときの送り直しを含めて 5 秒ほど。送り直しは 2 回まで）。画面が待たない通知メールは打ち切らず、SES の 429・5xx を 10 回まで送り直します。SMTP で送るときは、確認コードのメールも通知メールも送り直しません（レンタルサーバーの 4xx は送信数の上限のことが多く、送り直すと悪化するため）。確認コードのメールは同じく 5 秒ほどで打ち切り、通知メールも、応答しないサーバーで止まり続けないよう 30 秒で打ち切ります。
+- メールアドレスの登録・変更では、ほかの会員が使っているアドレスにはコードを送らないので、送るアドレスより早く応答します。応答時間の差から、そのアドレスが使われているかを推測できます（すでにいる会員が `/onboarding` でメールアドレスを登録するときは、その場で「すでに別の会員情報で使われています」と出します。どちらも `docs/security.md` の「残る危険」で受け入れています）。回数制限（アドレスごと・IP アドレスごと）で、試せる回数を抑えています。
+- `BASE_URL` が `https://` のとき、Cookie は `Secure` 付き（端末の識別 Cookie は `__Host-` 付き）になり、HSTS ヘッダーも付きます。
+- LINE アプリ内のブラウザではパスキーが使えない場合があります。その場合は Safari や Chrome で開き直すよう画面に案内しています。
+
+### お問い合わせを受けたとき（メールアドレス・電話番号）
+
+管理機能ができるまで（#97）は、お問い合わせを受けて、人が本番の D1 を直します。本人の確かめ方（登録の日時・お名前・電話番号を伺うなど）と、確かめられなかったときの扱いは、運営が決めます。本番に届くコマンド（`--remote`）は、人が実行します。
+
+1. 対象の会員を確かめる（メールアドレスで探すときは小文字で書く）
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "SELECT id, email, phoneNumber, familyName, givenName, createdAt FROM user WHERE email = '<今のアドレス>' OR phoneNumber = '<電話番号>'"
+   ```
+
+2. メールアドレスが使えなくなった会員のアドレスを書き換える。新しいアドレスは小文字で書き、ほかの会員のものでないことを 1 の SELECT で先に確かめる（ほかの会員のものなら、一意の制約で失敗する）
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "UPDATE user SET email = '<新しいアドレス>', emailVerified = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = '<会員の id>'"
+   ```
+
+   乗っ取られてメールアドレスを変えられたと分かったとき（前のアドレスに届く通知から問い合わせがあったときなど）は、続けて、その会員のログイン状態をすべて消し、乗っ取られたあとに足されたパスキーと LINE・Google を確かめて消す（`createdAt` で見分ける）
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "DELETE FROM session WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "SELECT id, name, createdAt FROM passkey WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "SELECT id, providerId, createdAt FROM account WHERE userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "DELETE FROM passkey WHERE id = '<消すパスキーの id>' AND userId = '<会員の id>'"
+   npx wrangler d1 execute DB --remote --command "DELETE FROM account WHERE id = '<消すログイン方法の id>' AND userId = '<会員の id>'"
+   ```
+
+3. ほかの会員が登録している電話番号を、前の会員から外す（番号はハイフンなしの 11 桁）。外された会員は、次にログインしたときに電話番号の入力を求められる
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "UPDATE user SET phoneNumber = NULL, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE phoneNumber = '<電話番号>'"
+   ```
+
+4. 電話番号を外された会員には、その会員の確認済みのメールアドレスへ、運営から連絡する（番号を外したことと、心当たりが無ければ問い合わせてほしいこと）
+
+手順の SQL は、`npm run dev:isolated` のデータで試せます（`--remote` の代わりに `--local --persist-to .wrangler/isolated` を付ける）。

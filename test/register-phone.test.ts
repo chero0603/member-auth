@@ -1,4 +1,4 @@
-// 電話番号の登録・変更（README「ほかの会員が登録している電話番号は受け付けない」）。
+// 電話番号の登録・変更（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）。
 // 会員の記録（D1）とメールの送信を差し替える
 import assert from "node:assert/strict";
 import { type TestContext, test } from "node:test";

@@ -1,6 +1,6 @@
 import type { AppConfig } from "../config.ts";
 
-/** 重要操作を受け付ける、ログインからの時間（秒）。README の「10分ルール」 */
+/** 重要操作を受け付ける、ログインからの時間（秒）。docs/rules.md「10分ルール」 */
 export const FRESH_AGE_SEC = 600;
 
 export const isFresh = (createdAt: Date | string, now = Date.now()) =>

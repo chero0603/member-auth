@@ -4,7 +4,7 @@ dist/
 *.log
 .DS_Store
 
-# 秘密の値を入れるファイル。見本は、この名前の外の dev.vars.example に置く（README「秘密の値の置き場所」）
+# 秘密の値を入れるファイル。見本は、この名前の外の dev.vars.example に置く（docs/setup.md「秘密の値の置き場所」）
 .dev.vars*
 .env*
 

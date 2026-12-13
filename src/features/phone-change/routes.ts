@@ -1,4 +1,4 @@
-// 電話番号の登録・変更（README「ほかの会員が登録している電話番号は受け付けない」）。確認コードでは確かめない
+// 電話番号の登録・変更（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）。確認コードでは確かめない
 import { Hono } from "hono";
 import { normalizeField } from "../../domain/fields.ts";
 import { phoneOf } from "../../domain/member.ts";

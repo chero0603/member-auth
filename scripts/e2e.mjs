@@ -1755,7 +1755,7 @@ const F_EMAIL = "saburo@example.com";
 const F = new Client(UA.iphone); // 電話番号まで登録した会員
 const R = new Client(UA.iphone); // メールのコードの入力画面まで進んだ人
 
-// ---------- 情報漏えいの確認（README「登録・認証の守り」）----------
+// ---------- 情報漏えいの確認（docs/security.md「登録・認証の守り」）----------
 
 await step("パスワードの API は使えず、会員も作られない（パスワードは使わない）", async () => {
   const P = new Client(UA.iphone);

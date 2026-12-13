@@ -1,4 +1,4 @@
-// 新規登録の途中の情報（README「会員は、必須の情報がそろって確かめられた時点で作る」）。Better Auth の verification テーブルに
+// 新規登録の途中の情報（docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」）。Better Auth の verification テーブルに
 // 期限つきで置き、期限の過ぎたものは毎日の掃除（cleanup.ts）が消す。識別子は Cookie の値のハッシュで、値そのものは置かない
 import { z } from "zod";
 import { type SignUpData, signUpDataSchema } from "../../domain/signup.ts";

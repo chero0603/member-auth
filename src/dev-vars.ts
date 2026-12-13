@@ -1,5 +1,5 @@
 // npm run dev（scripts/dev.mjs）が、実際の秘密の値のファイル（リポジトリの外の ~/.config/member-auth/dev.vars）を
-// 扱うときの判定。README「秘密の値の置き場所」
+// 扱うときの判定。docs/setup.md「秘密の値の置き場所」
 
 /**
  * リポジトリの直下のファイル名のうち、秘密の値が入りうるもの（.dev.vars・.dev.vars.<env>・.env・.env.<env>。見本の

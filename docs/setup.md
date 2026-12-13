@@ -1,0 +1,140 @@
+# 開発環境
+
+ローカルで動かす手順と、変更の確かめ方です（索引は `README.md`）。
+
+## ローカルで動かす
+
+Node.js 26（リポジトリの `.nvmrc`。CI も同じ版）と Docker Desktop（メール受信用の Mailpit を動かすため）が必要です。Docker を使わない方法は「Docker を使わない場合」を見てください。Mac と WSL2（Windows の Ubuntu）で開発できます。
+
+#### 最初の準備（PC ごとに 1 回）
+
+git に入らないものを、PC ごとに用意します。
+
+| 用意するもの | Mac | WSL2（Ubuntu） |
+| --- | --- | --- |
+| Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
+| パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない） | Mac と同じ |
+| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
+| 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
+| Playwright の Chromium | `npm test` が最初に自動で入れる | Mac と同じ。起動しないときは、OS のライブラリを入れる（下の「確認」） |
+
+Node のコマンドは `src` の `.ts` を直接読みます（単体テスト、`npm run dev`、マイグレーションの生成）。`.nvmrc` の版を使ってください。22.18 未満（23 系は 23.6 未満）の Node では `.ts` を読めず、動きません。`npm run verify` は、Node のメジャー版が `.nvmrc` と違うと、始めずに止まります（マージの前の確かめを、CI と同じ版で行うため）。
+
+```bash
+npm install
+```
+
+```bash
+npm run dev
+```
+
+`npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
+
+1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` など（`.dev.vars.<env>`・`.env`・`.env.<env>`）が残っていれば、移し方を表示して止まる
+2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
+3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
+4. 開く URL を表示し、秘密の値のファイルを `wrangler dev --env-file` で渡してアプリを起動する
+
+以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メールが Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインの機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
+
+- アプリ：http://localhost:8787
+- 届いたメール（ログインコード・新しい端末の通知など）：http://localhost:8025
+
+#### 秘密の値の置き場所
+
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めるので、守りの限界は `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」を見てください。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+
+以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
+
+```bash
+mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth
+mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/dev.vars
+```
+
+ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
+
+wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
+
+見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
+
+#### iPhone など、同じネットワークの端末から開く
+
+`npm run dev` はアプリを同じネットワーク（Wi-Fi・有線）の端末からも開けるように起動し、起動時に URL を表示します。
+
+```text
+  Mac      : http://localhost:8787
+  iPhone 等: http://<Mac の名前>.local:8787
+           : http://192.168.x.x:8787
+```
+
+iPhone の Safari で `.local` か IP アドレスの URL を開きます（`localhost` はその端末自身を指すため、iPhone では使えません）。`BASE_URL` は `http://localhost:8787` のままでかまいません。`BASE_URL` が localhost のとき（ローカル開発）に限り、LAN 内のアドレス（プライベート IP と `*.local`）で来たリクエストはそのアドレスを `BASE_URL` として扱います（`src/dev-origin.ts`。本番では働きません）。
+
+WSL2 では、既定のネットワーク（NAT）のままだと、表示される IP アドレスは WSL の中のもので、`.local` の名前（Windows のコンピューター名）で開いても WSL まで転送されないので、iPhone からは届きません。WSL2 で iPhone から試すときは、Windows 側の `.wslconfig` で `networkingMode=mirrored` にする（Windows 11。Windows のファイアウォールの許可も要ることがあります）か、下の「パスキーを試す」の HTTPS のトンネルを使います。Mailpit（http://localhost:8025）とアプリの `localhost` は、Windows のブラウザからも開けます。
+
+- メールのコードでのログイン・マイページなどは iPhone でもそのまま使えます。コードは Mac で http://localhost:8025 を開いて確認します（Mailpit はこの PC からだけ開けるようにしています）。
+- **パスキー**は HTTPS か `localhost` でしか動かないため、iPhone の http では使えません。下の「パスキーを試す」のトンネルを使います。
+- **LINE・Google** は、コールバック URL に LAN のアドレスを登録できないため、Mac の `localhost` で確かめます。
+- 同じネットワークのほかの人からも開ける状態になります。公共の Wi-Fi などでは使わないでください。
+
+メールは外部へは送られず、宛先が実在しないアドレスでも Mailpit の受信箱に届きます。料金はかかりません。Mailpit はアプリを止めても動き続けます。止めるときは次のコマンドを実行します（受信したメールは消えます）。
+
+```bash
+npm run mail:stop
+```
+
+LINE・Google は、`~/.config/member-auth/dev.vars` に実際のチャネル・クライアントを入れ、コールバック URL に `http://localhost:8787/api/auth/callback/line`（google）を登録すると試せます。
+
+#### Docker を使わない場合
+
+```bash
+npm run dev:nodocker
+```
+
+Mailpit を起動せず、ログインコード・通知メールの本文をターミナルに出します（`BASE_URL` が localhost のときだけ有効。iPhone から開いた場合も同じくターミナルに出ます）。
+
+#### 実際の秘密の値を使わずに動かす
+
+```bash
+npm run dev:isolated
+```
+
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（http://localhost:8790 。保存先は `.wrangler/isolated`）。メールは送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+
+#### パスキーを試す
+
+1. メールアドレスなどでログインし、マイページの「顔・指紋でログインできるようにする」で登録します。PC の Windows Hello（顔・指紋・PIN）や Mac の Touch ID がそのまま使えます。
+2. ログアウトし、ログイン画面の「顔・指紋でログイン」を押します。
+
+ログイン画面で QR コードが出るのは、その PC にこのサイトのパスキーがないときです。この QR はスマートフォンの標準カメラで読むもので、Google Authenticator などの認証アプリでは読めません（読むと失敗します）。また、`localhost` で作ったパスキーは `localhost` でしか使えません。スマートフォンで試すときは、HTTPS のトンネル（例：`cloudflared tunnel --url http://localhost:8787`）を使い、`~/.config/member-auth/dev.vars` の `BASE_URL` を発行された `https://…` の URL にしてアプリを起動し直します。トンネルの URL は起動のたびに変わり、変わると登録済みのパスキーは使えなくなります。
+
+### 確認
+
+```bash
+npm test
+```
+
+最初に `npm run check`（下の表）を行い、そのあと別ポート（8788）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`scripts/e2e.mjs` の項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
+
+`npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
+
+| 順 | 確かめること | ツール・設定 |
+| --- | --- | --- |
+| 1 | 整形 | Biome（`biome.json`）。直すときは `npm run format` |
+| 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
+| 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
+| 4 | チェックの迂回（抑止コメント、テストの `.only`・`.skip`） | `scripts/check-bypass.mjs` |
+| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `scripts/check-docs.mjs` |
+| 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
+| 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 8 | 単体テスト | `node --test`（`test/**/*.test.ts`） |
+
+単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
+
+パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
+
+確認する項目は、`scripts/e2e.mjs` の `step` の見出しです（`grep "await step(" scripts/e2e.mjs` で一覧できます）。
+
+### マイグレーションを足すとき
+
+Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。

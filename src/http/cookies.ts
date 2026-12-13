@@ -5,7 +5,7 @@ import type { AppConfig } from "../config.ts";
 import { seal, unseal } from "../domain/seal.ts";
 
 /**
- * アプリが置く Cookie の属性（README「登録・認証の守り」(3)）。HttpOnly・SameSite=Lax・Path=/ で、https では Secure を付ける。
+ * アプリが置く Cookie の属性（docs/security.md「登録・認証の守り」(3)）。HttpOnly・SameSite=Lax・Path=/ で、https では Secure を付ける。
  * maxAge は秒。消すときは省く
  */
 export const cookieOptions = (config: AppConfig, maxAge?: number): CookieOptions => ({

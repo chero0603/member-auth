@@ -17,7 +17,7 @@ export const kanaForm = z.object({ familyNameKana: field, givenNameKana: field }
 
 export const readForm = async <T>(c: C, schema: z.ZodType<T>) => schema.parse(await c.req.parseBody());
 
-/** ほかの会員が登録している電話番号（README「ほかの会員が登録している電話番号は受け付けない」） */
+/** ほかの会員が登録している電話番号（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」） */
 const PHONE_TAKEN =
   "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。";
 

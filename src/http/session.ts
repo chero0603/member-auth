@@ -1,4 +1,4 @@
-// ログイン中の会員と、重要操作の前の本人確認（README「10分ルール」）
+// ログイン中の会員と、重要操作の前の本人確認（docs/rules.md「10分ルール」）
 import { z } from "zod";
 import { FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { clearCookie } from "./code-cookies.ts";
