@@ -1,6 +1,7 @@
 // 本番へのデプロイが要るか（/issue-run の手順 8、/issue-loop の最後のまとめが使う）。使い方: node kit/deploy-pending.mjs
 // 人がデプロイしたときに動かす deployed タグ（origin のもの）から origin/main までに、本番に出るファイル（kit.config.json の
-// deployPaths）を変えたコミットがあれば、その一覧を出す。無ければ無いと、タグが無ければまだ分からないと出す（どれも 0 で終わる）。
+// deployPaths）を変えたコミットがあれば、その一覧を出す。無ければ無いと、タグが無ければまだ分からないと、タグのコミットが
+// origin/main に入っていなければ本番と main が違うと出す（どれも 0 で終わる）。
 // deployPaths が無いときと、origin を読めないときは 1 で止まる
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "./load-config.mjs";
@@ -42,11 +43,21 @@ const fetched = git("fetch", "-q", "--no-tags", "origin", "main", TAG);
 if (fetched.status !== 0) stop(`origin から取ってこられませんでした（${fetched.stderr.trim()}）。`);
 const log = git("log", "--format=%h %s", `${deployed}..origin/main`, "--", ...paths);
 if (log.status !== 0) stop(`deployed タグから origin/main までを読めませんでした（${log.stderr.trim()}）。`);
+// main 以外（ブランチや、main に入れていないコミット）からデプロイしたときは、本番に main に無いものがあり、
+// 上の一覧（main にあってタグに無いもの）だけでは足りない。0 は入っている、1 は入っていない
+const merged = git("merge-base", "--is-ancestor", deployed, "origin/main");
+if (merged.status !== 0 && merged.status !== 1)
+  stop(`deployed タグのコミットを読めませんでした（${merged.stderr.trim()}）。`);
 
 const commits = log.stdout.trim();
-if (!commits) {
-  console.log(`デプロイするものはありません（deployed タグから origin/main まで、${paths.join("・")} の変更は無い）。`);
-} else {
+if (merged.status === 1) {
+  console.log(
+    "deployed タグのコミットは origin/main に入っていません（main 以外からデプロイした）。本番と origin/main は中身が違うので、origin/main をデプロイし直すかを人が確かめてください。",
+  );
+}
+if (commits) {
   console.log(`デプロイが要ります。deployed タグから origin/main までに ${paths.join("・")} を変えたコミット:`);
   for (const line of commits.split("\n")) console.log(`  ${line}`);
+} else if (merged.status === 0) {
+  console.log(`デプロイするものはありません（deployed タグから origin/main まで、${paths.join("・")} の変更は無い）。`);
 }

@@ -105,6 +105,24 @@ test("タグから origin/main までに、本番に出るファイルの変更�
   assert.doesNotMatch(r.stdout, /文書だけを変える|デプロイ済み|デプロイするものはありません/);
 });
 
+test("タグのコミットが origin/main に入っていなければ（main 以外からデプロイした）、本番と main が違うと出す", (t) => {
+  const { work, deployer, cleanup } = repos();
+  t.after(cleanup);
+  // デプロイする側で、main に入れていないコミットからデプロイしてタグを付ける
+  git(deployer, "pull", "-q", "--ff-only", "origin", "main");
+  mkdirSync(join(deployer, "src"), { recursive: true });
+  writeFileSync(join(deployer, "src/hotfix.ts"), "main に入れていない直し\n");
+  git(deployer, "add", "src/hotfix.ts");
+  git(deployer, "commit", "-q", "-m", "main に入れていない直し");
+  git(deployer, "tag", "deployed");
+  git(deployer, "push", "-q", "origin", "refs/tags/deployed");
+  commit(work, "docs/a.md", "文書だけを変える");
+  const r = pending(work);
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /origin\/main に入っていません/);
+  assert.doesNotMatch(r.stdout, /デプロイするものはありません/);
+});
+
 test("kit.config.json に本番に出るファイル（deployPaths）が無ければ、分からないと出して止まる", (t) => {
   const { work, deployer, cleanup } = repos(null);
   t.after(cleanup);
