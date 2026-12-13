@@ -70,3 +70,63 @@ export function needsCleanInstall(s: { current: InstallHashes; installed: Instal
   const files = new Set([...Object.keys(s.current), ...Object.keys(installed)]);
   return [...files].some((f) => s.current[f] !== installed[f]);
 }
+
+/** npm の動かし方（kit/npm-install.mjs は本物の npm を動かす） */
+export type Npm = {
+  /** 引数で動かし、成功したか（出力はそのまま画面に出す） */
+  run: (args: string[]) => boolean;
+  /** 引数で動かし、標準出力を返す（失敗したら null） */
+  read: (args: string[]) => string | null;
+};
+
+/**
+ * npm rebuild が --strict-allow-scripts を守ると確かめた、最も古い npm の版 11.16.0（2026-12-13 に、手元の 11.16.0・
+ * 11.19.1・11.21.3 の lib/commands/rebuild.js で確かめた。10.8.2 は持たない。#155）。パッチの版が 0 なので、比べるのは
+ * メジャーとマイナーの版だけ（境目を変えてパッチが 0 でなくなったら、パッチも比べる）
+ */
+const STRICT_ALLOW_SCRIPTS_SINCE = { major: 11, minor: 16 };
+
+/** npm --version の出力が STRICT_ALLOW_SCRIPTS_SINCE 以上か。数字 3 つの形でなければ（読めなければ）false */
+function strictAllowScriptsSupported(version: string): boolean {
+  const m = /^(\d+)\.(\d+)\.\d+$/.exec(version);
+  if (!m) return false;
+  const [major, minor] = [Number(m[1]), Number(m[2])];
+  const since = STRICT_ALLOW_SCRIPTS_SINCE;
+  return major > since.major || (major === since.major && minor >= since.minor);
+}
+
+/**
+ * lockfile のとおりに入れ直す。失敗したら止める理由を返す（入れ終えたら null）。
+ * パッケージのコード（インストール時のスクリプト）を動かす前にレジストリの署名を確かめるため、スクリプトを止めて npm ci し、
+ * npm audit signatures の後に、package.json の allowScripts で許したパッケージのスクリプトだけを npm rebuild で動かす。
+ * allowScripts は npm の既定では助言だけ（載っていないパッケージのスクリプトも動き、一覧が出るだけ）なので、
+ * --strict-allow-scripts で、載っていない（許すとも断るとも書いていない）パッケージがスクリプトを持てば、どのスクリプトも
+ * 動かさずに止める（false で断ったパッケージは止めずに飛ばす）。npm は知らない引数を警告だけで無視し、すべてのスクリプトを
+ * 動かすので、npm の版がこの引数を守るものかを先に確かめ、古ければ何も入れずに止める（設定の値は、知らない npm でも
+ * .npmrc に書いてあれば返るので使わない）
+ */
+export function cleanInstall(npm: Npm): string | null {
+  const version = npm.read(["--version"])?.trim() ?? "";
+  if (!strictAllowScriptsSupported(version)) {
+    const { major, minor } = STRICT_ALLOW_SCRIPTS_SINCE;
+    const since = `${major}.${minor}.0`;
+    return (
+      `この npm（${version || "版を読めません"}）は、package.json の allowScripts に載っていないパッケージのインストール時の` +
+      `スクリプトを止められない版です。入れずに止めます。npm を ${since} 以上に上げてください（Node の新しい版に入っているもの）。`
+    );
+  }
+  if (!npm.run(["ci", "--ignore-scripts"])) {
+    return "npm ci が失敗しました。package-lock.json が package.json と合っているか確かめてください。";
+  }
+  if (!npm.run(["audit", "signatures"])) {
+    return "npm audit signatures が失敗しました。署名の合わないパッケージは使わないでください（人に判断を求める）。";
+  }
+  if (!npm.run(["rebuild", "--strict-allow-scripts"])) {
+    return (
+      "npm rebuild（インストール時のスクリプト）が失敗しました。package.json の allowScripts に載っていないパッケージが" +
+      "スクリプトを持つと、どのスクリプトも動かさずに止まります（出力の一覧）。許すか断るかは人に判断を求めてください" +
+      "（allowScripts の編集は依存のファイルの変更）。ほかの失敗なら、出力を確かめてください。"
+    );
+  }
+  return null;
+}

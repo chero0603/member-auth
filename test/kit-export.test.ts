@@ -315,3 +315,15 @@ test("違いは、行の前に -（コピー先にだけある）と +（元に�
   assert.equal(lineDiff(target, source), "@@ 3 行目から @@\n 3\n 4\n-5\n+X\n 6\n 7\n");
   assert.equal(lineDiff(target, target), "");
 });
+
+test("Node のプリセットで書き出した先でも、依存を入れる手順は allowScripts に載っていないスクリプトを動かさずに止める", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "node");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(readFileSync(join(dest, "kit.config.json"), "utf8"), /"install": "node kit\/npm-install\.mjs"/);
+    // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルが同じなら、同じ守りになる
+    for (const file of ["kit/npm-install.mjs", "kit/npm.ts"]) {
+      assert.equal(readFileSync(join(dest, file), "utf8"), read(file), `${file} を同じ中身で写す`);
+    }
+  });
+});
