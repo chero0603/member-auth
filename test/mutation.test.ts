@@ -16,15 +16,15 @@ const INPUT = fileURLToPath(new URL("../kit/review-input.mjs", import.meta.url))
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 const TARGET = { paths: ["src/domain/", "kit/"], extensions: [".ts"] };
 
-/** 変えた後の中身が after の、1 つのファイルの git diff --unified=0 の出力（hunks は @@ の行から後ろ） */
+/** 1 つのファイルの git diff --unified=0 --no-prefix の出力（hunks は @@ の行から後ろ） */
 const fileDiff = (path: string, hunks: string, { added = false, deleted = false } = {}) =>
   [
-    `diff --git a/${path} b/${path}`,
+    `diff --git ${path} ${path}`,
     ...(added ? ["new file mode 100644"] : []),
     ...(deleted ? ["deleted file mode 100644"] : []),
     "index 1111111..2222222",
-    `--- ${added ? "/dev/null" : `a/${path}`}`,
-    `+++ ${deleted ? "/dev/null" : `b/${path}`}`,
+    `--- ${added ? "/dev/null" : path}`,
+    `+++ ${deleted ? "/dev/null" : path}`,
     hunks,
   ].join("\n");
 
@@ -34,11 +34,22 @@ test("範囲は、対象のディレクトリにある対象の拡張子のフ�
     fileDiff("src/http/form.ts", "@@ -3 +3 @@\n-a\n+b"),
     fileDiff("kit/gate.ts", "@@ -10 +10 @@\n-a\n+b"),
     fileDiff("kit/verify.mjs", "@@ -1 +1 @@\n-a\n+b"),
+    fileDiff("kit/types.mts", "@@ -1 +1 @@\n-a\n+b"),
     fileDiff("docs/rules.md", "@@ -1 +1 @@\n-a\n+b"),
     fileDiff("test/kana.test.ts", "@@ -1 +1 @@\n-a\n+b"),
   ].join("\n");
   assert.deepEqual(mutationRanges(diff, TARGET), ["src/domain/kana.ts:3-3", "kit/gate.ts:10-10"]);
   assert.deepEqual(mutationRanges(diff, { paths: ["kit/gate.ts"], extensions: [".ts"] }), ["kit/gate.ts:10-10"]);
+  assert.deepEqual(
+    mutationRanges(diff, { paths: ["kit/"], extensions: [".mts", ".ts"] }),
+    ["kit/gate.ts:10-10", "kit/types.mts:1-1"],
+    "拡張子はどれかに当たればよい",
+  );
+  assert.deepEqual(
+    mutationRanges(diff, { paths: ["src/domain"], extensions: [".ts"] }),
+    [],
+    "/ で終わらなければファイル",
+  );
 });
 
 test("対象のファイルを変えていなければ、範囲は空（変異を当てない）", () => {
@@ -50,21 +61,45 @@ test("対象のファイルを変えていなければ、範囲は空（変異�
 });
 
 test("範囲は変えた後の行番号で、足した・書き換えた行だけ。消しただけのところと、消したファイルは入れない", () => {
+  const lines = (sign: string, n: number) => Array.from({ length: n }, (_, i) => `${sign}${i}`).join("\n");
   const diff = [
-    // 12〜13 行目を書き換えて 14 行目を足した。40 行目の後ろの 2 行を消した。60 行目に 1 行足した
-    fileDiff("kit/gate.ts", "@@ -12,2 +12,3 @@\n-a\n-b\n+A\n+B\n+C\n@@ -41,2 +41,0 @@\n-x\n-y\n@@ -59,0 +60 @@\n+z"),
+    // 12〜13 行目を書き換えて 14 行目を足した。40 行目の後ろの 2 行を消した。60 行目に 1 行足した。
+    // 100〜111 行目の 12 行を 13 行に書き換えた（行の数が 2 桁）
+    fileDiff(
+      "kit/gate.ts",
+      `@@ -12,2 +12,3 @@\n-a\n-b\n+A\n+B\n+C\n@@ -41,2 +41,0 @@\n-x\n-y\n@@ -59,0 +60 @@\n+z\n@@ -100,12 +100,13 @@\n${lines("-", 12)}\n${lines("+", 13)}`,
+    ),
     fileDiff("kit/new.ts", "@@ -0,0 +1,4 @@\n+1\n+2\n+3\n+4", { added: true }),
     fileDiff("kit/old.ts", "@@ -1,2 +0,0 @@\n-1\n-2", { deleted: true }),
   ].join("\n");
-  assert.deepEqual(mutationRanges(diff, TARGET), ["kit/gate.ts:12-14", "kit/gate.ts:60-60", "kit/new.ts:1-4"]);
+  assert.deepEqual(mutationRanges(diff, TARGET), [
+    "kit/gate.ts:12-14",
+    "kit/gate.ts:60-60",
+    "kit/gate.ts:100-112",
+    "kit/new.ts:1-4",
+  ]);
 });
 
-test("変えた行の中身が diff の見出しと同じ形（+++ や @@ で始まる）でも、見出しと取り違えない", () => {
-  const diff = fileDiff(
-    "kit/gate.ts",
-    "@@ -5,0 +6,3 @@\n+++ b/kit/other.ts\n+@@ -1 +100,9 @@\n+diff --git a/x b/x\n@@ -20 +23 @@\n-a\n+b",
-  );
-  assert.deepEqual(mutationRanges(diff, TARGET), ["kit/gate.ts:6-8", "kit/gate.ts:23-23"]);
+test("変えた行の中身やファイルの名前が diff の見出しと同じ形（+++ や @@ を含む）でも、見出しと取り違えない", () => {
+  const diff = [
+    // 前の行の数を省いた区切り（1 行を 3 行に）。中身が見出しの形
+    fileDiff(
+      "kit/gate.ts",
+      "@@ -5 +5,3 @@\n-old\n+++ kit/other.ts\n+@@ -1 +100,9 @@\n+diff --git x x\n@@ -20 +23 @@\n-a\n+b",
+    ),
+    // 区切りの途中の「\ No newline at end of file」は、- と + の行に数えない
+    fileDiff(
+      "kit/config.ts",
+      "@@ -1 +1,2 @@\n-a\n\\ No newline at end of file\n+b\n+++ kit/other.ts\n@@ -9 +9 @@\n-c\n+d",
+    ),
+    fileDiff("docs/@@ -1 +9 @@.md", "@@ -1 +1 @@\n-a\n+b"),
+  ].join("\n");
+  assert.deepEqual(mutationRanges(diff, TARGET), [
+    "kit/gate.ts:5-7",
+    "kit/gate.ts:23-23",
+    "kit/config.ts:1-2",
+    "kit/config.ts:9-9",
+  ]);
 });
 
 /** dir のリポジトリで git を動かす（コミットの名前は仮のもの） */

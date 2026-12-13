@@ -78,17 +78,16 @@ function mutate() {
   const { mutation } = config;
   if (!mutation) return skip("kit.config.json に mutation が無い");
   if (pr.author.login === "app/dependabot") return skip("Dependabot の PR");
-  // 行の範囲を読むので、利用者の git の設定（接頭辞・色・外部の差分の道具）に依らない形で出す
+  // 行の範囲を読むので、利用者の git の設定（色・外部の差分の道具・パスの書き方）に依らない形で出す
   const diff = run("git", [
     "-c",
     "core.quotePath=false",
     "diff",
     "--unified=0",
+    "--no-prefix",
     "--no-color",
     "--no-ext-diff",
     "--no-renames",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
     "origin/main...HEAD",
   ]);
   const ranges = mutationRanges(diff, mutation);

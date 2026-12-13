@@ -74,15 +74,16 @@ test("ミューテーションテスト（mutation）は、書くならパスと
   const right = parseKitConfig({ ...real, mutation });
   assert.ok("config" in right, JSON.stringify(right));
   assert.deepEqual(right.config.mutation, mutation);
+  // 足りない・形の違う項目は、名前と求める形で挙げる
   const cases: [string, unknown][] = [
-    ["mutation.paths", { ...mutation, paths: [] }],
-    ["mutation.extensions", { ...mutation, extensions: "ts" }],
-    ["mutation.command", { ...mutation, command: "" }],
-    ["mutation.paths", "src/"],
+    ["mutation.paths（文字列の配列）", { ...mutation, paths: [] }],
+    ["mutation.extensions（文字列の配列）", { ...mutation, extensions: "ts" }],
+    ["mutation.command（文字列）", { ...mutation, command: "" }],
+    ["mutation.paths（文字列の配列）", "src/"],
   ];
-  for (const [name, wrong] of cases) {
+  for (const [problem, wrong] of cases) {
     const parsed = parseKitConfig({ ...real, mutation: wrong });
-    assert.ok("problems" in parsed && parsed.problems.some((p) => p.startsWith(`${name}（`)), JSON.stringify(parsed));
+    assert.ok("problems" in parsed && parsed.problems.includes(problem), JSON.stringify(parsed));
   }
   const none: Record<string, unknown> = { ...real };
   delete none["mutation"];
