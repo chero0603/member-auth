@@ -325,38 +325,57 @@ test("--update は、手元で変えていないファイルを今の版にし�
       ).trim();
     const run = (...args: string[]) =>
       spawnSync("node", [join(src, "kit/export.mjs"), dest, ...args], { cwd: dir, encoding: "utf8" });
-    // 元: 書き出しのスクリプトと、中核が kit/・docs/・Issue のテンプレートだけの一覧の git リポジトリ
+    // 元: 書き出しのスクリプトと、中核が kit/・docs/・Issue のテンプレート、プリセット p が preset/ の git リポジトリ
     mkdirSync(join(src, "kit"), { recursive: true });
     mkdirSync(dest);
     for (const file of ["kit/export.mjs", "kit/export.ts", "kit/config.ts"])
       copyFileSync(join(ROOT, file), join(src, file));
     const manifest = {
       core: { files: ["kit/", "docs/", ".github/ISSUE_TEMPLATE/"], settings: "kit/settings.core.json", create: {} },
-      presets: {},
+      presets: { p: { description: "p", files: ["preset/"], create: {} } },
     };
     write(src, "kit/manifest.json", JSON.stringify(manifest));
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)"] } }));
-    for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md"]) write(src, file, "1\n");
+    for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md", "preset/a.md"]) write(src, file, "1\n");
+    // 前の版の中身を git から読むときの既定の上限（1 MiB）より大きいファイル
+    const big = (text: string) => text.repeat(600_000);
+    for (const file of ["docs/big.md", "docs/big-local.md"]) write(src, file, big("1\n"));
     write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 1\nprojects: ["me/2"]\n');
+    const commit = (message: string) => {
+      git("add", "-A");
+      git("commit", "-q", "-m", message);
+    };
     git("init", "-q");
-    git("add", "-A");
-    git("commit", "-q", "-m", "1");
-    assert.equal(run("--update").status, 1, ".kit-version が無いコピー先では止まる");
-    assert.equal(run().status, 0);
+    commit("1");
+    assert.equal(run("--update", "--preset", "p").status, 1, ".kit-version が無いコピー先では止まる");
+    assert.equal(run("--preset", "p").status, 0);
     write(dest, "docs/local.md", "1\n手元\n");
+    write(dest, "docs/big-local.md", `${big("1\n")}手元\n`);
     // 書き出した後で Project を埋めても、Issue のテンプレートは手元で変えたものとして扱わない
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 5 } }));
     // 元の版を上げる
-    for (const file of ["docs/same.md", "docs/local.md", "docs/added.md"]) write(src, file, "2\n");
+    for (const file of ["docs/same.md", "docs/local.md", "docs/added.md", "preset/a.md"]) write(src, file, "2\n");
+    for (const file of ["docs/big.md", "docs/big-local.md"]) write(src, file, big("2\n"));
     write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
     rmSync(join(src, "docs/removed.md"));
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
-    git("add", "-A");
-    git("commit", "-q", "-m", "2");
+    commit("2");
 
-    const r = run("--update");
+    const first = destText(".kit-version");
+    const forgot = run("--update");
+    assert.equal(forgot.status, 1, "書き出したときのプリセットを付け忘れたら止まる");
+    assert.match(forgot.stderr, /プリセット p のファイル（preset\/a\.md など）[^\n]*--preset p/);
+    assert.equal(destText(".kit-version"), first, "止まったときは .kit-version を変えない");
+    assert.equal(destText("docs/same.md"), "1\n", "止まったときはファイルを変えない");
+
+    const r = run("--update", "--preset", "p");
     assert.equal(r.status, 1, "手元で変えたファイルがあれば 1 で終える");
     assert.equal(destText("docs/same.md"), "2\n", "手元で変えていないファイルは今の版で上書きする");
+    assert.equal(destText("preset/a.md"), "2\n", "選んだプリセットのファイルも今の版にする");
+    assert.equal(destText("docs/big.md"), big("2\n"), "大きなファイルも、手元で変えていなければ今の版にする");
+    // 大きなファイルを手元で変えていたら、違いは出さずに知らせる（違いを求めるのに時間が掛かりすぎるので）
+    assert.match(r.stdout, /docs\/big-local\.md: [^\n]*\n\s+行が多いので、違いは出しません/);
+    assert.equal(destText("docs/big-local.md"), `${big("1\n")}手元\n`);
     assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/5"]\n');
     assert.equal(destText("docs/local.md"), "1\n手元\n", "手元で変えたファイルは上書きしない");
     // .kit-version の版からの手元の違いと、今の版からの違い
@@ -373,22 +392,64 @@ test("--update は、手元で変えていないファイルを今の版にし�
       [],
     );
 
-    // 手元の変更を片付ければ、次の --update は 0 で終える
+    // 手元の変更を片付ければ、次の --update は 0 で終える。Project を変えても、Issue のテンプレートは手元で変えたものとして
+    // 扱わず、今の Project を入れ直す
     write(dest, "docs/local.md", "2\n");
-    const again = run("--update");
+    write(dest, "docs/big-local.md", big("2\n"));
+    write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
+    const again = run("--update", "--preset", "p");
     assert.equal(again.status, 0, again.stdout);
+    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/6"]\n');
+
+    // 書けなかったファイル（リンクをたどるとコピー先の外）があれば、ほかのファイルは今の版にし、.kit-version は前の版のまま
+    // 1 で終える（次の --update で、そのファイルを前の版と比べ直す）
+    const second = destText(".kit-version");
+    mkdirSync(join(dir, "outside"));
+    symlinkSync(join(dir, "outside"), join(dest, "docs/out"), "junction");
+    write(src, "docs/out/x.md", "3\n");
+    write(src, "docs/same.md", "3\n");
+    commit("3");
+    const blocked = run("--update", "--preset", "p");
+    assert.equal(blocked.status, 1, blocked.stdout);
+    assert.match(blocked.stdout, /コピー先の外[^\n]*\n(?:.*\n)*?\s+docs\/out\/x\.md/);
+    assert.deepEqual(readdirSync(join(dir, "outside")), [], "リンクの先には書かない");
+    assert.equal(destText("docs/same.md"), "3\n", "ほかのファイルは今の版にする");
+    assert.equal(destText(".kit-version"), second, ".kit-version は前の版のまま");
   });
 });
 
-test("既存の設定には、足りない規則だけを足す（既存の値は残し、フックは同じイベントと matcher のまとまりに、重ねずに足す）", () => {
+test("コピー先の .claude/settings.json がシンボリックリンクなら、触らずに知らせ、0 で終える", () => {
+  withTemp((dir) => {
+    const dest = join(dir, "dest");
+    const shared = join(dir, "shared");
+    mkdirSync(join(dest, ".claude"), { recursive: true });
+    mkdirSync(shared);
+    // Windows でも管理者の権限なしに作れるように、リンクは junction にする（ほかの OS では無視される）
+    symlinkSync(shared, join(dest, ".claude/settings.json"), "junction");
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /\.claude\/settings\.json はシンボリックリンク/);
+    assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
+  });
+});
+
+test("既存の設定には、足りない規則だけを足す（既存の値と形の違う値は残し、フックは同じイベントと matcher のまとまりに、重ねずに足す）", () => {
   const gate = { type: "command", command: "node gate.mjs" };
   const own = { type: "command", command: "node own.mjs" };
   const stop = { type: "command", command: "node stop.mjs" };
+  // command の無いフック（prompt の形）は、中身で比べる
+  const askA = { type: "prompt", prompt: "a" };
+  const askB = { type: "prompt", prompt: "b" };
   const core = {
     enabledPlugins: { "p@m": false, "q@m": false },
-    permissions: { allow: ["Bash(a)", "Bash(b)"], deny: ["Bash(c)"], defaultMode: "plan" },
-    // 形の違うまとまり（hooks が無い）は足さない
-    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [gate] }, { matcher: "Bash" }], Stop: [{ hooks: [stop] }] },
+    permissions: { allow: ["Bash(a)", "Bash(b)"], ask: ["Bash(d)"], deny: ["Bash(c)"], defaultMode: "plan" },
+    hooks: {
+      // 形の違うまとまり（hooks が無い）は足さない
+      PreToolUse: [{ matcher: "Bash", hooks: [gate] }, { matcher: "Bash" }],
+      Stop: [{ hooks: [stop, askA, askB] }],
+      PostToolUse: [{ hooks: [stop] }],
+      Notification: [{ hooks: [own] }],
+    },
   };
   const settings = {
     enabledPlugins: { "p@m": true },
@@ -397,21 +458,41 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
       // 同じコマンドが別の matcher のまとまりにあっても、Bash のまとまりには足す
       PreToolUse: [{ matcher: "Edit", hooks: [gate] }, { matcher: "Bash", hooks: [own] }, "形の違うまとまり"],
       // すでにあるフックは重ねない
-      Stop: [{ hooks: [own, stop] }],
+      Stop: [{ hooks: [own, stop, askA] }],
       PostToolUse: "形の違う値",
     },
   };
   const before = structuredClone(settings);
-  assert.deepEqual(addSettings(settings, core), {
+  const merged = addSettings(settings, core);
+  assert.deepEqual(merged, {
     enabledPlugins: { "p@m": true, "q@m": false },
-    permissions: { allow: ["Bash(b)", "Bash(own)", "Bash(a)"], deny: ["Bash(c)"], defaultMode: "acceptEdits" },
+    // 一覧でない既存の値は変えない
+    permissions: {
+      allow: ["Bash(b)", "Bash(own)", "Bash(a)"],
+      ask: ["Bash(d)"],
+      deny: "一覧でない値",
+      defaultMode: "acceptEdits",
+    },
     hooks: {
       PreToolUse: [{ matcher: "Edit", hooks: [gate] }, { matcher: "Bash", hooks: [own, gate] }, "形の違うまとまり"],
-      Stop: [{ hooks: [own, stop] }],
+      Stop: [{ hooks: [own, stop, askA, askB] }],
       PostToolUse: "形の違う値",
+      Notification: [{ hooks: [own] }],
     },
   });
   assert.deepEqual(settings, before, "渡した設定は変えない");
+  // 足せなかった規則は、足りない規則として残る（書き出しが「既存の値と違うので変えなかった規則」として出す）
+  assert.deepEqual(missingSettings(core, merged), [
+    "enabledPlugins.p@m: false",
+    "permissions.deny: Bash(c)",
+    "hooks.PostToolUse: node stop.mjs",
+  ]);
+  // 欄そのものが形の違う値なら、その欄は変えない
+  assert.deepEqual(addSettings({ enabledPlugins: [], permissions: "x", hooks: 1 }, core), {
+    enabledPlugins: [],
+    permissions: "x",
+    hooks: 1,
+  });
   // 中核に無い種類の欄は作らない
   assert.deepEqual(addSettings({ model: "x" }, { permissions: { allow: ["Bash(a)"] } }), {
     model: "x",

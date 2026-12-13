@@ -10,8 +10,9 @@
 //   規則だけを足す（既存の規則は残す）
 // - 書き出すときは、コピー先にすでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出す（違いは --diff）
 // - --update は、.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で上書きし、今の版で増えたファイルを写し、
-//   .kit-version を今のコミットにする。手元で変えたファイルは上書きせず、.kit-version の版からの違いと今の版との違いを出して
-//   1 で終える。今の版で無くなったファイルは消さずに一覧を出す
+//   .kit-version を今のコミットにする（書けなかったファイルがあれば前の版のまま）。手元で変えたファイルは上書きせず、
+//   .kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなったファイルは消さずに一覧を出す。
+//   書き出したときのプリセットを付け忘れたら（選んでいないプリセットのファイルがコピー先にあれば）、何も変えずに止まる
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
 import {
@@ -67,9 +68,9 @@ const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" });
-/** 元のリポジトリの、あるコミットのファイルの中身（無ければ null） */
+/** 元のリポジトリの、あるコミットのファイルの中身（無ければ null。既定の上限 1 MiB では大きなファイルを読めないので広げる） */
 const show = (commit, file) => {
-  const r = spawnSync("git", ["show", `${commit}:${file}`], { cwd: root });
+  const r = spawnSync("git", ["show", `${commit}:${file}`], { cwd: root, maxBuffer: 1024 * 1024 * 1024 });
   return r.status === 0 ? r.stdout : null;
 };
 const readManifest = (text, where) => {
@@ -177,16 +178,27 @@ const base = (() => {
   const old = show(commit, "kit/manifest.json");
   if (!old) stop(`.kit-version のコミット（${commit}）に kit/manifest.json がありません。`);
   const tree = git("ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter(Boolean);
-  const then = exportedFiles(readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`), presets, tree);
-  return { text, commit, files: new Set(then) };
+  const then = readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
+  // .kit-version はプリセットを書かないので、書き出したときのプリセットを付け忘れると、そのファイルを黙って更新しない。
+  // 選んでいないプリセットにだけあるファイルがコピー先にあれば、何も変えずに止まる
+  const core = new Set(exportedFiles(then, [], tree));
+  for (const name of Object.keys(then.presets).filter((n) => !presets.includes(n))) {
+    const there = exportedFiles(then, [name], tree).find((file) => !core.has(file) && found(file));
+    if (there) {
+      stop(
+        `コピー先に、プリセット ${name} のファイル（${there} など）があります。書き出したときと同じく --preset ${name} を付けてください（外すなら、そのプリセットのファイルを消してから）。`,
+      );
+    }
+  }
+  return { text, commit, files: new Set(exportedFiles(then, presets, tree)) };
 })();
 /**
- * file のコピー先の中身 actual が、.kit-version の版で書き出したときのままか。Issue のテンプレートは、書き出した後で
- * kit.config.json の Project を埋めることがあるので、Project を入れたものと消したもののどちらでもよい
+ * file のコピー先の中身 actual が、.kit-version の版で書き出したときのままか。Issue のテンプレートの projects の行は、
+ * コピー先の kit.config.json の Project から作る（書き出した後で埋めたり変えたりする）ので、比べるときは外す
  */
 const unchangedSinceBase = (file, actual) => {
   const old = base?.files.has(file) ? show(base.commit, file) : null;
-  return old !== null && [exported(file, old), exported(file, old, null)].some((v) => v.equals(actual));
+  return old !== null && exported(file, old, null).equals(exported(file, actual, null));
 };
 
 const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
@@ -241,14 +253,13 @@ const replace = (file, data, mode) => {
     return false;
   }
   const temp = `${path}.kit-export-${process.pid}`;
-  let made = false;
   try {
     writeFileSync(temp, data, { flag: "wx", mode: fileMode(mode) });
-    made = true;
     renameSync(temp, path);
     return true;
-  } catch {
-    if (made) rmSync(temp, { force: true });
+  } catch (error) {
+    // 同じ名前がすでにあって開けなかった（EEXIST）とき以外は、作りかけの一時ファイルを残さない
+    if (error?.code !== "EEXIST") rmSync(temp, { force: true });
     kept.push(file);
     return false;
   }
@@ -272,16 +283,17 @@ for (const [file, data] of created) {
   else if (!update && !(found(file).isFile() && readFileSync(target(file)).equals(data))) kept.push(file);
 }
 
-// .claude/settings.json は、無ければ書き、あれば足りない規則だけを足す
+// .claude/settings.json は、無ければ書き、あれば足りない規則だけを足す（シンボリックリンクなら触らない）
 let added = [];
 let conflicting = [];
 let unreadableSettings = false;
 const settingsAt = found(".claude/settings.json");
+const linkedSettings = settingsAt !== undefined && !settingsAt.isFile();
 if (!settingsAt) create(".claude/settings.json", asJson(settings), 0);
-else {
+else if (!linkedSettings) {
   let current = null;
   try {
-    if (settingsAt.isFile()) current = JSON.parse(readFileSync(target(".claude/settings.json"), "utf8"));
+    current = JSON.parse(readFileSync(target(".claude/settings.json"), "utf8"));
   } catch {}
   if (!isRecord(current)) unreadableSettings = true;
   else {
@@ -293,9 +305,11 @@ else {
 }
 
 const removed = update ? [...base.files].filter((file) => !files.includes(file) && found(file)) : [];
-if (update) replace(".kit-version", Buffer.from(`${version}\n`), 0);
-else if (!found(".kit-version")) create(".kit-version", Buffer.from(`${version}\n`), 0);
-else if (!(found(".kit-version").isFile() && readFileSync(target(".kit-version"), "utf8") === `${version}\n`)) {
+// --update で書けなかったファイルがあれば、.kit-version は前の版のままにする（次の --update で、前の版と比べ直す）
+const advanced = update && !kept.length && !outside.length && replace(".kit-version", Buffer.from(`${version}\n`), 0);
+const versionAt = found(".kit-version");
+if (!update && !versionAt) create(".kit-version", Buffer.from(`${version}\n`), 0);
+else if (!update && !(versionAt.isFile() && readFileSync(target(".kit-version"), "utf8") === `${version}\n`)) {
   kept.push(".kit-version");
 }
 
@@ -304,6 +318,16 @@ const report = (title, list) => {
   if (!list.length) return;
   console.log(title);
   for (const item of list) console.log(`  ${item}`);
+};
+/**
+ * a から b への違いを出す。違いは行の数の積に比例する時間とメモリで求めるので、大きなファイルでは出さない（止まって
+ * 見えないように）
+ */
+const printDiff = (a, b) => {
+  const lines = (text) => text.split("\n").length;
+  if (lines(a) * lines(b) > 4_000_000)
+    console.log(`  行が多いので、違いは出しません（${lines(a)} 行と ${lines(b)} 行）。`);
+  else process.stdout.write(lineDiff(a, b));
 };
 for (const file of changed) {
   const actual = found(file)?.isFile() ? readFileSync(target(file)).toString("utf8") : null;
@@ -315,16 +339,18 @@ for (const file of changed) {
   const old = base.files.has(file) ? show(base.commit, file) : null;
   if (old) {
     console.log(`${file}: .kit-version の版からの手元の違い（-: その版にだけある行、+: コピー先にだけある行）`);
-    process.stdout.write(lineDiff(exported(file, old).toString("utf8"), actual));
+    printDiff(exported(file, old).toString("utf8"), actual);
   } else console.log("  .kit-version の版には無く、今の版で増えたファイルと同じ名前のファイルが、コピー先にあります。");
   console.log(`${file}: 今の版との違い（-: コピー先にだけある行、+: 今の版にだけある行）`);
-  process.stdout.write(lineDiff(actual, content(file).toString("utf8")));
+  printDiff(actual, content(file).toString("utf8"));
 }
 const presetNames = presets.join("、") || "なし";
 if (update) {
+  const counts = `今の版で上書きしたファイル ${updated.length} 件、新しく書いたファイル ${written.length} 件。`;
   console.log(
-    `\n${dest} を ${base.text} から ${version} に上げました（プリセット: ${presetNames}）。` +
-      `今の版で上書きしたファイル ${updated.length} 件、新しく書いたファイル ${written.length} 件。`,
+    advanced
+      ? `\n${dest} を ${base.text} から ${version} に上げました（プリセット: ${presetNames}）。${counts}`
+      : `\n${dest} を今の版（${version}）にしましたが、書けなかったファイルがあるので、.kit-version は ${base.text} のままです（プリセット: ${presetNames}）。${counts}直してから、もう一度 --update を実行してください。`,
   );
   report(
     "手元で変えていたので、上書きしなかったファイル（違いは上のとおり。取り込むところを手で直してください）:",
@@ -340,6 +366,11 @@ report(".claude/settings.json に、中核（と選んだプリセット）の�
 report(".claude/settings.json に、既存の値と違うので変えなかった規則:", conflicting);
 if (unreadableSettings)
   console.log(".claude/settings.json を JSON のオブジェクトとして読めないので、規則を足していません。");
+if (linkedSettings) {
+  console.log(
+    ".claude/settings.json はシンボリックリンク（など、ふつうのファイルでないもの）なので、規則を足していません（違いは --diff で見られます）。",
+  );
+}
 report("シンボリックリンクをたどるとコピー先の外になるので、書かなかったファイル:", outside);
 if (written.includes("kit.config.json")) {
   const check = parseKitConfig(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));

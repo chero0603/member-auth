@@ -108,6 +108,12 @@ export function mergeSettings(parts: unknown[]): Record<string, unknown> {
   return merged;
 }
 
+/** フックを比べるときの値（コマンドのフックはコマンド、ほか（prompt の形など）は中身の JSON） */
+const hookKey = (hook: unknown) => {
+  const command = isRecord(hook) ? hook["command"] : undefined;
+  return isText(command) ? command : JSON.stringify(hook);
+};
+
 /** 権限とフックの規則を、比べられる 1 行ずつの文字列にする（enabledPlugins・permissions の一覧・フックのコマンド） */
 const rules = (settings: unknown): string[] => {
   const root = isRecord(settings) ? settings : {};
@@ -126,7 +132,7 @@ const rules = (settings: unknown): string[] => {
         const g = isRecord(group) ? group : {};
         const matcher = g["matcher"];
         const at = isText(matcher) ? `hooks.${event}（${matcher}）` : `hooks.${event}`;
-        return list(g["hooks"]).map((h) => `${at}: ${String(isRecord(h) ? h["command"] : h)}`);
+        return list(g["hooks"]).map((h) => `${at}: ${hookKey(h)}`);
       }),
     ),
   ];
@@ -145,12 +151,11 @@ const matcherOf = (group: Record<string, unknown>) => {
   const matcher = group["matcher"];
   return isText(matcher) ? matcher : "";
 };
-const commandOf = (hook: unknown) => (isRecord(hook) ? hook["command"] : hook);
-
 /**
  * settings（コピー先にすでにある .claude/settings.json）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
  * 足したもの。既存の規則と値は残す: enabledPlugins は無い名前だけを足し、permissions は種類ごとの一覧の後ろに、フックは
- * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す
+ * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す。既存の欄や一覧が形の違う値（オブジェクトや一覧で
+ * ない）なら、そこには足さない（足りない規則として残る）
  */
 export function addSettings(settings: Record<string, unknown>, core: unknown): Record<string, unknown> {
   const from = isRecord(core) ? core : {};
@@ -159,36 +164,46 @@ export function addSettings(settings: Record<string, unknown>, core: unknown): R
     return isRecord(value) ? value : {};
   };
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  /** 既存の値 v に足してよいか（無いか、形 is のとおり） */
+  const open = (v: unknown, is: (v: unknown) => boolean) => v === undefined || is(v);
   const result = { ...settings };
 
-  const plugins = { ...section(settings, "enabledPlugins") };
-  for (const [name, on] of Object.entries(section(from, "enabledPlugins"))) if (!(name in plugins)) plugins[name] = on;
-  if (Object.keys(plugins).length) result["enabledPlugins"] = plugins;
-
-  const permissions = { ...section(settings, "permissions") };
-  for (const [kind, entries] of Object.entries(section(from, "permissions"))) {
-    if (!Array.isArray(entries)) continue;
-    const have = list(permissions[kind]);
-    permissions[kind] = [...have, ...new Set(entries.filter((e) => !have.includes(e)))];
+  if (open(settings["enabledPlugins"], isRecord)) {
+    const plugins = { ...section(settings, "enabledPlugins") };
+    for (const [name, on] of Object.entries(section(from, "enabledPlugins")))
+      if (!(name in plugins)) plugins[name] = on;
+    if (Object.keys(plugins).length) result["enabledPlugins"] = plugins;
   }
-  if (Object.keys(permissions).length) result["permissions"] = permissions;
 
-  const hooks = { ...section(settings, "hooks") };
-  for (const [event, groups] of Object.entries(section(from, "hooks"))) {
-    // 元の settings を変えないように、まとまりを写してから足す
-    const into = list(hooks[event]).map((g) => (isHookGroup(g) ? { ...g, hooks: [...g.hooks] } : g));
-    for (const group of list(groups).filter(isHookGroup)) {
-      const same = (g: unknown): g is HookGroup => isHookGroup(g) && matcherOf(g) === matcherOf(group);
-      for (const hook of group.hooks) {
-        if (into.filter(same).some((g) => g.hooks.some((h) => commandOf(h) === commandOf(hook)))) continue;
-        const target = into.find(same);
-        if (target) target.hooks.push(hook);
-        else into.push({ ...group, hooks: [hook] });
-      }
+  if (open(settings["permissions"], isRecord)) {
+    const permissions = { ...section(settings, "permissions") };
+    for (const [kind, entries] of Object.entries(section(from, "permissions"))) {
+      if (!Array.isArray(entries) || !open(permissions[kind], Array.isArray)) continue;
+      const have = list(permissions[kind]);
+      permissions[kind] = [...have, ...new Set(entries.filter((e) => !have.includes(e)))];
     }
-    hooks[event] = into;
+    if (Object.keys(permissions).length) result["permissions"] = permissions;
   }
-  if (Object.keys(hooks).length) result["hooks"] = hooks;
+
+  if (open(settings["hooks"], isRecord)) {
+    const hooks = { ...section(settings, "hooks") };
+    for (const [event, groups] of Object.entries(section(from, "hooks"))) {
+      if (!open(hooks[event], Array.isArray)) continue;
+      // 元の settings を変えないように、まとまりを写してから足す
+      const into = list(hooks[event]).map((g) => (isHookGroup(g) ? { ...g, hooks: [...g.hooks] } : g));
+      for (const group of list(groups).filter(isHookGroup)) {
+        const same = (g: unknown): g is HookGroup => isHookGroup(g) && matcherOf(g) === matcherOf(group);
+        for (const hook of group.hooks) {
+          if (into.filter(same).some((g) => g.hooks.some((h) => hookKey(h) === hookKey(hook)))) continue;
+          const target = into.find(same);
+          if (target) target.hooks.push(hook);
+          else into.push({ ...group, hooks: [hook] });
+        }
+      }
+      hooks[event] = into;
+    }
+    if (Object.keys(hooks).length) result["hooks"] = hooks;
+  }
   return result;
 }
 
