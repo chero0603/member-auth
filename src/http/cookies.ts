@@ -1,7 +1,20 @@
 import type { Context } from "hono";
 import { getCookie, setCookie } from "hono/cookie";
 import type { CookieOptions } from "hono/utils/cookie";
+import type { AppConfig } from "../config.ts";
 import { seal, unseal } from "../domain/seal.ts";
+
+/**
+ * アプリが置く Cookie の属性（README「登録・認証の守り」(3)）。HttpOnly・SameSite=Lax・Path=/ で、https では Secure を付ける。
+ * maxAge は秒。消すときは省く
+ */
+export const cookieOptions = (config: AppConfig, maxAge?: number): CookieOptions => ({
+  httpOnly: true,
+  secure: config.secure,
+  sameSite: "Lax",
+  path: "/",
+  ...(maxAge === undefined ? {} : { maxAge }),
+});
 
 /**
  * 暗号化した Cookie の読み書き（src/domain/seal.ts。中身は利用者にも読めず、書き換えると読めない）。送り先のメールアドレスなど、

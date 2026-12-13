@@ -455,6 +455,7 @@ await step("ログイン画面とセキュリティヘッダー", async () => {
     /form-action 'self' https:\/\/access\.line\.me https:\/\/accounts\.google\.com/,
   );
   assert.equal(r.headers.get("x-frame-options"), "DENY");
+  assert.equal(r.headers.get("referrer-policy"), "strict-origin-when-cross-origin", "URL をほかのサイトに渡さない");
   assert.equal(r.headers.get("cache-control"), "no-store");
   for (const label of ["LINEでログイン", "Googleでログイン", "メールアドレスでログイン", "顔・指紋でログイン"]) {
     assert.ok(r.text.includes(label), label);
@@ -1777,12 +1778,15 @@ await step("パスワードの API は使えず、会員も作られない（パ
 await step(
   "情報漏えいの確認: 応答の転送先・ヘッダー・Set-Cookie と wrangler のログに、会員のメールアドレス・電話番号・確認コードが出ない",
   async () => {
-    const secrets = new Set();
+    // 今の会員の値に加え、途中で変わった値・退会した会員の値も見る（メールを送ったアドレス、e2e で登録した電話番号）
+    const secrets = new Set([EMAIL, NEW_EMAIL, PHONE_A.stored, PHONE_A2.stored]);
+    for (let i = 0; i < freshPhones; i++) secrets.add(`0702100${String(i).padStart(4, "0")}`);
     for (const m of q('SELECT "email", "phoneNumber" FROM "user"')) {
       if (!m.email.endsWith("@noemail.invalid")) secrets.add(m.email.toLowerCase());
       if (m.phoneNumber) secrets.add(m.phoneNumber);
     }
     for (const m of mails(0)) {
+      secrets.add(m.to.toLowerCase());
       const code = m.subject.match(/\d{6}/)?.[0];
       if (code) secrets.add(code);
     }
@@ -1825,9 +1829,12 @@ await step(
         .replace(/data-wait="\d+"/, 'data-wait="N"');
     const member = new Client(UA.iphone);
     const stranger = new Client(UA.iphone);
+    // 端末A（NEW_EMAIL）はこの前に退会しているので、残っている会員（OTHER）を使う
+    assert.ok(userId(OTHER), "会員のいるアドレス");
+    assert.equal(userId("nobody.here@example.com"), undefined, "会員のいないアドレス");
     const pairs = [];
     for (const [client, email] of [
-      [member, NEW_EMAIL],
+      [member, OTHER],
       [stranger, "nobody.here@example.com"],
     ]) {
       const sent = await client.post("/login/email", { email });
@@ -1840,6 +1847,26 @@ await step(
     assert.equal(same(a.page.text), same(b.page.text));
     assert.deepEqual([a.wrong.status, a.wrong.location], [b.wrong.status, b.wrong.location]);
     assert.equal(same(a.wrong.text), same(b.wrong.text));
+  },
+);
+
+await step(
+  "情報漏えいの確認: 戻り先にほかのサイトを渡しても、そこへは転送しない（オープンリダイレクトを防ぐ）",
+  async () => {
+    const EVIL = "https://evil.example/steal";
+    const P = new Client(UA.iphone);
+    for (const body of [
+      { provider: "google", callbackURL: EVIL },
+      { provider: "google", callbackURL: "/mypage", errorCallbackURL: EVIL },
+      { provider: "line", callbackURL: "/mypage", newUserCallbackURL: EVIL },
+    ]) {
+      const r = await P.json("/api/auth/sign-in/social", body);
+      assert.equal(r.status, 403, JSON.stringify(body));
+      assert.ok(!r.text.includes("evil.example") || /Invalid/i.test(r.text), "ほかのサイトの URL を返さない");
+    }
+    const reset = await P.get(`/api/auth/reset-password/some-token?callbackURL=${encodeURIComponent(EVIL)}`);
+    assert.ok(!(reset.location ?? "").includes("evil.example"), `転送先: ${reset.location}`);
+    assert.equal(reset.status, 403);
   },
 );
 

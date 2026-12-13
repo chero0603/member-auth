@@ -3,6 +3,7 @@ import { z } from "zod";
 import { FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { clearCookie } from "./code-cookies.ts";
 import type { C, Session } from "./context.ts";
+import { cookieOptions } from "./cookies.ts";
 
 /** ログイン中の会員。同じリクエストの中では1回だけ読む（会員登録の手続きの確認でも使うため） */
 export async function getSession(c: C): Promise<Session | null> {
@@ -63,13 +64,7 @@ export async function requireFresh(c: C, ret: string, purpose: string): Promise<
   if (!s) return c.redirect("/");
   if (isFresh(s.session.createdAt)) return s;
   const intent: Intent = { ret, purpose, uid: s.user.id, sid: s.session.id, exp: Date.now() + FRESH_AGE_SEC * 1000 };
-  await c.var.cookies.set(c, INTENT_COOKIE, JSON.stringify(intent), {
-    httpOnly: true,
-    secure: c.env.config.secure,
-    sameSite: "Lax",
-    path: "/",
-    maxAge: FRESH_AGE_SEC,
-  });
+  await c.var.cookies.set(c, INTENT_COOKIE, JSON.stringify(intent), cookieOptions(c.env.config, FRESH_AGE_SEC));
   return c.redirect("/reauth");
 }
 
