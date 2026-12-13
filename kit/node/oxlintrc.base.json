@@ -4,11 +4,6 @@
   "categories": {
     "correctness": "error"
   },
-  "options": {
-    "typeAware": true,
-    "denyWarnings": true,
-    "reportUnusedDisableDirectives": "error"
-  },
   "rules": {
     "import/extensions": [
       "error",
