@@ -99,6 +99,19 @@ if (inputs.some((path) => /^pr-\d+-body\.md$/.test(basename(path)))) {
   fallBack("Dependabot の PR は、外の人が書いた本文を読むので、ログインのトークンが見える Codex では審査しない");
 }
 
+// 作業ツリーのプロジェクトの設定（.codex）。リンクだと、隠しても指す先が見えうるので、審査しない（道具を探す前に決める）
+const project = join(worktree, ".codex");
+const projectKind = (() => {
+  try {
+    const stat = lstatSync(project);
+    return stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "directory" : "file";
+  } catch {
+    return null;
+  }
+})();
+if (projectKind === "link")
+  fallBack("作業ツリーの .codex（Codex のプロジェクトの設定）がシンボリックリンクになっている");
+
 /** PATH から name の実行ファイルを探す */
 const which = (name) =>
   (process.env["PATH"] ?? "")
@@ -154,19 +167,6 @@ const POLICY = [
   `default_permissions="${PROFILE}"`,
 ];
 
-// 作業ツリーのプロジェクトの設定（.codex）。リンクだと、隠しても指す先が見えうるので、審査しない
-const project = join(worktree, ".codex");
-const projectKind = (() => {
-  try {
-    const stat = lstatSync(project);
-    return stat.isSymbolicLink() ? "link" : stat.isDirectory() ? "directory" : "file";
-  } catch {
-    return null;
-  }
-})();
-if (projectKind === "link")
-  fallBack("作業ツリーの .codex（Codex のプロジェクトの設定）がシンボリックリンクになっている");
-
 /** 書き込みを断られるかを確かめる、空のディレクトリ（外側の bwrap では書ける。Codex の作業の場所にして確かめる） */
 const writeCheck = join(codexHome, "write-check");
 
@@ -186,8 +186,11 @@ function codexHomeArgs() {
 
 /** bwrap の引数（見せる範囲） */
 function sandbox() {
-  const args = ["--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc"];
-  // /etc/resolv.conf が /etc・/usr の外を指す（WSL の /mnt/wsl/resolv.conf など）ときは、その先も見せる（名前を引くため）
+  // 空にする場所を先に作る（後から見せるもの（/run の下の resolv.conf の指す先など）を覆わないように）
+  const args = ["--tmpfs", "/tmp", "--tmpfs", "/run", "--tmpfs", "/var/tmp", "--tmpfs", "/home"];
+  args.push("--ro-bind", "/usr", "/usr", "--ro-bind", "/etc", "/etc");
+  // /etc/resolv.conf が /etc・/usr の外を指す（WSL の /mnt/wsl/resolv.conf、Ubuntu の /run/systemd/resolve/ の下など）ときは、
+  // その先も見せる（名前を引くため）
   const resolv = existsSync("/etc/resolv.conf") ? realpathSync("/etc/resolv.conf") : null;
   if (resolv && !inside("/etc", resolv) && !inside("/usr", resolv)) args.push("--ro-bind", resolv, resolv);
   // /bin・/lib などは、/usr を指すリンクならリンクのまま、ディレクトリなら読み取りだけで見せる
@@ -197,7 +200,6 @@ function sandbox() {
     else args.push("--ro-bind", name, name);
   }
   args.push("--proc", "/proc", "--dev", "/dev");
-  for (const dir of ["/tmp", "/run", "/var/tmp", "/home"]) args.push("--tmpfs", dir);
   args.push(...codexHomeArgs(), "--ro-bind", worktree, worktree);
   for (const path of inputs) args.push("--ro-bind", path, path);
   // プロジェクトの設定は、空のものに替えて読ませない（審査される側が、Codex の sandbox や profile を書き換えられないように）
@@ -231,7 +233,8 @@ const run = (command, timeout) =>
   });
 
 // bwrap で囲めるかと、Codex 自身の sandbox（permission profile）で、渡すファイルは読め、auth.json は読めず、書き込みは断られるか。
-// 出力は sandbox の中で捨てる（auth.json を読めてしまったときも、中身を外に出さない）
+// 確かめのコマンドは、読めた・書けた・断られたのどれかを出す（中身は sandbox の中で捨てる）。どれも出なければ（時間切れ、sandbox
+// の失敗など）、確かめられなかったとして審査しない
 // codex exec と同じ -c（POLICY）で動かす。workspace を付けたときは、作業の場所を writeCheck にする（--cd は profile の名前と
 // 一緒にしか渡せないので、-P も付ける）
 const inSandbox = (command, path, workspace = false) =>
@@ -239,22 +242,27 @@ const inSandbox = (command, path, workspace = false) =>
     ["sandbox", ...POLICY, ...(workspace ? ["-P", PROFILE, "-C", writeCheck] : []), "--", "sh", "-c", command, path],
     60_000,
   );
-const readable = inSandbox('cat "$0" > /dev/null', inputs[0] ?? "");
+const READ = 'if cat "$0" > /dev/null 2>&1; then echo READABLE; else echo DENIED; fi';
+const WRITE = 'if touch "$0" 2> /dev/null; then echo WRITABLE; else echo DENIED; fi';
+/** 確かめのコマンドが出した答え（終了コードが 0 のときの、標準出力の最後の行）。無ければ空 */
+const verdict = (r) => (r.status === 0 ? ((r.stdout ?? "").trim().split("\n").at(-1) ?? "") : "");
+const readable = inSandbox(READ, inputs[0] ?? "");
 const bwrapError = /^bwrap: .*$/m.exec(readable.stderr ?? "")?.[0];
 if (readable.status !== 0 && bwrapError) fallBack(`bwrap で囲めない。${bwrapError}`);
-if (readable.status !== 0)
-  fallBack(`Codex の sandbox で、審査に渡すファイルを読めない（終了コード ${readable.status}）`);
-if (inSandbox('cat "$0" > /dev/null', join(codexHome, "auth.json")).status === 0) {
-  fallBack("Codex の sandbox（permission profile）で、auth.json を読めなくできない");
+if (verdict(readable) !== "READABLE") {
+  fallBack(`Codex の sandbox で、審査に渡すファイルを読めない（終了コード ${readable.status ?? readable.signal}）`);
 }
+const auth = verdict(inSandbox(READ, join(codexHome, "auth.json")));
+if (auth === "READABLE") fallBack("Codex の sandbox（permission profile）で、auth.json を読めなくできない");
+if (auth !== "DENIED") fallBack("Codex の sandbox で、auth.json を読めないことを確かめられない");
 // 書き込みは、/tmp にも、作業の場所（profile が書けるようにしうる場所）にも断られる
 for (const [target, workspace] of [
   ["/tmp/codex-review-write-check", false],
   [join(writeCheck, "x"), true],
 ]) {
-  if (inSandbox('touch "$0"', target, workspace).status === 0) {
-    fallBack("Codex の sandbox（permission profile）が、読み取りだけになっていない");
-  }
+  const written = verdict(inSandbox(WRITE, target, workspace));
+  if (written === "WRITABLE") fallBack("Codex の sandbox（permission profile）が、読み取りだけになっていない");
+  if (written !== "DENIED") fallBack("Codex の sandbox で、書き込みを断られることを確かめられない");
 }
 console.error("Codex の sandbox（permission profile）: auth.json は読めず、書き込みは断られる");
 

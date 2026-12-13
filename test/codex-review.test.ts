@@ -13,6 +13,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readFileSync,
   readlinkSync,
   realpathSync,
   rmSync,
@@ -111,11 +112,13 @@ const script = (path: string, body: string) => {
  * 既定は、permission profile を -c で定義して選んだときだけ効く形で、auth.json と、書き込みを確かめる場所（/tmp と、作業の場所に
  * した空のディレクトリ）への操作を断り、ほかはそのまま動かす。-c が無ければ、profile の無い Codex と同じく、どれも動かす
  */
+/** auth.json と書き込みを確かめる場所への操作を、断られた形にする（そのパスを、無い場所に替えて動かす） */
+const DENY_AUTH_AND_WRITES = `case "$4" in */auth.json|/tmp/codex-review-write-check|*/write-check/x) exec "$1" "$2" "$3" /nonexistent-denied/x;; esac; exec "$@"`;
 const PROFILE_WORKS = [
   `case "$ARGS" in *'default_permissions="review"'*) ;; *) exec "$@";; esac`,
   `case "$ARGS" in *'permissions.review.extends=":read-only"'*) ;; *) exec "$@";; esac`,
   `case "$ARGS" in *'auth.json"="deny"'*) ;; *) exec "$@";; esac`,
-  `case "$4" in */auth.json|/tmp/codex-review-write-check|*/write-check/x) exit 1;; esac; exec "$@"`,
+  DENY_AUTH_AND_WRITES,
 ].join("; ");
 
 /**
@@ -558,20 +561,41 @@ test("Codex 自身の sandbox が、渡すファイルを読めない・auth.jso
     ["profile が効かず、auth.json を読める", 'exec "$@"', /auth\.json を読めなくできない/],
     [
       "auth.json は断るが、書き込める",
-      'case "$4" in */auth.json) exit 1;; esac; exec "$@"',
+      'case "$4" in */auth.json) exec "$1" "$2" "$3" /nonexistent-denied/x;; esac; exec "$@"',
       /読み取りだけになっていない/,
     ],
     [
       "auth.json と作業の場所は断るが、/tmp には書ける",
-      'case "$4" in */auth.json|*/write-check/x) exit 1;; esac; exec "$@"',
+      'case "$4" in */auth.json|*/write-check/x) exec "$1" "$2" "$3" /nonexistent-denied/x;; esac; exec "$@"',
       /読み取りだけになっていない/,
     ],
     [
       "auth.json と /tmp は断るが、作業の場所には書ける",
-      'case "$4" in */auth.json|/tmp/codex-review-write-check) exit 1;; esac; exec "$@"',
+      'case "$4" in */auth.json|/tmp/codex-review-write-check) exec "$1" "$2" "$3" /nonexistent-denied/x;; esac; exec "$@"',
       /読み取りだけになっていない/,
     ],
     ["コマンドが動かない", "exit 1", /審査に渡すファイルを読めない/],
+    // 断られた以外の失敗（時間切れ、sandbox の失敗など）で、答えが出ないときは、守りを確かめたことにしない
+    [
+      "渡すファイルの確かめが、0 で終わっても答えを出さない",
+      `case "$4" in */pr-1.diff) exit 0;; esac; ${DENY_AUTH_AND_WRITES}`,
+      /審査に渡すファイルを読めない/,
+    ],
+    [
+      "auth.json の確かめが答えを出さない",
+      `case "$4" in */auth.json) exit 1;; esac; ${DENY_AUTH_AND_WRITES}`,
+      /auth\.json を読めないことを確かめられない/,
+    ],
+    [
+      "/tmp の書き込みの確かめが答えを出さない",
+      `case "$4" in /tmp/codex-review-write-check) exit 1;; esac; ${DENY_AUTH_AND_WRITES}`,
+      /書き込みを断られることを確かめられない/,
+    ],
+    [
+      "作業の場所の書き込みの確かめが、0 で終わっても答えを出さない",
+      `case "$4" in */write-check/x) exit 0;; esac; ${DENY_AUTH_AND_WRITES}`,
+      /書き込みを断られることを確かめられない/,
+    ],
   ] as const) {
     withPlace((p) => {
       fakeCodex(p, "echo 審査した", { sandbox });
@@ -690,7 +714,9 @@ test("作業ツリーのプロジェクトの設定（.codex）は、守りを�
     writeFileSync(join(p.outside, "..", "loosened", "config.toml"), loosen(p));
     symlinkSync(join(p.outside, "..", "loosened"), join(p.worktree, ".codex"));
     fakeCodex(p, show);
+    // bwrap があっても無くても（道具を探す前に）同じ理由で戻る
     fellBack(p, review(p, withRealBwrap(p)), /\.codex.*シンボリックリンク/);
+    fellBack(p, review(p, join(p.home, ".codex", "bin")), /\.codex.*シンボリックリンク/);
   });
 });
 
@@ -705,4 +731,32 @@ test("codex exec の見出しの sandbox が read-only でなければ、出力�
       });
     });
   }
+});
+
+test("空にする場所（/tmp・/run・/var/tmp・/home）は、ほかに見せるものより先に作る（/run の下を指す resolv.conf などを覆わない）", () => {
+  withPlace((p) => {
+    fakeCodex(p, "echo 審査した");
+    // 渡された引数を書き残すだけの偽の bwrap（Codex は動かない）
+    const record = join(p.outside, "..", "bwrap-args.txt");
+    script(join(p.bin, "bwrap"), `printf '%s\\n' "$@" >> '${record}'; exit 0`);
+    const r = review(p, `${p.bin}${delimiter}${join(p.home, ".codex", "bin")}`);
+    assert.equal(r.status, 3, `${r.stdout}${r.stderr}`);
+    const argv = readFileSync(record, "utf8").split("\n");
+    const firstShown = argv.findIndex((a) => a === "--ro-bind" || a === "--bind" || a === "--symlink");
+    for (const dir of ["/tmp", "/run", "/var/tmp", "/home"]) {
+      const at = argv.findIndex((a, i) => a === "--tmpfs" && argv[i + 1] === dir);
+      assert.ok(at >= 0 && at < firstShown, `${dir}: ${at} < ${firstShown}`);
+    }
+  });
+});
+
+test("bwrap の中の /etc/resolv.conf は、外と同じ中身が読める（名前を引ける）", () => {
+  withPlace((p) => {
+    fakeCodex(p, "cat /etc/resolv.conf");
+    const r = review(p, withRealBwrap(p));
+    inBwrap(p, r, () => {
+      assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+      assert.equal(r.stdout.trim(), readFileSync("/etc/resolv.conf", "utf8").trim());
+    });
+  });
 });
