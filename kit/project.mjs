@@ -1,24 +1,34 @@
 // GitHub Project（kit.config.json の project）そのものへの操作。Issue ごとの Status・Priority は kit/project-status.mjs。
 // 使い方: node kit/project.mjs --status-update <ファイル>  … ファイルの中身（Markdown）を、Project の状態更新に投稿する
-//                                                         （/retro が振り返りの要約を残す。リポジトリのファイルには残さない）
+//                                                         （/process-review が振り返りの要約を残す。リポジトリのファイルには残さない）
+//         node kit/project.mjs --review-due               … 状態更新のうち「## 振り返り」で始まるものの最新が 30 日以上前か、
+//                                                         1 つも無ければ 0、30 日より新しければ 1、調べられなければ 2 で終わる
+//                                                         （判定は kit/project.ts。/issue-run と /issue-loop の最後に読む）
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { loadConfig } from "./load-config.mjs";
+import { reviewDue } from "./project.ts";
 
+const USAGE = "使い方: node kit/project.mjs --status-update <ファイル> / node kit/project.mjs --review-due";
+const args = process.argv.slice(2);
+const REVIEW_DUE = args[0] === "--review-due";
+// --review-due の 1 は「まだ」なので、使い方の誤りと調べられないときは 2 で終える（「まだ」と取り違えないため）
 const fail = (message) => {
   console.error(message);
-  process.exit(1);
+  process.exit(REVIEW_DUE ? 2 : 1);
 };
 
-const [flag, file, ...rest] = process.argv.slice(2);
-if (flag !== "--status-update" || !file || rest.length) fail("使い方: node kit/project.mjs --status-update <ファイル>");
+if (REVIEW_DUE ? args.length !== 1 : args[0] !== "--status-update" || args.length !== 2) fail(USAGE);
 let body;
-try {
-  body = readFileSync(file, "utf8").trim();
-} catch (e) {
-  fail(`${file} を読めません（${e.message}）。`);
+if (!REVIEW_DUE) {
+  const file = args[1];
+  try {
+    body = readFileSync(file, "utf8").trim();
+  } catch (e) {
+    fail(`${file} を読めません（${e.message}）。`);
+  }
+  if (!body) fail(`${file} が空です。振り返りの要約を書いてから実行してください。`);
 }
-if (!body) fail(`${file} が空です。振り返りの要約を書いてから実行してください。`);
 
 const { owner, number } = loadConfig().project;
 /**
@@ -50,6 +60,34 @@ if (!project) {
   if (lookup.error && !lookup.data) fail(`Project を読めませんでした（${lookup.error}）。`);
   fail(`Project（${owner} の ${number}）が見つかりません。kit.config.json の project を確かめてください。`);
 }
+
+// ---------- 振り返りの時期 ----------
+
+if (REVIEW_DUE) {
+  // 状態更新は、並びによらず判定できるよう、すべてのページを読む（振り返りは 30 日に 1 回なので多くない）
+  const updates = [];
+  let after = null;
+  do {
+    const page = graphql(
+      `query($project: ID!, $after: String) {
+        node(id: $project) { ... on ProjectV2 {
+          statusUpdates(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { createdAt body } }
+        } }
+      }`,
+      ["-f", `project=${project.id}`, ...(after ? ["-f", `after=${after}`] : [])],
+    );
+    const connection = page.data?.node?.statusUpdates;
+    if (page.error || !connection)
+      fail(`状態更新を読めませんでした（${page.error ?? "答えに statusUpdates がありません"}）。`);
+    updates.push(...connection.nodes);
+    after = connection.pageInfo.hasNextPage ? connection.pageInfo.endCursor : null;
+  } while (after);
+  const result = reviewDue(updates, new Date());
+  console.log(result.reason);
+  process.exit(result.code);
+}
+
+// ---------- 状態更新の投稿 ----------
 
 const posted = graphql(
   `mutation($project: ID!, $body: String!) {

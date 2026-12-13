@@ -1,5 +1,7 @@
-// GitHub Project の項目から、着手できる Issue を選ぶ（kit/project-status.mjs --ready が使い、/issue-loop が読む）。
-// 着手してよいかと順序の正本は、GitHub の Issue の依存関係（blocked by）と Project（Status・Priority）だけにする
+// GitHub Project の読んだ値からの判定。gh の答えを受け取るだけで、何も読み書きしない。
+// - 着手できる Issue（kit/project-status.mjs --ready が使い、/issue-loop が読む）。着手してよいかと順序の正本は、GitHub の
+//   Issue の依存関係（blocked by）と Project（Status・Priority）だけにする
+// - 振り返り（/process-review）の時期か（kit/project.mjs --review-due が使い、/issue-run と /issue-loop の最後に読む）
 import { isRecord } from "./config.ts";
 
 /** Project の 1 項目（Issue）の、着手できるかの判定に要る値 */
@@ -70,4 +72,41 @@ export function readyIssues(items: ProjectIssue[], repository: string): ProjectI
       // filter が新しい配列を返すので、その場で並べ替えてよい
       .sort((a, b) => rank(a.priority) - rank(b.priority) || a.number - b.number)
   );
+}
+
+/**
+ * 振り返りの要約（Project の状態更新）の始まり。/process-review が投稿する本文は、これで始める
+ * （.claude/skills/process-review/SKILL.md の手順 5。見出しを変えるときは両方を変える）
+ */
+const REVIEW_HEADING = "## 振り返り";
+/** 振り返りの間隔（前回からこれだけたったら、次を行う） */
+const REVIEW_INTERVAL_DAYS = 30;
+const DAY = 24 * 60 * 60 * 1000;
+
+/** 振り返りの時期か（終了コード 0: 時期が来た、1: まだ、2: 調べられない）と、その理由 */
+export type ReviewDue = { code: 0 | 1 | 2; reason: string };
+
+/**
+ * Project の状態更新の一覧（GraphQL の statusUpdates の nodes。createdAt と body。本文の無いものは body が null）と今の日時から、
+ * 振り返りの時期か。本文が「## 振り返り」で始まるものの最新が 30 日以上前か、1 つも無ければ 0、30 日より新しければ 1。
+ * 一覧の形が違えば 2
+ */
+export function reviewDue(updates: unknown, now: Date): ReviewDue {
+  const unknown: ReviewDue = { code: 2, reason: "Project の状態更新の形が違い、前回の振り返りを調べられなかった" };
+  if (!Array.isArray(updates)) return unknown;
+  let latest: { time: number; createdAt: string } | null = null;
+  for (const update of updates) {
+    if (!isRecord(update)) return unknown;
+    const { createdAt, body } = update;
+    if (typeof createdAt !== "string" || (typeof body !== "string" && body !== null)) return unknown;
+    const time = Date.parse(createdAt);
+    if (Number.isNaN(time)) return unknown;
+    if (body?.startsWith(REVIEW_HEADING) && (latest === null || time > latest.time)) latest = { time, createdAt };
+  }
+  if (latest === null) return { code: 0, reason: "Project の状態更新に、振り返りがまだ無い" };
+  const days = Math.floor((now.getTime() - latest.time) / DAY);
+  const last = `前回の振り返りは ${latest.createdAt}（${days} 日前）`;
+  return now.getTime() - latest.time >= REVIEW_INTERVAL_DAYS * DAY
+    ? { code: 0, reason: `${last}。${REVIEW_INTERVAL_DAYS} 日以上たった` }
+    : { code: 1, reason: `${last}。${REVIEW_INTERVAL_DAYS} 日たつまで行わない` };
 }
