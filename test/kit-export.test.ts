@@ -21,6 +21,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  addSettings,
   exportedFiles,
   issueTemplateProject,
   lineDiff,
@@ -377,6 +378,46 @@ test("--update は、手元で変えていないファイルを今の版にし�
     const again = run("--update");
     assert.equal(again.status, 0, again.stdout);
   });
+});
+
+test("既存の設定には、足りない規則だけを足す（既存の値は残し、フックは同じイベントと matcher のまとまりに、重ねずに足す）", () => {
+  const gate = { type: "command", command: "node gate.mjs" };
+  const own = { type: "command", command: "node own.mjs" };
+  const stop = { type: "command", command: "node stop.mjs" };
+  const core = {
+    enabledPlugins: { "p@m": false, "q@m": false },
+    permissions: { allow: ["Bash(a)", "Bash(b)"], deny: ["Bash(c)"], defaultMode: "plan" },
+    // 形の違うまとまり（hooks が無い）は足さない
+    hooks: { PreToolUse: [{ matcher: "Bash", hooks: [gate] }, { matcher: "Bash" }], Stop: [{ hooks: [stop] }] },
+  };
+  const settings = {
+    enabledPlugins: { "p@m": true },
+    permissions: { allow: ["Bash(b)", "Bash(own)"], deny: "一覧でない値", defaultMode: "acceptEdits" },
+    hooks: {
+      // 同じコマンドが別の matcher のまとまりにあっても、Bash のまとまりには足す
+      PreToolUse: [{ matcher: "Edit", hooks: [gate] }, { matcher: "Bash", hooks: [own] }, "形の違うまとまり"],
+      // すでにあるフックは重ねない
+      Stop: [{ hooks: [own, stop] }],
+      PostToolUse: "形の違う値",
+    },
+  };
+  const before = structuredClone(settings);
+  assert.deepEqual(addSettings(settings, core), {
+    enabledPlugins: { "p@m": true, "q@m": false },
+    permissions: { allow: ["Bash(b)", "Bash(own)", "Bash(a)"], deny: ["Bash(c)"], defaultMode: "acceptEdits" },
+    hooks: {
+      PreToolUse: [{ matcher: "Edit", hooks: [gate] }, { matcher: "Bash", hooks: [own, gate] }, "形の違うまとまり"],
+      Stop: [{ hooks: [own, stop] }],
+      PostToolUse: "形の違う値",
+    },
+  });
+  assert.deepEqual(settings, before, "渡した設定は変えない");
+  // 中核に無い種類の欄は作らない
+  assert.deepEqual(addSettings({ model: "x" }, { permissions: { allow: ["Bash(a)"] } }), {
+    model: "x",
+    permissions: { allow: ["Bash(a)"] },
+  });
+  assert.deepEqual(addSettings({}, { enabledPlugins: { "p@m": false } }), { enabledPlugins: { "p@m": false } });
 });
 
 test("権限とフックの規則は、重ならないように足し合わせる", () => {
