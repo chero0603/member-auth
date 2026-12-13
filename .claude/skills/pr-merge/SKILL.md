@@ -1,6 +1,6 @@
 ---
 name: pr-merge
-description: PR を、書いた側とは別の審査役と /code-review・/security-review で審査し、手元の確かめ（node kit/verify.mjs）と審査に合格したら squash マージする。人がコードをレビューしない運用の関門。
+description: PR を、書いた側とは別の審査役と、正しさ・セキュリティの審査にかけ、手元の確かめ（node kit/verify.mjs）と審査に合格したら squash マージする。人がコードをレビューしない運用の関門。
 disable-model-invocation: true
 argument-hint: <PR 番号>
 ---
@@ -17,9 +17,9 @@ argument-hint: <PR 番号>
 1. `node kit/review-input.mjs <PR>` を、時間切れの無い形（run_in_background）で実行し、終わるまでほかを動かさない
 2. `node kit/verify.mjs` を裏で実行し、下の審査と並べる（Dependabot の PR は審査の後。下）。1 か 2 が止まったら出た指示に従う
 3. 1 で出たパスだけを `reviewer` サブエージェントに渡す。自分の説明や PR の本文は渡さない
-4. `/code-review medium <PR>` を実行する（深さは省かない）
-5. 1 が `/security-review: 要る` と出した PR では、`/security-review` も実行する
-6. `reviewer` の止める指摘は、すべて止める（書いた側が判定を絞らない）。`/code-review`・`/security-review` の指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけを止める。迷うものは止める。それ以外の指摘は扱わない
+4. `kit.config.json` の `codeReview` があれば、そのコマンドに 1 のパスを付けて裏で実行する。無いか 3 で終わったら（理由を 8 に書く）`/code-review medium <PR>`（深さは省かない）
+5. 1 が `/security-review: 要る` と出したら、`/security-review` も実行する
+6. `reviewer` の止める指摘は、すべて止める（書いた側が判定を絞らない）。4・5 の指摘は、この差分が持ち込んだ、実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけを止める。迷うものは止める。それ以外の指摘は扱わない
 7. 以前からの問題とするときは、`git show origin/main:<ファイル>` で同じ振る舞いを示す。示せなければ止める指摘にする。以前からの問題は直さず、CLAUDE.md の手順で扱う
 8. 止める指摘と以前からの問題を、見出しが `## 審査の結果（1 回目）` の 1 つの PR コメントにまとめる（`gh pr comment <PR> --body-file <ファイル>`。2 回目も回を替えて書く）
 
@@ -29,14 +29,14 @@ argument-hint: <PR 番号>
 
 1. 止める指摘と `node kit/verify.mjs` の失敗を 1 回のコミットで直す（直さない指摘は根拠のコマンドと出力を PR コメントに書く）。push して新しい SHA にする
 2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、作業ツリーの外の一時の場所（scratchpad など）の `pr-<PR>-blocking.md` に Write で書く
-3. `node kit/review-input.mjs <PR> <前の SHA> <2 のファイル>` を 2 の 1 と同じく実行し、`node kit/verify.mjs` を裏で実行して、出たパスだけを `reviewer` に渡す（2 のファイルは写して渡す）。2 回目は変えたところだけを見る（`/code-review` はしない）
+3. `node kit/review-input.mjs <PR> <前の SHA> <2 のファイル>` を 2 の 1 と同じく実行し、`node kit/verify.mjs` を裏で実行して、出たパスだけを `reviewer` に渡す。2 回目は変えたところだけを見る（2 の 4 はしない）
 
 ## 4. マージ
 
 1. `gh pr view <PR> --json headRefOid` が審査した SHA と同じことを確かめる（違えば 3 へ。2 回目の後なら止まる）
 2. `node kit/review-record.mjs <PR>`
 3. `gh pr merge <PR> --squash --match-head-commit <SHA>` を、ほかのコマンドとつなげずに実行する（関門が合否・main・差分の指紋を確かめる）。main が進んでいたら、取り込んで push し、`node kit/review-record.mjs <PR> --carry <前の SHA>` と `node kit/verify.mjs` だけをやり直す（引き継げなければ 3 へ）
-4. `node kit/finish-branch.mjs <PR>` で手元を片付けたあと、Issue が Done になったことを `node kit/project-status.mjs <Issue 番号>` で確かめる
+4. `node kit/finish-branch.mjs <PR>` で片付けたあと、Issue が Done になったことを `node kit/project-status.mjs <Issue 番号>` で確かめる
 
 ## Dependabot の PR
 
