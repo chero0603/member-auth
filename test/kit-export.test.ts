@@ -185,6 +185,81 @@ test("書き出した .claude/settings.json は、振り返りの時期の確か
   });
 });
 
+/** 権限の規則（Bash(…)。* は何文字でも）が、コマンドに当たるか */
+const matchesRule = (rule: string, command: string) => {
+  const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
+  if (pattern === undefined) return false;
+  return new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`).test(command);
+};
+/** value（JSON のオブジェクト）の key の値 */
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null ? new Map<string, unknown>(Object.entries(value)).get(key) : undefined;
+/** 書き出した dest の .claude/settings.json の permissions の kind（allow・deny など）の一覧 */
+const permissionsOf = (dest: string, kind: string): string[] => {
+  const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+  const list = field(field(settings, "permissions"), kind);
+  const items: unknown[] = Array.isArray(list) ? list : [];
+  return items.filter((r): r is string => typeof r === "string");
+};
+
+test("書き出した .claude/settings.json は、Issue からマージまでの流れのコマンドを許可の確認なしで動かす（#145 の受け入れの記録から）", () => {
+  const flow = [
+    "git add src/a.ts test/a.test.ts",
+    "git commit -q -F -",
+    "gh issue comment 1 --body x",
+    "gh pr checkout 2",
+    "gh pr list --state merged --limit 30",
+    "gh issue list",
+    "node kit/deploy-pending.mjs",
+    "node kit/metrics.mjs",
+  ];
+  const node = ["npm run check", "npm run format", "node --test test/a.test.ts"];
+  withTemp((dest) => {
+    exportTo(dest);
+    const allow = permissionsOf(dest, "allow");
+    for (const command of flow)
+      assert.ok(
+        allow.some((r) => matchesRule(r, command)),
+        `${command} を許す`,
+      );
+    for (const command of node)
+      assert.ok(!allow.some((r) => matchesRule(r, command)), `中核だけなら ${command} は許さない`);
+  });
+  withTemp((dest) => {
+    exportTo(dest, "--preset", "node");
+    const allow = permissionsOf(dest, "allow");
+    for (const command of [...flow, ...node])
+      assert.ok(
+        allow.some((r) => matchesRule(r, command)),
+        `${command} を許す`,
+      );
+  });
+});
+
+test("git commit * を許しても、確かめを飛ばすコミット（-n・--no-verify）は deny に当たる（Claude Code は deny を allow より先に見る）", () => {
+  withTemp((dest) => {
+    exportTo(dest);
+    const allow = permissionsOf(dest, "allow");
+    const deny = permissionsOf(dest, "deny");
+    for (const command of [
+      "git commit -n -m x",
+      "git commit -q -n -F -",
+      "git commit --no-verify -m x",
+      "git commit -q -F - --no-verify",
+    ]) {
+      assert.ok(
+        allow.some((r) => matchesRule(r, command)),
+        `${command} は git commit * にも当たる`,
+      );
+      assert.ok(
+        deny.some((r) => matchesRule(r, command)),
+        `${command} は deny に当たる`,
+      );
+    }
+    assert.ok(!deny.some((r) => matchesRule(r, "git commit -q -F -")), "ふつうのコミットは止めない");
+  });
+});
+
 test("コピー先に .claude/settings.json があれば、既存の規則を残し、中核の規則のうち足りないものだけを足す", () => {
   withTemp((dest) => {
     const own = {
