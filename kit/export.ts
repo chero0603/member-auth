@@ -4,8 +4,11 @@ import { isRecord } from "./config.ts";
 
 /** 書き出すときに、コピー先に無ければ作るファイル（コピー先のパス → 元のファイルのパスか、JSON の中身） */
 type Create = Record<string, string | Record<string, unknown>>;
-/** 中核か、1 つのプリセット。files はリポジトリの直下からのパス（/ で終わるものはディレクトリ） */
-type Part = { files: string[]; create: Create };
+/**
+ * 中核か、1 つのプリセット。files はリポジトリの直下からのパス（/ で終わるものはディレクトリ）。settings は、コピー先の
+ * .claude/settings.json に入れる権限とフックの規則のファイル（中核とプリセットのものを足し合わせる）
+ */
+type Part = { files: string[]; create: Create; settings?: string };
 /** kit/manifest.json の中身 */
 export type Manifest = { core: Part; presets: Record<string, Part & { description: string }> };
 
@@ -20,9 +23,15 @@ export function parseManifest(raw: unknown): { manifest: Manifest } | { problems
     const entry = isRecord(value) ? value : {};
     const files = entry["files"];
     const create = entry["create"] ?? {};
+    const settings = entry["settings"];
     if (!isTexts(files)) problems.push(`${path}.files（1 つ以上のパスの配列）`);
     if (!isCreate(create)) problems.push(`${path}.create（パスから、元のファイルのパスか JSON の中身への対応）`);
-    return { files: isTexts(files) ? files : [], create: isCreate(create) ? create : {} };
+    if (settings !== undefined && !isText(settings)) problems.push(`${path}.settings（ファイルのパス）`);
+    return {
+      files: isTexts(files) ? files : [],
+      create: isCreate(create) ? create : {},
+      ...(isText(settings) ? { settings } : {}),
+    };
   };
   const root = isRecord(raw) ? raw : {};
   const core = part("core", root["core"]);
@@ -66,6 +75,37 @@ export function createdFiles(manifest: Manifest, presets: string[]): Create {
  */
 export function issueTemplateProject(text: string, project: { owner: string; number: number } | null): string {
   return text.replace(/^projects:.*\n/m, project ? `projects: ["${project.owner}/${project.number}"]\n` : "");
+}
+
+/** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
+export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
+  [manifest.core.settings, ...presets.map((name) => manifest.presets[name]?.settings)].filter(isText);
+
+/**
+ * 権限とフックの規則を足し合わせる（コピー先の .claude/settings.json の中身）。enabledPlugins は後のものが勝ち、
+ * permissions の一覧は重ならないようにつなぎ、フックはイベントごとにつなぐ
+ */
+export function mergeSettings(parts: unknown[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const record = (key: string, from: Record<string, unknown> = merged): Record<string, unknown> => {
+    const value = from[key];
+    return isRecord(value) ? value : {};
+  };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  for (const part of parts.filter(isRecord)) {
+    for (const [key, value] of Object.entries(part)) {
+      if (key === "enabledPlugins") merged[key] = { ...record(key), ...record(key, part) };
+      else if (key === "permissions" || key === "hooks") {
+        const into = { ...record(key) };
+        for (const [name, entries] of Object.entries(record(key, part))) {
+          const joined = [...list(into[name]), ...list(entries)];
+          into[name] = key === "permissions" ? [...new Set(joined)] : joined;
+        }
+        merged[key] = into;
+      } else merged[key] = value;
+    }
+  }
+  return merged;
 }
 
 /** 権限とフックの規則を、比べられる 1 行ずつの文字列にする（enabledPlugins・permissions の一覧・フックのコマンド） */

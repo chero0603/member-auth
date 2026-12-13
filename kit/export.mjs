@@ -4,12 +4,13 @@
 //         node kit/export.mjs <コピー先> [--preset <名前>]... --diff   … コピー先のファイルと今の中核（とプリセット）の違いを出す
 // - 中核の一覧（ディレクトリは、その下の git が扱うファイル）から、プリセットに書いたファイルを除いたものと、選んだプリセットの
 //   ファイルを写す。Issue のテンプレートの projects は、コピー先の kit.config.json の Project にする（無ければ消す）
-// - コピー先に無いときだけ、manifest の create のファイル（.claude/settings.json、kit.config.json のひな形など）と、写した元の
-//   コミット（.kit-version）を書く
-// - コピー先にすでにあるファイルは上書きせず、その一覧を出す（違いは --diff で見て、取り込むかを決める）
+// - コピー先に無いときだけ、.claude/settings.json（中核と選んだプリセットの settings の規則を足し合わせたもの）、manifest の
+//   create のファイル（kit.config.json のひな形など）、写した元のコミット（.kit-version）を書く
+// - コピー先にすでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出す（違いは --diff で見て、取り込むかを
+//   決める）。シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseKitConfig } from "./config.ts";
 import {
@@ -17,8 +18,10 @@ import {
   exportedFiles,
   issueTemplateProject,
   lineDiff,
+  mergeSettings,
   missingSettings,
   parseManifest,
+  settingsFiles,
 } from "./export.ts";
 
 const stop = (message) => {
@@ -61,11 +64,12 @@ const listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard
   .filter((f) => f && existsSync(join(root, f)));
 const files = exportedFiles(manifest, presets, listed);
 
-/** コピー先の kit.config.json の Project（読めない・ひな形のままなら null） */
+/** コピー先の kit.config.json の Project（読めない・ひな形のまま・owner が GitHub の名前の形でなければ null） */
 const destProject = (() => {
   try {
     const project = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8")).project;
-    return typeof project?.owner === "string" && project.owner && Number.isInteger(project.number) && project.number > 0
+    // owner は Issue のテンプレート（YAML）に入れるので、GitHub のユーザー・organization の名前に使える文字だけを許す
+    return /^[A-Za-z0-9-]+$/.test(project?.owner ?? "") && Number.isInteger(project.number) && project.number > 0
       ? { owner: project.owner, number: project.number }
       : null;
   } catch {
@@ -79,12 +83,18 @@ const content = (file) => {
     ? Buffer.from(issueTemplateProject(text.toString("utf8"), destProject))
     : text;
 };
-const created = Object.entries(createdFiles(manifest, presets)).map(([path, source]) => [
-  path,
-  Buffer.from(
-    typeof source === "string" ? readFileSync(join(root, source), "utf8") : `${JSON.stringify(source, null, 2)}\n`,
-  ),
-]);
+/** 中核と選んだプリセットの、権限とフックの規則（コピー先の .claude/settings.json） */
+const settings = mergeSettings(
+  settingsFiles(manifest, presets).map((file) => JSON.parse(readFileSync(join(root, file), "utf8"))),
+);
+const asJson = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
+const created = [
+  [".claude/settings.json", asJson(settings)],
+  ...Object.entries(createdFiles(manifest, presets)).map(([path, source]) => [
+    path,
+    typeof source === "string" ? readFileSync(join(root, source)) : asJson(source),
+  ]),
+];
 const target = (file) => join(dest, ...file.split("/"));
 
 if (showDiff) {
@@ -103,17 +113,16 @@ if (showDiff) {
     console.log(`\n違う: ${file}（-: コピー先にだけある行、+: 元にだけある行）`);
     process.stdout.write(lineDiff(actual.toString("utf8"), expected.toString("utf8")));
   }
-  // .claude/settings.json はコピー先のものなので、中身ではなく、中核の規則が足りているかを比べる
-  const settings = target(".claude/settings.json");
-  if (existsSync(settings)) {
-    const core = JSON.parse(readFileSync(join(root, "kit/settings.core.json"), "utf8"));
+  // .claude/settings.json はコピー先のものなので、中身ではなく、中核（と選んだプリセット）の規則が足りているかを比べる
+  const destSettings = target(".claude/settings.json");
+  if (existsSync(destSettings)) {
     let actual = null;
     try {
-      actual = JSON.parse(readFileSync(settings, "utf8"));
+      actual = JSON.parse(readFileSync(destSettings, "utf8"));
     } catch {}
-    const missing = missingSettings(core, actual);
+    const missing = missingSettings(settings, actual);
     if (missing.length) {
-      console.log("\n.claude/settings.json に、kit/settings.core.json の次の規則がありません:");
+      console.log(`\n.claude/settings.json に、${settingsFiles(manifest, presets).join("・")} の次の規則がありません:`);
       for (const rule of missing) console.log(`  ${rule}`);
     }
   } else console.log("無い: .claude/settings.json");
@@ -128,17 +137,48 @@ const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
 const version = Buffer.from(`${git("rev-parse", "HEAD").trim()}${dirty ? "-dirty" : ""}\n`);
 const written = [];
 const kept = [];
-/** コピー先に無ければ書く。あれば、中身が違うときだけ kept に足す */
+const outside = [];
+const realDest = realpathSync(dest);
+/** path（実在するもの）が、リンクをたどってもコピー先の中にあるか */
+const inDest = (path) => {
+  const rel = relative(realDest, realpathSync(path));
+  return rel === "" || (!rel.startsWith("..") && !isAbsolute(rel));
+};
+/** file の親のディレクトリを作る。リンクをたどるとコピー先の外になるなら作らずに false */
+const makeParent = (file) => {
+  const parent = dirname(target(file));
+  let existing = parent;
+  while (!existsSync(existing)) existing = dirname(existing);
+  if (!inDest(existing)) return false;
+  try {
+    mkdirSync(parent, { recursive: true });
+  } catch {
+    // 途中に壊れたリンクなどがあって作れない
+    return false;
+  }
+  return inDest(parent);
+};
+/**
+ * コピー先に無ければ書く。あれば（シンボリックリンクも）触らず、中身が違うかリンクなら kept に足す。
+ * 'wx' で開くので、確かめた後に置かれたファイルやリンクも上書きしない
+ */
 const put = (file, data, mode) => {
   const path = target(file);
-  if (existsSync(path)) {
-    if (!readFileSync(path).equals(data)) kept.push(file);
+  const found = lstatSync(path, { throwIfNoEntry: false });
+  if (found) {
+    if (!found.isFile() || !readFileSync(path).equals(data)) kept.push(file);
     return;
   }
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, data);
-  if (mode & 0o111) chmodSync(path, 0o755);
-  written.push(file);
+  if (!makeParent(file)) {
+    outside.push(file);
+    return;
+  }
+  try {
+    writeFileSync(path, data, { flag: "wx", mode: mode & 0o111 ? 0o755 : 0o644 });
+    written.push(file);
+  } catch {
+    kept.push(file);
+  }
 };
 for (const file of files) put(file, content(file), statSync(join(root, file)).mode);
 for (const [file, data] of created) put(file, data, 0);
@@ -149,6 +189,10 @@ if (kept.length) {
   console.log("すでにあって中身が違うので、上書きしなかったファイル（違いは --diff で見られます）:");
   for (const file of kept) console.log(`  ${file}`);
 }
+if (outside.length) {
+  console.log("シンボリックリンクをたどるとコピー先の外になるので、書かなかったファイル:");
+  for (const file of outside) console.log(`  ${file}`);
+}
 if (written.includes("kit.config.json")) {
   const check = parseKitConfig(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));
   if ("problems" in check) console.log(`kit.config.json の埋める項目: ${check.problems.join("、")}`);
@@ -156,3 +200,4 @@ if (written.includes("kit.config.json")) {
 console.log(
   "次に、docs/dev-process.md の「ほかのプロジェクトへ書き出す」のとおり、コピー先で kit.config.json を埋め、git のフックを有効にしてください。",
 );
+if (outside.length) process.exit(1);

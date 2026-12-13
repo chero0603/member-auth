@@ -10,8 +10,8 @@
       ".github/pull_request_template.md",
       "docs/dev-process.md"
     ],
+    "settings": "kit/settings.core.json",
     "create": {
-      ".claude/settings.json": "kit/settings.core.json",
       "kit.config.json": {
         "project": { "owner": "", "number": 0 },
         "commands": { "install": "", "check": "", "test": "", "secrets": "", "format": "" },
@@ -35,6 +35,7 @@
         ".github/dependabot.yml",
         ".github/workflows/ci.yml"
       ],
+      "settings": "kit/node/settings.json",
       "create": {
         "kit.config.json": "kit/node/kit.config.template.json",
         "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },

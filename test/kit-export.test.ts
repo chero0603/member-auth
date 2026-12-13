@@ -11,13 +11,21 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { exportedFiles, issueTemplateProject, lineDiff, missingSettings, parseManifest } from "../kit/export.ts";
+import {
+  exportedFiles,
+  issueTemplateProject,
+  lineDiff,
+  mergeSettings,
+  missingSettings,
+  parseManifest,
+} from "../kit/export.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const EXPORT = join(ROOT, "kit/export.mjs");
@@ -89,10 +97,65 @@ test("Node のプリセットを足して書き出しても、このリポジト
 
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
-  assert.deepEqual(missingSettings(core, json(".claude/settings.json")), []);
+  // このリポジトリは Node のプリセットを使うので、その規則（依存の追加・更新の承認）も含む
+  assert.deepEqual(
+    missingSettings(mergeSettings([core, json("kit/node/settings.json")]), json(".claude/settings.json")),
+    [],
+  );
   withTemp((dest) => {
     exportTo(dest);
     assert.deepEqual(missingSettings(core, JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"))), []);
+  });
+});
+
+test("Node のプリセットを選ぶと、.claude/settings.json に依存の追加・更新の承認（ask）の規則も入る", () => {
+  withTemp((dest) => {
+    exportTo(dest, "--preset", "node");
+    const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+    assert.deepEqual(missingSettings(json("kit/settings.core.json"), settings), []);
+    for (const rule of ["Bash(npm install*)", "Edit(/package.json)", "Edit(/package-lock.json)"]) {
+      assert.ok(!missingSettings({ permissions: { ask: [rule] } }, settings).length, `${rule} を ask に入れる`);
+    }
+  });
+});
+
+test("権限とフックの規則は、重ならないように足し合わせる", () => {
+  assert.deepEqual(
+    mergeSettings([
+      { enabledPlugins: { a: false }, permissions: { deny: ["x"] }, hooks: { Stop: [{ hooks: [] }] } },
+      { permissions: { deny: ["x", "y"], ask: ["z"] }, hooks: { Stop: [{ matcher: "m", hooks: [] }] } },
+    ]),
+    {
+      enabledPlugins: { a: false },
+      permissions: { deny: ["x", "y"], ask: ["z"] },
+      hooks: { Stop: [{ hooks: [] }, { matcher: "m", hooks: [] }] },
+    },
+  );
+});
+
+test("コピー先のシンボリックリンクの先（コピー先の外）には書かず、知らせて止まる", () => {
+  withTemp((dir) => {
+    const dest = join(dir, "dest");
+    const outside = join(dir, "outside");
+    mkdirSync(dest);
+    mkdirSync(outside);
+    // Windows でも管理者の権限なしに作れるように、ディレクトリのリンクは junction にする（ほかの OS では無視される）
+    symlinkSync(outside, join(dest, "kit"), "junction");
+    const r = exportTo(dest);
+    assert.equal(r.status, 1, r.stdout);
+    assert.deepEqual(readdirSync(outside), [], "リンクの先に書かない");
+    assert.match(r.stdout, /コピー先の外[^\n]*\n(?:.*\n)*?\s+kit\/verify\.mjs/);
+    assert.ok(existsSync(join(dest, ".githooks/pre-push")), "ほかのファイルは書く");
+  });
+});
+
+test("コピー先の Project の owner が GitHub の名前の形でなければ、Issue のテンプレートに入れない", () => {
+  withTemp((dest) => {
+    writeFileSync(join(dest, "kit.config.json"), JSON.stringify({ project: { owner: 'x"]\nbody: [', number: 2 } }));
+    exportTo(dest);
+    const text = readFileSync(join(dest, ".github/ISSUE_TEMPLATE/task.yml"), "utf8");
+    assert.doesNotMatch(text, /^projects:/m);
+    assert.doesNotMatch(text, /x"\]/);
   });
 });
 
@@ -216,6 +279,7 @@ test("このリポジトリの kit/manifest.json は、形が正しく、書い�
     for (const source of Object.values(part.create)) {
       if (typeof source === "string") assert.ok(existsSync(join(ROOT, source)), `${source} がある`);
     }
+    if (part.settings) assert.ok(existsSync(join(ROOT, part.settings)), `${part.settings} がある`);
   }
 });
 
