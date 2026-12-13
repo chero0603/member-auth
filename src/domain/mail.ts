@@ -1,5 +1,6 @@
 // メールの文面（送信は src/infra/mail.ts）
 import type { AppConfig } from "../config.ts";
+import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
 
@@ -50,6 +51,27 @@ export function signUpTakenMail(config: AppConfig, to: string, provider: "LINE" 
       `${app}の会員登録で、このメールアドレスが入力されました。\n\n` +
       `このメールアドレスは会員登録済みです。メールアドレスでログインしてから、マイページで ${provider} を追加してください。\n` +
       `お心当たりが無い場合は、このメールは破棄してください。` +
+      FOOTER(app),
+  };
+}
+
+/**
+ * メールアドレスを変えたときの、前のアドレスへの通知（乗っ取りで変えられたときに気づけるようにする）。リンクは入れず、
+ * お問い合わせ先が設定されているときだけ、お問い合わせを案内する（お問い合わせ先はログイン画面の案内のページに出す）
+ */
+export function emailChangedMail(config: AppConfig, to: string, when: string, maskedNew: string): Mail {
+  const app = config.appName;
+  const next = config.supportUrl
+    ? `ほかのログイン方法が無い場合は、そのページからお問い合わせください。`
+    : `${otherLoginsPhrase(config)}でログインできれば、マイページでメールアドレスを戻せます。`;
+  return {
+    to,
+    subject: `【${app}】メールアドレスを変更しました`,
+    text:
+      `${app}の会員情報のメールアドレスを変更しました。このアドレスには、今後はお知らせが届きません。\n\n` +
+      `日時：${when}（日本時間）\n新しいメールアドレス：${maskedNew}\n\n` +
+      `ご自身の操作であれば、対応は不要です。\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開き、ログイン画面の「メールアドレスが使えなくなった方」をご覧ください。${next}` +
       FOOTER(app),
   };
 }

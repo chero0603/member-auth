@@ -12,6 +12,7 @@ export const appConfig = (over: Partial<AppConfig> = {}): AppConfig => ({
   secure: true,
   termsUrl: undefined,
   privacyUrl: undefined,
+  supportUrl: undefined,
   mail: { transport: "ses", region: "ap-northeast-1", from: "no-reply@example.jp" },
   turnstileSiteKey: undefined,
   providers: { line: true, google: true },

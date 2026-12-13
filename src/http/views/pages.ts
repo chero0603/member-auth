@@ -10,6 +10,7 @@ export function emailEntryBody(v: {
   action?: string;
   heading?: string;
 }): Html {
+  const login = !v.action || v.action === "/login/email";
   return html`
 <h1>${v.heading ?? "メールアドレスでログイン"}</h1>
 <p>入力したメールアドレスに、6桁のログインコードを送ります。パスワードは使いません。</p>
@@ -20,6 +21,7 @@ ${v.turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${v.turnstil
 <button type="submit" class="btn">コードを送る</button>
 </form>
 ${mailHelp()}
+${login ? html`<p class="small"><a href="/help/recovery">メールアドレスが使えなくなった方</a></p>` : ""}
 <p><a href="/">ログイン画面に戻る</a></p>`;
 }
 

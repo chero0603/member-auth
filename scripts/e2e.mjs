@@ -404,6 +404,10 @@ function assertField(html, id, hint, attrs = []) {
   for (const attr of attrs) assert.ok(input.includes(attr), `${id} の ${attr}`);
 }
 
+/** 電話番号がほかの会員のものだと知らせる案内に添える、お問い合わせ先（scripts/isolated-env.mjs の SUPPORT_URL） */
+const SUPPORT_HELP =
+  '<p class="field-help">心当たりが無い場合（番号を新しく契約したときなど）は、<a href="mailto:support@example.jp">お問い合わせください</a></p>';
+
 /** 全角の数字にする（確認コードを全角で入力したときを確かめる） */
 const fullWidth = (s) => s.replace(/[0-9]/g, (d) => String.fromCharCode(d.charCodeAt(0) + 0xfee0));
 
@@ -616,6 +620,11 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   const page = await A.get("/mypage?done=registered");
   assert.equal(page.status, 200);
   assert.match(page.text, /会員登録が完了しました/);
+  // ログイン方法がメールアドレスだけなので、ほかのログイン方法の登録を勧める
+  assert.match(
+    page.text,
+    /メールアドレスが使えなくなったときのために、顔・指紋、LINE、Google のどれかも登録しておくと/,
+  );
   assert.ok(page.text.includes(EMAIL));
   assert.ok(page.text.includes("山田 太郎"));
   assert.ok(page.text.includes("ヤマダ タロウ"), "お名前（カナ）を出す");
@@ -875,7 +884,32 @@ await step("メールアドレスを変更する（新しいアドレスにコ�
   const me = JSON.parse((await A.get("/api/me")).text);
   assert.equal(me.email, NEW_EMAIL);
   assert.equal(me.emailVerified, true);
+  // 前のアドレスに知らせる（リンクなし。新しいアドレスは伏せる）
+  const notice = await waitMail((m) => m.to === EMAIL && /メールアドレスを変更しました/.test(m.subject), mark);
+  assert.match(notice.body, /日時：/);
+  assert.match(notice.body, /新しいメールアドレス：ta\*+@example\.com/);
+  assert.ok(!notice.body.includes(NEW_EMAIL), "新しいアドレスは伏せる");
+  assert.match(notice.body, /ログイン画面の「メールアドレスが使えなくなった方」/);
+  assert.match(notice.body, /お問い合わせください/);
+  assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
 });
+
+await step(
+  "ログイン画面に「メールアドレスが使えなくなった方」を出し、案内のページでほかのログイン方法とお問い合わせ先を案内する",
+  async () => {
+    const LINK = '<a href="/help/recovery">メールアドレスが使えなくなった方</a>';
+    assert.ok((await anon.get("/")).text.includes(LINK), "ログイン画面");
+    assert.ok((await anon.get("/login/email")).text.includes(LINK), "メールアドレスでのログインの画面");
+    assert.ok(!(await A.get("/email/change")).text.includes(LINK), "メールアドレスの変更の画面には出さない");
+    const page = await anon.get("/help/recovery");
+    assert.equal(page.status, 200);
+    assert.match(page.text, /<h1>メールアドレスが使えなくなった方<\/h1>/);
+    assert.match(page.text, /顔・指紋（パスキー）・LINE・Google/);
+    assert.match(page.text, /マイページの「ログイン方法」で、メールアドレスの「変更」を押し/);
+    assert.match(page.text, /<a href="mailto:support@example\.jp">お問い合わせ<\/a>ください/);
+    assert.match(page.text, /電話番号はログインには使いません。ログインして、マイページで電話番号を変更してください。/);
+  },
+);
 
 await step("ほかの端末をログアウトする", async () => {
   assert.equal((await Bdev.get("/api/me")).status, 200);
@@ -933,6 +967,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   const signup = await J.post("/signup", { ...names, phone: PHONE_A2.input });
   assert.equal(signup.status, 400);
   assert.match(signup.text, TAKEN);
+  assert.ok(signup.text.includes(SUPPORT_HELP), "心当たりが無いときのお問い合わせ先を添える");
   assert.equal(userId(OTHER), undefined, "誤りがあれば会員を作らない");
   // 確かめる回数は、同じ IP アドレスから 1 時間に 30 回まで
   db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
@@ -947,6 +982,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   const change = await J.post("/phone/change", { phone: PHONE_A2.input });
   assert.equal(change.status, 400);
   assert.match(change.text, TAKEN);
+  assert.ok(change.text.includes(SUPPORT_HELP), "電話番号の変更でも、お問い合わせ先を添える");
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, "09033331111");
   assert.equal(
     one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber,
@@ -1209,6 +1245,7 @@ await step(
       "phone",
       "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
     );
+    assert.ok(takenPhone.text.includes(SUPPORT_HELP), "会員登録でも、お問い合わせ先を添える");
     assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', uid).phoneNumber, null);
     const fixed = await M.post("/onboarding", { phone: freshPhone() });
     assert.equal(fixed.location, "/mypage?done=registered");
@@ -1257,7 +1294,23 @@ await step(
     // ほかの会員のメールアドレスは、その場で知らせて何も保存しない（すでにいる会員の登録。新規登録とは別）
     const taken = await L.post("/onboarding", { ...names, email: NEW_EMAIL, phone: "070-1234-0001" });
     assert.equal(taken.status, 400);
+    // メールアドレスと電話番号の両方を確かめても、回数は 1 回と数える（合わせて 1 時間に 30 回まで）
+    assert.equal(one('SELECT "count" FROM "throttle" WHERE "key" LIKE ?', "taken:ip:%").count, 1);
     assert.match(taken.text, /このメールアドレスは、すでに別の会員情報で使われています。/);
+    // ほかの会員のものかを確かめる回数は、メールアドレスでも同じ IP アドレスから 1 時間に 30 回まで
+    db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
+    const limited = await L.post("/onboarding", {
+      ...names,
+      email: "line.limited@example.com",
+      phone: "070-1234-0001",
+    });
+    assert.equal(limited.status, 400);
+    assertFieldError(
+      limited.text,
+      "email",
+      limited.text.match(/確認の回数の上限に達しました。[^<]*/)?.[0] ?? "上限の文が無い",
+    );
+    db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'taken:ip:%'`);
     assert.equal(
       one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName,
       null,
@@ -1290,6 +1343,19 @@ await step(
     const short = await L.post("/onboarding/verify", { emailOtp: "１２３" });
     assertFieldError(short.text, "emailOtp", "メールのコードは6桁の数字で入力してください。");
     assert.match(short.text, /<input id="emailOtp"[^>]*value="123"/, "整形して残す");
+    // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に、ページの上でお問い合わせ先を添えて知らせる
+    const holder = userId("missing.phone@example.com");
+    const holderPhone = one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', holder).phoneNumber;
+    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run("07012340001", holder);
+    const raced = await L.post("/onboarding/verify", { emailOtp: mail });
+    assert.equal(raced.status, 400);
+    assert.ok(
+      raced.text.includes(
+        '心当たりが無い場合（番号を新しく契約したときなど）は、<a href="mailto:support@example.jp">お問い合わせください</a></li>',
+      ),
+      "ページの上の誤りにも、お問い合わせ先を添える",
+    );
+    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run(holderPhone, holder);
     assert.equal((await L.post("/onboarding/verify", { emailOtp: mail })).location, "/mypage?done=registered");
     const me = JSON.parse((await L.get("/api/me")).text);
     assert.deepEqual(
@@ -1434,6 +1500,7 @@ await step(
       "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
     );
     assert.ok(r.text.includes(`${PHONE_EMAIL}（確認済み）`), "確かめたメールアドレスは残す");
+    assert.ok(r.text.includes(SUPPORT_HELP), "お問い合わせ先を添える");
     assert.doesNotMatch(r.text, /id="email"/);
     const done = await L.post("/signup", { ...names, phone: freshPhone() });
     assert.equal(done.location, "/mypage?done=registered");
@@ -1452,7 +1519,13 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
       )
       .run(randomUUID(), "google-sub-1", "google", uid, now, now);
   addGoogle();
-  assert.match((await A.get("/mypage")).text, /href="\/unlink\/google"/);
+  const withGoogle = await A.get("/mypage");
+  assert.match(withGoogle.text, /href="\/unlink\/google"/);
+  assert.doesNotMatch(
+    withGoogle.text,
+    /メールアドレスが使えなくなったときのために/,
+    "ほかのログイン方法があれば勧めない",
+  );
   // メールアドレスが未確認ならメールでログインできないので、Google が最後の方法になる
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run(uid);
   assert.equal((await A.get("/mypage")).location, "/onboarding", "メールアドレスの登録が必要になる");
@@ -1613,6 +1686,11 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
     await page.waitForURL(`${B}/passkeys/add`);
     await page.click("text=この端末に保存する");
     await page.waitForURL(`${B}/mypage?done=passkey`);
+    assert.equal(
+      await page.locator("text=メールアドレスが使えなくなったときのために").count(),
+      0,
+      "パスキーがあれば勧めない",
+    );
     const uid = userId(PK_EMAIL);
     const pk = one('SELECT "id" FROM "passkey" WHERE "userId" = ?', uid);
     assert.ok(pk, "パスキーが保存された");
@@ -1655,7 +1733,8 @@ await step("退会すると会員情報と関連データが消える", async ()
 async function restartUnreachable(name) {
   const env = readFileSync(ENV_FILE, "utf8").replace(/^MAIL_TRANSPORT=.*$/m, "MAIL_TRANSPORT=mailpit");
   const file = join(PERSIST, `${name}.env`);
-  writeFileSync(file, `${env}MAILPIT_URL=http://127.0.0.1:1\n`);
+  // お問い合わせ先も外す（次の step で、無いときに案内を出さないことを確かめる）
+  writeFileSync(file, `${env.replace(/^SUPPORT_URL=.*\n/m, "")}MAILPIT_URL=http://127.0.0.1:1\n`);
   await restartDev(file);
   resetThrottle();
 }
@@ -1691,6 +1770,13 @@ await step("メールを送れなかったときは画面で知らせる（本�
   const reauth = await F.post("/reauth/email");
   assert.equal(reauth.status, 400, `本人確認: ${reauth.status} ${reauth.location}`);
   assert.match(reauth.text, KNOWN_FAILED);
+});
+
+await step("お問い合わせ先（SUPPORT_URL）が無ければ、お問い合わせの文とリンクを出さない", async () => {
+  const page = await anon.get("/help/recovery");
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(page.text, /お問い合わせ|mailto:/);
+  assert.match(page.text, /ほかのログイン方法を登録している方/);
 });
 
 await step(

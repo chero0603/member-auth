@@ -43,6 +43,8 @@ export type AppConfig = {
   /** ログイン画面に出す利用規約・プライバシーポリシーの URL（https:// か http:// のときだけ） */
   termsUrl: string | undefined;
   privacyUrl: string | undefined;
+  /** お問い合わせ先（https: のページか mailto:）。無ければ、お問い合わせの案内を出さない */
+  supportUrl: string | undefined;
   mail: MailSettings;
   /** Turnstile のサイトキー（秘密鍵もあるときだけ。無ければ Turnstile を使わない） */
   turnstileSiteKey: string | undefined;
@@ -110,6 +112,7 @@ const envSchema = z.object({
   TURNSTILE_SECRET_KEY: text,
   TERMS_URL: text,
   PRIVACY_URL: text,
+  SUPPORT_URL: text,
 });
 type ParsedEnv = z.infer<typeof envSchema>;
 
@@ -119,6 +122,10 @@ const oauthClient = (clientId: string | undefined, clientSecret: string | undefi
   clientId && clientSecret ? { clientId, clientSecret } : undefined;
 
 const webUrl = (s: string | undefined) => (s && /^https?:\/\//.test(s) ? s : undefined);
+
+/** お問い合わせ先。https: のページか mailto: のアドレスだけを受け付け、それ以外（javascript: など）はリンクにしない */
+const supportUrl = (s: string | undefined) =>
+  s && (/^https:\/\/[^\s/]+\S*$/.test(s) || /^mailto:[^\s@]+@[^\s@]+$/.test(s)) ? s : undefined;
 
 const mailpitUrl = (e: ParsedEnv) => (e.MAILPIT_URL ?? "http://localhost:8025").replace(/\/+$/, "");
 
@@ -188,6 +195,7 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
       secure: baseUrl.startsWith("https://"),
       termsUrl: webUrl(e.TERMS_URL),
       privacyUrl: webUrl(e.PRIVACY_URL),
+      supportUrl: supportUrl(e.SUPPORT_URL),
       mail: mailSettings(e),
       turnstileSiteKey: turnstile ? e.TURNSTILE_SITE_KEY : undefined,
       providers: { line: Boolean(line), google: Boolean(google) },

@@ -9,6 +9,7 @@ import { onboarded } from "./domain/member.ts";
 import { account } from "./features/account/routes.ts";
 import { api } from "./features/api/routes.ts";
 import { emailChange } from "./features/email-change/routes.ts";
+import { help } from "./features/help/routes.ts";
 import { link } from "./features/link/routes.ts";
 import { login } from "./features/login/routes.ts";
 import { mypage } from "./features/mypage/routes.ts";
@@ -101,6 +102,7 @@ for (const feature of [
   emailChange,
   phoneChange,
   account,
+  help,
 ]) {
   site.route("/", feature);
 }

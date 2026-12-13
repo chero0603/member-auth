@@ -8,7 +8,9 @@ import {
   type LinkedAccount,
   mailEnabled,
   type Member,
+  otherLoginsPhrase,
   phoneOf,
+  recommendsOtherLogins,
 } from "../../domain/member.ts";
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
@@ -100,6 +102,9 @@ mypage.get("/mypage", async (c) => {
         singleDevice: !p.backedUp,
       })),
       canAddPasskey: true,
+      recommendOthers: recommendsOtherLogins(c.env.config, user, accounts, passkeys.length)
+        ? otherLoginsPhrase(c.env.config)
+        : null,
       sessions: sessions.map((r) => ({
         label: deviceLabel(r.userAgent),
         lastUsed: formatJst(new Date(r.updatedAt)),

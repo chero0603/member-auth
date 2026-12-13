@@ -41,6 +41,8 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .stack>p.hint,.stack>p.sub{margin:-8px 0 0}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .field .hint,.field .field-error{margin:0}
+.field-help{margin:0;font-size:15px}
+.callout{margin:0 0 12px;padding:12px 16px;border:1px solid #d6dbe1;border-radius:12px;background:#f3f6f9;font-size:15px}
 .pair .field input{margin-top:auto}
 .req{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;background:#b3261e;color:#fff;font-size:13px;font-weight:700;vertical-align:middle}
 .field-error{color:#b3261e;font-weight:700;font-size:16px}

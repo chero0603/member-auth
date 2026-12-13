@@ -60,6 +60,32 @@ export const onboarded = (config: AppConfig, user: Member) => {
   return !m.name && !m.kana && !m.email && !m.phone;
 };
 
+/**
+ * ほかのログイン方法（顔・指紋、LINE、Google）の登録を勧めるか。ログイン方法がメールアドレスだけの会員にだけ勧める
+ * （メールアドレスが使えなくなったときに、ほかの方法で入って変えられるように）
+ */
+export const recommendsOtherLogins = (config: AppConfig, user: Member, accounts: LinkedAccount[], passkeys: number) =>
+  canUseEmailLogin(config, user) &&
+  passkeys === 0 &&
+  // 止めている LINE・Google のログイン方法は、使えないので数えない
+  !accounts.some((a) => {
+    const p = providerSchema.safeParse(a.providerId);
+    return p.success && config.providers[p.data];
+  });
+
+/** メールアドレスのほかに使えるログイン方法の名前（顔・指紋はいつも使える。LINE・Google は設定済みのときだけ） */
+export const otherLoginLabels = (config: AppConfig) => [
+  "顔・指紋",
+  ...(config.providers.line ? ["LINE"] : []),
+  ...(config.providers.google ? ["Google"] : []),
+];
+
+/** ほかのログイン方法の名前を、文に入れる形にする（2 つ以上なら「〜のどれか」） */
+export const otherLoginsPhrase = (config: AppConfig) => {
+  const labels = otherLoginLabels(config);
+  return labels.length > 1 ? `${labels.join("、")} のどれか` : (labels[0] ?? "");
+};
+
 /** その会員がほかのログイン方法を残せるか（最後のログイン方法は外せない） */
 export function canRemove(config: AppConfig, user: Member, accounts: LinkedAccount[], providerId: string) {
   const enabled = (id: string) => {

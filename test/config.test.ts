@@ -36,6 +36,7 @@ test("必須の項目だけなら、送信方法・LINE・Google・Turnstile を
     secure: true,
     termsUrl: undefined,
     privacyUrl: undefined,
+    supportUrl: undefined,
     mail: { transport: "off" },
     turnstileSiteKey: undefined,
     providers: { line: false, google: false },
@@ -212,6 +213,21 @@ test("利用規約・プライバシーポリシーの URL は http(s) のとき
   const b = load({ TERMS_URL: "https://example.jp/terms", PRIVACY_URL: "javascript:alert(1)" });
   assert.equal(b.config.termsUrl, "https://example.jp/terms");
   assert.equal(b.config.privacyUrl, undefined);
+});
+
+test("お問い合わせ先（SUPPORT_URL）は https: か mailto: の形だけを使い、それ以外は設定なしとして扱う", () => {
+  assert.equal(load({ SUPPORT_URL: "https://example.jp/support" }).config.supportUrl, "https://example.jp/support");
+  assert.equal(load({ SUPPORT_URL: "mailto:support@example.jp" }).config.supportUrl, "mailto:support@example.jp");
+  for (const value of [
+    "",
+    "javascript:alert(1)",
+    "http://example.jp/support",
+    "mailto:",
+    "support@example.jp",
+    "https://",
+  ]) {
+    assert.equal(load({ SUPPORT_URL: value }).config.supportUrl, undefined, value);
+  }
 });
 
 test("必須の項目が無いか誤っているときは、項目名だけを知らせ、値は含めない", () => {

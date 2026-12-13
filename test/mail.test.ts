@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { type Mail, newDeviceMail, otpMail, phoneChangedMail, signUpTakenMail } from "../src/domain/mail.ts";
+import {
+  emailChangedMail,
+  type Mail,
+  newDeviceMail,
+  otpMail,
+  phoneChangedMail,
+  signUpTakenMail,
+} from "../src/domain/mail.ts";
 import { appConfig } from "./helpers.ts";
 
 const config = appConfig({ appName: "テスト会員", baseUrl: "https://member.example.jp" });
@@ -52,6 +59,34 @@ test("会員登録のお知らせ: 新規登録で入力したアドレスが会
   assert.match(signUpTakenMail(config, "taro@example.jp", "Google").text, /マイページで Google を追加/);
 });
 
+test("メールアドレスの変更の通知（前のアドレスへ）: 変えた日時と、伏せた新しいアドレスと、心当たりが無いときの案内を書く", () => {
+  const m = emailChangedMail(config, "taro@example.jp", WHEN, "ne*@example.jp");
+  assert.equal(m.to, "taro@example.jp");
+  assert.equal(m.subject, "【テスト会員】メールアドレスを変更しました");
+  assert.match(m.text, new RegExp(`日時：${WHEN}（日本時間）`));
+  assert.match(m.text, /新しいメールアドレス：ne\*@example\.jp/);
+  assert.match(m.text, /ログイン画面の「メールアドレスが使えなくなった方」/);
+  // お問い合わせ先が設定されていないときは、お問い合わせを案内せず、ほかのログイン方法で戻せることを書く
+  assert.doesNotMatch(m.text, /お問い合わせ/);
+  assert.match(m.text, /顔・指紋、LINE、Google のどれかでログインできれば/);
+  const emailOnly = emailChangedMail(
+    appConfig({ ...config, providers: { line: false, google: false } }),
+    "taro@example.jp",
+    WHEN,
+    "ne*@example.jp",
+  );
+  assert.match(emailOnly.text, /顔・指紋でログインできれば/, "設定していないログイン方法は書かない");
+  assert.doesNotMatch(emailOnly.text, /LINE|Google/);
+  const withSupport = emailChangedMail(
+    appConfig({ ...config, supportUrl: "https://example.jp/support" }),
+    "taro@example.jp",
+    WHEN,
+    "ne*@example.jp",
+  );
+  assert.match(withSupport.text, /お問い合わせください/);
+  assert.doesNotMatch(withSupport.text, /example\.jp\/support/, "お問い合わせ先の URL は書かない（リンクを入れない）");
+});
+
 test("どのメールにもリンクを入れず、リンク付きのメールは偽物だと案内する", () => {
   const mails: Mail[] = [
     otpMail(config, "taro@example.jp", "123456", "sign-in"),
@@ -59,6 +94,12 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
+    emailChangedMail(
+      appConfig({ ...config, supportUrl: "https://example.jp/support" }),
+      "taro@example.jp",
+      WHEN,
+      "ne*@example.jp",
+    ),
   ];
   for (const m of mails) {
     assert.doesNotMatch(m.text, /https?:\/\/|member\.example\.jp/, m.subject);
