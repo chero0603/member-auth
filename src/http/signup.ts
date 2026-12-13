@@ -44,5 +44,10 @@ export const saveSignUp = (c: C, tokenHash: string, data: SignUpData) =>
 /** 登録の途中の情報と Cookie を消す（完了・取り消し・期限切れ） */
 export async function endSignUp(c: C, tokenHash: string) {
   await c.var.store.signUps.remove(tokenHash);
-  deleteCookie(c, signUpCookieName(c.env.config), { path: "/", secure: c.env.config.secure });
+  deleteCookie(c, signUpCookieName(c.env.config), {
+    path: "/",
+    secure: c.env.config.secure,
+    httpOnly: true,
+    sameSite: "Lax",
+  });
 }

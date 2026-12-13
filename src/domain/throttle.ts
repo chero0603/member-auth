@@ -45,3 +45,29 @@ export function judgeAll(verdicts: Verdict[]): Verdict {
   if (!first) return { ok: true };
   return { ...first, retryAfterSec: Math.max(...denied.map((v) => v.retryAfterSec)) };
 }
+
+/** IPv6 の 16 ビットのまとまり 8 つ（省略された 0 を補い、小文字・先頭の 0 なし）。IPv6 の形でなければ null */
+function ipv6Groups(ip: string): string[] | null {
+  if (!/^[0-9a-f:]+$/i.test(ip) || !ip.includes(":")) return null;
+  const [head = "", tail, extra] = ip.split("::");
+  if (extra !== undefined) return null;
+  const left = head ? head.split(":") : [];
+  const right = tail ? tail.split(":") : [];
+  const missing = 8 - left.length - right.length;
+  if (tail === undefined ? missing !== 0 : missing < 1) return null;
+  const groups = [...left, ...Array<string>(tail === undefined ? 0 : missing).fill("0"), ...right];
+  if (groups.some((g) => g.length === 0 || g.length > 4)) return null;
+  return groups.map((g) => Number.parseInt(g, 16).toString(16));
+}
+
+/**
+ * IP ごとの回数制限に使うキー（README「確認コードの再送」）。IPv6 は /64 をまとめて 1 つと数える（1 つの回線や VPS には
+ * /64 が割り当てられることが多く、アドレスを変えるだけで上限をすり抜けられないように。Better Auth の制限と同じ）。
+ * IPv4 と、IPv6 に入れた IPv4（::ffff:a.b.c.d）はアドレスごと。読めない値はそのまま
+ */
+export function limitKeyIp(ip: string): string {
+  const mapped = ip.match(/^::ffff:(\d{1,3}(?:\.\d{1,3}){3})$/i)?.[1];
+  if (mapped) return mapped;
+  const groups = ipv6Groups(ip);
+  return groups ? `${groups.slice(0, 4).join(":")}::/64` : ip;
+}
