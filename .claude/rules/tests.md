@@ -1,6 +1,7 @@
 ---
 paths:
   - "test/**"
+  - "e2e/**"
   - "scripts/e2e.mjs"
 ---
 

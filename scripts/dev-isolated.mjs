@@ -3,7 +3,8 @@
 // npm run dev との違い:
 // - 実際の秘密の値（~/.config/member-auth/dev.vars）も、直下の .dev.vars も読まない（ダミー値の env ファイルを
 //   --env-file で渡す。scripts/isolated-env.mjs）
-// - 別ポート（8790）・別の保存先（.wrangler/isolated）を使うので、npm run dev のデータに触れない
+// - 別ポート（8790。ふさがっていれば空いているポート）・別の保存先（.wrangler/isolated）を使うので、npm run dev の
+//   データに触れない
 // - メールは送らず、確認コードはこのターミナルに出る
 // - このマシンからだけ開ける（127.0.0.1）
 // LINE・Google はダミー値なので、ボタンは出るがログインはできない。
@@ -11,9 +12,10 @@ import { spawn, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { writeIsolatedEnv } from "./isolated-env.mjs";
+import { freePort, writeIsolatedEnv } from "./isolated-env.mjs";
 
-const PORT = Number(process.env.PORT ?? 8790);
+// PORT が無ければ、8790 が空いていれば 8790、ふさがっていれば空いているポート（2 つの作業ツリーで同時に動かせる）
+const PORT = process.env.PORT ? Number(process.env.PORT) : await freePort(8790);
 const PERSIST = ".wrangler/isolated";
 const PID_FILE = join(PERSIST, "dev.pid");
 const isWin = process.platform === "win32";

@@ -1,17 +1,41 @@
 // 実際の秘密の値（~/.config/member-auth/dev.vars）を使わずに wrangler dev を動かすための、ダミー値の env ファイルを作る。
 // wrangler は --env-file を渡すと .dev.vars を読まない。npm test（scripts/e2e.mjs）と npm run dev:isolated が使う。
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
+import { createServer } from "node:net";
 import { join } from "node:path";
 
 /**
+ * preferred（127.0.0.1）が空いていれば preferred、ふさがっていれば OS が選んだ空いているポートを返す。
+ * 2 つの作業ツリーで npm test や npm run dev:isolated を同時に動かせるようにする
+ */
+export async function freePort(preferred) {
+  const listen = (port) =>
+    new Promise((resolve) => {
+      const server = createServer();
+      server.once("error", () => resolve(null));
+      server.listen(port, "127.0.0.1", () => {
+        const { port: bound } = server.address();
+        server.close(() => resolve(bound));
+      });
+    });
+  return (await listen(preferred)) ?? (await listen(0));
+}
+
+/**
  * dir に isolated.env を作り、そのパスを返す。
- * keep が true で、すでにあれば作り直さない（起動のたびにログインが切れないようにする）
+ * keep が true で、すでにあれば作り直さない（起動のたびにログインが切れないようにする）。ポートが変わることがあるので、
+ * BASE_URL だけは今の値にする
  */
 export function writeIsolatedEnv(dir, baseUrl, { keep = false } = {}) {
   mkdirSync(dir, { recursive: true });
   const file = join(dir, "isolated.env");
-  if (keep && existsSync(file)) return file;
+  if (keep && existsSync(file)) {
+    const text = readFileSync(file, "utf8");
+    const next = text.replace(/^BASE_URL=.*$/m, `BASE_URL=${baseUrl}`);
+    if (next !== text) writeFileSync(file, next);
+    return file;
+  }
   writeFileSync(
     file,
     [
