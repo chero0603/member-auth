@@ -1,9 +1,11 @@
 // 開発の仕組みをほかのプロジェクトへ書き出す（kit/export.mjs。判定は kit/export.ts、持ち出すファイルは kit/manifest.json）。
 // 一時的なディレクトリへ書き出し、中核のファイルにこのリポジトリの固有名と道具（npm・wrangler）が混ざっていないこと、
-// 書き出した先で文書の検査が動くこと、すでにあるファイルを上書きしないこと、--diff が違いを出すことを確かめる
+// 書き出した先で文書の検査が動くこと、すでにあるファイルを上書きしないこと、既存の .claude/settings.json に足りない規則だけを
+// 足すこと、--diff が違いを出すこと、--update が版を上げること（一時的な git リポジトリを元にする）を確かめる
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -116,6 +118,122 @@ test("Node のプリセットを選ぶと、.claude/settings.json に依存の�
     for (const rule of ["Bash(npm install*)", "Edit(/package.json)", "Edit(/package-lock.json)"]) {
       assert.ok(!missingSettings({ permissions: { ask: [rule] } }, settings).length, `${rule} を ask に入れる`);
     }
+  });
+});
+
+test("書き出した .claude/settings.json は、振り返りの時期の確かめ（--review-due）を許可の確認なしで動かす", () => {
+  withTemp((dest) => {
+    exportTo(dest);
+    const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+    const rule = { permissions: { allow: ["Bash(node kit/project.mjs --review-due)"] } };
+    assert.deepEqual(missingSettings(rule, settings), []);
+  });
+});
+
+test("コピー先に .claude/settings.json があれば、既存の規則を残し、中核の規則のうち足りないものだけを足す", () => {
+  withTemp((dest) => {
+    const own = {
+      model: "own",
+      enabledPlugins: { "code-review@claude-plugins-official": true },
+      permissions: {
+        allow: ["Bash(ls)", "Bash(node kit/verify.mjs)"],
+        deny: ["Bash(rm *)"],
+        defaultMode: "acceptEdits",
+      },
+      hooks: { PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "node own.mjs" }] }] },
+    };
+    mkdirSync(join(dest, ".claude"));
+    writeFileSync(join(dest, ".claude/settings.json"), JSON.stringify(own));
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    const text = readFileSync(join(dest, ".claude/settings.json"), "utf8");
+    const settings: unknown = JSON.parse(text);
+    assert.deepEqual(missingSettings(own, settings), [], "既存の規則を残す");
+    assert.partialDeepStrictEqual(settings, {
+      model: "own",
+      permissions: { defaultMode: "acceptEdits" },
+      enabledPlugins: { "code-review@claude-plugins-official": true },
+    });
+    // 足りないのは、既存の値と違うので変えなかったプラグインの設定だけ
+    assert.deepEqual(missingSettings(json("kit/settings.core.json"), settings), [
+      "enabledPlugins.code-review@claude-plugins-official: false",
+    ]);
+    assert.equal(text.split('"Bash(node kit/verify.mjs)"').length, 2, "すでにある規則は重ねない");
+    assert.match(r.stdout, /足しました[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)/);
+    assert.match(
+      r.stdout,
+      /hooks\.PreToolUse（Bash）: node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/merge-gate\.mjs"/,
+    );
+  });
+});
+
+test("--update は、手元で変えていないファイルを今の版にし、変えたものは違いを出して残し、増えたものを写し、無くなったものを挙げる", () => {
+  withTemp((dir) => {
+    const src = join(dir, "src");
+    const dest = join(dir, "dest");
+    const write = (base: string, file: string, text: string) => {
+      mkdirSync(join(base, file, ".."), { recursive: true });
+      writeFileSync(join(base, file), text);
+    };
+    const destText = (file: string) => readFileSync(join(dest, file), "utf8");
+    const git = (...args: string[]) =>
+      execFileSync(
+        "git",
+        ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
+        {
+          cwd: src,
+          encoding: "utf8",
+        },
+      ).trim();
+    const run = (...args: string[]) =>
+      spawnSync("node", [join(src, "kit/export.mjs"), dest, ...args], { cwd: dir, encoding: "utf8" });
+    // 元: 書き出しのスクリプトと、中核が kit/ と docs/ だけの一覧の git リポジトリ
+    mkdirSync(join(src, "kit"), { recursive: true });
+    mkdirSync(dest);
+    for (const file of ["kit/export.mjs", "kit/export.ts", "kit/config.ts"])
+      copyFileSync(join(ROOT, file), join(src, file));
+    const manifest = {
+      core: { files: ["kit/", "docs/"], settings: "kit/settings.core.json", create: {} },
+      presets: {},
+    };
+    write(src, "kit/manifest.json", JSON.stringify(manifest));
+    write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)"] } }));
+    for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md"]) write(src, file, "1\n");
+    git("init", "-q");
+    git("add", "-A");
+    git("commit", "-q", "-m", "1");
+    assert.equal(run("--update").status, 1, ".kit-version が無いコピー先では止まる");
+    assert.equal(run().status, 0);
+    write(dest, "docs/local.md", "1\n手元\n");
+    // 元の版を上げる
+    for (const file of ["docs/same.md", "docs/local.md", "docs/added.md"]) write(src, file, "2\n");
+    rmSync(join(src, "docs/removed.md"));
+    write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
+    git("add", "-A");
+    git("commit", "-q", "-m", "2");
+
+    const r = run("--update");
+    assert.equal(r.status, 1, "手元で変えたファイルがあれば 1 で終える");
+    assert.equal(destText("docs/same.md"), "2\n", "手元で変えていないファイルは今の版で上書きする");
+    assert.equal(destText("docs/local.md"), "1\n手元\n", "手元で変えたファイルは上書きしない");
+    // .kit-version の版からの手元の違いと、今の版からの違い
+    assert.match(
+      r.stdout,
+      /docs\/local\.md[^\n]*\n(?:.*\n)*? 1\n\+手元\n(?:.*\n)*?docs\/local\.md[^\n]*\n(?:.*\n)*?-手元\n\+2\n/,
+    );
+    assert.equal(destText("docs/added.md"), "2\n", "今の版で増えたファイルを写す");
+    assert.equal(destText("docs/removed.md"), "1\n", "今の版で無くなったファイルは消さない");
+    assert.match(r.stdout, /無くなった[^\n]*\n(?:.*\n)*?\s+docs\/removed\.md/);
+    assert.equal(destText(".kit-version"), `${git("rev-parse", "HEAD")}\n`, ".kit-version を今のコミットにする");
+    assert.deepEqual(
+      missingSettings({ permissions: { allow: ["Bash(b)"] } }, JSON.parse(destText(".claude/settings.json"))),
+      [],
+    );
+
+    // 手元の変更を片付ければ、次の --update は 0 で終える
+    write(dest, "docs/local.md", "2\n");
+    const again = run("--update");
+    assert.equal(again.status, 0, again.stdout);
   });
 });
 

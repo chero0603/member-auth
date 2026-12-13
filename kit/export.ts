@@ -138,6 +138,60 @@ export function missingSettings(core: unknown, settings: unknown): string[] {
   return rules(core).filter((rule) => !have.has(rule));
 }
 
+/** フックのまとまり（matcher と、フックの一覧） */
+type HookGroup = Record<string, unknown> & { hooks: unknown[] };
+const isHookGroup = (v: unknown): v is HookGroup => isRecord(v) && Array.isArray(v["hooks"]);
+const matcherOf = (group: Record<string, unknown>) => {
+  const matcher = group["matcher"];
+  return isText(matcher) ? matcher : "";
+};
+const commandOf = (hook: unknown) => (isRecord(hook) ? hook["command"] : hook);
+
+/**
+ * settings（コピー先にすでにある .claude/settings.json）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
+ * 足したもの。既存の規則と値は残す: enabledPlugins は無い名前だけを足し、permissions は種類ごとの一覧の後ろに、フックは
+ * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す
+ */
+export function addSettings(settings: Record<string, unknown>, core: unknown): Record<string, unknown> {
+  const from = isRecord(core) ? core : {};
+  const section = (root: Record<string, unknown>, name: string) => {
+    const value = root[name];
+    return isRecord(value) ? value : {};
+  };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  const result = { ...settings };
+
+  const plugins = { ...section(settings, "enabledPlugins") };
+  for (const [name, on] of Object.entries(section(from, "enabledPlugins"))) if (!(name in plugins)) plugins[name] = on;
+  if (Object.keys(plugins).length) result["enabledPlugins"] = plugins;
+
+  const permissions = { ...section(settings, "permissions") };
+  for (const [kind, entries] of Object.entries(section(from, "permissions"))) {
+    if (!Array.isArray(entries)) continue;
+    const have = list(permissions[kind]);
+    permissions[kind] = [...have, ...new Set(entries.filter((e) => !have.includes(e)))];
+  }
+  if (Object.keys(permissions).length) result["permissions"] = permissions;
+
+  const hooks = { ...section(settings, "hooks") };
+  for (const [event, groups] of Object.entries(section(from, "hooks"))) {
+    // 元の settings を変えないように、まとまりを写してから足す
+    const into = list(hooks[event]).map((g) => (isHookGroup(g) ? { ...g, hooks: [...g.hooks] } : g));
+    for (const group of list(groups).filter(isHookGroup)) {
+      const same = (g: unknown): g is HookGroup => isHookGroup(g) && matcherOf(g) === matcherOf(group);
+      for (const hook of group.hooks) {
+        if (into.filter(same).some((g) => g.hooks.some((h) => commandOf(h) === commandOf(hook)))) continue;
+        const target = into.find(same);
+        if (target) target.hooks.push(hook);
+        else into.push({ ...group, hooks: [hook] });
+      }
+    }
+    hooks[event] = into;
+  }
+  if (Object.keys(hooks).length) result["hooks"] = hooks;
+  return result;
+}
+
 /** a から b への行の並び（0: 両方、-1: a にだけある、1: b にだけある）。最長共通部分列で求める */
 function lineOps(a: string[], b: string[]): [op: -1 | 0 | 1, text: string][] {
   // common[i][j]: a[i..] と b[j..] の最長共通部分列の長さ

@@ -22,6 +22,7 @@
     "allow": [
       "Bash(node kit/verify.mjs)",
       "Bash(node kit/project-status.mjs *)",
+      "Bash(node kit/project.mjs --review-due)",
       "Bash(node kit/review-input.mjs *)",
       "Bash(node kit/review-record.mjs *)",
       "Bash(node kit/start-branch.mjs *)",
