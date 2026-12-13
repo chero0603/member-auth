@@ -94,14 +94,14 @@ Windows のタスク スケジューラは、ユーザーの環境変数（PATH 
 
 ### `main` を守っているものと、その限界
 
-GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 5 つです。
+GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 5 つです。通す条件と手順の正本は、表の括弧の中のファイルです（審査と記録の順番は `.claude/skills/pr-merge/SKILL.md`）。
 
 | 守り | すること |
 | --- | --- |
 | pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。git の `core.hooksPath` を `.githooks` にすると有効になる（どこで設定するかは、プロジェクトの準備の手順に書く） |
 | permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
-| マージの関門（`.claude/hooks/merge-gate.mjs`） | Claude Code が `gh pr merge` を実行する前に、`--squash` と `--match-head-commit <SHA>` を付けた単独のコマンドであること、その SHA が PR の最新コミットであること、そのコミットで `local-test` とエージェントレビュー（`agent-review`）が合格し、`local-test` を確かめたときの `main` が今の `main` と同じで、審査した PR の差分の指紋が今の差分と同じことを確かめる（マージで入る中身と、確かめた中身を同じにするため。判定は `kit/gate.ts`）。`--match-head-commit` により、確かめた後に push されたコミットは GitHub 側でマージされない。`gh api` からのマージと、Claude Code が `gh api` で合格の記録（statuses）に直接書き込むことも止める |
-| 手元の確かめ（`node kit/verify.mjs`） | PR のブランチで、未コミットの変更が無いこと、PR の最新のコミットであること、最新の `main` が入っていることを確かめ、依存を入れて（`commands.install`。依存を変えたときの入れ直しと、入れる前に確かめること（lockfile の取得元、レジストリの署名など）は、そのコマンドが行う）、通しの確かめ（`commands.test`。e2e を含む）と秘密の値の検査（`commands.secrets`）を行う。すべて通ったら `local-test` を記録する |
+| マージの関門（`.claude/hooks/merge-gate.mjs`。判定は `kit/gate.ts`） | Claude Code のマージを、手元の確かめ（`local-test`）と審査（`agent-review`）に合格した中身のときだけ通す。マージで入る中身と、確かめ・審査した中身を同じにするため。API からのマージと、合格の記録への直接の書き込みも止める |
+| 手元の確かめ（`node kit/verify.mjs`） | PR のブランチで、依存を入れて、通しの確かめ（e2e を含む）と秘密の値の検査を行い、合格を `local-test` として記録する。PR では CI を動かさないので、マージの前の確かめを手元で行うため |
 | CI（GitHub Actions のワークフロー `ci`） | GitHub Actions を節約するため、PR では動かさず、`main` への push（マージ）と手動のときだけ、きれいな環境で依存の入れ直し・検査（`commands.check`）・秘密の値の検査を行う。e2e は手元の確かめだけで行う（2026-12-12 に決定、#85） |
 
 限界:
@@ -109,9 +109,9 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - GitHub の画面や、Claude Code を通さない端末からのマージは止められません。`local-test` や審査の合格が無くても、画面からはマージできます。画面でファイルを直接編集して `main` にコミットすることも止められません。
 - マージの関門はコマンドの文字列で判定するので、シェルの書き方によっては抜けられます。逆に、関係のないコマンドでも、文字列が当たると止めることがあります（`gh api` とパスの `/merge` が 1 つのコマンドに入っているときなど）。
 - `gh api` で `main` を直接書き換える経路は、関門では止めていません。Claude Code の動かし方（`defaultMode`）で変わり、auto mode なら auto mode の判定に、ふだんの動かし方なら、許可していないコマンドのたびに人が確かめることに任せています。
-- `agent-review` の合格は、`/pr-merge` の手順で Claude Code 自身が `node kit/review-record.mjs <PR>` で記録します（permissions で許可しています）。レビューを経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。関門が確かめるのは、記録した差分の指紋が今の差分と同じこと（審査の後に PR の中身を変えていないこと）までです。Claude Code が `gh api` で statuses に直接書き込むコマンドは、関門が止めます（文字列の照合なので、書き方によっては抜けられます。以前は statuses の API を permissions で許可していて、その `*` がパスの `..` で refs など別の API にも当たったので、2026-12-13 に許可ごと外しました。#38・#118）。
-- `local-test` は、`agent-review` と同じく手元で記録します。GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接 `local-test` を記録するコマンドは関門が止め、記録するのは `node kit/verify.mjs` の子プロセスだけにしています（文字列の照合なので、書き方によっては抜けられます）。判定（`kit/gate.ts`）と記録するスクリプト（`kit/verify.mjs`）は、Claude Code が人の承認なしに編集できます。変えた PR は審査（レビュアーエージェント・`/code-review`・`/security-review`）で見ます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。Dependabot の PR は、新しい依存を承認の前に手元で動かさないよう、依存の審査（と要るときの人の承認）の後に `node kit/verify.mjs` を行います。手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
-- Claude Code は、マージの関門（`.claude/hooks/merge-gate.mjs`・`kit/gate.ts`・`kit/verify.mjs`）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`.claude/settings.json` の拒否を自分で消すことや、許可しているコマンドの中身（`kit.config.json` の `commands` が呼ぶスクリプトなど）を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
+- 合格の記録（`local-test`・`agent-review`）は手元で書くので、GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接書き込むコマンドは関門が止めます（文字列の照合なので、書き方によっては抜けられます。以前は statuses の API を permissions で許可していて、その `*` がパスの `..` で refs など別の API にも当たったので、2026-12-13 に許可ごと外しました。#38・#118）。`agent-review` は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で許可しています）。審査を経ずに記録しても止める仕組みは無く、手順を守ることに頼っています。関門が確かめるのは、審査の後に PR の差分を変えていないことまでです。
+- 手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
+- Claude Code は、マージの関門と手元の確かめ（上の表のファイル）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR では `/security-review` も。「ガードの目的」）で見つけるしかありません。`.claude/settings.json` の拒否を自分で消すことや、許可しているコマンドの中身（`kit.config.json` の `commands` が呼ぶスクリプトなど）を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
