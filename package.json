@@ -14,7 +14,7 @@
     "migration:generate": "node --no-warnings scripts/generate-migration.mjs",
     "check:secrets": "secretlint \"**/*\"",
     "prepare": "git config core.hooksPath .githooks",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy && git tag -f deployed && git push --force origin refs/tags/deployed"
   },
   "dependencies": {
     "@better-auth/passkey": "1.7.30",

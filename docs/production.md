@@ -18,6 +18,8 @@ npx wrangler login
 npm run deploy
 ```
 
+`npm run deploy` は、成功すると git の `deployed` タグを今のコミットに動かして origin に送り、Claude Code はこのタグから `origin/main` までの差分で、デプロイが要るかを伝えます（`node kit/deploy-pending.mjs`。本番に出るファイルは `kit.config.json` の `deployPaths`）。
+
 ### 1. Cloudflare にログインし、D1 を作る
 
 ```bash
