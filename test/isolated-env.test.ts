@@ -1,11 +1,11 @@
-// npm test（e2e）と npm run dev:isolated が使う、ダミーの設定ファイルと空いているポートの選び方（scripts/isolated-env.mjs）
+// npm test（e2e）と npm run dev:isolated が使う、ダミーの設定ファイルと空いているポートの押さえ方（scripts/isolated-env.mjs）
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { freePort, writeIsolatedEnv } from "../scripts/isolated-env.mjs";
+import { reservePort, writeIsolatedEnv } from "../scripts/isolated-env.mjs";
 
 /** 127.0.0.1 の空いているポートを 1 つふさぎ、その番号と、ふさぐのをやめる関数を返す */
 async function occupy(): Promise<{ port: number; close: () => Promise<void> }> {
@@ -16,21 +16,35 @@ async function occupy(): Promise<{ port: number; close: () => Promise<void> }> {
   return { port: address.port, close: () => new Promise((resolve) => server.close(() => resolve())) };
 }
 
-test("望んだポートが空いていれば、そのポートを使う", async () => {
+test("望んだポートが空いていれば、そのポートを押さえ、放すとまた使える", async () => {
   const { port, close } = await occupy();
   await close();
-  assert.equal(await freePort(port), port);
+  const reserved = await reservePort(port);
+  assert.equal(reserved.port, port);
+  await reserved.release();
+  const again = await reservePort(port);
+  assert.equal(again.port, port, "放したあとは、また望んだポートを使える");
+  await again.release();
 });
 
-test("望んだポートがふさがっていれば、ほかの空いているポートを使う（2 つの作業ツリーで同時に動かせるように）", async () => {
+test("望んだポートがふさがっていれば、ほかの空いているポートを押さえる", async () => {
   const { port, close } = await occupy();
   try {
-    const other = await freePort(port);
-    assert.notEqual(other, port);
-    assert.ok(other > 0);
+    const reserved = await reservePort(port);
+    assert.notEqual(reserved.port, port);
+    await reserved.release();
   } finally {
     await close();
   }
+});
+
+test("同時に始めた 2 つ目は、1 つ目が押さえているあいだ、同じポートを選ばない（2 つの作業ツリーで同時に動かせるように）", async () => {
+  const { port, close } = await occupy();
+  await close();
+  const [first, second] = await Promise.all([reservePort(port), reservePort(port)]);
+  assert.notEqual(first.port, second.port);
+  assert.ok([first.port, second.port].includes(port), "どちらか 1 つは望んだポート");
+  await Promise.all([first.release(), second.release()]);
 });
 
 test("設定ファイルを使い回すときも、BASE_URL は今のポートに合わせ、秘密の値は変えない（ログインが切れないように）", (t) => {

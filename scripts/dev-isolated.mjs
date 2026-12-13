@@ -12,10 +12,12 @@ import { spawn, spawnSync } from "node:child_process";
 import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { freePort, writeIsolatedEnv } from "./isolated-env.mjs";
+import { reservePort, writeIsolatedEnv } from "./isolated-env.mjs";
 
-// PORT が無ければ、8790 が空いていれば 8790、ふさがっていれば空いているポート（2 つの作業ツリーで同時に動かせる）
-const PORT = process.env.PORT ? Number(process.env.PORT) : await freePort(8790);
+// PORT が無ければ、8790 が空いていれば 8790、ふさがっていれば空いているポートを、wrangler dev を起動する直前まで
+// 押さえておく（2 つの作業ツリーで同時に動かせる）
+const reserved = process.env.PORT ? null : await reservePort(8790);
+const PORT = reserved ? reserved.port : Number(process.env.PORT);
 const PERSIST = ".wrangler/isolated";
 const PID_FILE = join(PERSIST, "dev.pid");
 const isWin = process.platform === "win32";
@@ -144,6 +146,7 @@ if (migrate.status !== 0) {
 
 console.log(`\n  http://localhost:${PORT}（ダミーの設定。確認コードはこのターミナルに出ます）\n`);
 
+await reserved?.release();
 const dev = spawn(
   "npx",
   [
