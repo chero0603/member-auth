@@ -33,6 +33,10 @@ const apiErrorBody = z.object({
 });
 export const apiError = async (res: Response) => (await readJson(res.clone(), apiErrorBody)) ?? {};
 
+/** Better Auth がログインで作ったセッションのトークン（応答の JSON）。無ければ null */
+const tokenBody = z.object({ token: z.string().min(1) });
+export const sessionToken = async (res: Response) => (await readJson(res.clone(), tokenBody))?.token ?? null;
+
 /** Better Auth が返す移動先（LINE・Google の画面）。失敗したときは null */
 const redirectBody = z.object({ url: z.string().min(1) });
 export const redirectUrl = async (res: Response) =>

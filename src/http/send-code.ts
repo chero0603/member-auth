@@ -37,10 +37,14 @@ export const sendChangeCode = (c: C, newEmail: string, to: Destination) =>
     to,
   );
 
+/** 送らないコードの種類（sendSignUpTakenNotice で作り、新規登録の確かめの画面で確かめる） */
+export const NOTICE_OTP_TYPE = "email-verification";
+
 /**
  * 新規登録で入力したメールアドレスがほかの会員のものだったとき、コードの代わりにお知らせを送る（README「会員登録の流れ」）。
  * 画面の応答を会員のいないアドレスと同じにするため、確認コードと同じ回数制限に数え、コードは作るが送らない
- * （確かめの画面で、間違えた回数・有効期限の応答も同じになるように）。provider は登録を始めた方法
+ * （確かめの画面で、間違えた回数・有効期限の応答も同じになるように）。作るコードは、会員本人のログインコードとは別の種類
+ * （このアプリでは使っていない email-verification）にし、本人のログインコードを上書きしない。provider は登録を始めた方法
  */
 export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "Google", to: Destination) =>
   sendEmailCode(
@@ -48,7 +52,7 @@ export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "G
     email,
     clientIp(c),
     async () => {
-      await c.var.auth.api.createVerificationOTP({ body: { email, type: "sign-in" } });
+      await c.var.auth.api.createVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE } });
       await c.var.sendMail(signUpTakenMail(c.env.config, email, provider));
     },
     "会員登録のお知らせの送信に失敗しました",

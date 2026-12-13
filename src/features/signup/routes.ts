@@ -21,12 +21,12 @@ import {
   type SignUpEntered,
 } from "../../domain/signup.ts";
 import { formatJst } from "../../domain/ua.ts";
-import { apiError, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { apiError, authHeaders, otpError, redirectWithCookies, sessionToken } from "../../http/auth-response.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, kanaForm, nameForm, otpForm, PHONE_TAKEN, phoneForm, readForm } from "../../http/forms.ts";
 import { sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
-import { emailWait, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
+import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { endSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
@@ -50,7 +50,7 @@ const signUpFields = (needEmail: boolean) => [
 
 type Active = { data: SignUpData; tokenHash: string };
 /** 会員にする値（確かめて整形したもの） */
-type MemberFields = Omit<SignUpEntered, "email" | "sentAt">;
+type MemberFields = Omit<SignUpEntered, "email" | "sentAt" | "notified">;
 
 /** 登録の途中の情報。無ければログイン画面（期限が過ぎていれば案内つき）へ、ログイン中ならマイページへ回す */
 async function activeSignUp(c: C): Promise<Active | Response> {
@@ -123,10 +123,13 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   });
   if (!res.ok) {
     const { code } = await apiError(res);
-    // 確かめたあとに、ほかの会員が同じ番号を登録した
+    // 確かめたあとに、ほかの会員が同じ番号を登録した。確かめたメールアドレスは残し（コードは使い切っているため）、
+    // 番号を直して送れば、コードを入れ直さずに登録できるようにする
     if (code === SIGNUP_PHONE_TAKEN) {
-      const values = { ...fields, phone: fields.phoneNumber, email };
-      return signUpPage(c, s.data, values, errorOn("phone", PHONE_TAKEN));
+      const { entered: _entered, ...rest } = s.data;
+      const data = { ...rest, email };
+      await saveSignUp(c, s.tokenHash, data);
+      return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, errorOn("phone", PHONE_TAKEN));
     }
     // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
     if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {
@@ -146,13 +149,14 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
 
 /**
  * 入力したメールアドレスにコードを送る。ほかの会員のアドレスなら、コードの代わりにお知らせを送る（画面の応答は同じ）。
- * 入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら送り直さない
+ * notified は、お知らせを送ったか（確かめの画面で、どちらのコードを確かめるかに使う）
  */
-async function sendCode(c: C, s: Active, email: string, to: "entered" | "known"): Promise<SendResult> {
-  if (await c.var.store.users.emailTaken(email)) {
-    return sendSignUpTakenNotice(c, email, providerLabel(s.data), to);
-  }
-  return sendLoginCode(c, email, to);
+async function sendCode(c: C, s: Active, email: string, to: "entered" | "known") {
+  const notified = await c.var.store.users.emailTaken(email);
+  const result: SendResult = notified
+    ? await sendSignUpTakenNotice(c, email, providerLabel(s.data), to)
+    : await sendLoginCode(c, email, to);
+  return { result, notified };
 }
 
 signup.get("/signup", async (c) => {
@@ -171,16 +175,21 @@ signup.post("/signup", async (c) => {
   if (errors.length || !fields) return signUpPage(c, s.data, shownValues(values), errors);
   if (s.data.email) return complete(c, s, s.data.email, fields);
 
-  // メールアドレスをコードで確かめる（LINE など）
+  // メールアドレスをコードで確かめる（LINE など）。入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら
+  // 送り直さない
   const prev = s.data.entered;
-  const reuse = prev?.email === values.email ? reusableAt(prev.sentAt) : undefined;
-  let sentAt = reuse;
-  if (sentAt === undefined) {
-    const error = sendError(await sendCode(c, s, values.email, "entered"));
+  let sent: { sentAt: number; notified: boolean } | null =
+    prev?.email === values.email && reusableAt(prev.sentAt) !== undefined
+      ? { sentAt: prev.sentAt, notified: prev.notified }
+      : null;
+  if (!sent) {
+    const { result, notified } = await sendCode(c, s, values.email, "entered");
+    const error = sendError(result);
     if (error) return signUpPage(c, s.data, shownValues(values), errorOn("email", error));
-    sentAt = Date.now();
+    sent = { sentAt: Date.now(), notified };
   }
-  await saveSignUp(c, s.tokenHash, { ...s.data, entered: { ...fields, email: values.email, sentAt } });
+  const entered = { ...fields, email: values.email, sentAt: sent.sentAt, notified: sent.notified };
+  await saveSignUp(c, s.tokenHash, { ...s.data, entered });
   return c.redirect("/signup/verify");
 });
 
@@ -209,27 +218,40 @@ signup.get("/signup/verify", async (c) => {
 signup.post("/signup/resend", async (c) => {
   const s = await enteredSignUp(c);
   if (s instanceof Response) return s;
-  const r = await sendCode(c, s, s.entered.email, "known");
-  if (r.kind === "sent") await saveSignUp(c, s.tokenHash, { ...s.data, entered: { ...s.entered, sentAt: Date.now() } });
-  return verifyPage(c, s.entered, { errors: errorOn("otp", sendError(r)), notice: resendNotice(r) });
+  const { result, notified } = await sendCode(c, s, s.entered.email, "known");
+  if (result.kind === "sent") {
+    await saveSignUp(c, s.tokenHash, { ...s.data, entered: { ...s.entered, sentAt: Date.now(), notified } });
+  }
+  return verifyPage(c, s.entered, { errors: errorOn("otp", sendError(result)), notice: resendNotice(result) });
 });
 
 /**
- * 入力したメールアドレスのコードを確かめる。確かめられたら null、違えば画面に出す文。
- * ほかの会員のアドレスにはコードを送っていない（お知らせを送った）ので、会員を作らず・ログインもさせず、確かめるだけにして、
- * 会員のいないアドレスと同じ文（違う・間違えすぎ・期限切れ）を返す
+ * 入力したメールアドレスのコードを確かめる。verified は本人のアドレスで会員がいない、registered は本人のアドレスだが
+ * 確かめるあいだに同じアドレスの会員ができた（ほかの画面で登録が済んだなど）、error は画面に出す文
  */
-async function verifyCode(c: C, email: string, otp: string): Promise<string | null> {
-  if (await c.var.store.users.emailTaken(email)) {
-    const res = await c.var.auth.api.checkVerificationOTP({ body: { email, type: "sign-in", otp }, asResponse: true });
-    return otpError(res.ok ? "INVALID_OTP" : (await apiError(res)).code);
+type Verdict = { kind: "verified" } | { kind: "registered" } | { kind: "error"; message: string };
+
+async function verifyCode(c: C, entered: SignUpEntered, otp: string): Promise<Verdict> {
+  const { email } = entered;
+  // お知らせを送った（ほかの会員のアドレス）ときは、送らずに作ったコードを確かめるだけにして、会員を作らず・ログインも
+  // させず、会員のいないアドレスと同じ文（違う・間違えすぎ・期限切れ）を返す。正しくても違うと返す
+  if (entered.notified) {
+    const res = await c.var.auth.api.checkVerificationOTP({
+      body: { email, type: NOTICE_OTP_TYPE, otp },
+      asResponse: true,
+    });
+    return { kind: "error", message: otpError(res.ok ? "INVALID_OTP" : (await apiError(res)).code) };
   }
   // 会員のいないアドレスなら、Better Auth はコードを確かめて消したあと、会員を作るところで止める（SIGNUP_REQUIRED）
   const res = await c.var.auth.api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
-  // 確かめるあいだに同じアドレスの会員ができた。ここではログインさせない（Cookie を渡さない）
-  if (res.ok) return otpError("INVALID_OTP");
+  if (res.ok) {
+    // 確かめるあいだに同じアドレスの会員ができ、そのログインになった。ここではログインさせず、できたログイン状態は消す
+    const token = await sessionToken(res);
+    if (token) await c.var.store.sessions.removeByToken(token);
+    return { kind: "registered" };
+  }
   const { code } = await apiError(res);
-  return code === SIGNUP_REQUIRED ? null : otpError(code);
+  return code === SIGNUP_REQUIRED ? { kind: "verified" } : { kind: "error", message: otpError(code) };
 }
 
 signup.post("/signup/verify", async (c) => {
@@ -238,9 +260,13 @@ signup.post("/signup/verify", async (c) => {
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
   if (invalid.length) return verifyPage(c, s.entered, { errors: invalid, otp });
-  const error = await verifyCode(c, s.entered.email, otp);
-  if (error) return verifyPage(c, s.entered, { errors: errorOn("otp", error), otp });
-  const { email, sentAt: _sentAt, ...fields } = s.entered;
+  const verdict = await verifyCode(c, s.entered, otp);
+  if (verdict.kind === "error") return verifyPage(c, s.entered, { errors: errorOn("otp", verdict.message), otp });
+  if (verdict.kind === "registered") {
+    await endSignUp(c, s.tokenHash);
+    return c.redirect("/?error=signup_registered");
+  }
+  const { email, sentAt: _sentAt, notified: _notified, ...fields } = s.entered;
   return complete(c, s, email, fields);
 });
 

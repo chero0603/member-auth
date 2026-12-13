@@ -48,6 +48,8 @@ const enteredSchema = z.object({
   phoneNumber: z.string(),
   /** コードを送った時刻（ミリ秒） */
   sentAt: z.number(),
+  /** コードの代わりにお知らせを送ったか（送った時点で、ほかの会員のアドレスだった） */
+  notified: z.boolean(),
 });
 export type SignUpEntered = z.infer<typeof enteredSchema>;
 
