@@ -77,6 +77,27 @@ export function issueTemplateProject(text: string, project: { owner: string; num
   return text.replace(/^projects:.*\n/m, project ? `projects: ["${project.owner}/${project.number}"]\n` : "");
 }
 
+/**
+ * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
+ * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null
+ */
+export type KitVersion = { version: string; commit: string; presets: string[] | null };
+
+/** .kit-version を読む。1 行目がコミットの形でなければ null */
+export function parseKitVersion(text: string): KitVersion | null {
+  const [first = "", ...rest] = text.split("\n");
+  const version = first.trim();
+  const commit = /^([0-9a-f]{40})(?:-dirty)?$/.exec(version)?.[1];
+  if (commit === undefined) return null;
+  const line = rest.find((l) => l.startsWith("presets:"));
+  const presets = line === undefined ? null : line.slice("presets:".length).split(/\s+/).filter(Boolean);
+  return { version, commit, presets };
+}
+
+/** .kit-version の中身（version は 1 行目） */
+export const formatKitVersion = (version: string, presets: string[]): string =>
+  `${version}\npresets:${presets.map((name) => ` ${name}`).join("")}\n`;
+
 /** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
   [manifest.core.settings, ...presets.map((name) => manifest.presets[name]?.settings)].filter(isText);
@@ -108,6 +129,12 @@ export function mergeSettings(parts: unknown[]): Record<string, unknown> {
   return merged;
 }
 
+/** フックを比べるときの値（コマンドのフックはコマンド、ほか（prompt の形など）は中身の JSON） */
+const hookKey = (hook: unknown) => {
+  const command = isRecord(hook) ? hook["command"] : undefined;
+  return isText(command) ? command : JSON.stringify(hook);
+};
+
 /** 権限とフックの規則を、比べられる 1 行ずつの文字列にする（enabledPlugins・permissions の一覧・フックのコマンド） */
 const rules = (settings: unknown): string[] => {
   const root = isRecord(settings) ? settings : {};
@@ -126,7 +153,7 @@ const rules = (settings: unknown): string[] => {
         const g = isRecord(group) ? group : {};
         const matcher = g["matcher"];
         const at = isText(matcher) ? `hooks.${event}（${matcher}）` : `hooks.${event}`;
-        return list(g["hooks"]).map((h) => `${at}: ${String(isRecord(h) ? h["command"] : h)}`);
+        return list(g["hooks"]).map((h) => `${at}: ${hookKey(h)}`);
       }),
     ),
   ];
@@ -136,6 +163,69 @@ const rules = (settings: unknown): string[] => {
 export function missingSettings(core: unknown, settings: unknown): string[] {
   const have = new Set(rules(settings));
   return rules(core).filter((rule) => !have.has(rule));
+}
+
+/** フックのまとまり（matcher と、フックの一覧） */
+type HookGroup = Record<string, unknown> & { hooks: unknown[] };
+const isHookGroup = (v: unknown): v is HookGroup => isRecord(v) && Array.isArray(v["hooks"]);
+const matcherOf = (group: Record<string, unknown>) => {
+  const matcher = group["matcher"];
+  return isText(matcher) ? matcher : "";
+};
+/**
+ * settings（コピー先にすでにある .claude/settings.json）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
+ * 足したもの。既存の規則と値は残す: enabledPlugins は無い名前だけを足し、permissions は種類ごとの一覧の後ろに、フックは
+ * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す。既存の欄や一覧が形の違う値（オブジェクトや一覧で
+ * ない）なら、そこには足さない（足りない規則として残る）
+ */
+export function addSettings(settings: Record<string, unknown>, core: unknown): Record<string, unknown> {
+  const from = isRecord(core) ? core : {};
+  const section = (root: Record<string, unknown>, name: string) => {
+    const value = root[name];
+    return isRecord(value) ? value : {};
+  };
+  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+  /** 既存の値 v に足してよいか（無いか、形 is のとおり） */
+  const open = (v: unknown, is: (v: unknown) => boolean) => v === undefined || is(v);
+  const result = { ...settings };
+
+  if (open(settings["enabledPlugins"], isRecord)) {
+    const plugins = { ...section(settings, "enabledPlugins") };
+    for (const [name, on] of Object.entries(section(from, "enabledPlugins")))
+      if (!(name in plugins)) plugins[name] = on;
+    if (Object.keys(plugins).length) result["enabledPlugins"] = plugins;
+  }
+
+  if (open(settings["permissions"], isRecord)) {
+    const permissions = { ...section(settings, "permissions") };
+    for (const [kind, entries] of Object.entries(section(from, "permissions"))) {
+      if (!Array.isArray(entries) || !open(permissions[kind], Array.isArray)) continue;
+      const have = list(permissions[kind]);
+      permissions[kind] = [...have, ...new Set(entries.filter((e) => !have.includes(e)))];
+    }
+    if (Object.keys(permissions).length) result["permissions"] = permissions;
+  }
+
+  if (open(settings["hooks"], isRecord)) {
+    const hooks = { ...section(settings, "hooks") };
+    for (const [event, groups] of Object.entries(section(from, "hooks"))) {
+      if (!open(hooks[event], Array.isArray)) continue;
+      // 元の settings を変えないように、まとまりを写してから足す
+      const into = list(hooks[event]).map((g) => (isHookGroup(g) ? { ...g, hooks: [...g.hooks] } : g));
+      for (const group of list(groups).filter(isHookGroup)) {
+        const same = (g: unknown): g is HookGroup => isHookGroup(g) && matcherOf(g) === matcherOf(group);
+        for (const hook of group.hooks) {
+          if (into.filter(same).some((g) => g.hooks.some((h) => hookKey(h) === hookKey(hook)))) continue;
+          const target = into.find(same);
+          if (target) target.hooks.push(hook);
+          else into.push({ ...group, hooks: [hook] });
+        }
+      }
+      hooks[event] = into;
+    }
+    if (Object.keys(hooks).length) result["hooks"] = hooks;
+  }
+  return result;
 }
 
 /** a から b への行の並び（0: 両方、-1: a にだけある、1: b にだけある）。最長共通部分列で求める */

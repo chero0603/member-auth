@@ -40,12 +40,7 @@
       "create": {
         "kit.config.json": "kit/node/kit.config.template.json",
         "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },
-        ".oxlintrc.json": {
-          "$schema": "./node_modules/oxlint/configuration_schema.json",
-          "extends": ["./kit/node/oxlintrc.base.json"],
-          "options": { "typeAware": true, "denyWarnings": true, "reportUnusedDisableDirectives": "error" },
-          "env": { "es2024": true }
-        }
+        ".oxlintrc.json": "kit/node/oxlintrc.template.json"
       }
     }
   }

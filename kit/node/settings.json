@@ -1,5 +1,6 @@
 {
   "permissions": {
+    "allow": ["Bash(npm run check)", "Bash(npm run format)", "Bash(node --test *)"],
     "ask": [
       "Bash(npm install*)",
       "Bash(npm i *)",
