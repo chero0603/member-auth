@@ -1,14 +1,10 @@
-// npm run verify（scripts/verify.mjs）を始めてよいかの判定と、npm ci が要るかの判定（src/verify-gate.ts）
+// npm run verify（kit/verify.mjs）を始めてよいかの判定（kit/gate.ts）と、npm の依存の判定（kit/npm.ts）と、
+// /security-review が要るかの判定（kit/gate.ts。kit/review-input.mjs が使う）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
-import {
-  lockfileProblems,
-  needsCleanInstall,
-  nodeVersionBlocker,
-  type VerifyState,
-  verifyBlockers,
-} from "../src/verify-gate.ts";
+import { nodeVersionBlocker, securityReviewFiles, type VerifyState, verifyBlockers } from "../kit/gate.ts";
+import { lockfileProblems, needsCleanInstall } from "../kit/npm.ts";
 
 const SHA = "a".repeat(40);
 const READY: VerifyState = { dirty: false, head: SHA, prHead: SHA, containsMain: true };
@@ -36,21 +32,41 @@ test("始められないときは、それぞれの理由と次にすること�
   );
 });
 
-test("npm ci（lockfile のとおりの入れ直し）は、入れてある依存が今の package.json・package-lock.json のものと違うときに行う", () => {
-  const current = { packageJson: "1".repeat(64), lock: "2".repeat(64) };
+test("npm ci（lockfile のとおりの入れ直し）は、入れてある依存が今の依存のファイルのものと違うときに行う", () => {
+  const current = { "package.json": "1".repeat(64), "package-lock.json": "2".repeat(64) };
   const ok = { current, installed: current, treeOk: true };
   assert.equal(needsCleanInstall(ok), false, "前に npm ci したときと同じで、npm の検査も通る");
   // main から取り込んだ依存の更新や、ほかのブランチで入れた node_modules が残っているとき（ブランチの差分では分からない）
-  assert.equal(needsCleanInstall({ ...ok, installed: { ...current, lock: "3".repeat(64) } }), true, "lockfile が違う");
+  assert.equal(
+    needsCleanInstall({ ...ok, installed: { ...current, "package-lock.json": "3".repeat(64) } }),
+    true,
+    "lockfile が違う",
+  );
   // package-lock.json を更新し忘れたまま package.json だけを変えたとき（npm ci が「合っていない」で止める）
   assert.equal(
-    needsCleanInstall({ ...ok, installed: { ...current, packageJson: "4".repeat(64) } }),
+    needsCleanInstall({ ...ok, installed: { ...current, "package.json": "4".repeat(64) } }),
     true,
     "package.json",
   );
   assert.equal(needsCleanInstall({ ...ok, installed: null }), true, "まだ npm ci の控えが無い");
   // npm install --no-save などで node_modules だけが変わったとき（npm ls --all が失敗する）
   assert.equal(needsCleanInstall({ ...ok, treeOk: false }), true, "npm の検査が失敗");
+  // kit.config.json の dependencyFiles を足したり外したりしたとき、前の控えとは比べられない
+  assert.equal(needsCleanInstall({ ...ok, installed: { "package.json": "1".repeat(64) } }), true, "控えに無いファイル");
+  assert.equal(
+    needsCleanInstall({ ...ok, installed: { ...current, "x.lock": "5".repeat(64) } }),
+    true,
+    "控えにだけあるファイル",
+  );
+});
+
+test("変えたファイルが securityReviewPaths（/ で終わるものはディレクトリ）に当たれば、/security-review が要る", () => {
+  const paths = ["src/", "wrangler.jsonc", ".claude/"];
+  assert.deepEqual(
+    securityReviewFiles(["src/app.ts", "README.md", "wrangler.jsonc", ".claude/settings.json", "docs/rules.md"], paths),
+    ["src/app.ts", "wrangler.jsonc", ".claude/settings.json"],
+  );
+  assert.deepEqual(securityReviewFiles(["README.md", "docs/rules.md", "srcx/a.ts", "wrangler.jsonc.bak"], paths), []);
 });
 
 test("Node のメジャー版が .nvmrc と同じなら始められる（.nvmrc は 26・v26・26.1.0 のどの形でも読む）", () => {

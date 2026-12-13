@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: PR の差分を、Issue の完了条件と業務ルールに照らして審査する読み取り専用のレビュアー。/pr-merge の手順から、scripts/review-input.mjs が書き出したファイルのパスを渡して呼ぶ。
+description: PR の差分を、Issue の完了条件と業務ルールに照らして審査する読み取り専用のレビュアー。/pr-merge の手順から、kit/review-input.mjs が書き出したファイルのパスを渡して呼ぶ。
 tools: Read, Grep, Glob
 model: inherit
 ---

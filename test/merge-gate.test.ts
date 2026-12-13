@@ -1,5 +1,5 @@
 // マージの関門（.claude/hooks/merge-gate.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
-// gh api のコマンドを見て止めるかの判定（src/verify-gate.ts）
+// gh api のコマンドを見て止めるかの判定（kit/gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -8,7 +8,7 @@ import {
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
-} from "../src/verify-gate.ts";
+} from "../kit/gate.ts";
 
 const MAIN = "c".repeat(40);
 const passed = { state: "success", description: localTestDescription(MAIN) };
@@ -35,7 +35,7 @@ test("記録の説明には、確かめたときの main の SHA を入れ、Git
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
 });
 
-/** 差分の指紋（scripts/review-fingerprint.mjs が返す SHA-256 の 16 進） */
+/** 差分の指紋（kit/review-fingerprint.mjs が返す SHA-256 の 16 進） */
 const FP = "f".repeat(64);
 const reviewed = { state: "success", description: agentReviewDescription(FP) };
 

@@ -51,7 +51,8 @@
 | `src/infra/` | 外部との接続（Better Auth の設定、D1 の読み書き、メールの送信、Turnstile） |
 | `src/client/` | 自前のブラウザ用 JavaScript（Worker から配信する） |
 | `migrations/` | D1 のマイグレーション |
-| `scripts/` | 開発の道具（`npm run dev`・`dev:isolated`・e2e・確かめ・検査・マイグレーションの生成・Project の操作） |
+| `scripts/` | このアプリの開発の道具（`npm run dev`・`dev:isolated`・e2e の起動・マイグレーションの生成と検査） |
+| `kit/`、`kit.config.json` | 言語を問わない開発の仕組み（手元の確かめ `npm run verify`、審査の入力と合格の記録、マージの関門の判定、Project の操作、文書と抑止の検査）と、このリポジトリに固有の値（Project、コマンド、依存のファイル、`/security-review` が要るパス、文書）。`kit/` は Node の標準のモジュールだけで動く |
 | `test/` | 単体テスト（`node --test`） |
 | `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（`scripts/e2e.mjs` が番号の順に読む） |
 | `.githooks/`、`.github/` | コミット前の確認と `main` への直接 push の拒否、CI・Dependabot・Issue と PR のテンプレート |

@@ -1,18 +1,20 @@
-// Issue の Project（chero0603 の「member-auth」）での Status と Priority を表示する・動かす。
-// 使い方: node scripts/project-status.mjs <Issue 番号>         … 今の Status・Priority、種類、未解決の blocked by を表示
-//         node scripts/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
+// Issue の Project（kit.config.json の project）での Status と Priority を表示する・動かす。
+// 使い方: node kit/project-status.mjs <Issue 番号>         … 今の Status・Priority、種類、未解決の blocked by を表示
+//         node kit/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
 // Status と Priority の選択肢は名前が重ならないので、値がどちらの選択肢かで動かす欄を決める。
+// 値を付ける Issue が Project に入っていなければ、先に Project に入れる（起票の後に Priority を付けるときなど）。
 // sub-issue を In progress にしたときは、親の Issue が着手前（Backlog・Todo）なら、親も In progress にする。
 import { execFileSync } from "node:child_process";
+import { loadConfig, repoName } from "./load-config.mjs";
 
-const OWNER = "chero0603";
-const REPO = "member-auth";
-const PROJECT_NUMBER = 2;
+const { owner: OWNER, number: PROJECT } = loadConfig().project;
+const REPO = repoName();
+const [REPO_OWNER, REPO_NAME] = REPO.split("/");
 const FIELDS = ["Status", "Priority"];
 
 const [issueArg, value] = process.argv.slice(2);
 if (!issueArg || !/^\d+$/.test(issueArg)) {
-  console.error("使い方: node scripts/project-status.mjs <Issue 番号> [Status か Priority の値]");
+  console.error("使い方: node kit/project-status.mjs <Issue 番号> [Status か Priority の値]");
   process.exit(1);
 }
 const issue = Number(issueArg);
@@ -27,21 +29,27 @@ const valueSelections = FIELDS.map(
 /** Issue の題・状態・種類・親の番号と、この Project での項目（Project に入っていなければ item は undefined）。Issue が無ければ null */
 const loadIssue = (number) => {
   const found = graphql(`query {
-    repository(owner: "${OWNER}", name: "${REPO}") {
+    repository(owner: "${REPO_OWNER}", name: "${REPO_NAME}") {
       issue(number: ${number}) {
         title state issueType { name } parent { number }
         projectItems(first: 10) { nodes { id project { id number } ${valueSelections} } }
       }
     }
   }`).repository.issue;
-  return found && { ...found, item: found.projectItems.nodes.find((n) => n.project.number === PROJECT_NUMBER) };
+  return found && { ...found, item: found.projectItems.nodes.find((n) => n.project.number === PROJECT) };
 };
 const valueOf = (projectItem, field) => projectItem[field]?.name ?? "（なし）";
 
-const found = loadIssue(issue);
+let found = loadIssue(issue);
 if (!found) {
   console.error(`#${issue} が見つかりません。`);
   process.exit(1);
+}
+if (!found.item && value) {
+  // 値を付けるときだけ、Project に入れる（表示だけのときは Project を変えない）
+  gh(["project", "item-add", String(PROJECT), "--owner", OWNER, "--url", `https://github.com/${REPO}/issues/${issue}`]);
+  console.log(`#${issue} を Project に入れました。`);
+  found = loadIssue(issue);
 }
 const { item } = found;
 if (!item) {
@@ -53,7 +61,7 @@ const current = (field) => valueOf(item, field);
 // ---------- 表示 ----------
 
 if (!value) {
-  const blockers = JSON.parse(gh(["api", `repos/${OWNER}/${REPO}/issues/${issue}/dependencies/blocked_by`]))
+  const blockers = JSON.parse(gh(["api", `repos/${REPO}/issues/${issue}/dependencies/blocked_by`]))
     .filter((b) => b.state === "open")
     .map((b) => `#${b.number}`);
   console.log(`#${issue} ${found.title}`);
@@ -68,12 +76,12 @@ if (!value) {
 
 // 欄は名前を指定せず一覧から探す（field(name:) は無い名前で API がエラーを返し、Status まで動かせなくなるため）。
 // 単一選択の欄として見つかったもの（無い・名前が違う・種類が違う欄は除く）だけから探し、
-// Priority の欄が無くても Status は今までどおり動かせるようにする
+// Priority の欄が無くても Status は今までどおり動かせるようにする。Project の owner はユーザーでも organization でもよい
 const fields = graphql(`query {
-  user(login: "${OWNER}") { projectV2(number: ${PROJECT_NUMBER}) {
+  repositoryOwner(login: "${OWNER}") { ... on ProjectV2Owner { projectV2(number: ${PROJECT}) {
     fields(first: 50) { nodes { ... on ProjectV2SingleSelectField { id name options { id name } } } }
-  } }
-}`).user.projectV2.fields.nodes.filter((f) => FIELDS.includes(f.name) && Array.isArray(f.options));
+  } } }
+}`).repositoryOwner.projectV2.fields.nodes.filter((f) => FIELDS.includes(f.name) && Array.isArray(f.options));
 const field = fields.find((f) => f.options.some((o) => o.name === value));
 if (!field) {
   const choices = fields.map((f) => `${f.name}: ${f.options.map((o) => o.name).join(" / ")}`).join("、");
