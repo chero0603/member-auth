@@ -1,0 +1,37 @@
+name: cross-platform
+
+# Mac・Windows（ネイティブ）でも開発の仕組み（npm ci・npm run check）が動くかを、週 1 回と手動のときだけ確かめる（#120）。
+# GitHub Actions は、非公開のリポジトリでは macOS を 10 倍、Windows を 2 倍で数えるので、main への push では動かさない（#85）。
+# ci とは別のワークフローにする（/issue-run は ci の main の最新の結果で着手を止めるので、ここが落ちても着手は止めない）
+on:
+  schedule:
+    # 月曜 7:00（日本時間）
+    - cron: "0 22 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cross-platform-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 当て済みのマイグレーションの検査が origin/main と比べるので、main の履歴も取ってくる（ブランチを手動で流すときに要る）
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check

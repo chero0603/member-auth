@@ -6,7 +6,7 @@ import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HOOK = fileURLToPath(new URL("../.claude/hooks/stop-check.mjs", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
@@ -26,20 +26,38 @@ function repo(check: string | null): string {
 }
 
 /** dir を CLAUDE_PROJECT_DIR にして、フックに Stop の入力を渡して実行する */
-const stop = (dir: string) =>
-  spawnSync("sh", ["-c", 'CLAUDE_PROJECT_DIR="$0" exec node "$1"', dir, HOOK], {
-    input: JSON.stringify({ session_id: `test-${dir.slice(-6)}`, stop_hook_active: false }),
-    encoding: "utf8",
-  });
+/**
+ * dir を CLAUDE_PROJECT_DIR にして、フックに Stop の入力を渡して実行する。CLAUDE_PROJECT_DIR は、テストを動かしている
+ * 環境（Claude Code の Stop フックから流すとき）の値を上書きするため、起動用のスクリプトの中で決めてからフックを読み込む
+ * （どの OS でも node だけで動く。テストの型では process が any になるので、ここでは書かない）
+ */
+const stop = (dir: string) => {
+  // 起動用のスクリプトは、確かめる git リポジトリの外に置く（中に置くと、未コミットの変更として数えられる）
+  const launchDir = mkdtempSync(join(tmpdir(), "stop-check-launch-"));
+  const launcher = join(launchDir, "launch-hook.mjs");
+  writeFileSync(
+    launcher,
+    `process.env.CLAUDE_PROJECT_DIR = ${JSON.stringify(dir)};\nawait import(${JSON.stringify(pathToFileURL(HOOK).href)});\n`,
+  );
+  try {
+    return spawnSync("node", [launcher], {
+      input: JSON.stringify({ session_id: `test-${dir.slice(-6)}`, stop_hook_active: false }),
+      encoding: "utf8",
+    });
+  } finally {
+    rmSync(launchDir, { recursive: true, force: true });
+  }
+};
 
 test("変更が残っていて検査が通れば、止めない", (t) => {
-  const dir = repo("true");
+  // 検査のコマンドは node で書く（sh にも Windows の cmd にもある書き方）
+  const dir = repo('node -e "process.exit(0)"');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(stop(dir).status, 0);
 });
 
 test("変更が残っていて検査が失敗すれば、出力を添えて止める（終了コード 2）", (t) => {
-  const dir = repo("echo 検査の出力 && false");
+  const dir = repo(`node -e "console.log('検査の出力'); process.exit(1)"`);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const r = stop(dir);
   assert.equal(r.status, 2);

@@ -3,6 +3,7 @@ name: ci
 # GitHub Actions を節約するため、PR では動かさず、main へのマージ（push）と手動のときだけ軽く流す。
 # マージの前の確かめ（e2e を含む）は手元の npm run verify が行い、マージの関門はその記録（local-test）で判定する。
 # ここでは、きれいな環境での入れ直しと、整形・lint・型・単体テスト・secretlint を確かめる（docs/dev-process.md「main を守っているものと、その限界」）
+# Mac・Windows（ネイティブ）での確かめは、別のワークフロー（cross-platform.yml）で行う
 on:
   push:
     branches: [main]
@@ -21,6 +22,9 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # 当て済みのマイグレーションの検査が origin/main と比べるので、main の履歴も取ってくる（ブランチを手動で流すときに要る）
+          fetch-depth: 0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # 手元と同じ版（docs/setup.md「ローカルで動かす」）

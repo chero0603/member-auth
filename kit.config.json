@@ -5,7 +5,7 @@
     "check": "npm run -s check",
     "test": "npm test",
     "secrets": "npm run -s check:secrets",
-    "format": "node_modules/.bin/biome format --write --no-errors-on-unmatched"
+    "format": "node node_modules/@biomejs/biome/bin/biome format --write --no-errors-on-unmatched"
   },
   "formatExtensions": [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".json", ".jsonc", ".css"],
   "dependencyFiles": ["package.json", "package-lock.json"],

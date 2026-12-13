@@ -1,0 +1,5 @@
+# worktree を作るときに、元の作業ツリーから写す git に入らないファイル（1 行に 1 つのファイル。パターンとディレクトリは
+# kit/worktree-setup.mjs が読まないので書かない）。
+# kit/worktree-setup.mjs と Claude Code の worktree（claude -w、サブエージェントの worktree）が読む。
+# 秘密の値のファイル（.env・.dev.vars で始まる名前）は書かない（書いても kit/worktree-setup.mjs は写さない）
+.claude/settings.local.json

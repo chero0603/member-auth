@@ -1,0 +1,259 @@
+// worktree の準備（kit/worktree-setup.mjs）、ブランチの作り方（kit/start-branch.mjs）、マージの後始末（kit/finish-branch.mjs）。
+// 判定は kit/worktree.ts。一時的な git リポジトリ（GitHub の代わりの bare リポジトリを origin にする）と worktree を作り、
+// その中でスクリプトを実行する
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { copyPlan, includeEntries, mainWorktree } from "../kit/worktree.ts";
+
+const SETUP = fileURLToPath(new URL("../kit/worktree-setup.mjs", import.meta.url));
+const START = fileURLToPath(new URL("../kit/start-branch.mjs", import.meta.url));
+const FINISH = fileURLToPath(new URL("../kit/finish-branch.mjs", import.meta.url));
+const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
+
+/** dir のリポジトリで git を動かす（コミットの名前は仮のもの） */
+const git = (dir: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+
+test(".worktreeinclude は、1 行に 1 つのパス。空の行と # の行は読まない", () => {
+  assert.deepEqual(includeEntries("# 説明\n\n.claude/settings.local.json\n  ./local.txt  \n/abs.txt\n"), [
+    ".claude/settings.local.json",
+    "local.txt",
+    "abs.txt",
+  ]);
+});
+
+test("元の作業ツリーは git worktree list の最初。読めなければ null（写す元を取り違えない）", () => {
+  assert.equal(
+    mainWorktree("worktree /repo/main\nHEAD 0123\nbranch refs/heads/main\n\nworktree /repo/wt\n"),
+    "/repo/main",
+  );
+  assert.equal(mainWorktree("worktree C:/repo/main\r\nHEAD 0123\r\n"), "C:/repo/main");
+  assert.equal(mainWorktree(""), null);
+});
+
+test("写すのは、元の作業ツリーにあり、git が管理しておらず、写す先にまだ無い、秘密の値でないファイルだけ", () => {
+  const entries = [
+    ".claude/settings.local.json",
+    "tracked.txt",
+    "missing.txt",
+    "exists.txt",
+    ".env",
+    ".dev.vars.prod",
+    ".envrc",
+    ".ENV.local",
+    "../out.txt",
+    "..\\out.txt",
+    "C:/out.txt",
+    "*.json",
+    "!keep.json",
+    "dir",
+  ];
+  const plan = copyPlan(entries, {
+    tracked: (p) => p === "tracked.txt",
+    inSource: (p) => {
+      if (p === "missing.txt") return "missing";
+      return p === "dir" ? "directory" : "file";
+    },
+    inTarget: (p) => p === "exists.txt",
+  });
+  assert.deepEqual(
+    plan.filter((d) => d.copy).map((d) => d.path),
+    [".claude/settings.local.json"],
+  );
+  const reason = (path: string) => plan.find((d) => d.path === path)?.reason ?? "";
+  for (const path of [".env", ".dev.vars.prod", ".envrc", ".ENV.local"]) assert.match(reason(path), /秘密の値/, path);
+  for (const path of ["../out.txt", "..\\out.txt", "C:/out.txt"]) assert.match(reason(path), /作業ツリーの外/, path);
+  for (const path of ["*.json", "!keep.json"]) assert.match(reason(path), /パターン/, path);
+  assert.match(reason("tracked.txt"), /git が管理/);
+  assert.match(reason("missing.txt"), /ありません/);
+  assert.match(reason("exists.txt"), /上書きしません/);
+  assert.match(reason("dir"), /ディレクトリ/);
+});
+
+/**
+ * origin（GitHub の代わりの bare リポジトリ）と、kit.config.json（依存を入れるコマンドは目印のファイルを書くだけ）と
+ * .worktreeinclude がある元の作業ツリーと、origin/main から作って origin/main を追跡する worktree（Orca などが作るものと同じ形）
+ */
+function repoWithWorktree() {
+  const base = mkdtempSync(join(tmpdir(), "worktree-"));
+  const origin = join(base, "origin.git");
+  const main = join(base, "main");
+  mkdirSync(join(main, "sub"), { recursive: true });
+  git(base, "init", "-q", "--bare", "-b", "main", origin);
+  git(main, "init", "-q", "-b", "main");
+  // 取り出すときに改行を変えない（Windows の git は既定で CRLF にする）
+  git(main, "config", "core.autocrlf", "false");
+  const config: unknown = JSON.parse(readFileSync(CONFIG, "utf8"));
+  assert.ok(typeof config === "object" && config !== null && "commands" in config);
+  const commands = config.commands;
+  assert.ok(typeof commands === "object" && commands !== null);
+  const install = `node -e "require('fs').writeFileSync('installed.txt', 'ok')"`;
+  writeFileSync(join(main, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, install } }));
+  writeFileSync(join(main, ".gitignore"), "local.json\nnot-here.json\ninstalled.txt\nlocaldir/\n");
+  writeFileSync(join(main, ".worktreeinclude"), "local.json\nnot-here.json\ntracked.txt\nlocaldir\n*.local\n");
+  writeFileSync(join(main, "tracked.txt"), "git が管理する中身\n");
+  writeFileSync(join(main, "sub", "keep.txt"), "サブディレクトリ\n");
+  git(main, "add", ".");
+  git(main, "commit", "-q", "-m", "init");
+  git(main, "remote", "add", "origin", origin);
+  publish(main, "main");
+  writeFileSync(join(main, "local.json"), '{"local":true}\n');
+  mkdirSync(join(main, "localdir"));
+  writeFileSync(join(main, "localdir", "a.txt"), "手元のディレクトリ\n");
+  writeFileSync(join(main, "tracked.txt"), "まだコミットしていない元の作業ツリーの変更\n");
+  const worktree = join(base, "wt");
+  git(main, "worktree", "add", "-q", "--track", "-b", "worktree-tmp", worktree, "origin/main");
+  return { base, origin, main, worktree, cleanup: () => rmSync(base, { recursive: true, force: true }) };
+}
+
+/** dir の refs（ブランチ、または :<名前> で消す）を、一時的な origin に送る */
+const publish = (dir: string, ...refs: string[]) => git(dir, "push", "-q", "origin", ...refs);
+
+/** 元の作業ツリーで main に 1 つコミットして origin に送る（worktree を作った後に main が進んだ状態） */
+function advanceMain(main: string) {
+  writeFileSync(join(main, "next.txt"), "次の変更\n");
+  git(main, "add", "next.txt");
+  git(main, "commit", "-q", "-m", "next");
+  publish(main, "main");
+}
+
+const noUpstream = (dir: string) =>
+  spawnSync("git", ["rev-parse", "--abbrev-ref", "@{upstream}"], { cwd: dir }).status !== 0;
+
+test("worktree の準備: 挙げたファイルが写り、元に無いファイル・git が管理しているファイル・ディレクトリ・パターンは飛ばし、依存を入れる（サブディレクトリから実行しても同じ）", (t) => {
+  const { worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  const r = spawnSync("node", [SETUP], { cwd: join(worktree, "sub"), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(readFileSync(join(worktree, "local.json"), "utf8"), '{"local":true}\n');
+  assert.ok(!existsSync(join(worktree, "not-here.json")));
+  assert.equal(readFileSync(join(worktree, "tracked.txt"), "utf8"), "git が管理する中身\n");
+  assert.match(r.stdout, /写さない: tracked\.txt（git が管理/);
+  assert.ok(!existsSync(join(worktree, "localdir")));
+  assert.match(r.stdout, /写さない: localdir（ディレクトリ/);
+  assert.match(r.stdout, /写さない: \*\.local（パターン/);
+  assert.equal(readFileSync(join(worktree, "installed.txt"), "utf8"), "ok");
+});
+
+test("ブランチを作る: worktree の、まだコミットの無い作業用のブランチは、名前を変えて最新の origin/main に合わせる（追跡先を外し、使わないブランチを残さない）", (t) => {
+  const { main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  advanceMain(main);
+  const r = spawnSync("node", [START, "chore/1-sample"], { cwd: worktree, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(worktree, "branch", "--show-current").trim(), "chore/1-sample");
+  assert.equal(git(worktree, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "HEAD").trim(), "進んだ main に合う");
+  assert.ok(noUpstream(worktree), "origin/main を追跡したままにしない（git push が main に向かない）");
+  assert.ok(!git(main, "branch", "--list", "worktree-tmp").trim(), "作業用のブランチは残らない");
+});
+
+test("ブランチを作る: 元の作業ツリーでは origin/main から作る（追跡先は付けない）", (t) => {
+  const { main, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(main, "checkout", "-q", "--", "tracked.txt");
+  const r = spawnSync("node", [START, "chore/2-main"], { cwd: main, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(main, "branch", "--show-current").trim(), "chore/2-main");
+  assert.ok(noUpstream(main));
+});
+
+test("ブランチを作る: worktree の、コミットのあるブランチは変えずに止まり、GitHub にあるブランチは名前を変えずに残して新しく作る", (t) => {
+  const { main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  writeFileSync(join(worktree, "work.txt"), "作業\n");
+  git(worktree, "add", ".");
+  git(worktree, "commit", "-q", "-m", "work");
+  const busy = spawnSync("node", [START, "chore/3-busy"], { cwd: worktree, encoding: "utf8" });
+  assert.equal(busy.status, 1);
+  assert.match(busy.stderr, /コミットがあります/);
+  assert.equal(git(worktree, "branch", "--show-current").trim(), "worktree-tmp");
+  // 自分のコミットは無いが、GitHub にある（origin/main を追跡する）ブランチ
+  git(main, "branch", "fix/10-done", "origin/main");
+  publish(main, "fix/10-done");
+  git(worktree, "switch", "-q", "fix/10-done");
+  const r = spawnSync("node", [START, "chore/4-next"], { cwd: worktree, encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(worktree, "branch", "--show-current").trim(), "chore/4-next");
+  assert.ok(git(main, "branch", "--list", "fix/10-done").trim(), "GitHub にあるブランチは残す");
+  assert.equal(git(worktree, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "origin/main").trim());
+});
+
+/** 偽の gh（node --require で先に読み込む）。隣の pr.json を gh pr view の答えにし、ほかの gh の呼び出しは失敗にする */
+const FAKE_GH = `const cp = require("node:child_process");
+const fs = require("node:fs");
+const { syncBuiltinESMExports } = require("node:module");
+const file = require("node:path").join(__dirname, "pr.json");
+const real = cp.execFileSync;
+cp.execFileSync = (command, args, options) => {
+  if (command !== "gh") return real(command, args, options);
+  if (args[0] !== "pr" || args[1] !== "view") throw new Error("偽の gh が知らない呼び出し");
+  return fs.readFileSync(file, "utf8");
+};
+syncBuiltinESMExports();
+`;
+
+/** dir で kit/finish-branch.mjs を実行する（gh pr view の答えは pr） */
+function finish(base: string, dir: string, pr: { state: string; headRefName: string; headRefOid: string }) {
+  const fake = mkdtempSync(join(base, "gh-"));
+  writeFileSync(join(fake, "gh.cjs"), FAKE_GH);
+  writeFileSync(join(fake, "pr.json"), JSON.stringify(pr));
+  return spawnSync("node", ["--require", join(fake, "gh.cjs"), FINISH, "7"], { cwd: dir, encoding: "utf8" });
+}
+
+/** dir のブランチに作業をコミットして送り、GitHub が squash マージしてブランチを消したのと同じ状態にする。PR の先頭を返す */
+function landWork(base: string, origin: string, dir: string, branch: string) {
+  writeFileSync(join(dir, "work.txt"), "作業\n");
+  git(dir, "add", "work.txt");
+  git(dir, "commit", "-q", "-m", "work");
+  publish(dir, branch);
+  const github = mkdtempSync(join(base, "github-"));
+  git(base, "clone", "-q", origin, github);
+  git(github, "merge", "-q", "--squash", `origin/${branch}`);
+  git(github, "commit", "-q", "-m", "squash");
+  publish(github, "main", `:${branch}`);
+  return git(dir, "rev-parse", "HEAD").trim();
+}
+
+test("マージの後始末: worktree では origin/main に切り離して合わせ、マージしたブランチを消す（ほかの作業ツリーの main に触れない）", (t) => {
+  const { base, origin, main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(worktree, "switch", "-q", "-c", "chore/7-done");
+  const head = landWork(base, origin, worktree, "chore/7-done");
+  const mainBefore = git(main, "rev-parse", "HEAD").trim();
+  const r = finish(base, worktree, { state: "MERGED", headRefName: "chore/7-done", headRefOid: head });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(worktree, "branch", "--show-current").trim(), "");
+  assert.equal(git(worktree, "rev-parse", "HEAD").trim(), git(worktree, "rev-parse", "origin/main").trim());
+  assert.ok(!git(main, "branch", "--list", "chore/7-done").trim(), "マージしたブランチは残らない");
+  assert.equal(git(main, "branch", "--show-current").trim(), "main");
+  assert.equal(git(main, "rev-parse", "HEAD").trim(), mainBefore, "元の作業ツリーの main は動かさない");
+});
+
+test("マージの後始末: 元の作業ツリーでは main に切り替えて進める。マージ前なら止まり、マージに入っていないコミットのあるブランチは残す", (t) => {
+  const { base, origin, main, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(main, "checkout", "-q", "--", "tracked.txt");
+  git(main, "switch", "-q", "-c", "chore/8-done");
+  const head = landWork(base, origin, main, "chore/8-done");
+  const open = finish(base, main, { state: "OPEN", headRefName: "chore/8-done", headRefOid: head });
+  assert.equal(open.status, 1);
+  assert.match(open.stderr, /まだマージされていません/);
+  assert.equal(git(main, "branch", "--show-current").trim(), "chore/8-done");
+  writeFileSync(join(main, "more.txt"), "続き\n");
+  git(main, "add", "more.txt");
+  git(main, "commit", "-q", "-m", "more");
+  const r = finish(base, main, { state: "MERGED", headRefName: "chore/8-done", headRefOid: head });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(git(main, "branch", "--show-current").trim(), "main");
+  assert.equal(git(main, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "origin/main").trim());
+  assert.ok(git(main, "branch", "--list", "chore/8-done").trim(), "マージに入っていないコミットのあるブランチは残す");
+});

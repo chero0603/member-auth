@@ -2,7 +2,7 @@
 // 一時的な git リポジトリ（main と、PR のブランチ feature）を作り、その中で確かめる
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -59,16 +59,23 @@ test("空白だけ・バイナリの中身・ファイルのモードの変更�
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "reviewed");
   const reviewed = diffFingerprint("main", "feature", dir);
+  /** file に text を書いて git に載せる */
+  const put = (file: string, text: string | Uint8Array) => {
+    writeFileSync(join(dir, file), text);
+    git(dir, "add", file);
+  };
   const changes: [string, () => void][] = [
-    ["文字列の中の空白", () => writeFileSync(join(dir, "a.txt"), 'const s = "ab";\nkey:\n  child: 1\n')],
-    ["字下げ", () => writeFileSync(join(dir, "a.txt"), 'const s = "a b";\nkey:\nchild: 1\n')],
-    ["バイナリの中身", () => writeFileSync(join(dir, "logo.bin"), new Uint8Array([0, 1, 2, 3, 254]))],
-    ["ファイルのモード", () => chmodSync(join(dir, "a.txt"), 0o755)],
+    ["文字列の中の空白", () => put("a.txt", 'const s = "ab";\nkey:\n  child: 1\n')],
+    ["字下げ", () => put("a.txt", 'const s = "a b";\nkey:\nchild: 1\n')],
+    ["バイナリの中身", () => put("logo.bin", new Uint8Array([0, 1, 2, 3, 254]))],
+    // モードは git に直接付ける（Windows の git はファイルのモードを見ない。core.filemode が false）。git add はしない
+    // （作業ツリーのモードで戻すため）
+    ["ファイルのモード", () => git(dir, "update-index", "--chmod=+x", "a.txt")],
   ];
   for (const [why, change] of changes) {
     git(dir, "switch", "-q", "--detach", "feature");
     change();
-    git(dir, "commit", "-q", "-am", why);
+    git(dir, "commit", "-q", "-m", why);
     assert.notEqual(diffFingerprint("main", "HEAD", dir), reviewed, why);
   }
 });

@@ -5,10 +5,15 @@
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）
 // - kit.config.json の docs.rules・docs.devProcess が実在すること
 // 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+// パスは OS によらず / でつなぐ（Windows の readdirSync は \ でつなぐので直す。git ls-files とそろえる）
+import { posix } from "node:path";
 import { loadConfig } from "./load-config.mjs";
+
+const { basename, dirname, join } = posix;
+/** readdirSync（recursive）の結果を / でつなぐ */
+const slash = (f) => f.replaceAll("\\", "/");
 
 const config = loadConfig();
 
@@ -42,7 +47,7 @@ const docs = [
   ...DIRS.flatMap((dir) =>
     readdirSync(dir, { recursive: true, encoding: "utf8" })
       .filter((f) => f.endsWith(".md"))
-      .map((f) => join(dir, f)),
+      .map((f) => join(dir, slash(f))),
   ),
 ].sort((a, b) => a.localeCompare(b));
 // 人と Claude Code の両方が読む文書（ディレクトリは、その下の Markdown）。合計の上限には数えない（毎回は読み込まれないため）
@@ -51,11 +56,26 @@ const shared = config.docs.shared.flatMap((entry) => {
   if (!statSync(entry).isDirectory()) return [entry];
   return readdirSync(entry, { recursive: true, encoding: "utf8" })
     .filter((f) => f.endsWith(".md"))
-    .map((f) => join(entry, f));
+    .map((f) => join(entry, slash(f)));
 });
 
 const problems = [];
 let total = 0;
+
+// パスが実在するかは git から見て決める（手元にだけあるファイルで、手元と CI の結果が変わらないように）。
+// git が管理しているか、まだ足していないだけのファイルとその親のディレクトリは実在する。.gitignore で外したパス
+// （手元の設定など）は、手元に無くても文書に書いてよい
+const KNOWN = new Set(
+  execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((f) => f.split("/").map((_, i, parts) => parts.slice(0, i + 1).join("/"))),
+);
+const ignored = (p) => spawnSync("git", ["check-ignore", "-q", "--no-index", p]).status === 0;
+const known = (p) => {
+  const path = posix.normalize(p).replace(/\/$/, "");
+  return KNOWN.has(path) || ignored(path);
+};
 
 /** 文書に書いたパス（`…` の中）が実在するか */
 const checkPaths = (file, text) =>
@@ -65,7 +85,7 @@ const checkPaths = (file, text) =>
         const path = word.replace(/[),.:;]+$/, "");
         if (!PATH.test(path) || PLACEHOLDER.test(path)) continue;
         // リポジトリの直下からのパスか、その文書と同じディレクトリのファイル（スキルの中の補助のファイルなど）
-        if (!existsSync(path) && !existsSync(join(dirname(file), path))) {
+        if (!known(path) && !known(join(dirname(file), path))) {
           problems.push(`${file}:${i + 1}: ${path} がありません`);
         }
       }

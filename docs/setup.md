@@ -135,6 +135,20 @@ npm test
 
 確認する項目は、`e2e/` のファイルの `step` の見出しです（`grep -A1 "await step(" e2e/*.mjs` で一覧できます）。`scripts/e2e.mjs` は、準備と共通の部品（`e2e/harness.mjs`・`e2e/helpers.mjs`）を読み込んでから、項目のファイルを番号の順に読みます。
 
+### worktree で並べて作業するとき
+
+Issue ごとに別の作業ツリー（git の worktree）を作ると、複数の作業を同時に進められます。e2e と `npm run dev:isolated` は空いているポートを使うので、同時に動かしても取り合いません。worktree の作り方は 3 通りあり、どれでも同じ準備になります。
+
+| 作り方 | 準備 |
+| --- | --- |
+| git だけ | `git worktree add <場所> -b <ブランチ> origin/main` のあと、その中で `node kit/worktree-setup.mjs` |
+| Claude Code（`claude -w <名前>`、サブエージェントの worktree） | Claude Code が `.worktreeinclude` のファイルを写す。依存は、その中で `node kit/worktree-setup.mjs` で入れる |
+| Orca | Orca のリポジトリの設定で、準備（Setup）のコマンドを `node kit/worktree-setup.mjs` にしておく（CLI からは変えられないので、人が Orca の画面で設定する） |
+
+`node kit/worktree-setup.mjs` は、`.worktreeinclude` に挙げた git に入らないファイル（手元の設定 `.claude/settings.local.json`。gh の接続先が入っている）を元の作業ツリーから写し、依存を入れます。秘密の値のファイル（`.env`・`.dev.vars` で始まる名前）は、挙げてあっても写しません。Issue のブランチは `node kit/start-branch.mjs <ブランチ>` で作ります（worktree の、まだコミットの無い作業用のブランチは、名前を変えて使います）。
+
+Mac と Windows（ネイティブ）でも開発の仕組みが動くことは、`.github/workflows/cross-platform.yml` が週 1 回と手動のときに確かめます（GitHub Actions の時間を多く数えるので、main への push では動かしません）。
+
 ### マイグレーションを足すとき
 
 Better Auth のプラグインや `src/infra/schema.ts` を変えたら、`npm run migration:generate` で新しいマイグレーションを作ります。ローカルには `npm run dev` を起動し直すと、本番には `npm run deploy` で適用されます。

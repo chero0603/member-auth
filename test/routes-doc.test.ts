@@ -7,6 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
@@ -14,7 +15,8 @@ import { z } from "zod";
 import { appTables } from "../src/infra/schema.ts";
 import { signUpCompletion } from "../src/infra/signup-completion.ts";
 
-const root = new URL("../", import.meta.url).pathname;
+// fileURLToPath で取る（.pathname は Windows で /D:/… の形になり、つなぐと壊れる）
+const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** src/features の .ts から、ルートを「メソッド パス」の形で集める（.get・.post など・.on(メソッド, パス) で、パスを文字列で書いたもの） */
 function codeRoutes(): string[] {
