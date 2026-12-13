@@ -1,5 +1,5 @@
 // kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、
-// 本番に出るファイル、文書、抑止の書き方）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。
+// 本番に出るファイル、文書、抑止の書き方、ミューテーションテスト）を 1 か所に集め、kit/ のスクリプトとフックはここからだけ読む。
 // ほかのプロジェクトへ持ち出すときは、このファイルの値を替える（読み込みは kit/load-config.mjs）
 
 /** kit.config.json の中身 */
@@ -31,6 +31,13 @@ export type KitConfig = {
   docs: { rules: string; devProcess: string; shared: string[]; dependencyReview?: string };
   /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
+  /**
+   * ミューテーションテスト（/pr-merge の審査の前に kit/review-input.mjs が行う。書かなければ行わない）。PR が paths（/ で
+   * 終わるものはディレクトリ）にある extensions の拡張子のファイルを変えたときだけ、command（空白で区切ったコマンド。シェルを
+   * 通さない）の後ろに、変えた行の範囲（「ファイル:始めの行-終わりの行」）を 1 つずつ引数に付けて実行し、標準出力（生き残った
+   * 変異の一覧）を審査役に渡す。command は作業ツリーのファイルを書き換えてよいが、終わるまでに元に戻す
+   */
+  mutation?: { paths: string[]; extensions: string[]; command: string };
 };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -80,6 +87,10 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   if (deployPaths !== undefined) need("deployPaths", deployPaths, isTexts, "文字列の配列");
   const dependencyReview = docs["dependencyReview"];
   if (dependencyReview !== undefined) need("docs.dependencyReview", dependencyReview, isText, "文字列");
+  const mutation = root["mutation"] === undefined ? undefined : section("mutation");
+  const mutationPaths = mutation && need("mutation.paths", mutation["paths"], isTexts, "文字列の配列");
+  const mutationExtensions = mutation && need("mutation.extensions", mutation["extensions"], isTexts, "文字列の配列");
+  const mutationCommand = mutation && need("mutation.command", mutation["command"], isText, "文字列");
   const config = {
     project: {
       owner: need("project.owner", project["owner"], isText, "文字列"),
@@ -130,6 +141,15 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
         ...(isText(dependencyReview) ? { dependencyReview } : {}),
       },
       bypass: { extensions: checked(config.bypass.extensions), patterns: checked(config.bypass.patterns).map(checked) },
+      ...(mutation
+        ? {
+            mutation: {
+              paths: checked(mutationPaths),
+              extensions: checked(mutationExtensions),
+              command: checked(mutationCommand),
+            },
+          }
+        : {}),
     },
   };
 }

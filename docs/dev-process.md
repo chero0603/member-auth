@@ -19,7 +19,7 @@
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
 - `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います（週 1 回は、人が起動しなくても始まります。下の「週 1 回の定期の起動」）。
 
-審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`kit.config.json` の `securityReviewPaths`（アプリのコードとガードのファイル。下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
+審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、組み込みの `/code-review`（正しさ）、組み込みの `/security-review`（`kit.config.json` の `securityReviewPaths`（アプリのコードとガードのファイル。下の「ガードの目的」）を変えた PR だけ）です。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、`/code-review`・`/security-review` の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。`kit.config.json` の `mutation` に書いた対象のファイルを変えた PR では、審査の前に `kit/review-input.mjs` が変えた行だけに変異を当て（ミューテーションテスト）、生き残った変異の一覧をレビュアーエージェントに渡します。業務ルールか守りの判定に当たるものは、テストの穴として止める指摘になります。変異を当てるあいだは作業ツリーのファイルを書き換えることがあるので、手元の確かめと審査はその後に始めます（2026-12-13 に決定、#150）。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
 Claude Code がマージするときは、マージの関門（`.claude/hooks/merge-gate.mjs`）が、レビューしたコミットで手元の確かめ（`local-test`。`node kit/verify.mjs` が記録する）とエージェントレビュー（`agent-review`。`kit/review-record.mjs` が記録する）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じこと、審査した PR の差分の指紋（変えたファイルごとの、変更前後の blob とモード。`git diff --raw`）が今の差分と同じことを確かめます。審査したのは PR の差分なので、ほかの PR がマージされて `main` が進んだときは、`main` を取り込み、合格を新しいコミットに引き継いで（`node kit/review-record.mjs <PR> --carry <前の SHA>`。PR の差分が同じときだけ引き継げる）、`node kit/verify.mjs` だけをやり直します（審査はやり直さない。#118）。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
@@ -162,7 +162,7 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 
 ### ほかのプロジェクトへ書き出す
 
-この開発の仕組みは、言語を問わず、ほかのプロジェクトへ写せます（#127）。持ち出すファイルは `kit/manifest.json` に書きます。中核は `kit/`、`.claude/` のスキル・エージェント・フック、`.githooks/`、Issue と PR のテンプレート、この文書と、権限とフックの中核 `kit/settings.core.json` です。言語ごとの設定はプリセットに分けます（今は Node.js と TypeScript の `node`。依存の入れ方、整形・lint・型の設定の基本、Dependabot、main の CI）。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れません。どちらのコマンドも、元のリポジトリで実行します。
+この開発の仕組みは、言語を問わず、ほかのプロジェクトへ写せます（#127）。持ち出すファイルは `kit/manifest.json` に書きます。中核は `kit/`、`.claude/` のスキル・エージェント・フック、`.githooks/`、Issue と PR のテンプレート、この文書と、権限とフックの中核 `kit/settings.core.json` です。言語ごとの設定はプリセットに分けます（今は Node.js と TypeScript の `node`。依存の入れ方、整形・lint・型の設定の基本、Dependabot、main の CI、ミューテーションテスト）。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れません。どちらのコマンドも、元のリポジトリで実行します。
 
 ```sh
 node kit/export.mjs <コピー先> [--preset node]          # 書き出す
@@ -170,6 +170,6 @@ node kit/export.mjs <コピー先> [--preset node] --diff   # 元の更新を取
 ```
 
 - 書き出すと、コピー先に無いファイルだけを写し、`kit.config.json` のひな形、`.claude/settings.json`（`kit/settings.core.json` と、選んだプリセットの規則を足し合わせたもの。Node のプリセットは、依存の追加・更新を `permissions.ask` に入れる）、写した元のコミット（`.kit-version`）を書きます。すでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出します。リンクをたどるとコピー先の外になる場所には書きません。Issue のテンプレートの `projects` は、コピー先の `kit.config.json` の Project にします（まだひな形なら、その行を消します）。
-- コピー先では、人が次を行います: GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（下の「Issue の優先度」）の欄を用意する。`kit.config.json` を埋める（書き出したときに埋める項目が出る）。業務ルールの文書と `CLAUDE.md` を用意する。`kit.config.json` の `commands` が呼ぶコマンドを用意する（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る）。プリセットを使わないときは、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す。git の `core.hooksPath` を `.githooks` にする。
+- コピー先では、人が次を行います: GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（下の「Issue の優先度」）の欄を用意する。`kit.config.json` を埋める（書き出したときに埋める項目が出る）。業務ルールの文書と `CLAUDE.md` を用意する。`kit.config.json` の `commands`（ミューテーションテストを使うなら `mutation` も）が呼ぶコマンドを用意する（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る）。プリセットを使わないときは、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す。git の `core.hooksPath` を `.githooks` にする。
 - `--diff` は、コピー先のファイルと今の中核（と選んだプリセット）の違いを、ファイルごとに出します。`.claude/settings.json` は、`kit/settings.core.json`（と選んだプリセット）の規則のうち、コピー先に無いものを出します。
 - 中核に、このリポジトリの名前・owner やアプリの道具の名前が混ざると、コピー先で動きません。このリポジトリの単体テスト（test/kit-export.test.ts）が、一時的なディレクトリへ書き出して止めます。中核の文書には中核のファイルのパスだけを書きます（書き出した先で `kit/check-docs.mjs` が通ることも、同じテストで確かめます）。
