@@ -27,6 +27,7 @@ import {
   missingSettings,
   parseManifest,
 } from "../kit/export.ts";
+import { securityReviewFiles } from "../kit/gate.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const EXPORT = join(ROOT, "kit/export.mjs");
@@ -316,14 +317,31 @@ test("違いは、行の前に -（コピー先にだけある）と +（元に�
   assert.equal(lineDiff(target, target), "");
 });
 
-test("Node のプリセットで書き出した先でも、依存を入れる手順は allowScripts に載っていないスクリプトを動かさずに止める", () => {
+test("Node のプリセットで書き出した先でも、依存を入れる手順と npm install・npm ci は allowScripts に載っていないスクリプトを動かさずに止める", () => {
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "node");
     assert.equal(r.status, 0, r.stderr);
     assert.match(readFileSync(join(dest, "kit.config.json"), "utf8"), /"install": "node kit\/npm-install\.mjs"/);
-    // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルが同じなら、同じ守りになる
-    for (const file of ["kit/npm-install.mjs", "kit/npm.ts"]) {
+    // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルと、npm install・npm ci が
+    // 読む .npmrc が同じなら、同じ守りになる
+    for (const file of ["kit/npm-install.mjs", "kit/npm.ts", ".npmrc"]) {
       assert.equal(readFileSync(join(dest, file), "utf8"), read(file), `${file} を同じ中身で写す`);
     }
+  });
+});
+
+test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で /security-review も行う", () => {
+  /** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
+  const reviewPaths = (text: string): string[] => {
+    const config: unknown = JSON.parse(text);
+    const paths = typeof config === "object" && config !== null && "securityReviewPaths" in config;
+    const value: unknown = paths ? config.securityReviewPaths : [];
+    return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
+  };
+  assert.deepEqual(securityReviewFiles([".npmrc"], reviewPaths(read("kit.config.json"))), [".npmrc"], "このリポジトリ");
+  withTemp((dest) => {
+    assert.equal(exportTo(dest, "--preset", "node").status, 0);
+    const exported = reviewPaths(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.deepEqual(securityReviewFiles([".npmrc"], exported), [".npmrc"], "書き出した先（ひな形）");
   });
 });
