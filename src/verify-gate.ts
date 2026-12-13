@@ -29,6 +29,18 @@ export function verifyBlockers(s: VerifyState): string[] {
   return blockers;
 }
 
+/**
+ * Node のメジャー版が .nvmrc と違えば、止める理由と切り替え方を返す。同じなら null。
+ * local-test を CI（.nvmrc の版）と同じ版での合格にするため。npm run check には入れない（Claude Code には直せないので、
+ * Stop フックが止まり続けないように）
+ */
+export function nodeVersionBlocker(nvmrc: string, version: string): string | null {
+  const wanted = nvmrc.trim().match(/^v?(\d+)/)?.[1];
+  if (!wanted) return `.nvmrc から Node の版を読めません（「${nvmrc.trim()}」）。26 のように数字で書いてください`;
+  if (version.split(".")[0] === wanted) return null;
+  return `Node ${version} で動いています。このリポジトリは Node ${wanted}（.nvmrc。CI と同じ版）で確かめます。リポジトリの直下で nvm use を実行して切り替えてから、もう一度実行してください`;
+}
+
 /** package.json・package-lock.json の SHA-256 */
 export type InstallHashes = { packageJson: string; lock: string };
 

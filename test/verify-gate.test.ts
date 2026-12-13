@@ -1,7 +1,7 @@
 // npm run verify（scripts/verify.mjs）を始めてよいかの判定と、npm ci が要るかの判定（src/verify-gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { needsCleanInstall, type VerifyState, verifyBlockers } from "../src/verify-gate.ts";
+import { needsCleanInstall, nodeVersionBlocker, type VerifyState, verifyBlockers } from "../src/verify-gate.ts";
 
 const SHA = "a".repeat(40);
 const READY: VerifyState = { dirty: false, head: SHA, prHead: SHA, containsMain: true };
@@ -44,4 +44,23 @@ test("npm ci（lockfile のとおりの入れ直し）は、入れてある依�
   assert.equal(needsCleanInstall({ ...ok, installed: null }), true, "まだ npm ci の控えが無い");
   // npm install --no-save などで node_modules だけが変わったとき（npm ls --all が失敗する）
   assert.equal(needsCleanInstall({ ...ok, treeOk: false }), true, "npm の検査が失敗");
+});
+
+test("Node のメジャー版が .nvmrc と同じなら始められる（.nvmrc は 26・v26・26.1.0 のどの形でも読む）", () => {
+  for (const nvmrc of ["26\n", "v26", "26.1.0", " 26 \n"]) {
+    assert.equal(nodeVersionBlocker(nvmrc, "26.15.0"), null, JSON.stringify(nvmrc));
+  }
+});
+
+test("Node のメジャー版が .nvmrc と違うときは、今の版・要る版・切り替え方を返す", () => {
+  const blocker = nodeVersionBlocker("26\n", "24.22.0") ?? "";
+  assert.match(blocker, /24\.22\.0/, "今の版");
+  assert.match(blocker, /26/, "要る版");
+  assert.match(blocker, /nvm use/, "切り替え方");
+  assert.notEqual(nodeVersionBlocker("v26", "27.0.0"), null, "新しすぎる版でも止める（CI と同じ版で確かめるため）");
+});
+
+test(".nvmrc から版を読めないときは、始めずに理由を返す", () => {
+  assert.match(nodeVersionBlocker("lts/*", "26.15.0") ?? "", /\.nvmrc/);
+  assert.match(nodeVersionBlocker("", "26.15.0") ?? "", /\.nvmrc/);
 });
