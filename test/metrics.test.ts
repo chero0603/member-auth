@@ -2,7 +2,7 @@
 // permissions の規則とフックの数え方、生き残った変異の行
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { median, mutationLines, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
+import { median, MUTATION_LINE, mutationLines, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
 
 test("中央値: 数が奇数なら真ん中の値、偶数なら真ん中の 2 つの平均。並んでいない値でもよく、渡した配列は並べ替えない", () => {
   const values = [30, 10, 20];
@@ -82,6 +82,7 @@ test("生き残った変異: 対象の全体に当てた出力の行を数え、
   const lines = mutationLines(
     ["--mutation"],
     mutation,
+    [],
     ["src/a.ts", "docs/a.md", "src/b.ts"],
     (file) => (file === "src/a.ts" ? "1\n2\n3" : "1"),
     (given, ranges) => {
@@ -91,16 +92,19 @@ test("生き残った変異: 対象の全体に当てた出力の行を数え、
     },
     () => times.shift() ?? assert.fail("時刻は始めと終わりにだけ見る"),
   );
-  assert.deepEqual(lines, ["- 対象の全体（2 ファイル）で生き残った変異: 3（多いのは src/b.ts 2・src/a.ts 1。25 分）"]);
+  assert.deepEqual(lines, [
+    "- 対象の全体（2 ファイル）で生き残った変異: 3（多いのは src/b.ts 2・src/a.ts 1。ほかに、理由を記録して残したもの 0。25 分）",
+  ]);
   const none = mutationLines(
     ["--mutation"],
     mutation,
+    [],
     ["src/a.ts"],
     () => "",
     () => "",
     () => 0,
   );
-  assert.match(none.join(), /: 0（0 分）$/, "生き残りが無ければ 0 と出す");
+  assert.match(none.join(), /: 0（ほかに、理由を記録して残したもの 0。0 分）$/, "生き残りが無ければ 0 と出す");
 });
 
 test("生き残った変異: 多いファイルは、多い順に 3 つまで添える", () => {
@@ -111,17 +115,51 @@ test("生き残った変異: 多いファイルは、多い順に 3 つまで添
   const lines = mutationLines(
     ["--mutation"],
     mutation,
+    [],
     Object.keys(left),
     () => "",
     () => output.join("\n"),
     () => 0,
   );
-  assert.match(lines.join(), /: 10（多いのは src\/b\.ts 4・src\/d\.ts 3・src\/c\.ts 2。0 分）$/);
+  assert.match(
+    lines.join(),
+    /: 10（多いのは src\/b\.ts 4・src\/d\.ts 3・src\/c\.ts 2。ほかに、理由を記録して残したもの 0。0 分）$/,
+  );
+});
+
+test("生き残った変異: 理由を記録したものを除いて数え、もう当たらない古い記録を知らせる。振り返りの記録は、この行で全体を数えたと分かる", () => {
+  const entry = { file: "src/a.ts", code: "a();", nth: "1/1", at: 1, change: "a() → b()", reason: "同じ" };
+  const gone = { ...entry, code: "old();", change: "old() → b()" };
+  const lines = mutationLines(
+    ["--mutation"],
+    mutation,
+    [entry, gone],
+    ["src/a.ts"],
+    () => "a();\nc();",
+    () => "src/a.ts:1:1 a() → b()\nsrc/a.ts:2:1 c() → d()",
+    () => 0,
+  );
+  assert.deepEqual(lines, [
+    "- 対象の全体（1 ファイル）で生き残った変異: 1（多いのは src/a.ts 1。ほかに、理由を記録して残したもの 1。0 分）",
+    "- もう当たらない記録（kit.mutants.json から消す）: src/a.ts の「old();」の old() → b()",
+  ]);
+  assert.match(lines.join("\n"), MUTATION_LINE);
+  // 対象のファイルがすべて無くなったときも、残った記録を知らせる
+  const none = mutationLines(
+    ["--mutation"],
+    mutation,
+    [gone],
+    ["docs/x.md"],
+    () => "",
+    () => assert.fail("当てない"),
+    () => 0,
+  );
+  assert.deepEqual(none, lines.slice(1));
 });
 
 test("生き残った変異: --mutation を付けないとき、mutation を書いていないプロジェクト、対象のファイルが無いときは、変異を当てず、行も出さない", () => {
   const never = () => assert.fail("当てない");
-  assert.deepEqual(mutationLines([], mutation, ["src/a.ts"], never, never, never), []);
-  assert.deepEqual(mutationLines(["--mutation"], undefined, ["src/a.ts"], never, never, never), []);
-  assert.deepEqual(mutationLines(["--mutation"], mutation, ["docs/a.md"], never, never, never), []);
+  assert.deepEqual(mutationLines([], mutation, [], ["src/a.ts"], never, never, never), []);
+  assert.deepEqual(mutationLines(["--mutation"], undefined, [], ["src/a.ts"], never, never, never), []);
+  assert.deepEqual(mutationLines(["--mutation"], mutation, [], ["docs/a.md"], never, never, never), []);
 });

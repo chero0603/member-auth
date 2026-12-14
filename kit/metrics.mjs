@@ -7,7 +7,7 @@
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
-import { loadConfig } from "./load-config.mjs";
+import { loadAllowed, loadConfig } from "./load-config.mjs";
 import { median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
 import { runMutation } from "./run-mutation.mjs";
 
@@ -37,6 +37,7 @@ const read = (file) => readFileSync(file, "utf8");
 const mutants = mutationLines(
   process.argv.slice(2),
   config.mutation,
+  loadAllowed(),
   tracked,
   read,
   runMutation,

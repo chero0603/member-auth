@@ -20,7 +20,8 @@
         "securityReviewPaths": ["CLAUDE.md", ".claude/", ".githooks/", ".github/", "kit/", "kit.config.json"],
         "docs": { "rules": "", "devProcess": "docs/dev-process.md", "shared": ["docs"] },
         "bypass": { "extensions": [], "patterns": [] }
-      }
+      },
+      "kit.mutants.json": []
     }
   },
   "presets": {

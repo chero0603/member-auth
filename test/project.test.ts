@@ -245,6 +245,7 @@ test("数字を出すコマンドは、全体に変異を当てた振り返り�
   const [line = ""] = mutationLines(
     ["--mutation"],
     { paths: ["src/"], extensions: [".ts"], command: "mutate" },
+    [],
     Array.from({ length: 26 }, (_, i) => `src/${i}.ts`),
     () => "",
     () => "src/1.ts:1:1 a → b\n".repeat(271),

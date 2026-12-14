@@ -120,8 +120,8 @@ const work = (gate: Gate): Event<State>[] => [
   {
     name: "審査の合格を記録する",
     next: (s) => {
-      const text = s.mutants === null ? null : mutantsText(s.mutants, "", (t) => t);
-      if (!clean(s) || mutationBlocker(text, id(s.local), [])) return null;
+      const text = s.mutants === null ? null : mutantsText(s.mutants, []);
+      if (!clean(s) || mutationBlocker(text, id(s.local))) return null;
       const description = agentReviewDescription(fingerprint(s.local));
       return { ...s, agentReview: put(s.agentReview, id(s.local), description) };
     },
