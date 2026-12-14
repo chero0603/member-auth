@@ -433,6 +433,21 @@ test("端末の記録: 最初の端末は知らせず、別の端末からのロ
   ]);
 });
 
+test("端末の記録: ログインから 60 秒までの要求だけを、ログインの続きとして扱う（今のログイン状態を渡す API でも）", async (t) => {
+  const app = startAt(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  await signIn(app, tab);
+  for (const [ms, seen] of [
+    [60_000, 60_000],
+    [60_001, 60_000],
+  ] as const) {
+    t.mock.timers.setTime(T0 + ms);
+    assert.equal((await tab.json("/api/auth/update-user", { name: "太郎" })).status, 200);
+    assert.deepEqual(rows(app, "knownDevice", "lastSeenAt"), [[at(seen)]], String(ms));
+  }
+});
+
 test("端末の Cookie: 形の正しくない値は使わず、作り直す。https では Secure を付け、__Host- で始める", async (t) => {
   const app = startAt(t, { config: { secure: true, baseUrl: "https://member.example.jp" } });
   addMember(app, "1", TARO);

@@ -453,6 +453,12 @@ test("応答が終わらないサーバーでは、1 行 4096 文字・100 行�
   assert.equal(await failureWith({ greeting: [lines(101)] }), failed("接続: 応答の形が正しくありません"));
 });
 
+test("応答の文字が途中で分かれて届いても、つないで 1 文字と数える", { timeout: 2000 }, async () => {
+  // 「あ」は 3 バイト。1 バイト目と残りが分かれて届く
+  const [head, tail] = [Uint8Array.of(0xe3), Uint8Array.of(0x81, 0x82)];
+  assert.equal(await failureWith({ greeting: ["220 ".padEnd(4095, "x"), head, tail, "\r\n"] }), null);
+});
+
 test("サーバーが接続を切ったら、失敗にする", { timeout: 2000 }, async () => {
   assert.equal(await failureWith({ greeting: ["220 re"], hangUp: true }), failed("接続: 接続が切れました"));
 });

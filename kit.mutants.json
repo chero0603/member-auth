@@ -337,14 +337,6 @@
   },
   {
     "file": "src/infra/auth.ts",
-    "code": "if (!created || Date.now() - new Date(created.session.createdAt).getTime() > 60_000) return;",
-    "nth": "1/1",
-    "at": 17,
-    "change": "Date.now() - new Date(created.session.createdAt).getTime() > 60_000 → Date.now() - new Date(created.session.createdAt).getTime() >= 60_000",
-    "reason": "ちょうど 60 秒のときだけ違う。newSession が入るのは、ログイン（作って 0 秒）か、1 日以上たったセッションの延長だけで、60 秒になることはない"
-  },
-  {
-    "file": "src/infra/auth.ts",
     "code": "telemetry: { enabled: false },",
     "nth": "1/1",
     "at": 12,
@@ -566,22 +558,6 @@
     "at": 43,
     "change": "/GMT$/ → /GMT/",
     "reason": "toUTCString の結果で GMT が出るのは末尾だけなので、$ が無くても同じところに当たる"
-  },
-  {
-    "file": "src/infra/smtp.ts",
-    "code": "buffer += decoder.decode(value, { stream: true });",
-    "nth": "1/1",
-    "at": 33,
-    "change": "{ stream: true } → {}",
-    "reason": "変わるのは、途中で切れた日本語の文字の化け方だけ。応答の文は誤りにも出さず、判定に使うのは ASCII の部分だけ"
-  },
-  {
-    "file": "src/infra/smtp.ts",
-    "code": "buffer += decoder.decode(value, { stream: true });",
-    "nth": "1/1",
-    "at": 43,
-    "change": "true → false",
-    "reason": "変わるのは、途中で切れた日本語の文字の化け方だけ。応答の文は誤りにも出さず、判定に使うのは ASCII の部分だけ"
   },
   {
     "file": "src/infra/smtp.ts",
