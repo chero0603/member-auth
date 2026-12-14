@@ -79,8 +79,7 @@ test("会員を作る直前に「登録をやめる」を押しても、やめ�
   assert.equal(cancelled, "/?error=signup_busy", "受け付けた後なので、やめられなかったと伝える");
   assert.equal(done.location, "/mypage?done=registered");
   assert.deepEqual([count(app, "user"), pending(app)], [1, 0]);
-  assert.equal((await tab.get("/?error=signup_busy")).location, "/mypage?done=registered");
-  assert.match((await tab.get("/mypage?done=registered")).text, /会員登録が完了しました/, "会員になったことが分かる");
+  assert.match((await tab.get("/?error=signup_busy")).text, /会員登録は完了しています/, "会員になったことが分かる");
   const other = app.browser();
   assert.match((await other.get("/?error=signup_busy")).text, /会員登録の処理がすでに進んでいたため/);
 });
@@ -99,7 +98,7 @@ test("登録が済んだ後に、別のタブに残った画面で「登録を�
   assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
   for (const path of ["/signup/cancel", "/signup"]) {
     assert.equal((await tab.post(path, FORM)).location, "/?error=signup_busy", path);
-    assert.equal((await tab.get("/?error=signup_busy")).location, "/mypage?done=registered");
+    assert.match((await tab.get("/?error=signup_busy")).text, /会員登録は完了しています/);
   }
   assert.equal((await tab.get("/signup")).location, "/mypage", "開いただけなら、マイページへ回す");
   await tab.post("/logout");
@@ -168,14 +167,26 @@ test("登録の処理が動いているあいだに、ほかの会員でログ�
   await member.post("/signup", { ...FORM, phone: "07020000009" });
   const other = app.browser();
   for (const [name, value] of [...member.cookies, ...tab.cookies]) other.cookies.set(name, value);
-  let shown: string | null = null;
+  let shown = "";
   interrupt(app, CREATE_USER, async () => {
     assert.equal((await other.post("/signup/cancel")).location, "/?error=signup_busy");
-    shown = (await other.get("/?error=signup_busy")).location;
+    shown = (await other.get("/?error=signup_busy")).text;
   });
   assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
-  assert.equal(shown, "/mypage?error=signup_busy");
-  assert.match((await other.get("/mypage?error=signup_busy")).text, /会員登録の処理がすでに進んでいたため/);
+  assert.match(shown, /会員登録の処理が進んでいます/);
+});
+
+test("登録が済んだ後に、電話番号の無い会員でログインし直していても、「登録をやめる」を受け付けられなかったことを伝える", async (t) => {
+  const { app, tab } = await signingUp(t);
+  const member = app.browser();
+  await startSignUp(app, member, "existing@example.jp");
+  await member.post("/signup", { ...FORM, phone: "07020000009" });
+  app.db.prepare('UPDATE "user" SET "phoneNumber" = NULL WHERE "email" = ?').run("existing@example.jp");
+  assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
+  for (const [name, value] of member.cookies) if (name !== "signup") tab.cookies.set(name, value);
+  assert.equal((await tab.get("/mypage")).location, "/onboarding");
+  assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
+  assert.match((await tab.get("/?error=signup_busy")).text, /会員登録は完了しています/);
 });
 
 test("期限が切れた後に「登録をやめる」を押したときと、2 つのタブで続けて押したときは、会員はできず、やめたと伝える", async (t) => {

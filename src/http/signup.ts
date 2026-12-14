@@ -61,10 +61,3 @@ export async function discardSignUp(c: C, tokenHash: string) {
   await c.var.store.signUps.discard(tokenHash);
   forgetCookie(c);
 }
-
-/**
- * ログイン中に、登録の処理が先に受け付けていた操作（「登録をやめる」や送り直し）を断るときの行き先。その登録が済んでいれば
- * 会員になったことを、まだなら処理が進んでいることを、マイページで伝える
- */
-export const refusedSignUpPath = async (c: C) =>
-  (await readSignUp(c)).kind === "done" ? "/mypage?done=registered" : "/mypage?error=signup_busy";

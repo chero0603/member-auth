@@ -6,7 +6,8 @@ import { loginError, redirectUrl, redirectWithCookies } from "../../http/auth-re
 import type { AppEnv } from "../../http/context.ts";
 import { render } from "../../http/render.ts";
 import { getSession } from "../../http/session.ts";
-import { refusedSignUpPath } from "../../http/signup.ts";
+import { readSignUp } from "../../http/signup.ts";
+import { messageBody } from "../../http/views/pages.ts";
 import { emailLogin } from "./email.ts";
 import { loginBody } from "./views.ts";
 
@@ -22,8 +23,19 @@ const DONE_NOTICES = new Map(
 
 login.get("/", async (c) => {
   if (await getSession(c)) {
-    // 「登録をやめる」や送り直しを断った（src/features/signup）。案内はマイページで出す
-    return c.redirect(c.req.query("error") === "signup_busy" ? await refusedSignUpPath(c) : "/mypage");
+    if (c.req.query("error") !== "signup_busy") return c.redirect("/mypage");
+    // 「登録をやめる」や送り直しを断った（src/features/signup）。マイページは足りない項目の登録へ回ることがあるので、ここで伝える
+    const done = (await readSignUp(c)).kind === "done";
+    return render(
+      c,
+      "会員登録",
+      messageBody({
+        heading: done ? "会員登録は完了しています" : "会員登録の処理が進んでいます",
+        text: `${done ? "登録が先に済んだ" : "処理がすでに進んでいた"}ため、受け付けられませんでした。`,
+        href: "/mypage",
+        link: "マイページへ",
+      }),
+    );
   }
   // LINE・Google で、まだ会員でない方が戻ってきた（会員は作らず、登録の途中の情報を作った。src/infra/social-signup.ts）
   if (c.req.query("error") === SIGNUP_REQUIRED) return c.redirect("/signup");

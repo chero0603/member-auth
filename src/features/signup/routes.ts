@@ -53,7 +53,7 @@ type Active = { data: SignUpData; tokenHash: string; expiresAt: Date };
 /** 会員にする値（確かめて整形したもの） */
 type MemberFields = Omit<SignUpEntered, "email" | "sentAt" | "notified">;
 
-/** 先に受け付けた登録があるので断る。ログイン中なら、ログイン画面が案内をマイページに回す（refusedSignUpPath） */
+/** 先に受け付けた登録があるので断る。ログイン中でも、ログイン画面の URL が案内を出す（src/features/login） */
 const BUSY = "/?error=signup_busy";
 
 /**
