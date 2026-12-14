@@ -1,4 +1,4 @@
-// 週 1 回の定期の起動の入口（OS の定期実行か Orca の automation から動かす。docs/dev-process.md「週 1 回の定期の起動」）。
+// 週 1 回の定期の起動の入口（OS の定期実行か Orca の automation から動かす。docs/upkeep.md「週 1 回の定期の起動」）。
 // 判定と指示の文は kit/weekly.ts。
 // 使い方: node kit/weekly.mjs … kit/attention.mjs が 0 のときだけ、origin/main の新しい worktree で Claude Code を頭のない形
 //         （claude -p）で起動し、指示の文を渡す。何も無ければ起動せずに 0、調べられなければ起動せずに 2 で終わる
@@ -13,7 +13,7 @@ import { WEEKLY_PROMPT, weeklyStep } from "./weekly.ts";
 
 const isWin = process.platform === "win32";
 // 見ている人がいないので、許可の確認には auto mode の判定で答える（2026-12-13 の人の決定。Dependabot の PR の本文や
-// リリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませない。docs/dev-process.md「週 1 回の定期の起動」）
+// リリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませない。docs/upkeep.md「週 1 回の定期の起動」）
 const PERMISSION_MODE = "auto";
 const stop = (message, code = 1) => {
   console.error(message);

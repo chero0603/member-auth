@@ -42,7 +42,7 @@ const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.n
 // <番号>・*.client.js などの書き方の見本は、実在するファイルではないので確かめない
 const PLACEHOLDER = /[<>*…{}$]/;
 
-// どの文書を数えるかは kit/docs.mjs（kit/metrics.mjs と同じ一覧）
+// どの文書を数えるかは kit/docs.mjs
 const docs = claudeDocs();
 // 人と Claude Code の両方が読む文書は、合計の上限には数えない（毎回は読み込まれないため）
 const shared = sharedDocs(config.docs.shared);

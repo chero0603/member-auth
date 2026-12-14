@@ -1,5 +1,5 @@
 // Project の状態更新に投稿するスクリプト（kit/project.mjs --status-update）が、ファイルの中身を、kit.config.json の Project に
-// 投稿するか。振り返りの時期か（kit/project.mjs --review-due と、判定の kit/project.ts の reviewDue）が、状態更新の一覧から
+// 投稿するか。振り返りの時期か（kit/project.mjs --review-due と、判定の kit/review-due.ts）が、状態更新の一覧から
 // 終了コードを決めるか。--review-due だけが許可の確認なしで動くか（.claude/settings.json の allow）。GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを
 // 偽物に差し替え、呼び出しを一時的なファイルに残す（test/project-status.test.ts と同じ）
 import assert from "node:assert/strict";
@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
-import { reviewDue } from "../kit/project.ts";
+import { reviewDue } from "../kit/review-due.ts";
 
 const SCRIPT = fileURLToPath(new URL("../kit/project.mjs", import.meta.url));
 const parsed = parseKitConfig(JSON.parse(readFileSync(new URL("../kit.config.json", import.meta.url), "utf8")));
@@ -340,4 +340,23 @@ test("--review-due は許可の確認なしで動き（allow に当たる）、�
   assert.deepEqual(allowedBy("node kit/project.mjs --review-due"), ["Bash(node kit/project.mjs --review-due)"]);
   // node kit/project.mjs * のような広い形を allow に入れると、ここで落ちる
   assert.deepEqual(allowedBy("node kit/project.mjs --status-update status.md"), []);
+});
+
+test("/issue-run の最後で、振り返りのスキルのファイルを読み、時期（--review-due が 0）のときだけ行う。/issue-loop もそれを行う", () => {
+  const skill = (name: string) =>
+    readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), "utf8").split("\n");
+  // 人だけが始めるスキル（disable-model-invocation）は Claude Code の一覧に出ないので、スキルの有無ではなくファイルの有無で決める
+  const last = skill("issue-run")
+    .filter((line) => /^\d+\. /.test(line))
+    .at(-1);
+  assert.equal(last, "9. `.claude/skills/` に process-review/SKILL.md があれば、読んで行う");
+  assert.ok(skill("issue-loop").some((line) => line.includes("`/issue-run` の 9 を行う")));
+  const review = skill("process-review");
+  const condition = review.indexOf(
+    "ほかのスキルから読んだら、`node kit/project.mjs --review-due` が 0 のときだけ行う。",
+  );
+  assert.ok(
+    condition > 0 && condition < review.findIndex((line) => line.startsWith("1. ")),
+    "手順の前に時期を確かめる",
+  );
 });

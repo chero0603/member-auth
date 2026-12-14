@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["Bash(node kit/project.mjs --review-due)", "Bash(node kit/metrics.mjs)"]
+  }
+}
