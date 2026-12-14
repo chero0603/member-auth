@@ -355,6 +355,17 @@ test("同じとするのは、中身とモードが元の版と 1 字も違わ�
   for (const file of same) assert.ok(!diff.includes(file), `${file} は外す`);
 });
 
+test("コピー先の自分のコードだけを変えた PR は、今までどおり全部を審査する", (t) => {
+  const c = copy(t);
+  commit(c.dir, { "src/own.ts": "export const own = 1;\n", "kit.config.json": `${copyConfig()}\n` });
+  const r = reviewInput(c);
+  assert.match(r.stderr, /^元の版と同じ: 外しません（変えたファイルに、元の版と同じものが無い）$/m);
+  assert.deepEqual(r.names, ["pr-9.diff", "pr-9-mutants.txt", "issue-9.md"]);
+  assert.deepEqual(filesIn(r.text("pr-9.diff")), ["kit.config.json", "src/own.ts"]);
+  assert.match(r.stderr, /^正しさの審査: 要る（\/code-review の対象は 9）$/m);
+  assert.match(r.stderr, /^\/security-review: 要る（kit\.config\.json）$/m);
+});
+
 test("選んでいないプリセットのファイルは、元と同じ中身でも外さない", (t) => {
   const c = copy(t);
   const v2 = update(c, { ".kit-version": `${"0".repeat(40)}\n` });
