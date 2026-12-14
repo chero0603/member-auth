@@ -6,6 +6,7 @@ import {
   agentReviewBlocker,
   agentReviewDescription,
   closesBlocker,
+  decisionsBlocker,
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
@@ -160,5 +161,53 @@ test("ほかの Issue を閉じる書き方でも、その Issue がもう閉じ
     closesBlocker("chore/121-x", "Closes #121", ["fixes #5"], REPO, closed) ?? "",
     /#5/,
     "開いているものは止める",
+  );
+});
+
+/** PR の本文。decisions は Decisions の節の中身（見出しの次の行から） */
+const bodyWith = (decisions: string) =>
+  `Closes #184\n\n## Why\n\n理由\n\n## Decisions\n${decisions}\n## Verification\n\n確かめた\n`;
+
+test("Issue のブランチの PR は、自分で決めたことか「なし」を Decisions の節に書いていれば通す", () => {
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n- 節は関門で確かめる。審査役には渡さない\n")), null);
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("\nなし\n")), null);
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("なし\n")), null, "見出しのすぐ次の行");
+  assert.equal(decisionsBlocker("chore/184-x", "Closes #184\r\n\r\n## Decisions\r\n\r\nなし"), null, "CRLF・最後の節");
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n### 判定の場所\n\n関門\n")), null, "小見出しで分けたもの");
+});
+
+test("Decisions の節が無い PR は止め、直し方を返す", () => {
+  const reason = decisionsBlocker("chore/184-x", "Closes #184\n\n## Why\n\nDecisions は無い") ?? "";
+  assert.match(reason, /## Decisions/);
+  assert.match(reason, /gh pr edit/);
+  assert.match(
+    decisionsBlocker("chore/184-x", "## Why\n\n### Decisions\n\nなし") ?? "",
+    /Decisions/,
+    "ほかの節の小見出し",
+  );
+});
+
+test("Decisions の節が空か、ひな形の説明（HTML コメント）のままの PR は止める", () => {
+  assert.match(decisionsBlocker("chore/184-x", bodyWith("\n")) ?? "", /Decisions/);
+  assert.match(
+    decisionsBlocker("chore/184-x", bodyWith("\n<!-- 決めたこと。\n無ければ「なし」 -->\n")) ?? "",
+    /Decisions/,
+  );
+  assert.match(decisionsBlocker("chore/184-x", "Closes #184\n\n## Decisions") ?? "", /Decisions/, "見出しで終わる本文");
+});
+
+test("コードブロックに貼った出力の中の「## Decisions」は節とみなさず、上位の見出しも次の節とみなす", () => {
+  const quoted = "## Verification\n\n```\n## Decisions\n\nなし\n```\n";
+  assert.match(decisionsBlocker("chore/184-x", quoted) ?? "", /Decisions/, "節は無く、出力の引用だけ");
+  assert.match(decisionsBlocker("chore/184-x", "## Decisions\n\n# Verification\n\n確かめた") ?? "", /Decisions/);
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n```\n決めた形\n```\n")), null, "節の中身がコードブロック");
+});
+
+test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
+  assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
+  assert.equal(
+    decisionsBlocker("dependabot/github_actions/actions/7-x", "Bumps actions"),
+    null,
+    "途中が <語>/<数字>- の形",
   );
 });
