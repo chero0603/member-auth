@@ -53,17 +53,17 @@ export const mutantsFile = (pr: string) => `pr-${pr}-mutants.txt`;
 
 /**
  * 変異を確かめた結果のファイルの中身。1 行目は確かめたコミット、後ろは生き残った変異（output の空でない行。言語ごとの
- * コマンドが 1 行に 1 つ出す）に、番号を付けたもの。番号に
- * コミットの SHA を入れるので、前のコミットに書いた許容する理由は、新しいコミットには使えない
+ * コマンドが 1 行に 1 つ出す）に、番号を付けたもの。番号はコミットと変異の中身から決める（hash は 16 進の文字列を返す）ので、
+ * 許容する理由を、ほかのコミットや、実行し直したときの別の変異には使えない
  */
-export const mutantsText = (head: string, output: string) =>
+export const mutantsText = (head: string, output: string, hash: (text: string) => string) =>
   [
     `確かめたコミット: ${head}`,
     ...output
       .split("\n")
       .map((line) => line.trim())
       .filter(Boolean)
-      .map((line, i) => `M-${head.slice(0, 7)}-${i + 1} ${line}`),
+      .map((line) => `M-${hash(`${head} ${line}`).slice(0, 8)} ${line}`),
     "",
   ].join("\n");
 
@@ -80,7 +80,7 @@ export function mutationBlocker(text: string | null, head: string, comments: str
     return "今のコミットの変異を確かめていません。node kit/review-input.mjs から審査をやり直してください";
   }
   const excused = new Set(
-    comments.flatMap((c) => [...c.matchAll(/^[-*\s]*許容 (M-[0-9a-f]{7}-\d+): *\S/gm)].map((m) => m[1])),
+    comments.flatMap((c) => [...c.matchAll(/^[-*\s]*許容 (M-[0-9a-f]{8}): *\S/gm)].map((m) => m[1])),
   );
   const left = survivors(text).filter((line) => !excused.has(line.split(" ")[0]));
   if (!left.length) return null;

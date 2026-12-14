@@ -16,6 +16,7 @@
 // コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
 // 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
@@ -128,7 +129,7 @@ function mutate() {
   console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
   return r.stdout;
 }
-const mutants = mutantsText(head, mutate());
+const mutants = mutantsText(head, mutate(), (text) => createHash("sha256").update(text).digest("hex"));
 
 const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
