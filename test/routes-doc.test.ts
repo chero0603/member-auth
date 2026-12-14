@@ -12,6 +12,7 @@ import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { z } from "zod";
+import { DISABLED_PATHS } from "../src/infra/disabled-paths.ts";
 import { appTables } from "../src/infra/schema.ts";
 import { signUpCompletion } from "../src/infra/signup-completion.ts";
 
@@ -63,10 +64,7 @@ const endpointSchema = z.object({
 
 /** /api/auth で開いている Better Auth の API。src/infra/auth.ts と同じプラグインで組み立て、disabledPaths と SERVER_ONLY を除く */
 function openAuthRoutes(): string[] {
-  const source = readFileSync(join(root, "src/infra/auth.ts"), "utf8");
-  const list = source.match(/const DISABLED_PATHS = \[([\s\S]*?)\];/)?.[1] ?? "";
-  const disabled = new Set([...list.matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? ""));
-  assert.ok(disabled.has("/sign-in/email-otp"), "disabledPaths を読めていない");
+  const disabled = new Set(DISABLED_PATHS);
   const auth = betterAuth({
     database: new DatabaseSync(":memory:"),
     secret: randomBytes(32).toString("base64"),
