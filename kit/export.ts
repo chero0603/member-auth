@@ -79,9 +79,11 @@ export function issueTemplateProject(text: string, project: { owner: string; num
 
 /**
  * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
- * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null
+ * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null。
+ * 3 行目からは、--update で書けずに前の版の中身で残っているファイル（unwritten: の後ろに、その版のコミットとパス。無ければ
+ * 行も無い）。unwritten は、パスからコミットへの対応
  */
-export type KitVersion = { version: string; commit: string; presets: string[] | null };
+export type KitVersion = { version: string; commit: string; presets: string[] | null; unwritten: Map<string, string> };
 
 /** .kit-version を読む。1 行目がコミットの形でなければ null */
 export function parseKitVersion(text: string): KitVersion | null {
@@ -91,12 +93,22 @@ export function parseKitVersion(text: string): KitVersion | null {
   if (commit === undefined) return null;
   const line = rest.find((l) => l.startsWith("presets:"));
   const presets = line === undefined ? null : line.slice("presets:".length).split(/\s+/).filter(Boolean);
-  return { version, commit, presets };
+  const unwritten = new Map<string, string>();
+  for (const l of rest) {
+    const [, at, file] = /^unwritten: ([0-9a-f]{40}) (.*\S)\s*$/.exec(l) ?? [];
+    if (at !== undefined && file !== undefined) unwritten.set(file, at);
+  }
+  return { version, commit, presets, unwritten };
 }
 
 /** .kit-version の中身（version は 1 行目） */
-export const formatKitVersion = (version: string, presets: string[]): string =>
-  `${version}\npresets:${presets.map((name) => ` ${name}`).join("")}\n`;
+export const formatKitVersion = (version: string, presets: string[], unwritten: Map<string, string>): string =>
+  [
+    version,
+    `presets:${presets.map((name) => ` ${name}`).join("")}`,
+    ...[...unwritten].map(([file, commit]) => `unwritten: ${commit} ${file}`),
+    "",
+  ].join("\n");
 
 /** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
