@@ -58,6 +58,22 @@ export function localTestBlocker(
 }
 
 /**
+ * マージの後（kit/finish-branch.mjs）、main で確かめ直す理由を返す。要らなければ null。関門を通ってから GitHub がマージするまでの
+ * 一瞬に別の PR が入ると、その組み合わせでは確かめていない中身が main に入る（関門では防げない）。status は PR の先頭の
+ * local-test の記録、mergedOnto はマージされた直前の main の SHA（調べられなければ null）
+ */
+export function mergeGap(
+  status: { state: string; description: string } | undefined,
+  mergedOnto: string | null,
+): string | null {
+  if (status?.state !== "success") return "手元の確かめ（local-test）の合格を読めません";
+  if (!mergedOnto) return "マージされた直前の main を調べられません";
+  return status.description === localTestDescription(mergedOnto)
+    ? null
+    : "手元で確かめてからマージされるまでに、別の変更が main に入っています（確かめた main と違う）";
+}
+
+/**
  * agent-review の記録の説明。審査した PR の差分の指紋（kit/review-fingerprint.mjs）を入れ、関門が今の差分の指紋と
  * 比べる
  */
