@@ -19,6 +19,7 @@ import {
   SIGNUP_REQUIRED,
   type SignUpData,
   type SignUpEntered,
+  signUpDoneExpiresAt,
 } from "../../domain/signup.ts";
 import { formatJst } from "../../domain/ua.ts";
 import { apiError, authHeaders, otpError, redirectWithCookies, sessionToken } from "../../http/auth-response.ts";
@@ -162,7 +163,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     await release(s.data);
     throw new Error(`新規登録を完了できませんでした（${res.status}）`);
   }
-  await signUps.finish(s.tokenHash);
+  await signUps.finish(s.tokenHash, signUpDoneExpiresAt(new Date()));
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),

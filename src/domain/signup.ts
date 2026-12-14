@@ -14,6 +14,9 @@ export const SIGNUP_TTL_SEC = 60 * 60;
  */
 export const SIGNUP_COOKIE_MAX_AGE_SEC = SIGNUP_TTL_SEC + 24 * 60 * 60;
 
+/** 登録が済んだ印の期限。Cookie（登録の途中で置いた）より先に消えると、済んだ登録を、やめた・期限切れと見分けられない */
+export const signUpDoneExpiresAt = (now: Date) => new Date(now.getTime() + SIGNUP_COOKIE_MAX_AGE_SEC * 1000);
+
 /** 会員の作成を止めたときの誤りの code。画面はこれを受けて、登録の途中に回す */
 export const SIGNUP_REQUIRED = "SIGNUP_REQUIRED";
 

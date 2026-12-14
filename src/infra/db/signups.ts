@@ -7,7 +7,7 @@ import { one } from "./rows.ts";
 const identifier = (tokenHash: string) => `signup:${tokenHash}`;
 /**
  * 登録を完了する処理が受け取ったもの。「登録をやめる」や、ほかの画面からの完了は、もう受け付けない。完了した後も、後から届いた
- * 「登録をやめる」にやめたと答えないよう、中身だけを消して期限まで残す
+ * 「登録をやめる」にやめたと答えないよう、中身だけを消し、それを指す Cookie より長く残す
  */
 const claimed = (tokenHash: string) => `signup-claimed:${tokenHash}`;
 const row = z.object({ identifier: z.string(), value: z.string(), expiresAt: z.string() });
@@ -103,11 +103,11 @@ export const signUpStore = (db: D1Database) => ({
       .run();
   },
 
-  /** 受け取った途中の情報の中身を消す（登録の完了）。受け取ったことは、期限まで残す */
-  finish: async (tokenHash: string) => {
+  /** 受け取った途中の情報の中身を消す（登録の完了）。済んだ印は、expiresAt まで残す */
+  finish: async (tokenHash: string, expiresAt: Date) => {
     await db
-      .prepare('UPDATE "verification" SET "value" = ? WHERE "identifier" = ?')
-      .bind(DONE, claimed(tokenHash))
+      .prepare('UPDATE "verification" SET "value" = ?, "expiresAt" = ? WHERE "identifier" = ?')
+      .bind(DONE, expiresAt.toISOString(), claimed(tokenHash))
       .run();
   },
 

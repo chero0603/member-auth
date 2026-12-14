@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
+import { SIGNUP_COOKIE_MAX_AGE_SEC } from "../src/domain/signup.ts";
 import { type App, startApp } from "./app.ts";
 
 const EMAIL = "hanako@example.jp";
@@ -99,6 +100,17 @@ test("登録が済んだ後に、別のタブに残った画面で「登録を�
   await tab.post("/logout");
   assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   assert.equal((await tab.get("/?error=signup_busy")).status, 200);
+});
+
+test("登録が済んだ印は、Cookie が残っているあいだ、毎日の掃除で消えない。途中の情報の期限を過ぎて「登録をやめる」を押しても、やめたとは伝えない", async (t) => {
+  const cookieEnd = Date.now() + SIGNUP_COOKIE_MAX_AGE_SEC * 1000;
+  const { app, tab } = await signingUp(t);
+  assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
+  await tab.post("/logout");
+  // Cookie が切れる時刻の掃除（src/infra/db/cleanup.ts と同じ条件）
+  app.db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').run(new Date(cookieEnd).toISOString());
+  assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
+  assert.equal((await tab.get("/signup")).location, "/?error=signup_busy", "期限が切れたとも伝えない");
 });
 
 test("登録をやめて、すでにある会員でログインした後に、残った画面でもう一度「登録をやめる」を押しても、登録が済んだとは伝えない", async (t) => {
