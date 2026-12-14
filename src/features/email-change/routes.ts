@@ -12,7 +12,7 @@ import { sendLater } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { requireFresh } from "../../http/session.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/views/fields.ts";
+import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 

@@ -2,11 +2,9 @@
 //   1. 入力（/signup）: お名前・セイ・メイ・電話番号。確かめたメールアドレスが無ければ（LINE など）メールアドレスも
 //   2. 確認コード（/signup/verify）: 入力したメールアドレスに届いたコード（メールアドレスを入力したときだけ）
 import { html } from "hono/html";
+import { codeField, type FieldError, FIELDS } from "../../http/fields.ts";
 import {
-  codeField,
   errorSummary,
-  type FieldError,
-  FIELDS,
   kanaFields,
   type KanaValues,
   nameFields,

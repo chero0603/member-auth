@@ -22,9 +22,9 @@ import {
   type FieldError,
   type FieldSpec,
   FIELDS,
-  type NameValues,
   pageError,
-} from "../../http/views/fields.ts";
+} from "../../http/fields.ts";
+import { type NameValues } from "../../http/views/fields.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { registerBody, registerVerifyBody, type RegisterView } from "./views.ts";
 

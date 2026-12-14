@@ -282,3 +282,70 @@ test("BASE_URL にパス・クエリ・ハッシュが付いていれば、設�
     assert.equal(r.ok ? "" : r.error, "環境変数の設定に誤りがあります: BASE_URL", BASE_URL);
   }
 });
+
+test("Mailpit は、URL の末尾の / を除く。URL と送信元を省けば、ローカル開発の既定の値を使う", () => {
+  assert.deepEqual(load({ MAIL_TRANSPORT: "mailpit" }).config.mail, {
+    transport: "mailpit",
+    url: "http://localhost:8025",
+    from: "no-reply@localhost",
+  });
+  const env = { MAIL_TRANSPORT: "mailpit", MAILPIT_URL: "http://mailpit:1080/api//", MAIL_FROM: "a@example.jp" };
+  assert.deepEqual(load(env).config.mail, {
+    transport: "mailpit",
+    url: "http://mailpit:1080/api",
+    from: "a@example.jp",
+  });
+});
+
+test("任意の項目の値が文字列でなければ、設定なしとして扱う", () => {
+  const broken: Env = { ...REQUIRED };
+  Reflect.set(broken, "TERMS_URL", 1);
+  Reflect.set(broken, "MAIL_TRANSPORT", 1);
+  const r = loadBindings(new Request(`${PROD}/`), broken);
+  assert.ok(r.ok);
+  assert.deepEqual([r.bindings.config.termsUrl, r.bindings.config.mail], [undefined, { transport: "off" }]);
+});
+
+test("URL の項目は、値の全体の形を見る", () => {
+  for (const value of ["x http://example.jp", "xhttps://example.jp", "//example.jp"]) {
+    assert.equal(load({ TERMS_URL: value }).config.termsUrl, undefined, value);
+  }
+  assert.equal(load({ TERMS_URL: "http://example.jp/terms" }).config.termsUrl, "http://example.jp/terms");
+  for (const value of [
+    "x https://example.jp",
+    "https://example.jp/a b",
+    "https:// example.jp",
+    "https:///example.jp",
+    "x mailto:a@example.jp",
+    "mailto:a@example.jp x",
+    "mailto:a b@example.jp",
+    "mailto:a@b@example.jp",
+    "mailto:@example.jp",
+    "mailto:a@",
+  ]) {
+    assert.equal(load({ SUPPORT_URL: value }).config.supportUrl, undefined, value);
+  }
+  assert.equal(load({ SUPPORT_URL: "https://a" }).config.supportUrl, "https://a");
+});
+
+test("BASE_URL は http か https だけ。http の本番のアドレスなら Secure にしない", () => {
+  for (const BASE_URL of ["httpss://example.jp", "xhttp://example.jp"]) {
+    const r = loadBindings(new Request(`${PROD}/`), { ...REQUIRED, BASE_URL });
+    assert.equal(r.ok ? "" : r.error, "環境変数の設定に誤りがあります: BASE_URL", BASE_URL);
+  }
+  assert.equal(load({ BASE_URL: "http://member.example.jp" }).config.secure, false);
+});
+
+test("SMTP のホスト名とポートの形の境目", () => {
+  const transport = (over: Partial<Env>) => load({ ...SMTP, ...over }).config.mail.transport;
+  const label = "a".repeat(63);
+  for (const SMTP_HOST of [label, `${label}.jp`, `a.${label}`, "a-b.c-d", "a"]) {
+    assert.equal(transport({ SMTP_HOST }), "smtp", SMTP_HOST);
+  }
+  for (const SMTP_HOST of [`${label}a`, `a.${label}a`, "a-.jp", "a.-b", "a.b-", "a..b", "a_b", "a.b_c"]) {
+    assert.equal(transport({ SMTP_HOST }), "off", SMTP_HOST);
+  }
+  const local = (SMTP_PORT: string) => transport({ SMTP_HOST: "localhost", SMTP_PORT });
+  assert.deepEqual([local("1"), local("65535"), local("65536")], ["smtp", "smtp", "off"]);
+  assert.deepEqual([local("000001"), local("x1"), local("1x")], ["off", "off", "off"]);
+});

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { normalizeField } from "../domain/fields.ts";
 import type { AppConfig } from "../config.ts";
 import type { C } from "./context.ts";
-import type { FieldError } from "./views/fields.ts";
+import { type FieldError } from "./fields.ts";
 
 export const field = z.string().catch("");
 /** 確認コード（全角数字を半角に、空白を除く。src/domain/fields.ts） */

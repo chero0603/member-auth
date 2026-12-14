@@ -10,7 +10,7 @@ import { loadAccounts } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { clearIntent, getSession, readIntent } from "../../http/session.ts";
-import { checkFields, codeField, errorOn, pageError } from "../../http/views/fields.ts";
+import { checkFields, codeField, errorOn, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, messageBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 import { reauthBody } from "./views.ts";

@@ -75,10 +75,15 @@ test("ミューテーションテスト（mutation）は、書くならパスと
   const right = parseKitConfig({ ...real, mutation });
   assert.ok("config" in right, JSON.stringify(right));
   assert.deepEqual(right.config.mutation, mutation);
+  const exclude = ["src/domain/view.ts"];
+  const excluding = parseKitConfig({ ...real, mutation: { ...mutation, exclude } });
+  assert.ok("config" in excluding, JSON.stringify(excluding));
+  assert.deepEqual(excluding.config.mutation, { ...mutation, exclude }, "除くファイルは、書かなくてもよい");
   // 足りない・形の違う項目は、名前と求める形で挙げる
   const cases: [string, unknown][] = [
     ["mutation.paths（文字列の配列）", { ...mutation, paths: [] }],
     ["mutation.extensions（文字列の配列）", { ...mutation, extensions: "ts" }],
+    ["mutation.exclude（文字列の配列）", { ...mutation, exclude: "src/" }],
     ["mutation.command（文字列）", { ...mutation, command: "" }],
     ["mutation.paths（文字列の配列）", "src/"],
   ];

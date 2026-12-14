@@ -61,25 +61,34 @@ test("範囲は、対象のディレクトリにある対象の拡張子のフ�
   );
 });
 
-test("このリポジトリの設定では、src/usecases/ と src/infra/（下の db/ も）の変えた行も対象になり、画面の HTML・CSS は対象にならない", () => {
+test("除くと書いたファイルとディレクトリは、対象のディレクトリにあっても選ばない", () => {
+  const files = ["src/a.ts", "src/views/b.ts", "src/views/c/d.ts", "src/views.ts", "src/e.ts"];
+  const diff = files.map((path) => fileDiff(path, "@@ -3 +3 @@\n-a\n+b")).join("\n");
+  const target = { paths: ["src/"], extensions: [".ts"], exclude: ["src/views/", "src/e.ts"] };
+  assert.deepEqual(mutationRanges(diff, target), ["src/a.ts:3-3", "src/views.ts:3-3"]);
+});
+
+test("このリポジトリの設定では、src/ の直下と src/http/・src/infra/・src/usecases/ などの変えた行が対象になり、画面の HTML・CSS は対象にならない", () => {
   const parsed = parseKitConfig(JSON.parse(readFileSync(CONFIG, "utf8")));
   assert.ok("config" in parsed && parsed.config.mutation);
-  const diff = [
-    "src/usecases/send-code.ts",
+  const targets = [
+    "src/app.ts",
+    "src/config.ts",
     "src/domain/kana.ts",
-    "src/infra/mail.ts",
+    "src/http/fields.ts",
+    "src/http/session.ts",
     "src/infra/db/users.ts",
-    "src/http/views/layout.ts",
-    "src/http/views/css.ts",
-  ]
+    "src/infra/mail.ts",
+    "src/usecases/send-code.ts",
+    "kit/gate.ts",
+  ];
+  const diff = [...targets, "src/http/views/layout.ts", "src/http/views/css.ts", "src/client/form.client.js"]
     .map((path) => fileDiff(path, "@@ -3 +3 @@\n-a\n+b"))
     .join("\n");
-  assert.deepEqual(mutationRanges(diff, parsed.config.mutation), [
-    "src/usecases/send-code.ts:3-3",
-    "src/domain/kana.ts:3-3",
-    "src/infra/mail.ts:3-3",
-    "src/infra/db/users.ts:3-3",
-  ]);
+  assert.deepEqual(
+    mutationRanges(diff, parsed.config.mutation),
+    targets.map((path) => `${path}:3-3`),
+  );
 });
 
 test("全体に当てるときの範囲は、対象のファイルの始めから終わりまで。対象でないファイルは読まない", () => {

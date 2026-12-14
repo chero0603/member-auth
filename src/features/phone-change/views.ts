@@ -1,5 +1,6 @@
 import { html } from "hono/html";
-import { errorSummary, type FieldError, FIELDS, textField } from "../../http/views/fields.ts";
+import { type FieldError, FIELDS } from "../../http/fields.ts";
+import { errorSummary, textField } from "../../http/views/fields.ts";
 import type { Html } from "../../http/views/layout.ts";
 
 export function phoneChangeBody(v: {
