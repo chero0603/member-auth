@@ -34,6 +34,10 @@ const count = (app: App, table: "user" | "session") => app.db.prepare(`SELECT 1 
 /** 残っている途中の情報（中身のあるもの）の数 */
 const pending = (app: App) => app.db.prepare('SELECT 1 FROM "verification" WHERE "value" != \'\'').all().length;
 
+/** at の時刻の毎日の掃除（src/infra/db/cleanup.ts と同じ条件） */
+const sweep = (app: App, at: number) =>
+  app.db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').run(new Date(at).toISOString());
+
 /** 問い合わせ sql に当たる最初の 1 回の直前に、work を割り込ませる */
 function interrupt(app: App, sql: RegExp, work: () => Promise<void> | void) {
   app.hook.before = async (text) => {
@@ -107,10 +111,41 @@ test("登録が済んだ印は、Cookie が残っているあいだ、毎日の�
   const { app, tab } = await signingUp(t);
   assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
   await tab.post("/logout");
-  // Cookie が切れる時刻の掃除（src/infra/db/cleanup.ts と同じ条件）
-  app.db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').run(new Date(cookieEnd).toISOString());
+  sweep(app, cookieEnd);
   assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   assert.equal((await tab.get("/signup")).location, "/?error=signup_busy", "期限が切れたとも伝えない");
+});
+
+test("受け付けてから会員を作るまでのあいだに期限が過ぎて掃除が走っても、「登録をやめる」に、やめたとは伝えない。待つあいだ、入力した情報は残さない", async (t) => {
+  const cookieEnd = Date.now() + SIGNUP_COOKIE_MAX_AGE_SEC * 1000;
+  const { app, tab } = await signingUp(t);
+  const other = app.browser();
+  for (const [name, value] of tab.cookies) other.cookies.set(name, value);
+  let answer: string | null = null;
+  interrupt(app, CREATE_USER, async () => {
+    const rows = app.db.prepare('SELECT "value" FROM "verification" WHERE "identifier" LIKE ?').all("signup%");
+    assert.equal(rows.length, 1);
+    assert.ok(!JSON.stringify(rows).includes(EMAIL), "受け付けた印に、会員の情報を残さない");
+    sweep(app, cookieEnd);
+    answer = (await other.post("/signup/cancel")).location;
+  });
+  assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
+  assert.equal(answer, "/?error=signup_busy");
+  assert.equal((await other.post("/signup/cancel")).location, "/?error=signup_busy");
+  assert.equal(count(app, "user"), 1);
+});
+
+test("会員を作れずに途中の情報を戻すときは、元の期限に戻す（延ばさない）", async (t) => {
+  const { app, tab } = await signingUp(t);
+  const expiry = () =>
+    app.db.prepare('SELECT "expiresAt" FROM "verification" WHERE "identifier" LIKE ?').all("signup:%");
+  const before = expiry();
+  interrupt(app, CREATE_USER, () => {
+    takePhone(app);
+  });
+  assert.equal((await tab.post("/signup", FORM)).status, 400);
+  assert.equal(before.length, 1);
+  assert.deepEqual(expiry(), before);
 });
 
 test("登録をやめて、すでにある会員でログインした後に、残った画面でもう一度「登録をやめる」を押しても、登録が済んだとは伝えない", async (t) => {

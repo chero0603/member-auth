@@ -19,14 +19,14 @@ export async function startSignUp(c: C, data: SignUpData) {
 /**
  * 登録の途中の情報。none は Cookie が無い。expired は Cookie があっても、情報が無いか期限が過ぎている（取り消しの
  * あとの Cookie を含む。そのときは情報と Cookie を消す）。busy は、登録を完了する処理が受け付けて、まだ済んでいない。done は、この登録が済んだ
- * （完了しても Cookie は消さず、済んだ印を Cookie より長く残すので、別のタブに残った画面からの操作も、どの登録のものか見分けられる）
+ * （完了しても Cookie は消さず、受け付けた印を Cookie より長く残すので、別のタブに残った画面からの操作も、どの登録のものか見分けられる）
  */
 export type SignUp =
   | { kind: "none" }
   | { kind: "expired" }
   | { kind: "busy" }
   | { kind: "done" }
-  | { kind: "active"; data: SignUpData; tokenHash: string };
+  | { kind: "active"; data: SignUpData; tokenHash: string; expiresAt: Date };
 
 export async function readSignUp(c: C): Promise<SignUp> {
   const token = getCookie(c, signUpCookieName(c.env.config));
@@ -34,7 +34,9 @@ export async function readSignUp(c: C): Promise<SignUp> {
   const tokenHash = await sha256(token);
   const found = await c.var.store.signUps.find(tokenHash);
   if (found?.claimed) return { kind: found.done ? "done" : "busy" };
-  if (found?.data && found.expiresAt.getTime() > Date.now()) return { kind: "active", data: found.data, tokenHash };
+  if (found?.data && found.expiresAt.getTime() > Date.now()) {
+    return { kind: "active", data: found.data, tokenHash, expiresAt: found.expiresAt };
+  }
   // 読んだときに無ければ、消しに行かない（登録を完了する処理が、このあと戻すことがある）。期限の直前に受け取られていれば busy
   if (found) return { kind: (await cancelSignUp(c, tokenHash)) ? "expired" : "busy" };
   forgetCookie(c);

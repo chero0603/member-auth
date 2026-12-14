@@ -19,7 +19,7 @@ import {
   SIGNUP_REQUIRED,
   type SignUpData,
   type SignUpEntered,
-  signUpDoneExpiresAt,
+  signUpMarkExpiresAt,
 } from "../../domain/signup.ts";
 import { formatJst } from "../../domain/ua.ts";
 import { apiError, authHeaders, otpError, redirectWithCookies, sessionToken } from "../../http/auth-response.ts";
@@ -49,7 +49,7 @@ const signUpFields = (needEmail: boolean) => [
   FIELDS.phone,
 ];
 
-type Active = { data: SignUpData; tokenHash: string };
+type Active = { data: SignUpData; tokenHash: string; expiresAt: Date };
 /** 会員にする値（確かめて整形したもの） */
 type MemberFields = Omit<SignUpEntered, "email" | "sentAt" | "notified">;
 
@@ -130,10 +130,11 @@ function memberFields(values: SignUpValues): MemberFields | null {
  */
 async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   const { signUps } = c.var.store;
-  const taken = await signUps.claim(s.tokenHash, new Date());
+  const now = new Date();
+  const taken = await signUps.claim(s.tokenHash, now, signUpMarkExpiresAt(now));
   if (taken !== "done") return c.redirect(taken === "busy" ? BUSY : "/?error=signup_expired");
   /** 作れなかったときに、送り直せるよう途中の情報を戻す */
-  const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date());
+  const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date(), s.expiresAt);
   const res = await c
     .get("auth")
     .api.completeSignUp({
@@ -163,7 +164,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     await release(s.data);
     throw new Error(`新規登録を完了できませんでした（${res.status}）`);
   }
-  await signUps.finish(s.tokenHash, signUpDoneExpiresAt(new Date()));
+  await signUps.finish(s.tokenHash);
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),

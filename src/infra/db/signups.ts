@@ -6,13 +6,14 @@ import { one } from "./rows.ts";
 
 const identifier = (tokenHash: string) => `signup:${tokenHash}`;
 /**
- * 登録を完了する処理が受け取ったもの。「登録をやめる」や、ほかの画面からの完了は、もう受け付けない。完了した後も、後から届いた
- * 「登録をやめる」にやめたと答えないよう、中身だけを消し、それを指す Cookie より長く残す
+ * 登録を完了する処理が受け取った印。「登録をやめる」や、ほかの画面からの完了は、もう受け付けない。後から届いた「登録をやめる」に
+ * やめたと答えないよう、受け取った時点から、それを指す Cookie より長く残す。会員の情報は残さず、中身は処理中か済んだかだけ
  */
 const claimed = (tokenHash: string) => `signup-claimed:${tokenHash}`;
 const row = z.object({ identifier: z.string(), value: z.string(), expiresAt: z.string() });
 
-/** 登録が済んだ印（中身を消した値） */
+/** 受け取った印の中身 */
+const PROCESSING = "processing";
 const DONE = "";
 
 /** 取り合いの結果。done は取れた、busy は登録を完了する処理が先に受け取った（完了した後も）、gone は無い（取り消し・期限切れ） */
@@ -58,7 +59,7 @@ export const signUpStore = (db: D1Database) => ({
 
   /**
    * 登録の途中の情報（期限が過ぎていても返す）。無ければ null。claimed は、登録を完了する処理が受け取ったか（完了した後も）。
-   * done は、その登録が済んだか。data は、済んだ後と、読めないときは null
+   * done は、その登録が済んだか。data は、受け取った後と、読めないときは null
    */
   find: async (tokenHash: string) => {
     const found = await one(
@@ -85,33 +86,40 @@ export const signUpStore = (db: D1Database) => ({
       .run();
   },
 
-  /** 登録を完了する前に受け取る。受け取れるのは 1 回だけで、その後の cancel は効かない。期限が過ぎていれば受け取れない */
-  claim: (tokenHash: string, now: Date) =>
+  /**
+   * 登録を完了する前に受け取り、markExpiresAt まで残る印にする。受け取れるのは 1 回だけで、その後の cancel は効かない。
+   * 期限が過ぎていれば受け取れない
+   */
+  claim: (tokenHash: string, now: Date, markExpiresAt: Date) =>
     take(
       db,
       tokenHash,
       db
-        .prepare('UPDATE "verification" SET "identifier" = ? WHERE "identifier" = ? AND "expiresAt" > ?')
-        .bind(claimed(tokenHash), identifier(tokenHash), now.toISOString()),
+        .prepare(
+          'UPDATE "verification" SET "identifier" = ?, "value" = ?, "expiresAt" = ? WHERE "identifier" = ? AND "expiresAt" > ?',
+        )
+        .bind(claimed(tokenHash), PROCESSING, markExpiresAt.toISOString(), identifier(tokenHash), now.toISOString()),
     ),
 
-  /** 受け取った途中の情報を、入力し直せるよう data にして戻す（期限はそのまま） */
-  release: async (tokenHash: string, data: SignUpData, now: Date) => {
+  /** 受け取った途中の情報を、入力し直せるよう data にして戻す。expiresAt は、受け取る前の期限 */
+  release: async (tokenHash: string, data: SignUpData, now: Date, expiresAt: Date) => {
     await db
-      .prepare('UPDATE "verification" SET "identifier" = ?, "value" = ?, "updatedAt" = ? WHERE "identifier" = ?')
-      .bind(identifier(tokenHash), JSON.stringify(data), now.toISOString(), claimed(tokenHash))
+      .prepare(
+        'UPDATE "verification" SET "identifier" = ?, "value" = ?, "updatedAt" = ?, "expiresAt" = ? WHERE "identifier" = ?',
+      )
+      .bind(identifier(tokenHash), JSON.stringify(data), now.toISOString(), expiresAt.toISOString(), claimed(tokenHash))
       .run();
   },
 
-  /** 受け取った途中の情報の中身を消す（登録の完了）。済んだ印は、expiresAt まで残す */
-  finish: async (tokenHash: string, expiresAt: Date) => {
+  /** 受け取った印を、登録が済んだ印にする */
+  finish: async (tokenHash: string) => {
     await db
-      .prepare('UPDATE "verification" SET "value" = ?, "expiresAt" = ? WHERE "identifier" = ?')
-      .bind(DONE, expiresAt.toISOString(), claimed(tokenHash))
+      .prepare('UPDATE "verification" SET "value" = ? WHERE "identifier" = ?')
+      .bind(DONE, claimed(tokenHash))
       .run();
   },
 
-  /** 受け取った途中の情報を消す（ほかで登録が済んでいて、この登録は続けられない） */
+  /** 受け取った印を消す（ほかで登録が済んでいて、この登録は続けられない） */
   discard: async (tokenHash: string) => {
     await db.prepare('DELETE FROM "verification" WHERE "identifier" = ?').bind(claimed(tokenHash)).run();
   },
