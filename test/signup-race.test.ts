@@ -1,6 +1,7 @@
 // 新規登録の完了と「登録をやめる」が重なったとき、先に受け付けた方だけが有効になるか（docs/rules.md「会員は、必須の情報が
 // そろって確かめられた時点で作る」）。実物の画面の処理を、会員を作る問い合わせの直前で止めて、別のタブの操作を割り込ませる
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { type App, startApp } from "./app.ts";
 
@@ -67,6 +68,8 @@ test("会員を作る直前に「登録をやめる」を押しても、やめ�
   assert.equal(cancelled, "/?error=signup_busy", "受け付けた後なので、やめられなかったと伝える");
   assert.equal(done.location, "/mypage?done=registered");
   assert.deepEqual([count(app, "user"), pending(app)], [1, 0]);
+  assert.equal((await tab.get("/?error=signup_busy")).location, "/mypage?done=registered");
+  assert.match((await tab.get("/mypage?done=registered")).text, /会員登録が完了しました/, "会員になったことが分かる");
   const other = app.browser();
   assert.match((await other.get("/?error=signup_busy")).text, /会員登録の処理がすでに進んでいたため/);
 });
@@ -215,4 +218,36 @@ test("電話番号が重なって途中の情報を戻すあいだに、別の�
   await opening;
   const done = await tab.post("/signup", { ...FORM, phone: "07020000002" });
   assert.equal(done.location, "/mypage?done=registered");
+});
+
+test("LINE の登録でコードを確かめた後に電話番号が重なっても、コードを入れ直さずに、番号を直して登録できる", async (t) => {
+  const app = startApp(t);
+  const tab = app.browser();
+  // LINE で本人を確かめて戻ってきたところ（確かめたメールアドレスはまだ無い）
+  const token = "line-signup-token";
+  tab.cookies.set("signup", token);
+  const now = Date.now();
+  app.db
+    .prepare(
+      'INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      "v1",
+      `signup:${createHash("sha256").update(token).digest("hex")}`,
+      JSON.stringify({ account: { providerId: "line", accountId: "U-1" } }),
+      new Date(now + 3_600_000).toISOString(),
+      new Date(now).toISOString(),
+      new Date(now).toISOString(),
+    );
+  assert.equal((await tab.post("/signup", { ...FORM, email: EMAIL })).location, "/signup/verify");
+  const otp = /\d{6}/.exec(app.mails().at(-1)?.subject ?? "")?.[0] ?? assert.fail("コードが届かない");
+  interrupt(app, CREATE_USER, () => {
+    takePhone(app);
+  });
+  assert.equal((await tab.post("/signup/verify", { otp })).status, 400);
+  const done = await tab.post("/signup", { ...FORM, phone: "07020000002" });
+  assert.equal(done.location, "/mypage?done=registered");
+  const created = app.db.prepare('SELECT "email", "phoneNumber" FROM "user" WHERE "id" != ?').all("other");
+  assert.deepEqual({ ...created[0] }, { email: EMAIL, phoneNumber: "07020000002" });
+  assert.equal(app.db.prepare('SELECT 1 FROM "account" WHERE "accountId" = ?').all("U-1").length, 1);
 });
