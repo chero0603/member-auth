@@ -37,7 +37,7 @@
 | `docs/dev-process.md` | 開発の進め方（人と Claude Code の分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度、ほかのプロジェクトへの書き出し方）。ほかのプロジェクトへも写す |
 | `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/dependency-review.md` | 依存の更新の PR を審査するときの、このリポジトリに固有の観点 |
-| `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.claude/skills/`）、レビュアー（`.claude/agents/reviewer.md`） |
+| `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.claude/skills/`）、審査役（`.claude/agents/`） |
 
 ## ファイル構成
 
@@ -54,7 +54,7 @@
 | `src/client/` | 自前のブラウザ用 JavaScript（Worker から配信する） |
 | `migrations/` | D1 のマイグレーション |
 | `scripts/` | このアプリの開発の道具（`npm run dev`・`dev:isolated`・e2e の起動・マイグレーションの生成と検査、Codex での審査） |
-| `kit/`、`kit.config.json` | 言語を問わない開発の仕組み（手元の確かめ `npm run verify`、審査の入力と合格の記録、マージの関門の判定、Project の操作、文書と抑止の検査、週 1 回の定期の起動、ほかのプロジェクトへの書き出し（`kit/manifest.json`）。Node.js と TypeScript 向けの設定の基本は `kit/node/`）と、このリポジトリに固有の値（Project、コマンド、依存のファイル、`/security-review` が要るパス、文書）。`kit/` は Node の標準のモジュールだけで動く |
+| `kit/`、`kit.config.json` | 言語を問わない開発の仕組み（手元の確かめ `npm run verify`、審査の入力と合格の記録、マージの関門の判定、Project の操作、文書と抑止の検査、週 1 回の定期の起動、ほかのプロジェクトへの書き出し（`kit/manifest.json`）。Node.js と TypeScript 向けの設定の基本は `kit/node/`）と、このリポジトリに固有の値（Project、コマンド、依存のファイル、セキュリティの審査が要るパス、文書）。`kit/` は Node の標準のモジュールだけで動く |
 | `test/` | 単体テスト（`node --test`） |
 | `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（`scripts/e2e.mjs` が番号の順に読む） |
 | `.githooks/`、`.github/` | コミット前の確認と `main` への直接 push の拒否、CI・Dependabot・Issue と PR のテンプレート |

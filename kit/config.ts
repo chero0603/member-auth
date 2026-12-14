@@ -1,4 +1,4 @@
-// kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、/security-review が要るパス、
+// kit.config.json の形。このリポジトリに固有の値（Project、コマンド、依存のファイル、セキュリティの審査が要るパス、
 // 本番に出るファイル、文書、抑止の書き方、ミューテーションテスト、正しさの審査）を 1 か所に集め、kit/ のスクリプトとフックは
 // ここからだけ読む。
 // ほかのプロジェクトへ持ち出すときは、このファイルの値を替える（読み込みは kit/load-config.mjs）
@@ -18,7 +18,7 @@ export type KitConfig = {
   dependencyFiles: string[];
   /** 手元の確かめを CI と同じ Node の版で行うための、版を書いたファイル（Node を使わないプロジェクトでは書かない） */
   nodeVersionFile?: string;
-  /** 変えた PR で /security-review も行うパス（/ で終わるものはディレクトリ） */
+  /** 変えた PR でセキュリティの審査も行うパス（/ で終わるものはディレクトリ） */
   securityReviewPaths: string[];
   /**
    * 本番に出るファイル（/ で終わるものはディレクトリ）。deployed タグからここに変更があればデプロイが要る

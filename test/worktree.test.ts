@@ -371,3 +371,28 @@ test("審査の入力: worktree の 2 回目は、作業ツリーの外（scratc
   assert.match(named.stderr, /pr-9-blocking\.md/);
   assert.equal(readFileSync(blocking, "utf8"), "## 止める指摘\n\n- fix.txt:1 完了条件 1 のテストが無い\n", "写さない");
 });
+
+test("審査の入力: worktree の PR の差分を、元の作業ツリーが main のままでも書き出す。PR の差分が空なら、審査する中身が無いので渡さずに止まる", (t) => {
+  const { base, main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(worktree, "switch", "-q", "-c", "fix/9-sample");
+  const pr = (headRefOid: string) => ({
+    headRefName: "fix/9-sample",
+    headRefOid,
+    author: { login: "someone" },
+    body: "Closes #9",
+  });
+  git(worktree, "commit", "-q", "--allow-empty", "-m", "empty");
+  const empty = withGh(base, worktree, pr(git(worktree, "rev-parse", "HEAD").trim()), INPUT, "9");
+  assert.equal(empty.status, 1, "空の差分のまま審査に進まない");
+  assert.match(empty.stderr, /PR の差分が空です/);
+  assert.equal(empty.stdout, "", "審査役に渡すパスを出さない");
+
+  const head = commitFile(worktree, "kit.config.json", `${readFileSync(join(worktree, "kit.config.json"), "utf8")}\n`);
+  assert.equal(git(main, "branch", "--show-current").trim(), "main");
+  const r = withGh(base, worktree, pr(head), INPUT, "9");
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^セキュリティの審査: 要る（差分は 1 ファイル。kit\.config\.json）$/m);
+  const diff = r.stdout.split("\n").find((p) => p.endsWith("pr-9.diff"));
+  assert.match(readFileSync(diff ?? "", "utf8"), /^\+\+\+ b\/kit\.config\.json$/m);
+});

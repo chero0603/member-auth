@@ -84,6 +84,9 @@ test("中核だけを書き出すと、どのファイルにもこのリポジ�
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(join(dest, "kit/verify.mjs")), "kit/ を写す");
     assert.ok(existsSync(join(dest, ".claude/skills/issue-run/SKILL.md")), "スキルを写す");
+    for (const agent of ["reviewer", "security-reviewer"]) {
+      assert.ok(existsSync(join(dest, `.claude/agents/${agent}.md`)), `/pr-merge が呼ぶ審査役 ${agent} を写す`);
+    }
     assert.ok(existsSync(join(dest, "docs/dev-process.md")), "開発の進め方の文書を写す");
     assert.ok(!existsSync(join(dest, "kit/npm.ts")), "Node のプリセットのファイルは写さない");
     assert.deepEqual(hits(dest, FORBIDDEN), []);
@@ -921,7 +924,7 @@ test("Node のプリセットで書き出した先でも、依存を入れる手
   });
 });
 
-test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で /security-review も行う", () => {
+test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で セキュリティの審査も行う", () => {
   /** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
   const reviewPaths = (text: string): string[] => {
     const config: unknown = JSON.parse(text);

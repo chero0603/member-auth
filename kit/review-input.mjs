@@ -1,6 +1,6 @@
 // 審査役（.claude/agents/reviewer.md）に渡すファイルを書き出し、そのパスを 1 行ずつ出す（/pr-merge が使う）。
-// /security-review が要るか（PR が kit.config.json の securityReviewPaths を変えたか）と、変異を当てたか（下）は、標準エラー
-// 出力に出す。
+// セキュリティの審査（.claude/agents/security-reviewer.md。同じ差分のパスを渡す）が要るか（PR が kit.config.json の
+// securityReviewPaths を変えたか）と、変異を当てたか（下）は、標準エラー出力に出す。PR の差分が空なら、何も渡さずに止まる。
 // 使い方: node kit/review-input.mjs <PR 番号>                                  … 1 回目: PR の差分と要件
 //         node kit/review-input.mjs <PR 番号> <前の SHA> <前の回に止めた指摘のファイル>
 //                                                           … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
@@ -69,6 +69,8 @@ if (head !== pr.headRefOid) {
 const config = loadConfig();
 // 差分は main と分かれたところから。main を手元に取り込んだときは、今の main との差分になる（gh pr diff と同じ範囲）
 run("git", ["fetch", "--quiet", "origin", "main"]);
+const diff = run("git", ["diff", "origin/main...HEAD"]);
+if (!diff.trim()) fail("PR の差分が空です（main との違いがありません）。審査する中身が無いので、合格にはできません。");
 const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
@@ -82,7 +84,7 @@ function mutate() {
   if (!mutation) return skip("kit.config.json に mutation が無い");
   if (pr.author.login === "app/dependabot") return skip("Dependabot の PR");
   // 行の範囲を読むので、利用者の git の設定（色・外部の差分の道具・パスの書き方）に依らない形で出す
-  const diff = run("git", [
+  const lines = run("git", [
     "-c",
     "core.quotePath=false",
     "diff",
@@ -93,7 +95,7 @@ function mutate() {
     "--no-renames",
     "origin/main...HEAD",
   ]);
-  const ranges = mutationRanges(diff, mutation);
+  const ranges = mutationRanges(lines, mutation);
   if (!ranges.length) return skip("対象のファイルを変えていない");
   const before = dirtyFiles();
   if (before) {
@@ -144,7 +146,7 @@ if (since) {
   write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
   write(`pr-${number}-blocking.md`, blocking);
 } else {
-  write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD"]));
+  write(`pr-${number}.diff`, diff);
 }
 write(mutantsFile(number), mutants);
 if (!survivors(mutants).length) paths.pop(); // 審査役が見るものが無い
@@ -161,7 +163,7 @@ if (pr.author.login === "app/dependabot") {
   const comments = run("gh", ["issue", "view", issue, "--comments"]);
   write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
 }
-// /security-review が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
+// セキュリティの審査が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
 // 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
 const changed = run("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"]).split("\n").filter(Boolean);
 // 一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを消して外れないように）
@@ -178,10 +180,12 @@ const mainPaths = (() => {
     return [];
   }
 })();
+// 審査役が返した、読んだ差分のファイルの数と比べる（/pr-merge）。数え方を同じにするため、書き出した差分の見出しを数える
+const files = diff.match(/^diff --git /gm)?.length ?? 0;
 const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...config.securityReviewPaths])]);
 console.error(
   sensitive.length
-    ? `/security-review: 要る（${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
-    : "/security-review: 要らない",
+    ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
+    : "セキュリティの審査: 要らない",
 );
 console.log(paths.join("\n"));

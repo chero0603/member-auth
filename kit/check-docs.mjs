@@ -19,8 +19,9 @@ const config = loadConfig();
 // 2026-12-12 に書き直したときの量（合計 11,723、最大は CLAUDE.md の 2,720）に、約 1 割の余裕を足した値（13,000）。
 // #126 で振り返りのスキル（今の /process-review）、#121 で /issue-loop（どちらも人が打ったときだけ読まれる）を足すために、
 // /issue-run と /pr-merge の説明の重なりを削り（#126）、範囲外の問題の起票の手順を docs/dev-process.md に移した（#121）後の量
-// （14,261）に合わせて上げた
-const TOTAL_LIMIT = 14500;
+// （14,261）に合わせて上げた。#170 で、組み込みの /security-review に任せていた観点を審査役（security-reviewer。審査のときだけ
+// 読まれる）として持つ分（約 950）を上げた
+const TOTAL_LIMIT = 15500;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
