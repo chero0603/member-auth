@@ -33,8 +33,8 @@ export async function readSignUp(c: C): Promise<SignUp> {
   const found = await c.var.store.signUps.find(tokenHash);
   if (found?.claimed) return { kind: "busy" };
   if (found?.data && found.expiresAt.getTime() > Date.now()) return { kind: "active", data: found.data, tokenHash };
-  // 期限の過ぎたものは、登録を完了する処理も受け取れないので、消しても取り合いにならない
-  if (found) await c.var.store.signUps.cancel(tokenHash);
+  // 読んだときに無ければ、消しに行かない（登録を完了する処理が、このあと戻すことがある）。期限の直前に受け取られていれば busy
+  if (found) return { kind: (await cancelSignUp(c, tokenHash)) ? "expired" : "busy" };
   forgetCookie(c);
   return { kind: "expired" };
 }

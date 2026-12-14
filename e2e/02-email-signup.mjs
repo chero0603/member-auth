@@ -110,7 +110,13 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
     givenNameKana: "タロウ",
     phone: "090-1111-9999",
   });
-  assert.equal(again.location, "/?error=signup_expired");
+  assert.equal(again.location, "/?error=signup_busy");
+  const marks = q('SELECT "value" FROM "verification" WHERE "identifier" LIKE ?', "signup-claimed:%");
+  assert.deepEqual(
+    marks.map((r) => r.value),
+    [""],
+    "済んだことの印だけを残し、会員の情報は残さない",
+  );
   assert.equal(counts()[0], before[0] + 1, "会員は 1 人だけ増える");
   const page = await A.get("/mypage?done=registered");
   assert.equal(page.status, 200);

@@ -113,6 +113,19 @@ test("入力を確かめるあいだに期限が切れると、会員はでき�
   assert.equal(count(app, "user"), 0);
 });
 
+test("期限の直前に登録が受け付けられたら、期限をまたいで届いた「登録をやめる」に、やめたとは伝えない", async (t) => {
+  const { app, tab } = await signingUp(t);
+  let done: string | null = null;
+  // 「登録をやめる」が途中の情報を読み終えたときには期限が過ぎていて、消しに行く前に、期限内に受け付けた登録が済む
+  interrupt(app, /^BEGIN$/, async () => {
+    app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(Date.now() + 60_000).toISOString());
+    done = (await tab.post("/signup", FORM)).location;
+  });
+  app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(Date.now() - 1).toISOString());
+  assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
+  assert.equal(done, "/mypage?done=registered");
+});
+
 test("登録の処理が動いているあいだに、もう一度送っても開いても、処理が進んでいると伝え、会員は 1 人だけできる", async (t) => {
   const { app, tab } = await signingUp(t);
   const second: (string | null)[] = [];
