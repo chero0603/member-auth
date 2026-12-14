@@ -17,19 +17,23 @@ export function regressionPlan(
   exists: (file: string) => boolean,
 ): RegressionPlan | string | null {
   if (!tests || !branch.startsWith("fix/")) return null;
+  const within = (file: string, paths: string[]) => isTarget(file, { paths, extensions: [""] });
   const runs = tests
-    .map((t) => ({ command: t.command, files: changed.filter((file) => isTarget(file, t) && exists(file)) }))
+    .map(({ support = [], command, ...target }) => ({
+      command,
+      files: changed.filter((file) => isTarget(file, target) && !within(file, support) && exists(file)),
+    }))
     .filter(({ files }) => files.length);
   if (!runs.length) {
     return "バグ修正（fix/）の PR ですが、足した・変えたテストがありません。バグを再現するテストを足してください";
   }
-  // テストの置き場所にあるものは、補助のファイルも含めて PR のまま残す
-  const inTests = (file: string) => tests.some(({ paths }) => isTarget(file, { paths, extensions: [""] }));
-  return { runs, before: changed.filter((file) => !inTests(file)) };
+  // テストの置き場所にあるものと、テストを読み込む・支えるファイルは、PR のまま残す
+  const kept = tests.flatMap(({ paths, support = [] }) => [...paths, ...support]);
+  return { runs, before: changed.filter((file) => !within(file, kept)) };
 }
 
 /** 修正前のコードで流した結果（終了コード）から、審査に進んではいけない理由。どれかが落ちていれば null */
-export const regressionBlocker = (statuses: (number | null)[]) =>
+export const regressionBlocker = (statuses: number[]) =>
   statuses.some((status) => status !== 0)
     ? null
     : "足した・変えたテストが、修正前のコードでも通りました。バグを再現していないので、修正前に落ちるテストにしてください";

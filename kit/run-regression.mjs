@@ -32,9 +32,11 @@ export function runRegression(branch, tests) {
       return plan.runs.map(({ command: line, files }) => {
         const [command = "", ...args] = line.split(/\s+/).filter(Boolean);
         const r = spawnSync(command, [...args, ...files], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-        // コマンドを始められないことを、テストが落ちたと取り違えない
-        if (r.error) throw r.error;
-        const title = `$ ${line} ${files.join(" ")}（修正前のコード。終了コード ${r.status ?? r.signal}）`;
+        // コマンドを始められないことと、合図で止められたことを、テストが落ちたと取り違えない
+        if (r.status === null) {
+          throw new Error(`再現テストのコマンド（${line}）が終わりませんでした（${r.error?.message ?? r.signal}）`);
+        }
+        const title = `$ ${line} ${files.join(" ")}（修正前のコード。終了コード ${r.status}）`;
         return { status: r.status, text: `${title}\n${r.stdout}${r.stderr}` };
       });
     } finally {

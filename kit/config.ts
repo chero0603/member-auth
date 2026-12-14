@@ -42,9 +42,10 @@ export type KitConfig = {
   /**
    * バグ修正（fix/）の PR で、足した・変えたテストが修正前のコードで落ちるかを、審査の前に確かめるときの、テストの場所
    * （kit/review-input.mjs が行う。書かなければ行わない）。paths・extensions に当たるファイルを command（空白で区切ったコマンド。
-   * シェルを通さない）の後ろに付けて実行し、0 以外の終了コードを落ちたと読む。paths にあるものは、実行のあいだも PR のまま残す
+   * シェルを通さない）の後ろに付けて実行し、0 以外の終了コードを落ちたと読む。support は、テストを読み込む・支えるファイル。
+   * paths と support にあるものは、実行のあいだも PR のまま残す。support だけの変更は、テストの変更と数えない
    */
-  regressionTests?: { paths: string[]; extensions: string[]; command: string }[];
+  regressionTests?: { paths: string[]; extensions: string[]; support?: string[]; command: string }[];
   /**
    * 正しさの審査（/pr-merge の「2. 審査」）を、組み込みの /code-review の代わりに行うコマンド。後ろに kit/review-input.mjs が
    * 出したパスを付けて実行する。0 で終われば標準出力が審査の結果、3 で終われば使えない（標準出力が理由）ので /code-review に
@@ -110,7 +111,10 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       ? undefined
       : need("regressionTests", regression, isList, "1 つ以上の配列")?.map((t: unknown, i) => {
           const entry = isRecord(t) ? t : {};
+          const support = entry["support"];
+          if (support !== undefined) need(`regressionTests[${i}].support`, support, isTexts, "文字列の配列");
           return {
+            ...(isTexts(support) ? { support } : {}),
             paths: need(`regressionTests[${i}].paths`, entry["paths"], isTexts, "文字列の配列"),
             extensions: need(`regressionTests[${i}].extensions`, entry["extensions"], isTexts, "文字列の配列"),
             command: need(`regressionTests[${i}].command`, entry["command"], isText, "文字列"),
@@ -180,6 +184,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       ...(regressionTests
         ? {
             regressionTests: regressionTests.map((t) => ({
+              ...t,
               paths: checked(t.paths),
               extensions: checked(t.extensions),
               command: checked(t.command),

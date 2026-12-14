@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { parseKitConfig } from "../kit/config.ts";
 import { regressionBlocker, regressionPlan } from "../kit/regression.ts";
 
 const TESTS = [
@@ -28,6 +29,18 @@ test("確かめ方: 変えたテストを置き場所ごとのコマンドに渡
   );
 });
 
+test("確かめ方: このリポジトリの設定では、足した e2e の項目と、それを読み込む scripts/e2e.mjs を PR のまま残す。e2e の補助のファイルだけの変更は、テストの変更と数えない", () => {
+  const parsed = parseKitConfig(JSON.parse(readFileSync(new URL("../kit.config.json", import.meta.url), "utf8")));
+  assert.ok("config" in parsed);
+  const tests = parsed.config.regressionTests;
+  const support = ["scripts/e2e.mjs", "e2e/harness.mjs", "e2e/helpers.mjs"];
+  assert.deepEqual(regressionPlan("fix/9-a", tests, ["src/a.ts", "e2e/10-a.mjs", ...support], all), {
+    runs: [{ command: "node --no-warnings scripts/e2e.mjs", files: ["e2e/10-a.mjs"] }],
+    before: ["src/a.ts"],
+  });
+  assert.match(JSON.stringify(regressionPlan("fix/9-a", tests, ["src/a.ts", ...support], all)), /テストがありません/);
+});
+
 test("確かめ方: テストの変更が無い（補助のファイルだけ、消しただけも含む）fix/ の PR は止める", () => {
   for (const changed of [["src/a.ts"], ["src/a.ts", "test/helpers.ts"]]) {
     assert.match(JSON.stringify(regressionPlan("fix/9-a", TESTS, changed, all)), /テストがありません/);
@@ -45,7 +58,6 @@ test("確かめ方: fix/ 以外のブランチと、regressionTests を書いて
 test("合否: 修正前のコードでどれかが落ちれば通し、すべて通れば止める", () => {
   assert.equal(regressionBlocker([1]), null);
   assert.equal(regressionBlocker([0, 1]), null);
-  assert.equal(regressionBlocker([null]), null, "合図で終わったのも落ちたとみなす");
   assert.match(String(regressionBlocker([0, 0])), /修正前のコードでも通りました/);
 });
 
@@ -118,9 +130,15 @@ test("修正前のコードでも通るテストだけなら、理由と出力�
   assert.deepEqual([r.dirty, r.add], ["", FIXED]);
 });
 
-test("コマンドを始められないことは、テストが落ちたとみなさずに止まり、作業ツリーを元に戻す", (t) => {
-  const r = check(t, { "src/add.ts": FIXED, "test/add.test.ts": testOf(1, 2, 3) }, "no-such-command");
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /no-such-command/);
-  assert.deepEqual([r.dirty, r.add], ["", FIXED]);
+test("コマンドを始められないことと、合図で止められたことは、テストが落ちたとみなさずに止まり、作業ツリーを元に戻す", (t) => {
+  const killed = 'process.kill(process.pid, "SIGKILL");\n';
+  for (const [command, text] of [
+    ["no-such-command", testOf(1, 2, 3)],
+    ["node", killed],
+  ] as const) {
+    const r = check(t, { "src/add.ts": FIXED, "test/add.test.ts": text }, command);
+    assert.equal(r.status, 1);
+    assert.match(r.stderr, /終わりませんでした（.*(?:no-such-command|SIGKILL)/);
+    assert.deepEqual([r.dirty, r.add], ["", FIXED]);
+  }
 });

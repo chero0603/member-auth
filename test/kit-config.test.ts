@@ -135,7 +135,7 @@ test("kit.config.json の形でなければ止める", () => {
 test("再現テスト（regressionTests）は、書くならパスと拡張子の配列とコマンドの組の配列。書かなければ config に無い（行わない）", () => {
   assert.ok(isRecord(real));
   const entry = { paths: ["test/"], extensions: [".test.ts"], command: "node --test" };
-  const other = { paths: ["e2e/"], extensions: [".mjs"], command: "node e2e.mjs" };
+  const other = { paths: ["e2e/"], extensions: [".mjs"], support: ["e2e.mjs"], command: "node e2e.mjs" };
   const right = parseKitConfig({ ...real, regressionTests: [entry, other] });
   assert.ok("config" in right, JSON.stringify(right));
   assert.deepEqual(right.config.regressionTests, [entry, other]);
@@ -145,6 +145,7 @@ test("再現テスト（regressionTests）は、書くならパスと拡張子�
     ["regressionTests[0].command（文字列）", ["test/"]],
     ["regressionTests[1].paths（文字列の配列）", [entry, { ...entry, paths: [] }]],
     ["regressionTests[1].extensions（文字列の配列）", [entry, { ...entry, extensions: ".ts" }]],
+    ["regressionTests[1].support（文字列の配列）", [entry, { ...entry, support: [] }]],
     ["regressionTests[1].command（文字列）", [entry, { ...entry, command: "" }]],
   ];
   for (const [problem, wrong] of wrongs) {
