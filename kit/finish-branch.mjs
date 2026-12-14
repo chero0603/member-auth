@@ -52,7 +52,9 @@ if (local.status !== 0) {
 } else if (local.stdout.trim() !== pr.headRefOid) {
   console.log(`手元の ${branch} は PR の先頭と違う（マージに入っていないコミットがある）ので残します。`);
 } else if (git("branch", "-q", "-D", branch).status !== 0) {
-  stop(`${branch} を消せませんでした（ほかの作業ツリーが使っていないか確かめてください）。`);
+  // 失敗として終わるが、下の確かめ直しは行う
+  console.error(`${branch} を消せませんでした（ほかの作業ツリーが使っていないか確かめてください）。`);
+  process.exitCode = 1;
 } else {
   console.log(`マージした ${branch} を手元から消しました。`);
 }

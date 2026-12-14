@@ -382,6 +382,18 @@ test("マージの後始末: 確かめたときと違う main に入ったか、
   assert.ok(!git(main, "branch", "--list", "chore/4-broken").trim(), "片付けは済ませる");
 });
 
+test("マージの後始末: ほかの worktree が使っていてブランチを消せなくても、確かめたときと違う main に入っていれば全テストを流す", (t) => {
+  const { base, origin, main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(main, "checkout", "-q", "--", "tracked.txt");
+  git(worktree, "switch", "-q", "-c", "chore/5-used");
+  const head = landWork(base, origin, worktree, "chore/5-used");
+  const r = finish(base, main, { state: "MERGED", headRefName: "chore/5-used", headRefOid: head }, "d".repeat(40));
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /chore\/5-used を消せませんでした/);
+  assert.ok(existsSync(join(main, "tested.txt")), "確かめ直しは行う");
+});
+
 /** dir のブランチにファイルを 1 つ足してコミットし、その SHA を返す */
 function commitFile(dir: string, name: string, text: string) {
   writeFileSync(join(dir, name), text);
