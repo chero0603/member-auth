@@ -33,6 +33,11 @@
     "devProcess": "docs/dev-process.md",
     "shared": ["docs"]
   },
+  "mutation": {
+    "paths": ["src/"],
+    "extensions": [".ts"],
+    "command": "node kit/node/mutate.mjs"
+  },
   "bypass": {
     "extensions": [".ts", ".js", ".mjs", ".cjs"],
     "patterns": [

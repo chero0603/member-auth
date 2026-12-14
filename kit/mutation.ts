@@ -1,4 +1,5 @@
-// PR の審査の前に、変えた行だけに変異を当てる（ミューテーションテスト）ときの判定（kit/review-input.mjs が使う）。
+// PR の審査の前に、変えた行だけに変異を当てる（ミューテーションテスト）ときの判定（kit/review-input.mjs が使う）と、
+// 生き残った変異（テストが見逃した変更）の合否（kit/review-record.mjs が使う）。
 // 対象（kit.config.json の mutation）のファイルを選び、git diff の出力から変えた行の範囲を出す
 
 /**
@@ -45,4 +46,43 @@ export function mutationRanges(diff: string, target: Target): string[] {
     if (file && count > 0) ranges.push(`${file}:${start}-${start + count - 1}`);
   }
   return ranges;
+}
+
+/** 変異を確かめた結果のファイルの名前（git の管理場所の agent-review/ に置く） */
+export const mutantsFile = (pr: string) => `pr-${pr}-mutants.txt`;
+
+/**
+ * 変異を確かめた結果のファイルの中身。1 行目は確かめたコミット、後ろは生き残った変異（output の空でない行。言語ごとの
+ * コマンドが 1 行に 1 つ出す）に、番号を付けたもの。番号はコミットと変異の中身から決める（hash は 16 進の文字列を返す）ので、
+ * 許容する理由を、ほかのコミットや、実行し直したときの別の変異には使えない
+ */
+export const mutantsText = (head: string, output: string, hash: (text: string) => string) =>
+  [
+    `確かめたコミット: ${head}`,
+    ...output
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .map((line) => `M-${hash(`${head} ${line}`).slice(0, 8)} ${line}`),
+    "",
+  ].join("\n");
+
+/** 結果のファイルの中身にある、生き残った変異の行 */
+export const survivors = (text: string) => text.split("\n").filter((line) => line.startsWith("M-"));
+
+/**
+ * 審査の合格を記録してはいけない理由。記録してよければ null。text は結果のファイルの中身（無ければ null）。head の変異を
+ * 確かめていないか、生き残った変異のうち、許容する理由の行（「許容 M-<番号>: <理由>」。箇条書きでもよい）が comments
+ * （PR のコメント）に無いものがあれば止める
+ */
+export function mutationBlocker(text: string | null, head: string, comments: string[]): string | null {
+  if (text?.split("\n")[0] !== `確かめたコミット: ${head}`) {
+    return "今のコミットの変異を確かめていません。node kit/review-input.mjs から審査をやり直してください";
+  }
+  const excused = new Set(
+    comments.flatMap((c) => [...c.matchAll(/^[-*\s]*許容 (M-[0-9a-f]{8}): *\S/gm)].map((m) => m[1])),
+  );
+  const left = survivors(text).filter((line) => !excused.has(line.split(" ")[0]));
+  if (!left.length) return null;
+  return `生き残った変異があります。テストを足すか、レビュアーが書いた「許容 M-<番号>: <理由>」の行を審査の結果のコメントに入れてください\n${left.join("\n")}`;
 }
