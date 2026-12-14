@@ -17,9 +17,9 @@ export function regressionPlan(
   exists: (file: string) => boolean,
 ): RegressionPlan | string | null {
   if (!tests || !branch.startsWith("fix/")) return null;
-  const within = (file: string, paths: string[]) => isTarget(file, { paths, extensions: [""] });
+  const within = (file: string, paths?: string[]) => paths !== undefined && isTarget(file, { paths, extensions: [""] });
   const runs = tests
-    .map(({ support = [], command, ...target }) => ({
+    .map(({ support, command, ...target }) => ({
       command,
       files: changed.filter((file) => isTarget(file, target) && !within(file, support) && exists(file)),
     }))
@@ -28,8 +28,8 @@ export function regressionPlan(
     return "バグ修正（fix/）の PR ですが、足した・変えたテストがありません。バグを再現するテストを足してください";
   }
   // テストの置き場所にあるものと、テストを読み込む・支えるファイルは、PR のまま残す
-  const kept = tests.flatMap(({ paths, support = [] }) => [...paths, ...support]);
-  return { runs, before: changed.filter((file) => !within(file, kept)) };
+  const kept = (file: string) => tests.some(({ paths, support }) => within(file, paths) || within(file, support));
+  return { runs, before: changed.filter((file) => !kept(file)) };
 }
 
 /** 修正前のコードで流した結果（終了コード）から、審査に進んではいけない理由。どれかが落ちていれば null */
