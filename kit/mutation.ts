@@ -60,28 +60,39 @@ export const ALLOWED_FILE = "kit.mutants.json";
 
 /**
  * 残してよい生き残りの 1 件。行番号は書かず、行の中身（code。前後の空白を除く）と、その中の位置（at。1 から）で指すので、ほかの行が
- * 増えてずれても当たり、その行が変われば当たらなくなる。change は変異（コマンドの出力の、位置より後ろ）、reason は残してよい理由
+ * 増えてずれても当たり、その行が変われば当たらなくなる。nth は、ファイルの中の同じ中身の行のうち何番目か（"何番目/全部の数"）。
+ * 同じ中身の行が増えると当たらなくなるので、新しい行の生き残りを、前からある行の理由で残すことはない（PR の審査の前は、変えた行に
+ * しか変異を当てないので、前からある行の生き残りは出力に無く、数では見分けられない）。change は変異（コマンドの出力の、位置より
+ * 後ろ）、reason は残してよい理由
  */
-export type AllowedMutant = { file: string; code: string; at: number; change: string; reason: string };
+export type AllowedMutant = {
+  file: string;
+  code: string;
+  nth: string;
+  at: number;
+  change: string;
+  reason: string;
+};
 
 /** 記録のファイルの中身（JSON を読んだ値）の形を確かめて返す。形が違うか、理由が空なら、何件目かを添えて投げる */
 export function parseAllowed(raw: unknown): AllowedMutant[] {
   if (!Array.isArray(raw)) throw new Error(`${ALLOWED_FILE} は、記録の配列にしてください`);
   return raw.map((entry: unknown, i) => {
-    const { file, code, at, change, reason } = isRecord(entry) ? entry : {};
+    const { file, code, nth, at, change, reason } = isRecord(entry) ? entry : {};
     if (
       typeof file !== "string" ||
       typeof code !== "string" ||
+      typeof nth !== "string" ||
       typeof at !== "number" ||
       typeof change !== "string" ||
       typeof reason !== "string" ||
       !reason.trim()
     ) {
       throw new Error(
-        `${ALLOWED_FILE} の ${i + 1} 件目に、file・code・at・change・reason（空でない理由）がそろっていません`,
+        `${ALLOWED_FILE} の ${i + 1} 件目に、file・code・nth・at・change・reason（空でない理由）がそろっていません`,
       );
     }
-    return { file, code, at, change, reason };
+    return { file, code, nth, at, change, reason };
   });
 }
 
@@ -90,17 +101,21 @@ function locate(line: string, read: (file: string) => string): Omit<AllowedMutan
   const found = /(.+?):(\d+):(\d+) (.+)/.exec(line);
   if (!found) return null;
   const [, file, row, column, change] = found;
-  const text = String(read(String(file)).split("\n")[Number(row) - 1]);
+  const lines = read(String(file)).split("\n");
+  const text = String(lines[Number(row) - 1]);
+  const code = text.trim();
+  const same = lines.flatMap((l, i) => (l.trim() === code ? [i + 1] : []));
+  const nth = `${same.indexOf(Number(row)) + 1}/${same.length}`;
   const indent = text.length - text.trimStart().length;
-  return { file: String(file), code: text.trim(), at: Number(column) - indent, change: String(change) };
+  return { file: String(file), code, nth, at: Number(column) - indent, change: String(change) };
 }
 
-const key = (m: Omit<AllowedMutant, "reason">) => JSON.stringify([m.file, m.code, m.at, m.change]);
+const key = (m: Omit<AllowedMutant, "reason">) => JSON.stringify([m.file, m.code, m.nth, m.at, m.change]);
 
 /**
  * 変異を当てるコマンドの出力（生き残りを 1 行に 1 つ）を、記録と突き合わせる。left は記録に無い生き残り、kept は記録にある
- * ものの数、stale はどの生き残りにも当たらなかった記録（全体に当てたときだけ意味がある）。同じ中身の行が増えたときに新しい
- * 生き残りを見逃さないよう、記録 1 件で残せるのは 1 つだけ。read はファイルの今の中身を返す
+ * ものの数、stale はどの生き残りにも当たらなかった記録（全体に当てたときだけ意味がある）。記録
+ * 1 件で残せるのは 1 つだけ。read はファイルの今の中身を返す
  */
 export function checkSurvivors(output: string, allowed: AllowedMutant[], read: (file: string) => string) {
   const stale = [...allowed];

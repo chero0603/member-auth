@@ -128,7 +128,7 @@ test("生き残った変異: 多いファイルは、多い順に 3 つまで添
 });
 
 test("生き残った変異: 理由を記録したものを除いて数え、もう当たらない古い記録を知らせる。振り返りの記録は、この行で全体を数えたと分かる", () => {
-  const entry = { file: "src/a.ts", code: "a();", at: 1, change: "a() → b()", reason: "同じ" };
+  const entry = { file: "src/a.ts", code: "a();", nth: "1/1", at: 1, change: "a() → b()", reason: "同じ" };
   const gone = { ...entry, code: "old();", change: "old() → b()" };
   const lines = mutationLines(
     ["--mutation"],
@@ -144,6 +144,17 @@ test("生き残った変異: 理由を記録したものを除いて数え、も
     "- もう当たらない記録（kit.mutants.json から消す）: src/a.ts の「old();」の old() → b()",
   ]);
   assert.match(lines.join("\n"), MUTATION_LINE);
+  // 対象のファイルがすべて無くなったときも、残った記録を知らせる
+  const none = mutationLines(
+    ["--mutation"],
+    mutation,
+    [gone],
+    ["docs/x.md"],
+    () => "",
+    () => assert.fail("当てない"),
+    () => 0,
+  );
+  assert.deepEqual(none, lines.slice(1));
 });
 
 test("生き残った変異: --mutation を付けないとき、mutation を書いていないプロジェクト、対象のファイルが無いときは、変異を当てず、行も出さない", () => {

@@ -259,7 +259,7 @@ test("審査の入力: 対象のファイルを変えた PR では、変えた�
   assert.match(r.stderr, /生き残った変異[^]*kit\/gate\.ts:2:1 a → b/);
   assert.match(
     r.stderr,
-    /^\{"file":"kit\/gate\.ts","code":"export const b = 20;","at":1,"change":"a → b","reason":""\}$/m,
+    /^\{"file":"kit\/gate\.ts","code":"export const b = 20;","nth":"1\/1","at":1,"change":"a → b","reason":""\}$/m,
     "記録に足すときの形を示す",
   );
   assert.match(r.stderr, /変異: kit\/gate\.ts の 2 か所に当てました/);
@@ -366,7 +366,14 @@ test("審査の入力: 生き残りが無ければ、確かめたコミットだ
 
 test("審査の入力: 生き残りがどれも記録にあれば進み、残した数を伝える。記録の理由が空なら止まる", (t) => {
   const { base, dir } = repo(t);
-  const entry = { file: "kit/gate.ts", code: "export const b = 20;", at: 1, change: "a → b", reason: "振る舞いが同じ" };
+  const entry = {
+    file: "kit/gate.ts",
+    code: "export const b = 20;",
+    nth: "1/1",
+    at: 1,
+    change: "a → b",
+    reason: "振る舞いが同じ",
+  };
   const gate = "export const a = 1;\nexport const b = 20;\nexport const c = 3;\n";
   const head = commit(dir, { "kit/gate.ts": gate, "kit.mutants.json": JSON.stringify([entry]) });
   const r = reviewInput(base, dir, ["9"], { mode: "one" });
@@ -382,14 +389,14 @@ test("審査の入力: 生き残りがどれも記録にあれば進み、残し
 
 const SOURCE: Record<string, string> = { "a.py": "def f():\n    x = 1\n    return x\n", "b.py": "y = 2\ny = 2\n" };
 const read = (file: string) => SOURCE[file] ?? assert.fail(`${file} は読まない`);
-const X = { file: "a.py", code: "x = 1", at: 5, change: "1 → 0", reason: "振る舞いが同じ" };
+const X = { file: "a.py", code: "x = 1", nth: "1/1", at: 5, change: "1 → 0", reason: "振る舞いが同じ" };
 
 test("記録: 行がずれても、字下げが変わっても当たる。行の中身・位置・変異・ファイルのどれかが違えば当たらず、新しい生き残りと数える", () => {
   const output = "\n  a.py:2:9 1 → 0  \n";
   assert.deepEqual(checkSurvivors(output, [X], read), { left: [], kept: 1, stale: [] });
   const moved = () => "# 足した行\n\nx = 1\n";
   assert.deepEqual(checkSurvivors("a.py:3:5 1 → 0", [X], moved), { left: [], kept: 1, stale: [] });
-  for (const other of [{ code: "x = 10" }, { at: 1 }, { change: "1 → 2" }, { file: "b.py" }]) {
+  for (const other of [{ code: "x = 10" }, { nth: "1/2" }, { at: 1 }, { change: "1 → 2" }, { file: "b.py" }]) {
     const entry = { ...X, ...other };
     assert.deepEqual(checkSurvivors(output, [entry], read), { left: ["a.py:2:9 1 → 0"], kept: 0, stale: [entry] });
   }
@@ -397,18 +404,27 @@ test("記録: 行がずれても、字下げが変わっても当たる。行の
 
 test("記録: 行も桁も 2 桁のものを読む", () => {
   const lines = [...Array.from({ length: 11 }, () => "pass"), `${" ".repeat(8)}z = 3`].join("\n");
-  const entry = { file: "c.py", code: "z = 3", at: 5, change: "3 → 0", reason: "同じ" };
+  const entry = { file: "c.py", code: "z = 3", nth: "1/1", at: 5, change: "3 → 0", reason: "同じ" };
   assert.deepEqual(
     checkSurvivors("c.py:12:13 3 → 0", [entry], () => lines),
     { left: [], kept: 1, stale: [] },
   );
 });
 
-test("記録: 1 件で残せるのは 1 つだけ（同じ中身の行が増えたときに、新しい生き残りを見逃さない）", () => {
-  const entry = { file: "b.py", code: "y = 2", at: 5, change: "2 → 0", reason: "同じ" };
+test("記録: 同じ中身の行が増えたら、前からある行の記録では、どの行の生き残りも残さない（変えた行の生き残りだけが出力にあるときも）", () => {
+  const only = { file: "b.py", code: "y = 2", nth: "1/1", at: 5, change: "2 → 0", reason: "同じ" };
+  for (const line of ["b.py:1:5 2 → 0", "b.py:2:5 2 → 0"]) {
+    assert.deepEqual(checkSurvivors(line, [only], read), { left: [line], kept: 0, stale: [only] });
+  }
   const output = "b.py:1:5 2 → 0\nb.py:2:5 2 → 0";
-  assert.deepEqual(checkSurvivors(output, [entry], read), { left: ["b.py:2:5 2 → 0"], kept: 1, stale: [] });
-  assert.deepEqual(checkSurvivors(output, [entry, entry], read), { left: [], kept: 2, stale: [] });
+  const [first, second] = [
+    { ...only, nth: "1/2" },
+    { ...only, nth: "2/2" },
+  ];
+  assert.deepEqual(checkSurvivors(output, [first], read), { left: ["b.py:2:5 2 → 0"], kept: 1, stale: [] });
+  assert.deepEqual(checkSurvivors(output, [second, first], read), { left: [], kept: 2, stale: [] });
+  // 1 件で残せるのは 1 つだけ
+  assert.equal(checkSurvivors("b.py:1:5 2 → 0\nb.py:1:5 2 → 0", [first], read).left.length, 1);
 });
 
 test("記録: 位置を読めない行は残せない。足すときの形は、理由を空にして示し、そのままでは読み込みで止まる", () => {
@@ -428,6 +444,7 @@ test("記録: 配列でない・項目が欠けている・形が違う・理由
   for (const wrong of [
     { file: 1 },
     { code: undefined },
+    { nth: 1 },
     { at: "5" },
     { change: null },
     { reason: undefined },
@@ -503,7 +520,14 @@ test("合格の記録: 生き残った変異が記録に無いか、今のコミ
   assert.match(bare.stderr, /生き残った変異[^]*kit\/gate\.ts:2:1 a → b/);
   assert.ok(!bare.posted);
 
-  const entry = { file: "kit/gate.ts", code: "export const b = 20;", at: 1, change: "a → b", reason: "振る舞いが同じ" };
+  const entry = {
+    file: "kit/gate.ts",
+    code: "export const b = 20;",
+    nth: "1/1",
+    at: 1,
+    change: "a → b",
+    reason: "振る舞いが同じ",
+  };
   const reviewed = commit(dir, { "kit.mutants.json": JSON.stringify([entry]) });
   assert.match(record(base, dir).stderr, /今のコミットの変異を確かめていません/, "記録を足したら確かめ直す");
   assert.equal(reviewInput(base, dir, ["9"], { mode: "one" }).status, 0);

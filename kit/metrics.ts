@@ -55,7 +55,7 @@ export const MUTATION_LINE = /^- 対象の全体（\d+ ファイル）で生き�
 /**
  * 対象の全体で生き残った変異のうち、残してよいものの記録（allowed）に無いものの数（と、多いファイル 3 つまで）と、どの生き残りにも
  * 当たらない古い記録の行。コマンドの引数 args に --mutation が無いか、kit.config.json に
- * mutation が無いか、tracked に対象のファイルが無ければ、変異を当てず、行も無い。read はファイルの中身を、run は範囲に変異を
+ * mutation が無ければ、変異を当てず、行も無い。tracked に対象のファイルが無ければ、変異を当てず、古い記録の行だけ。read はファイルの中身を、run は範囲に変異を
  * 当てた出力（生き残りを 1 行に 1 つ）を、seconds は経過した秒数を返す
  */
 export function mutationLines(
@@ -69,7 +69,9 @@ export function mutationLines(
 ): string[] {
   if (!args.includes("--mutation") || !mutation) return [];
   const ranges = wholeRanges(tracked, mutation, read);
-  if (!ranges.length) return [];
+  const old = (entries: AllowedMutant[]) =>
+    entries.map((m) => `- もう当たらない記録（${ALLOWED_FILE} から消す）: ${m.file} の「${m.code}」の ${m.change}`);
+  if (!ranges.length) return old(allowed);
   const started = seconds();
   const { left, kept, stale } = checkSurvivors(run(mutation, ranges), allowed, read);
   const minutes = Math.round((seconds() - started) / 60);
@@ -82,6 +84,6 @@ export function mutationLines(
   const most = top.length ? `多いのは ${top.join("・")}。` : "";
   return [
     `- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left.length}（${most}ほかに、理由を記録して残したもの ${kept}。${minutes} 分）`,
-    ...stale.map((m) => `- もう当たらない記録（${ALLOWED_FILE} から消す）: ${m.file} の「${m.code}」の ${m.change}`),
+    ...old(stale),
   ];
 }
