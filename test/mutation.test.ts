@@ -592,12 +592,17 @@ require("node:module").registerHooks({
   ]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "a.ts:1:11 1 < 2 → 1 <= 2\na.ts:2:8 { b(); } → { }\n");
+  assert.equal(
+    r.stderr,
+    "時間切れ（気づいたと数えた）: a.ts:1:11 1 < 2 → true\n",
+    "時間切れは、確かめられるように挙げる",
+  );
   const none = run(caught);
   assert.deepEqual([none.status, none.stdout], [0, ""], none.stderr);
   assert.notEqual(run([], "b.ts:1-1").status, 0);
 });
 
-test("Node のコマンド: ファイルごとに、それを直接 import しているテストを小さいものから 1 つずつ先に流し、どれも通ったときだけ単体テストをすべて流す", (t) => {
+test("Node のコマンド: ファイルごとに、それを直接 import しているテストを小さいものから 1 つずつ先に流し、どれも通ったときだけ単体テストをすべて流す。落ちたテストはもう 1 度流す（まれに落ちるテストで、見逃しを隠さない）", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "mutate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const files = {
@@ -621,11 +626,13 @@ require("node:module").registerHooks({
   const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
   const args = ["--require", join(dir, "hook.cjs"), script, "src/a.ts:1-2", "src/b.ts:3-3", "src/a.ts:5-5"];
   const r = spawnSync("node", args, { cwd: dir, encoding: "utf8" });
+  const twice = (tests: string) => `(node --test "${tests}" || node --test "${tests}")`;
+  const all = twice("test/**/*.test.ts");
   assert.equal(
     r.stdout,
     [
-      'src/a.ts:1-2,src/a.ts:5-5 node --test "test/b.test.ts" && node --test "test/a.test.ts" && node --test "test/**/*.test.ts"',
-      'src/b.ts:3-3 node --test "test/**/*.test.ts"',
+      `src/a.ts:1-2,src/a.ts:5-5 ${twice("test/b.test.ts")} && ${twice("test/a.test.ts")} && ${all}`,
+      `src/b.ts:3-3 ${all}`,
       "",
     ].join("\n"),
     r.stderr,

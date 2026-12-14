@@ -466,3 +466,12 @@ test("審査の入力: worktree の PR の差分を、元の作業ツリーが m
   const diff = r.stdout.split("\n").find((p) => p.endsWith("pr-9.diff"));
   assert.match(readFileSync(diff ?? "", "utf8"), /^\+\+\+ b\/kit\.config\.json$/m);
 });
+
+test("先頭の / はいくつあっても取る。名前の途中の : と ! は、ドライブ文字やパターンとみなさずに写す", () => {
+  assert.deepEqual(includeEntries("//abs.txt\n"), ["abs.txt"]);
+  const found = { tracked: () => false, inSource: () => "file" as const, inTarget: () => false };
+  assert.deepEqual(copyPlan(["memo:1.txt", "a!b.txt"], found), [
+    { path: "memo:1.txt", copy: true, reason: "" },
+    { path: "a!b.txt", copy: true, reason: "" },
+  ]);
+});

@@ -399,3 +399,11 @@ test("/issue-run の最後で、解説と振り返りのスキルのファイル
     "手順の前に時期を確かめる",
   );
 });
+
+test("振り返りの時期の理由には、前回から何日たったか、調べられなかったことを書く", () => {
+  assert.match(reviewDue([review(before(45 * DAY))], NOW).reason, /（45 日前）/);
+  assert.deepEqual(reviewDue(null, NOW), {
+    code: 2,
+    reason: "Project の状態更新の形が違い、前回の振り返りを調べられなかった",
+  });
+});
