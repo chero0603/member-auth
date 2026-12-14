@@ -381,6 +381,40 @@ const kitSource = (dir: string, manifest: unknown) => {
   return { src, commit, runAt };
 };
 
+test("--update は、中核から選んでいないプリセットに移ったファイルを、その名前を添えて挙げる。消してプリセットを足せば、今の版で写し直す", () => {
+  withTemp((dir) => {
+    const core = { files: ["docs/"], settings: "kit/settings.core.json", create: {} };
+    const { src, commit, runAt } = kitSource(dir, { core, presets: {} });
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    const save = () => {
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-q", "-m", "x");
+    };
+    for (const file of ["docs/a.md", "docs/moved.md"]) write(src, file, "1\n");
+    commit("1");
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    save();
+    const extra = { description: "extra", files: ["docs/moved.md"], create: {} };
+    write(src, "kit/manifest.json", JSON.stringify({ core, presets: { extra } }));
+    write(src, "docs/moved.md", "2\n");
+    commit("2");
+    const r = runAt(dest, "--update");
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /無くなった[^\n]*presets: の行[^\n]*\n\s+docs\/moved\.md（プリセット extra に移った）\n/);
+
+    // 案内のとおりにする
+    rmSync(join(dest, "docs/moved.md"));
+    write(dest, ".kit-version", readFileSync(join(dest, ".kit-version"), "utf8").replace("presets:", "presets: extra"));
+    save();
+    const again = runAt(dest, "--update");
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal(readFileSync(join(dest, "docs/moved.md"), "utf8"), "2\n");
+    assert.doesNotMatch(again.stdout, /無くなった/);
+  });
+});
+
 /** 中核が docs/ と Issue のテンプレート、プリセット p が preset/・.npmrc、q が other/ の元と、p で書き出してコミットしたコピー先 */
 const updatable = (dir: string) => {
   const source = kitSource(dir, {
