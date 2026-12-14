@@ -12,13 +12,12 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { platform, tmpdir, userInfo } from "node:os";
+import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -27,8 +26,6 @@ import {
   exportedFiles,
   formatKitVersion,
   issueTemplateProject,
-  lineDiff,
-  mergeSettings,
   missingSettings,
   parseKitVersion,
   parseManifest,
@@ -169,7 +166,7 @@ test(".claude/settings.json は、kit/settings.core.json の規則をすべて�
   const core = json("kit/settings.core.json");
   // このリポジトリは Node のプリセットを使うので、その規則（依存の追加・更新の承認）も含む
   assert.deepEqual(
-    missingSettings(mergeSettings([core, json("kit/node/settings.json")]), json(".claude/settings.json")),
+    missingSettings([core, json("kit/node/settings.json")].reduce(addSettings, {}), json(".claude/settings.json")),
     [],
   );
   withTemp((dest) => {
@@ -319,15 +316,17 @@ const write = (base: string, file: string, text: string) => {
   writeFileSync(join(base, file), text);
 };
 
+/** dir で git を動かし、出力を返す */
+const gitIn = (dir: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+  }).trim();
+
 /** dir の下に、書き出しのスクリプトと manifest を持つ元の git リポジトリ（src）を作る。版は commit で重ねる */
 const kitSource = (dir: string, manifest: unknown) => {
   const src = join(dir, "src");
-  const git = (...args: string[]) =>
-    execFileSync(
-      "git",
-      ["-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", ...args],
-      { cwd: src, encoding: "utf8" },
-    ).trim();
+  const git = (...args: string[]) => gitIn(src, ...args);
   mkdirSync(join(src, "kit"), { recursive: true });
   for (const file of ["kit/export.mjs", "kit/export.ts", "kit/config.ts"])
     copyFileSync(join(ROOT, file), join(src, file));
@@ -346,338 +345,196 @@ const kitSource = (dir: string, manifest: unknown) => {
   return { src, commit, runAt };
 };
 
-test("--update は、手元で変えていないファイルを今の版にし、変えたものは違いを出して残し、増えたものを写し、無くなったものを挙げる", () => {
+/** 中核が docs/ と Issue のテンプレート、プリセット p が preset/・.npmrc、q が other/ の元と、p で書き出してコミットしたコピー先 */
+const updatable = (dir: string) => {
+  const source = kitSource(dir, {
+    core: { files: ["docs/", ".github/ISSUE_TEMPLATE/"], settings: "kit/settings.core.json", create: {} },
+    presets: {
+      p: { description: "p", files: ["preset/", ".npmrc"], create: {} },
+      q: { description: "q", files: ["other/"], create: {} },
+    },
+  });
+  const { src, commit } = source;
+  const dest = join(dir, "dest");
+  mkdirSync(dest);
+  const git = (...args: string[]) => gitIn(dest, ...args);
+  git("init", "-q");
+  /** 元の files を text にした版を作る */
+  const release = (text: string, files: string[]) => {
+    for (const file of files) write(src, file, text);
+    return commit(text);
+  };
+  const run = (...args: string[]) => source.runAt(dest, ...args);
+  const text = (file: string) => readFileSync(join(dest, file), "utf8");
+  const save = () => {
+    git("add", "-A");
+    git("commit", "-q", "--allow-empty", "-m", "x");
+  };
+  write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 1\nprojects: ["me/2"]\n');
+  const lines = "a\nb\nc\nd\ne\nf\ng\n";
+  const head = release(lines, ["docs/a.md", "docs/b.md", "docs/gone.md", "preset/a.md", "other/a.md", ".npmrc"]);
+  assert.equal(run("--update").status, 1, ".kit-version が無いコピー先では止まる");
+  assert.equal(run("--preset", "p").status, 0);
+  assert.equal(text(".kit-version"), `${head}\npresets: p\n`, "選んだプリセットを記録する");
+  save();
+  return { src, dest, git, release, run, text, save, lines, head };
+};
+
+test("--update は、手元の変更を残したまま今の版の変更を合わせ、増えたものを写し、無くなったものを挙げて、0 で終える", () => {
   withTemp((dir) => {
-    const dest = join(dir, "dest");
-    const destText = (file: string) => readFileSync(join(dest, file), "utf8");
-    // プリセットを選ばずに書き出す既存のプロジェクト。プリセットのパスに自前のファイルを持つ（.nvmrc は元と同じ中身）
-    const own = join(dir, "own");
-    const ownFiles = { ".nvmrc": "26\n", "biome.json": "{}\n", ".github/workflows/ci.yml": "name: 自前\n" };
-    for (const [file, text] of Object.entries(ownFiles)) write(own, file, text);
-    // 書き出したときのプリセットの記録が無い（古い形の .kit-version の）コピー先
-    const old = join(dir, "old");
-    mkdirSync(old);
-    // 元: 書き出しのスクリプトと、中核が kit/・docs/・Issue のテンプレート、プリセット p が preset/・.nvmrc・biome.json・
-    // ci.yml、プリセット q が other/ の git リポジトリ
-    mkdirSync(dest);
-    const { src, commit, runAt } = kitSource(dir, {
-      core: { files: ["kit/", "docs/", ".github/ISSUE_TEMPLATE/"], settings: "kit/settings.core.json", create: {} },
-      presets: {
-        p: {
-          description: "p",
-          files: ["preset/", ".npmrc", ".nvmrc", "biome.json", ".github/workflows/ci.yml"],
-          create: {},
-        },
-        q: { description: "q", files: ["other/"], create: {} },
-      },
-    });
-    const run = (...args: string[]) => runAt(dest, ...args);
-    for (const file of ["docs/same.md", "docs/local.md", "docs/removed.md", "preset/a.md", "other/b.md"])
-      write(src, file, "1\n");
-    write(src, ".nvmrc", "26\n");
-    write(src, ".npmrc", "registry=https://registry.example/\n");
-    write(src, "biome.json", '{ "kit": 1 }\n');
-    write(src, ".github/workflows/ci.yml", "name: kit\n");
-    // 前の版の中身を git から読むときの既定の上限（1 MiB）より大きいファイル
-    const big = (text: string) => text.repeat(600_000);
-    for (const file of ["docs/big.md", "docs/big-local.md"]) write(src, file, big("1\n"));
-    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 1\nprojects: ["me/2"]\n');
-    const head1 = commit("1");
-    assert.equal(run("--update", "--preset", "p").status, 1, ".kit-version が無いコピー先では止まる");
-    assert.equal(run("--preset", "p").status, 0);
-    assert.equal(destText(".kit-version"), `${head1}\npresets: p\n`, "選んだプリセットを記録する");
-    assert.equal(runAt(own).status, 0);
-    const ownVersion = readFileSync(join(own, ".kit-version"), "utf8");
-    assert.equal(ownVersion, `${head1}\npresets:\n`, "プリセットを使わないことも記録する");
-    assert.equal(runAt(old).status, 0);
-    writeFileSync(join(old, ".kit-version"), `${head1}\n`);
-    write(dest, "docs/local.md", "1\n手元\n");
-    write(dest, "docs/big-local.md", `${big("1\n")}手元\n`);
-    // コピー先で .npmrc に認証のトークンを足した（秘密の値）
-    const npmrc = "registry=https://registry.example/\n//registry.example/:_authToken=SECRET-TOKEN\n";
-    write(dest, ".npmrc", npmrc);
-    // 書き出した後で Project を埋めても、Issue のテンプレートは手元で変えたものとして扱わない
+    const { src, dest, release, run, text, save, lines } = updatable(dir);
+    // 書き出した後で Project を埋めた。Issue のテンプレートは、それだけでは手元の変更にならない
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 5 } }));
-    // 元の版を上げる
-    for (const file of ["docs/same.md", "docs/local.md", "docs/added.md", "preset/a.md", "other/b.md"])
-      write(src, file, "2\n");
-    for (const file of ["docs/big.md", "docs/big-local.md"]) write(src, file, big("2\n"));
-    write(src, ".nvmrc", "27\n");
-    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
-    rmSync(join(src, "docs/removed.md"));
-    write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
-    const head2 = commit("2");
-
-    // 記録と違うプリセットを渡したら、何も変えずに止まる
-    const first = destText(".kit-version");
-    for (const args of [["--preset", "q"], ["--preset", "p", "--preset", "q"], ["--no-preset"]]) {
-      const wrong = run("--update", ...args);
-      assert.equal(wrong.status, 1, args.join(" "));
-      assert.match(wrong.stderr, /記録したプリセット（p）/, args.join(" "));
-    }
-    assert.equal(destText(".kit-version"), first, "止まったときは .kit-version を変えない");
-    assert.equal(destText("docs/same.md"), "1\n", "止まったときはファイルを変えない");
-
-    // プリセットを使わないと記録したコピー先は、プリセットのパスの自前のファイル（元と同じ中身でも）に触れず、止まらない
-    const ownUpdate = runAt(own, "--update");
-    assert.equal(ownUpdate.status, 0, ownUpdate.stdout + ownUpdate.stderr);
-    for (const [file, text] of Object.entries(ownFiles)) {
-      assert.equal(readFileSync(join(own, file), "utf8"), text, `自前の ${file} は変えない`);
-    }
-    assert.equal(readFileSync(join(own, "docs/same.md"), "utf8"), "2\n", "中核のファイルは今の版にする");
-    assert.equal(readFileSync(join(own, ".kit-version"), "utf8"), `${head2}\npresets:\n`);
-
-    // 記録の無い古いコピー先は、--preset か --no-preset を求めて止まる。付ければ、それを記録する
-    const unrecorded = runAt(old, "--update");
-    assert.equal(unrecorded.status, 1, unrecorded.stdout);
-    assert.match(unrecorded.stderr, /記録がありません[^\n]*--preset[^\n]*--no-preset/);
-    assert.equal(readFileSync(join(old, ".kit-version"), "utf8"), `${head1}\n`, "止まったときは変えない");
-    const declared = runAt(old, "--update", "--no-preset");
-    assert.equal(declared.status, 0, declared.stdout + declared.stderr);
-    assert.equal(readFileSync(join(old, ".kit-version"), "utf8"), `${head2}\npresets:\n`);
-    // 記録したプリセットも、元のリポジトリの manifest のプリセットの名前でなければ止まる（オブジェクトが継承する名前も）
-    writeFileSync(join(old, ".kit-version"), `${head2}\npresets: constructor\n`);
-    const inherited = runAt(old, "--update");
-    assert.equal(inherited.status, 1, inherited.stdout);
-    assert.match(inherited.stderr, /プリセット constructor はありません/);
-
-    // 記録したプリセットで上げる（--preset を付けなくてよい）
-    const r = run("--update");
-    assert.equal(r.status, 1, "手元で変えたファイルがあれば 1 で終える");
-    assert.equal(destText("docs/same.md"), "2\n", "手元で変えていないファイルは今の版で上書きする");
-    assert.equal(destText("preset/a.md"), "2\n", "記録したプリセットのファイルも今の版にする");
-    assert.equal(destText(".nvmrc"), "27\n");
-    assert.ok(!existsSync(join(dest, "other/b.md")), "記録に無いプリセットのファイルは写さない");
-    assert.equal(destText("docs/big.md"), big("2\n"), "大きなファイルも、手元で変えていなければ今の版にする");
-    // 大きなファイルを手元で変えていたら、違いは出さずに知らせる（違いを求めるのに時間が掛かりすぎるので）
-    // 秘密の値を含みうるファイル（.npmrc）は、手元で変えていても違いを出さない
-    assert.doesNotMatch(r.stdout, /SECRET-TOKEN/);
-    assert.match(r.stdout, /手元で変えたファイル: \.npmrc\n\s+秘密の値/);
-    assert.equal(destText(".npmrc"), npmrc, "手元で変えた .npmrc は上書きしない");
-    assert.match(r.stdout, /docs\/big-local\.md: [^\n]*\n\s+行が多いので、違いは出しません/);
-    assert.equal(destText("docs/big-local.md"), `${big("1\n")}手元\n`);
-    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/5"]\n');
-    assert.equal(destText("docs/local.md"), "1\n手元\n", "手元で変えたファイルは上書きしない");
-    // .kit-version の版からの手元の違いと、今の版からの違い
-    assert.match(
-      r.stdout,
-      /docs\/local\.md[^\n]*\n(?:.*\n)*? 1\n\+手元\n(?:.*\n)*?docs\/local\.md[^\n]*\n(?:.*\n)*?-手元\n\+2\n/,
-    );
-    assert.equal(destText("docs/added.md"), "2\n", "今の版で増えたファイルを写す");
-    assert.equal(destText("docs/removed.md"), "1\n", "今の版で無くなったファイルは消さない");
-    assert.match(r.stdout, /無くなった[^\n]*\n(?:.*\n)*?\s+docs\/removed\.md/);
-    assert.equal(destText(".kit-version"), `${head2}\npresets: p\n`, ".kit-version を今のコミットにする");
-    assert.deepEqual(
-      missingSettings({ permissions: { allow: ["Bash(b)"] } }, JSON.parse(destText(".claude/settings.json"))),
-      [],
-    );
-
-    // 手元の変更を片付ければ、次の --update は 0 で終える。Project を変えても、Issue のテンプレートは手元で変えたものとして
-    // 扱わず、今の Project を入れ直す
-    write(dest, "docs/local.md", "2\n");
-    write(dest, "docs/big-local.md", big("2\n"));
-    write(dest, ".npmrc", "registry=https://registry.example/\n");
-    write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
-    // 記録と同じ --preset を付けてもよい
-    const again = run("--update", "--preset", "p");
-    assert.equal(again.status, 0, again.stdout);
-    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/6"]\n');
-
-    // 書けなかったファイル（リンクをたどるとコピー先の外）があれば、ほかのファイルは今の版にし、1 で終える
-    mkdirSync(join(dir, "outside"));
-    symlinkSync(join(dir, "outside"), join(dest, "docs/out"), "junction");
-    write(src, "docs/out/x.md", "3\n");
-    write(src, "docs/same.md", "3\n");
-    // コピー先で Issue のテンプレートの projects に Project を足した（書き出しが書く 1 つの形でない）のは、手元の変更として残す
-    const projects = 'name: 2\nprojects: ["you/6", "you/7"]\n';
-    write(dest, ".github/ISSUE_TEMPLATE/task.yml", projects);
-    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 3\nprojects: ["me/2"]\n');
-    const head3 = commit("3");
-    const blocked = run("--update");
-    assert.equal(blocked.status, 1, blocked.stdout);
-    assert.match(blocked.stdout, /コピー先の外[^\n]*\n(?:.*\n)*?\s+docs\/out\/x\.md/);
-    assert.deepEqual(readdirSync(join(dir, "outside")), [], "リンクの先には書かない");
-    assert.equal(destText("docs/same.md"), "3\n", "ほかのファイルは今の版にする");
-    assert.equal(
-      destText(".kit-version"),
-      `${head3}\npresets: p\nunwritten: ${head2} docs/out/x.md\n`,
-      "書けなかったファイルを、その前の版といっしょに記録する",
-    );
-    assert.equal(destText(".github/ISSUE_TEMPLATE/task.yml"), projects, "projects を変えたテンプレートは上書きしない");
-    assert.match(blocked.stdout, /手元で変えたファイル: \.github\/ISSUE_TEMPLATE\/task\.yml/);
-  });
-});
-
-test("--update で書けなかったファイルが残ったまま元が次の版に進んでも、手元で変えていないファイルは今の版にし、書けるようになったら写し直す", () => {
-  withTemp((dir) => {
-    const dest = join(dir, "dest");
-    const outside = join(dir, "outside");
-    const destText = (file: string) => readFileSync(join(dest, file), "utf8");
-    const { src, commit, runAt } = kitSource(dir, {
-      core: { files: ["kit/", "docs/"], settings: "kit/settings.core.json", create: {} },
-      presets: {},
-    });
-    const docs = ["docs/a.md", "docs/edited.md", "docs/linked/b.md", "docs/linked/gone.md"];
-    const release = (text: string, files = docs) => {
-      for (const file of files) write(src, file, text);
-      return commit(text);
-    };
-    const head1 = release("1\n");
-    mkdirSync(dest);
-    assert.equal(runAt(dest).status, 0);
-    // docs/linked を、同じ中身のままコピー先の外へのリンクにする（その下のファイルは書けない）
-    renameSync(join(dest, "docs/linked"), outside);
-    symlinkSync(outside, join(dest, "docs/linked"), "junction");
-
-    release("2\n");
-    const second = runAt(dest, "--update");
-    assert.equal(second.status, 1, second.stdout);
-    assert.equal(destText("docs/a.md"), "2\n");
-    assert.match(second.stdout, /コピー先の外[^\n]*\n\s+docs\/linked\/b\.md\n\s+docs\/linked\/gone\.md\n/);
-
-    // 書けないまま次の版へ。前の --update で今の版にしたファイルを、手元で変えたものとして扱わない
-    write(dest, "docs/edited.md", "2\n手元\n");
-    rmSync(join(src, "docs/linked/gone.md"));
-    const head3 = release("3\n", ["docs/a.md", "docs/edited.md", "docs/linked/b.md"]);
-    const third = runAt(dest, "--update");
-    assert.equal(third.status, 1, third.stdout);
-    assert.equal(destText("docs/a.md"), "3\n", "手元で変えていないファイルは今の版にする");
-    assert.deepEqual(third.stdout.match(/手元で変えたファイル: .*/g), ["手元で変えたファイル: docs/edited.md"]);
-    assert.equal(destText("docs/edited.md"), "2\n手元\n", "その間に手元で変えたファイルは上書きしない");
-    assert.match(third.stdout, /\n 2\n\+手元\n/, "手元の違いは、前の --update で今の版にした中身から出す");
-    assert.match(
-      third.stdout,
-      /無くなった[^\n]*\n\s+docs\/linked\/gone\.md\n/,
-      "書けないまま無くなったファイルも挙げる",
-    );
-    assert.equal(destText(".kit-version"), `${head3}\npresets:\nunwritten: ${head1} docs/linked/b.md\n`);
-    assert.equal(readFileSync(join(outside, "b.md"), "utf8"), "1\n", "リンクの先には書かない");
-
-    // 書けるようにすれば、次の --update で写し直し、記録を消して 0 で終える
-    rmSync(join(dest, "docs/linked"), { recursive: true });
-    renameSync(outside, join(dest, "docs/linked"));
-    write(dest, "docs/edited.md", "3\n");
-    const fixed = runAt(dest, "--update");
-    assert.equal(fixed.status, 0, fixed.stdout);
-    assert.equal(destText("docs/linked/b.md"), "3\n", "書けなかったファイルを今の版にする");
-    assert.equal(destText(".kit-version"), `${head3}\npresets:\n`);
-  });
-});
-
-test("--update が途中で止まったまま元が次の版に進んでも、手元で変えていないファイルは今の版にし、無くなったファイルを挙げる", () => {
-  withTemp((dir) => {
-    const dest = join(dir, "dest");
-    const destText = (file: string) => readFileSync(join(dest, file), "utf8");
-    const { src, commit, runAt } = kitSource(dir, {
-      core: { files: ["docs/"], settings: "kit/settings.core.json", create: {} },
-      presets: {},
-    });
-    const release = (text: string, files: string[]) => {
-      for (const file of files) write(src, file, text);
-      return commit(text);
-    };
-    // アクセス権で読み書きを断てるのは、ふつうの利用者だけ（Windows では uid が -1。root（0）は、断っても読み書きできる）
-    const canDeny = userInfo().uid > 0;
-    const denied = (path: string, mode: number, fn: () => void) => {
-      const original = statSync(path).mode;
-      chmodSync(path, mode);
-      try {
-        fn();
-      } finally {
-        chmodSync(path, original);
-      }
-    };
-    const head1 = release("1\n", ["docs/a.md", "docs/gone.md", "docs/z.md"]);
-    mkdirSync(dest);
-    assert.equal(runAt(dest).status, 0);
-    const first = destText(".kit-version");
+    write(dest, "docs/b.md", lines.replace("e", "手元"));
+    write(dest, ".npmrc", `${lines}_authToken=SECRET-TOKEN\n`);
+    if (platform() !== "win32") chmodSync(join(dest, "docs/a.md"), 0o600);
+    save();
+    const next = lines.replace("a", "A");
     rmSync(join(src, "docs/gone.md"));
-    const head2 = release("2\n", ["docs/a.md", "docs/z.md"]);
+    write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
+    write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
+    const files = ["docs/a.md", "docs/b.md", "docs/added.md", "preset/a.md", "other/a.md", ".npmrc"];
+    const head = release(next, files);
 
-    // .kit-version を書けなければ（コピー先の直下にだけ書けない）、何も変えずに止まる
-    if (canDeny) {
-      denied(dest, 0o555, () => {
-        const r = runAt(dest, "--update");
-        assert.equal(r.status, 1, r.stdout);
-        assert.match(r.stderr, /\.kit-version を書けない/);
-      });
-      assert.equal(destText("docs/a.md"), "1\n");
-      assert.equal(destText(".kit-version"), first);
-    }
+    const r = run("--update");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(text("docs/a.md"), next, "手元で変えていないファイルは今の版にする");
+    assert.equal(text("docs/b.md"), next.replace("e", "手元"), "手元の変更と今の版の変更の両方が入る");
+    assert.equal(text("docs/added.md"), next, "今の版で増えたファイルを写す");
+    assert.equal(text("preset/a.md"), next, "記録したプリセットのファイルも今の版にする");
+    assert.ok(!existsSync(join(dest, "other/a.md")), "記録に無いプリセットのファイルは写さない");
+    assert.equal(text(".npmrc"), `${next}_authToken=SECRET-TOKEN\n`);
+    assert.doesNotMatch(r.stdout + r.stderr, /SECRET-TOKEN/, "秘密の値を画面に出さない");
+    assert.equal(text(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/5"]\n');
+    assert.equal(text("docs/gone.md"), lines, "今の版で無くなったファイルは消さない");
+    assert.match(r.stdout, /無くなった[^\n]*\n\s+docs\/gone\.md\n/);
+    assert.deepEqual(JSON.parse(text(".claude/settings.json")), { permissions: { allow: ["Bash(a)", "Bash(b)"] } });
+    assert.equal(text(".kit-version"), `${head}\npresets: p\n`);
+    if (platform() !== "win32") assert.equal(statSync(join(dest, "docs/a.md")).mode & 0o777, 0o600);
 
-    // a を書いた後、z を読めずに落ちた。書き始める前に、どのファイルも前の版のままかもしれないと記録してある
-    const interrupted = `${head2}\npresets:\n${["a", "gone", "z"].map((f) => `unwritten: ${head1} docs/${f}.md\n`).join("")}`;
-    if (canDeny) {
-      denied(join(dest, "docs/z.md"), 0o000, () => assert.notEqual(runAt(dest, "--update").status, 0));
-      assert.equal(destText(".kit-version"), interrupted);
-      assert.equal(destText("docs/a.md"), "2\n");
-    } else {
-      write(dest, ".kit-version", interrupted);
-      write(dest, "docs/a.md", "2\n");
-    }
-
-    const head3 = release("3\n", ["docs/a.md", "docs/z.md"]);
-    const resumed = runAt(dest, "--update");
-    assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
-    assert.equal(destText("docs/a.md"), "3\n", "止まる前に書いたファイル");
-    assert.equal(destText("docs/z.md"), "3\n", "まだ書いていなかったファイル");
-    assert.match(resumed.stdout, /無くなった[^\n]*\n\s+docs\/gone\.md\n/);
-    assert.equal(destText(".kit-version"), `${head3}\npresets:\n`);
-
-    // 途中で止まった（a は書いた後、z はまだ）後に、置き換えられない（docs/ に書けない）--update が続いても、それぞれの中身の
-    // 版を記録し、次の版で写し直す
-    if (canDeny) {
-      const head4 = release("4\n", ["docs/a.md", "docs/z.md"]);
-      denied(join(dest, "docs/z.md"), 0o000, () => assert.notEqual(runAt(dest, "--update").status, 0));
-      const head5 = release("5\n", ["docs/a.md", "docs/z.md"]);
-      denied(join(dest, "docs"), 0o555, () => {
-        const r = runAt(dest, "--update");
-        assert.equal(r.status, 1, r.stdout);
-        assert.match(r.stdout, /書けなかったファイル:\n\s+docs\/a\.md\n\s+docs\/z\.md\n/);
-      });
-      assert.equal(
-        destText(".kit-version"),
-        `${head5}\npresets:\nunwritten: ${head4} docs/a.md\nunwritten: ${head3} docs/z.md\n`,
-      );
-      release("6\n", ["docs/a.md", "docs/z.md"]);
-      const last = runAt(dest, "--update");
-      assert.equal(last.status, 0, last.stdout);
-      assert.deepEqual([destText("docs/a.md"), destText("docs/z.md")], ["6\n", "6\n"]);
-    }
+    // Project を替えれば入れ直し、コピー先で書き換えた projects（Project を 2 つ）は手元の変更として残す
+    write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
+    save();
+    assert.equal(run("--update").status, 0);
+    assert.equal(text(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/6"]\n');
+    write(dest, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["you/6", "you/7"]\n');
+    save();
+    assert.equal(run("--update").status, 0);
+    assert.equal(text(".github/ISSUE_TEMPLATE/task.yml"), 'name: 2\nprojects: ["you/6", "you/7"]\n');
   });
 });
 
-test("コピー先の .claude/settings.json がシンボリックリンクなら、触らずに知らせる。ふつうの書き出しは 0、--update は 0 以外で終える", () => {
+test("--update は、手元の変更とぶつかったところに印を付け、ファイルを挙げて 1 で終える。直してコミットすれば、次は 0 で終える", () => {
+  withTemp((dir) => {
+    const { dest, release, run, text, save, lines } = updatable(dir);
+    write(dest, "docs/a.md", lines.replace("a", "手元"));
+    // 今の版で増えるファイルと同じパスに、コピー先が自分のファイルを持つ
+    write(dest, "docs/added.md", "自前\n");
+    save();
+    const head = release(lines.replace("a", "A"), ["docs/a.md", "docs/b.md", "docs/added.md"]);
+    const r = run("--update");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /ぶつかった[^\n]*\n\s+docs\/a\.md\n\s+docs\/added\.md\n/);
+    assert.equal(
+      text("docs/a.md"),
+      `<<<<<<< コピー先\n手元\n=======\nA\n>>>>>>> 今の版\n${lines.slice(2)}`,
+      "どちらの中身も残す",
+    );
+    assert.match(text("docs/added.md"), /自前/);
+    assert.equal(text("docs/b.md"), lines.replace("a", "A"), "ほかのファイルは今の版にする");
+    assert.equal(text(".kit-version"), `${head}\npresets: p\n`);
+    write(dest, "docs/a.md", lines.replace("a", "手元A"));
+    write(dest, "docs/added.md", lines);
+    save();
+    const again = run("--update");
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal(text("docs/a.md"), lines.replace("a", "手元A"), "直したものは、そのまま残る");
+  });
+});
+
+test("--update は、コピー先の git で戻せないときと、書けない場所があるときは、何も変えずに止まる", () => {
+  withTemp((dir) => {
+    const { dest, git, release, run, text, save, lines, head } = updatable(dir);
+    const next = release("2\n", ["docs/a.md", "docs/b.md", "docs/out/x.md"]);
+    /** 止まって、理由 reason を出し、コピー先の before（git status）を変えない */
+    const stops = (reason: RegExp, ...args: string[]) => {
+      const before = git("status", "--porcelain");
+      const r = run("--update", ...args);
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, reason);
+      assert.equal(git("status", "--porcelain"), before);
+      assert.equal(text("docs/b.md"), lines);
+    };
+    stops(/使い方/, "--preset", "p");
+
+    // 途中で止まった（a だけを書いた後の）形。git で戻せば、やり直せる
+    write(dest, "docs/a.md", "2\n");
+    stops(/未コミットの変更[^\n]*git restore/);
+    git("restore", ".");
+
+    const outside = join(dir, "outside");
+    mkdirSync(outside);
+    symlinkSync(outside, join(dest, "docs/out"), "junction");
+    save();
+    stops(/何も変えずに止まります/);
+    assert.deepEqual(readdirSync(outside), [], "リンクの先には書かない");
+    rmSync(join(dest, "docs/out"), { recursive: true });
+
+    for (const [version, reason] of [
+      [`${head}\n`, /プリセットの記録がありません/],
+      [`${head}\npresets: constructor\n`, /プリセット constructor はありません/],
+      ["main\npresets: p\n", /コミットの形ではありません/],
+      [`${"0".repeat(40)}\npresets: p\n`, /git fetch/],
+    ] as const) {
+      write(dest, ".kit-version", version);
+      save();
+      stops(reason);
+    }
+    write(dest, ".kit-version", `${head}\npresets: p\n`);
+    save();
+    const r = run("--update");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(text("docs/out/x.md"), "2\n");
+    assert.equal(text(".kit-version"), `${next}\npresets: p\n`);
+
+    // git のリポジトリでないコピー先
+    rmSync(join(dest, ".git"), { recursive: true, force: true });
+    assert.match(run("--update").stderr, /git のリポジトリの直下/);
+  });
+});
+
+test("コピー先の .claude/settings.json がシンボリックリンクなら、触らずに、足りない規則を挙げる。--update は、足りなければ 1 で終える", () => {
+  // Windows では、ファイルへのリンクを作るのに管理者の権限が要るので、ディレクトリへのリンク（junction）だけを確かめる
   withTemp((dir) => {
     const dest = join(dir, "dest");
     const shared = join(dir, "shared");
     mkdirSync(join(dest, ".claude"), { recursive: true });
     mkdirSync(shared);
-    // Windows でも管理者の権限なしに作れるように、リンクは junction にする（ほかの OS では無視される）
     symlinkSync(shared, join(dest, ".claude/settings.json"), "junction");
     const r = exportTo(dest);
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /\.claude\/settings\.json はシンボリックリンク/);
-    // --update では、規則が足りないまま上げ終わったように見えないように、足していない規則を挙げて 0 以外で終える
-    const updated = exportTo(dest, "--update");
-    assert.equal(updated.status, 1, updated.stdout + updated.stderr);
-    assert.match(
-      updated.stdout,
-      /\.claude\/settings\.json はシンボリックリンク[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)\n/,
-    );
+    assert.equal(r.status, 1, "JSON として読めない");
+    assert.match(r.stdout, /規則を足していません/);
     assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
-
-    // リンクの先に規則が揃っていれば、足すものは無いので 0 で終える（Windows では、ファイルへのリンクを作るのに管理者の権限が
-    // 要るので、ほかの OS で確かめる）
-    if (platform() !== "win32") {
-      const path = join(dest, ".claude/settings.json");
-      rmSync(path);
-      assert.equal(exportTo(dest, "--update").status, 0, "無ければ書く");
-      renameSync(path, join(dir, "shared.json"));
-      symlinkSync(join(dir, "shared.json"), path);
-      const complete = exportTo(dest, "--update");
-      assert.equal(complete.status, 0, complete.stdout + complete.stderr);
-      assert.doesNotMatch(complete.stdout, /規則を足していません/);
+  });
+  if (platform() === "win32") return;
+  withTemp((dir) => {
+    const { dest, run, save } = updatable(dir);
+    const shared = join(dir, "shared.json");
+    const link = join(dest, ".claude/settings.json");
+    rmSync(link);
+    symlinkSync(shared, link);
+    for (const [text, status] of [
+      ["{}", 1],
+      // わざと変えた値だけなら、足すものは無い
+      ['{ "permissions": { "allow": "わざと変えた値" } }', 0],
+      ['{ "permissions": { "allow": ["Bash(a)"] } }', 0],
+    ] as const) {
+      writeFileSync(shared, text);
+      save();
+      const r = run("--update");
+      assert.equal(r.status, status, r.stdout + r.stderr);
+      assert.equal(/手で足してください:\n\s+permissions\.allow: Bash\(a\)\n/.test(r.stdout), status === 1);
+      assert.equal(readFileSync(shared, "utf8"), text, "リンクの先に書かない");
     }
   });
 });
@@ -750,20 +607,6 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
   assert.deepEqual(addSettings({}, { enabledPlugins: { "p@m": false } }), { enabledPlugins: { "p@m": false } });
 });
 
-test("権限とフックの規則は、重ならないように足し合わせる", () => {
-  assert.deepEqual(
-    mergeSettings([
-      { enabledPlugins: { a: false }, permissions: { deny: ["x"] }, hooks: { Stop: [{ hooks: [] }] } },
-      { permissions: { deny: ["x", "y"], ask: ["z"] }, hooks: { Stop: [{ matcher: "m", hooks: [] }] } },
-    ]),
-    {
-      enabledPlugins: { a: false },
-      permissions: { deny: ["x", "y"], ask: ["z"] },
-      hooks: { Stop: [{ hooks: [] }, { matcher: "m", hooks: [] }] },
-    },
-  );
-});
-
 test("コピー先のシンボリックリンクの先（コピー先の外）には書かず、知らせて止まる", () => {
   withTemp((dir) => {
     const dest = join(dir, "dest");
@@ -775,7 +618,7 @@ test("コピー先のシンボリックリンクの先（コピー先の外）�
     const r = exportTo(dest);
     assert.equal(r.status, 1, r.stdout);
     assert.deepEqual(readdirSync(outside), [], "リンクの先に書かない");
-    assert.match(r.stdout, /コピー先の外[^\n]*\n(?:.*\n)*?\s+kit\/verify\.mjs/);
+    assert.match(r.stdout, /書けない場所[^\n]*\n(?:.*\n)*?\s+kit\/verify\.mjs/);
     assert.ok(existsSync(join(dest, ".githooks/pre-push")), "ほかのファイルは書く");
   });
 });
@@ -929,34 +772,20 @@ test("このリポジトリの kit/manifest.json は、形が正しく、書い�
   }
 });
 
-test(".kit-version は、写した元のコミット（-dirty を含む）・選んだプリセット・書けなかったファイルを書き、それらの行が無い古い形も読む", () => {
-  const sha = "0123456789abcdef0123456789abcdef01234567";
-  const before = "89abcdef0123456789abcdef0123456789abcdef";
-  const none = new Map<string, string>();
-  assert.equal(formatKitVersion(sha, ["node", "x"], none), `${sha}\npresets: node x\n`);
-  assert.equal(formatKitVersion(`${sha}-dirty`, [], none), `${sha}-dirty\npresets:\n`);
-  const plain = { version: sha, commit: sha, unwritten: none };
-  assert.deepEqual(parseKitVersion(`${sha}\npresets: node x\n`), { ...plain, presets: ["node", "x"] });
-  assert.deepEqual(parseKitVersion(`${sha}-dirty\npresets:\n`), { ...plain, version: `${sha}-dirty`, presets: [] });
-  assert.deepEqual(parseKitVersion(`${sha}\n`), { ...plain, presets: null }, "古い形");
-  // 書けなかったファイル（パスに空白があってもよい）と、その中身の元の版
-  const unwritten = new Map([
-    ["docs/a b.md", before],
-    ["kit/x.mjs", sha],
-  ]);
-  const text = `${sha}\npresets: node\nunwritten: ${before} docs/a b.md\nunwritten: ${sha} kit/x.mjs\n`;
-  assert.equal(formatKitVersion(sha, ["node"], unwritten), text);
-  assert.deepEqual(parseKitVersion(text), { ...plain, presets: ["node"], unwritten });
-  assert.deepEqual(
-    parseKitVersion(`${sha}\npresets:\nunwritten: main docs/a.md\nunwritten: ${sha}\n# unwritten: ${sha} docs/a.md\n`),
-    { ...plain, presets: [] },
-    "コミットの形でないもの、パスの無いもの、行の途中にあるものは読まない",
-  );
-  // Windows のエディタで保存した（改行が CRLF の）ものも読む
-  assert.deepEqual(parseKitVersion(text.replaceAll("\n", "\r\n")), { ...plain, presets: ["node"], unwritten });
-  assert.equal(parseKitVersion("main\npresets: node\n"), null, "1 行目がコミットの形でなければ読めない");
-  assert.equal(parseKitVersion(`${sha}x\n`), null);
-  assert.equal(parseKitVersion(`x${sha}\n`), null);
+test(".kit-version は、写した元のコミット（-dirty を含む）と選んだプリセットを書き、プリセットの行が無い古い形も読む", () => {
+  const commit = "0123456789abcdef0123456789abcdef01234567";
+  for (const version of [commit, `${commit}-dirty`]) {
+    for (const presets of [[], ["node", "x"]]) {
+      const text = formatKitVersion(version, presets);
+      assert.equal(text, `${version}\npresets:${presets.map((p) => ` ${p}`).join("")}\n`);
+      assert.deepEqual(parseKitVersion(text), { version, commit, presets });
+      // Windows のエディタで保存した（改行が CRLF の）もの
+      assert.deepEqual(parseKitVersion(text.replaceAll("\n", "\r\n")), { version, commit, presets });
+    }
+  }
+  assert.deepEqual(parseKitVersion(`${commit}\n`), { version: commit, commit, presets: null });
+  for (const text of ["main\npresets: node\n", `${commit}x\n`, `x${commit}\n`])
+    assert.equal(parseKitVersion(text), null);
 });
 
 test("Issue のテンプレートの projects は、コピー先の Project にする（分からなければ消す）", () => {
@@ -964,13 +793,6 @@ test("Issue のテンプレートの projects は、コピー先の Project に�
   assert.equal(issueTemplateProject(text, { owner: "you", number: 5 }), 'name: a\nprojects: ["you/5"]\nbody:\n');
   assert.equal(issueTemplateProject(text, null), "name: a\nbody:\n");
   assert.equal(issueTemplateProject("name: a\n", null), "name: a\n");
-});
-
-test("違いは、行の前に -（コピー先にだけある）と +（元にだけある）を付け、前後の行を添えて出す", () => {
-  const target = "1\n2\n3\n4\n5\n6\n7\n8\n9\n";
-  const source = "1\n2\n3\n4\nX\n6\n7\n8\n9\n";
-  assert.equal(lineDiff(target, source), "@@ 3 行目から @@\n 3\n 4\n-5\n+X\n 6\n 7\n");
-  assert.equal(lineDiff(target, target), "");
 });
 
 test("Node のプリセットで書き出した先でも、依存を入れる手順と npm install・npm ci は allowScripts に載っていないスクリプトを動かさずに止める", () => {

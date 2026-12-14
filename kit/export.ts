@@ -1,5 +1,5 @@
 // 開発の仕組みをほかのプロジェクトへ書き出すときの判定（kit/export.mjs が使う）。持ち出すファイルの一覧（kit/manifest.json）の
-// 形、写すファイルの選び方、Issue のテンプレートの Project の書き換え、権限とフックの規則が足りているか、ファイルの違いの出し方
+// 形、写すファイルの選び方、Issue のテンプレートの Project の書き換え、.kit-version の形、権限とフックの規則の足し合わせ
 import { isRecord } from "./config.ts";
 
 /** 書き出すときに、コピー先に無ければ作るファイル（コピー先のパス → 元のファイルのパスか、JSON の中身） */
@@ -69,21 +69,33 @@ export function createdFiles(manifest: Manifest, presets: string[]): Create {
   return created;
 }
 
+/** GitHub の Project（owner はユーザーか organization） */
+export type Project = { owner: string; number: number };
+
 /**
  * Issue のテンプレート（.github/ISSUE_TEMPLATE/ の YAML）の projects を、コピー先の Project にする。
  * コピー先の Project が分からなければ（kit.config.json がまだひな形のとき）、その行を消す（このリポジトリの Project を写さない）
  */
-export function issueTemplateProject(text: string, project: { owner: string; number: number } | null): string {
+export function issueTemplateProject(text: string, project: Project | null): string {
   return text.replace(/^projects:.*\n/m, project ? `projects: ["${project.owner}/${project.number}"]\n` : "");
 }
 
 /**
- * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
- * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null。
- * 3 行目からは、--update で今の版を書けていないファイル（unwritten: の後ろに、コピー先の中身の元の版のコミットとパス。
- * 無ければ行も無い。--update が途中で止まると、書いた後のファイルも残る）。unwritten は、パスからコミットへの対応
+ * コピー先の Issue のテンプレート text に、書き出しが入れた Project（行が無ければ null）。書き出しが書く形（Project を 1 つだけ）
+ * でなければ、コピー先で書き換えたもの（edited）
  */
-export type KitVersion = { version: string; commit: string; presets: string[] | null; unwritten: Map<string, string> };
+export function exportedProject(text: string): Project | null | "edited" {
+  const line = /^projects:.*$/m.exec(text)?.[0];
+  if (line === undefined) return null;
+  const [, owner, number] = /^projects: \["([A-Za-z0-9-]+)\/([1-9][0-9]*)"\]\s*$/.exec(line) ?? [];
+  return owner === undefined ? "edited" : { owner, number: Number(number) };
+}
+
+/**
+ * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
+ * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null
+ */
+export type KitVersion = { version: string; commit: string; presets: string[] | null };
 
 /** .kit-version を読む。1 行目がコミットの形でなければ null */
 export function parseKitVersion(text: string): KitVersion | null {
@@ -92,51 +104,16 @@ export function parseKitVersion(text: string): KitVersion | null {
   const commit = /^([0-9a-f]{40})(?:-dirty)?$/.exec(version)?.[1];
   if (commit === undefined) return null;
   const line = rest.find((l) => l.startsWith("presets:"));
-  const presets = line === undefined ? null : line.slice("presets:".length).split(/\s+/).filter(Boolean);
-  const lines = text.matchAll(/^unwritten: ([0-9a-f]{40}) (.*\S)/gm);
-  const unwritten = new Map([...lines].map(([, at = "", file = ""]) => [file, at]));
-  return { version, commit, presets, unwritten };
+  return { version, commit, presets: line?.slice("presets:".length).split(/\s+/).filter(Boolean) ?? null };
 }
 
 /** .kit-version の中身（version は 1 行目） */
-export const formatKitVersion = (version: string, presets: string[], unwritten: Map<string, string>): string =>
-  [
-    version,
-    `presets:${presets.map((name) => ` ${name}`).join("")}`,
-    ...[...unwritten].map(([file, commit]) => `unwritten: ${commit} ${file}`),
-    "",
-  ].join("\n");
+export const formatKitVersion = (version: string, presets: string[]): string =>
+  `${version}\npresets:${presets.map((name) => ` ${name}`).join("")}\n`;
 
 /** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
   [manifest.core.settings, ...presets.map((name) => manifest.presets[name]?.settings)].filter(isText);
-
-/**
- * 権限とフックの規則を足し合わせる（コピー先の .claude/settings.json の中身）。enabledPlugins は後のものが勝ち、
- * permissions の一覧は重ならないようにつなぎ、フックはイベントごとにつなぐ
- */
-export function mergeSettings(parts: unknown[]): Record<string, unknown> {
-  const merged: Record<string, unknown> = {};
-  const record = (key: string, from: Record<string, unknown> = merged): Record<string, unknown> => {
-    const value = from[key];
-    return isRecord(value) ? value : {};
-  };
-  const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
-  for (const part of parts.filter(isRecord)) {
-    for (const [key, value] of Object.entries(part)) {
-      if (key === "enabledPlugins") merged[key] = { ...record(key), ...record(key, part) };
-      else if (key === "permissions" || key === "hooks") {
-        const into = { ...record(key) };
-        for (const [name, entries] of Object.entries(record(key, part))) {
-          const joined = [...list(into[name]), ...list(entries)];
-          into[name] = key === "permissions" ? [...new Set(joined)] : joined;
-        }
-        merged[key] = into;
-      } else merged[key] = value;
-    }
-  }
-  return merged;
-}
 
 /** フックを比べるときの値（コマンドのフックはコマンド、ほか（prompt の形など）は中身の JSON） */
 const hookKey = (hook: unknown) => {
@@ -182,7 +159,7 @@ const matcherOf = (group: Record<string, unknown>) => {
   return isText(matcher) ? matcher : "";
 };
 /**
- * settings（コピー先にすでにある .claude/settings.json）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
+ * settings（コピー先の .claude/settings.json。無ければ空）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
  * 足したもの。既存の規則と値は残す: enabledPlugins は無い名前だけを足し、permissions は種類ごとの一覧の後ろに、フックは
  * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す。既存の欄や一覧が形の違う値（オブジェクトや一覧で
  * ない）なら、そこには足さない（足りない規則として残る）
@@ -235,58 +212,4 @@ export function addSettings(settings: Record<string, unknown>, core: unknown): R
     if (Object.keys(hooks).length) result["hooks"] = hooks;
   }
   return result;
-}
-
-/** a から b への行の並び（0: 両方、-1: a にだけある、1: b にだけある）。最長共通部分列で求める */
-function lineOps(a: string[], b: string[]): [op: -1 | 0 | 1, text: string][] {
-  // common[i][j]: a[i..] と b[j..] の最長共通部分列の長さ
-  const common = Array.from({ length: a.length + 1 }, () => Array.from({ length: b.length + 1 }, () => 0));
-  const at = (i: number, j: number) => common[i]?.[j] ?? 0;
-  for (let i = a.length - 1; i >= 0; i--) {
-    const row = common[i] ?? [];
-    for (let j = b.length - 1; j >= 0; j--)
-      row[j] = a[i] === b[j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
-  }
-  const ops: [op: -1 | 0 | 1, text: string][] = [];
-  let i = 0;
-  let j = 0;
-  while (i < a.length || j < b.length) {
-    const x = a[i];
-    const y = b[j];
-    if (x !== undefined && x === y) {
-      ops.push([0, x]);
-      i++;
-      j++;
-    } else if (x !== undefined && (y === undefined || at(i + 1, j) >= at(i, j + 1))) {
-      ops.push([-1, x]);
-      i++;
-    } else {
-      ops.push([1, y ?? ""]);
-      j++;
-    }
-  }
-  return ops;
-}
-
-/**
- * target（コピー先）から source（元）への違い。違う行の前後 context 行を添え、コピー先にだけある行に -、元にだけある行に + を
- * 付ける。まとまりの見出しは、コピー先の行の番号。同じなら空の文字列
- */
-export function lineDiff(target: string, source: string, context = 2): string {
-  const lines = (text: string) => (text === "" ? [] : text.replace(/\n$/, "").split("\n"));
-  const ops = lineOps(lines(target), lines(source));
-  const changed = ops.map(([op]) => op !== 0);
-  if (!changed.includes(true)) return "";
-  const shown = ops.map((_, i) => changed.slice(Math.max(0, i - context), i + context + 1).includes(true));
-  let out = "";
-  // 次に出す行の、コピー先での番号
-  let line = 1;
-  ops.forEach(([op, text], i) => {
-    if (shown[i]) {
-      if (!shown[i - 1]) out += `@@ ${line} 行目から @@\n`;
-      out += `${op === 0 ? " " : op === -1 ? "-" : "+"}${text}\n`;
-    }
-    if (op !== 1) line++;
-  });
-  return out;
 }
