@@ -113,6 +113,9 @@ const closedIssues = (text: string, repo: string) =>
 /** 閉じる Issue の表示（このリポジトリのものは #番号、ほかは owner/repo#番号） */
 const label = (ref: string, repo: string) => (ref.startsWith(`${repo.toLowerCase()}#`) ? ref.slice(repo.length) : ref);
 
+/** Issue のブランチ（<種類>/<番号>-…）の Issue の番号。ほか（Dependabot など）は undefined */
+const branchIssue = (branch: string) => /^[a-z]+\/(\d+)-/.exec(branch)?.[1];
+
 /**
  * PR が閉じる Issue の確かめ。Issue のブランチ（<種類>/<番号>-…）の PR は、本文がこのリポジトリ（repo は owner/repo）の
  * その Issue を閉じ、本文とコミットのメッセージ（squash マージのコミットに入る）がほかの開いている Issue（isOpen が
@@ -127,7 +130,7 @@ export function closesBlocker(
   repo: string,
   isOpen: (ref: string) => boolean,
 ): string | null {
-  const issue = /^[a-z]+\/(\d+)-/.exec(branch)?.[1];
+  const issue = branchIssue(branch);
   if (!issue) return null;
   const own = `${repo.toLowerCase()}#${issue}`;
   if (!closedIssues(body, repo).includes(own)) {
@@ -149,6 +152,17 @@ export function closesBlocker(
     );
   }
   return null;
+}
+
+/**
+ * Issue のブランチの PR の本文に、人を待たずに決めたことの節（## Decisions）があり、中身が書いてあるか。ひな形の説明
+ * （HTML コメント）だけなら空とみなす。何も決めていなければ「なし」と書く。Issue のブランチでない PR は確かめない（null）
+ */
+export function decisionsBlocker(branch: string, body: string): string | null {
+  if (!branchIssue(branch)) return null;
+  const [, ...sections] = body.replace(/<!--[\s\S]*?-->/g, "").split(/^## /m);
+  if (sections.some((section) => /^Decisions\s*\n\s*\S/.test(section))) return null;
+  return "本文の「## Decisions」の節が無いか空です。完了条件から決まらず自分で決めたこと（無ければ「なし」）を書き、gh pr edit <PR> --body-file <ファイル> で本文を直してください。";
 }
 
 /**
