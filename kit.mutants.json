@@ -1,1 +1,138 @@
-[]
+[
+  {
+    "file": "src/domain/email.ts",
+    "code": "const graphemes = new Intl.Segmenter(\"ja\", { granularity: \"grapheme\" });",
+    "nth": "1/1",
+    "at": 44,
+    "change": "{ granularity: \"grapheme\" } → {}",
+    "reason": "Intl.Segmenter の granularity の既定は grapheme なので、書かなくても同じ区切り方になる"
+  },
+  {
+    "file": "src/domain/email.ts",
+    "code": "const [local = \"\", domain = \"\"] = email.split(\"@\");",
+    "nth": "1/1",
+    "at": 16,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "split は必ず 1 つ以上の要素を返すので、local の既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "src/domain/fields.ts",
+    "code": "const normalizeCode = (value: unknown) => text(value).normalize(\"NFKC\").replace(/\\s+/g, \"\");",
+    "nth": "1/1",
+    "at": 81,
+    "change": "/\\s+/g → /\\s/g",
+    "reason": "一致した空白をすべて空文字にするので、まとめて消しても 1 つずつ消しても同じ"
+  },
+  {
+    "file": "src/domain/hash.ts",
+    "code": ".replace(/=+$/, \"\");",
+    "nth": "1/1",
+    "at": 10,
+    "change": "/=+$/ → /=+/",
+    "reason": "base64 の = は末尾にしか出ないので、$ が無くても同じところを消す"
+  },
+  {
+    "file": "src/domain/hash.ts",
+    "code": ".replace(/=+$/, \"\");",
+    "nth": "1/1",
+    "at": 10,
+    "change": "/=+$/ → /=$/",
+    "reason": "32 バイトの base64 の埋め草は必ず = が 1 つなので、1 つだけ消しても同じ"
+  },
+  {
+    "file": "src/domain/member.ts",
+    "code": "fieldError(\"name\", \"\", value) === null ? normalizeField(\"name\", value) : null;",
+    "nth": "1/1",
+    "at": 20,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "誤りの文は null かどうかだけを見て捨てるので、欄の名前は何でもよい"
+  },
+  {
+    "file": "src/domain/member.ts",
+    "code": "return labels.length > 1 ? `${labels.join(\"、\")} のどれか` : (labels[0] ?? \"\");",
+    "nth": "1/1",
+    "at": 71,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "otherLoginLabels はいつも「顔・指紋」を含むので、labels[0] の既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "src/domain/seal.ts",
+    "code": "false,",
+    "nth": "1/1",
+    "at": 1,
+    "change": "false → true",
+    "reason": "作った鍵はこのファイルの関数の外に出ないので、書き出せるかは結果に表れない（書き出せない方にしておく）"
+  },
+  {
+    "file": "src/domain/seal.ts",
+    "code": ".replace(/=+$/, \"\");",
+    "nth": "1/1",
+    "at": 10,
+    "change": "/=+$/ → /=+/",
+    "reason": "base64 の = は末尾にしか出ないので、$ が無くても同じところを消す"
+  },
+  {
+    "file": "src/domain/seal.ts",
+    "code": "if (bytes.length <= IV_BYTES) return null;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "bytes.length <= IV_BYTES → false",
+    "reason": "短すぎる値は、この行が無くても復号が失敗し、catch で同じ null になる"
+  },
+  {
+    "file": "src/domain/seal.ts",
+    "code": "if (bytes.length <= IV_BYTES) return null;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "bytes.length <= IV_BYTES → bytes.length < IV_BYTES",
+    "reason": "ちょうど IV だけの値は、次の復号が認証タグが無くて失敗し、catch で同じ null になる"
+  },
+  {
+    "file": "src/domain/signup.ts",
+    "code": "const familyName = providerId.data === \"google\" ? cleanName(v.profile[\"family_name\"]) : null;",
+    "nth": "1/1",
+    "at": 20,
+    "change": "providerId.data === \"google\" → true",
+    "reason": "下書きは姓と名の両方がそろったときだけ作る。LINE では名が null のままなので、姓だけ読んでも結果は同じ"
+  },
+  {
+    "file": "src/domain/signup.ts",
+    "code": "const givenName = providerId.data === \"google\" ? cleanName(v.profile[\"given_name\"]) : null;",
+    "nth": "1/1",
+    "at": 19,
+    "change": "providerId.data === \"google\" → true",
+    "reason": "下書きは姓と名の両方がそろったときだけ作る。LINE では姓が null のままなので、名だけ読んでも結果は同じ"
+  },
+  {
+    "file": "src/domain/signup.ts",
+    "code": "at !== undefined && now - at <= CODE_REUSE_MS ? at : undefined;",
+    "nth": "1/1",
+    "at": 1,
+    "change": "at !== undefined → true",
+    "reason": "at が undefined なら now - at は NaN で、比較が false になり、同じ undefined を返す"
+  },
+  {
+    "file": "src/domain/throttle.ts",
+    "code": "const [head = \"\", tail, extra] = ip.split(\"::\");",
+    "nth": "1/1",
+    "at": 15,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "split は必ず 1 つ以上の要素を返すので、head の既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "src/domain/throttle.ts",
+    "code": "if (!/^[0-9a-f:]+$/i.test(ip) || !ip.includes(\":\")) return null;",
+    "nth": "1/1",
+    "at": 47,
+    "change": "\":\" → \"\"",
+    "reason": ": が無い値は、まとまりが 1 つで省略も無いので、次の数の検査で同じ null になる"
+  },
+  {
+    "file": "src/domain/throttle.ts",
+    "code": "const groups = [...left, ...Array<string>(tail === undefined ? 0 : missing).fill(\"0\"), ...right];",
+    "nth": "1/1",
+    "at": 43,
+    "change": "tail === undefined → false",
+    "reason": "省略（::）が無ければ、前の行の検査で missing は必ず 0 なので、0 と書いても missing と書いても同じ"
+  }
+]
