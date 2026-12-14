@@ -13,18 +13,24 @@
 // 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
 // ミューテーションテスト（kit.config.json の mutation。判定は kit/mutation.ts）: 対象のファイルを変えた PR では、ほかの入力を
 // 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
-// 変異を当てる。結果（確かめたコミットと、番号を付けた生き残りの一覧）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が
-// 合否に使う（審査役には、生き残りがあるときだけ渡す）。Dependabot の PR では、新しい依存の
-// コードを審査と承認の前に手元で動かさないよう当てない。作業ツリーのファイルを書き換えることがあるので（kit/run-mutation.mjs）、
+// 変異を当てる。残してよいものの記録（kit.mutants.json）に無い生き残りがあれば、一覧と次にすることを出して止まる。結果
+// （確かめたコミットと、その生き残り）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が合否に使う（審査役には渡さない。
+// 足した理由が妥当かは、記録のファイルの差分で見る）。Dependabot の PR では、新しい依存のコードを審査と承認の前に手元で動かさないよう当てない。作業ツリーのファイルを書き換えることがあるので（kit/run-mutation.mjs）、
 // /pr-merge は、ほかの確かめと審査をこの後に始める
 import { execFileSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
-import { loadConfig } from "./load-config.mjs";
-import { mutantsFile, mutantsText, mutationRanges, survivors } from "./mutation.ts";
+import { loadAllowed, loadConfig } from "./load-config.mjs";
+import {
+  allowedTemplate,
+  checkSurvivors,
+  mutantsFile,
+  mutantsText,
+  mutationRanges,
+  survivorsMessage,
+} from "./mutation.ts";
 import { runMutation } from "./run-mutation.mjs";
 import { runRegression } from "./run-regression.mjs";
 
@@ -122,10 +128,14 @@ function mutate() {
   console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
   return output;
 }
-const mutants = mutantsText(head, mutate(), (text) => createHash("sha256").update(text).digest("hex"));
-
 const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
+const read = (file) => readFileSync(file, "utf8");
+const { left, kept } = checkSurvivors(mutate(), loadAllowed(), read);
+writeFileSync(join(dir, mutantsFile(number)), mutantsText(head, left));
+if (kept) console.error(`変異: 理由を記録して残したもの ${kept} 件`);
+if (left.length) fail(`${survivorsMessage(left)}\n\n記録の形（reason に理由を書く）:\n${allowedTemplate(left, read)}`);
+
 const paths = [];
 const write = (name, text) => {
   const path = join(dir, name);
@@ -139,8 +149,6 @@ if (since) {
 } else {
   write(`pr-${number}.diff`, diff);
 }
-write(mutantsFile(number), mutants);
-if (!survivors(mutants).length) paths.pop(); // 審査役が見るものが無い
 if (regression !== null) write(`pr-${number}-regression.txt`, regression);
 
 if (pr.author.login === "app/dependabot") {

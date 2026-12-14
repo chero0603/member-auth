@@ -3,7 +3,7 @@
 import { isRecord } from "./config.ts";
 
 /** 書き出すときに、コピー先に無ければ作るファイル（コピー先のパス → 元のファイルのパスか、JSON の中身） */
-type Create = Record<string, string | Record<string, unknown>>;
+type Create = Record<string, string | Record<string, unknown> | unknown[]>;
 /**
  * 中核か、1 つのプリセット。files はリポジトリの直下からのパス（/ で終わるものはディレクトリ）。settings は、コピー先の
  * .claude/settings.json に入れる権限とフックの規則のファイル（中核とプリセットのものを足し合わせる）
@@ -14,7 +14,8 @@ export type Manifest = { core: Part; presets: Record<string, Part & { descriptio
 
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);
-const isCreate = (v: unknown): v is Create => isRecord(v) && Object.values(v).every((s) => isText(s) || isRecord(s));
+const isCreate = (v: unknown): v is Create =>
+  isRecord(v) && Object.values(v).every((s) => isText(s) || isRecord(s) || Array.isArray(s));
 
 /** kit/manifest.json を確かめる。形が正しければ manifest、違えば形の違う項目の名前（problems） */
 export function parseManifest(raw: unknown): { manifest: Manifest } | { problems: string[] } {
