@@ -49,24 +49,36 @@ export function settingsCounts(settings: unknown): { allow: number; ask: number;
   };
 }
 
+/** 対象の全体に変異を当てた結果の行（下の mutationLines が出す形）。振り返りの記録にこの行があれば、全体を数えた（kit/review-due.ts） */
+export const MUTATION_LINE = /^- 対象の全体（\d+ ファイル）で生き残った変異: \d+（/m;
+
 /**
- * 対象の全体で生き残った変異の数の行。kit.config.json に mutation が無いか、files に対象のファイルが無ければ、変異を当てず、
- * 行も無い。read はファイルの中身を、run は範囲に変異を当てた出力（生き残りを 1 行に 1 つ）を、seconds は経過した秒数を返す
+ * 対象の全体で生き残った変異の数（と、多いファイル 3 つまで）の行。コマンドの引数 args に --mutation が無いか、kit.config.json に
+ * mutation が無いか、tracked に対象のファイルが無ければ、変異を当てず、行も無い。read はファイルの中身を、run は範囲に変異を
+ * 当てた出力（生き残りを 1 行に 1 つ）を、seconds は経過した秒数を返す
  */
 export function mutationLines(
+  args: string[],
   mutation: KitConfig["mutation"],
-  files: string[],
+  tracked: string[],
   read: (file: string) => string,
   run: (mutation: NonNullable<KitConfig["mutation"]>, ranges: string[]) => string,
   seconds: () => number,
 ): string[] {
-  if (!mutation) return [];
-  const ranges = wholeRanges(files, mutation, read);
+  if (!args.includes("--mutation") || !mutation) return [];
+  const ranges = wholeRanges(tracked, mutation, read);
   if (!ranges.length) return [];
   const started = seconds();
   const left = run(mutation, ranges)
     .split("\n")
-    .filter((line) => line.trim()).length;
+    .filter((line) => line.trim());
   const minutes = Math.round((seconds() - started) / 60);
-  return [`- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left}（${minutes} 分）`];
+  const files = left.map((line) => line.split(":")[0]);
+  const top = [...new Set(files)]
+    .map((file) => ({ file, count: files.filter((f) => f === file).length }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 3)
+    .map(({ file, count }) => `${file} ${count}`);
+  const most = top.length ? `多いのは ${top.join("・")}。` : "";
+  return [`- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left.length}（${most}${minutes} 分）`];
 }
