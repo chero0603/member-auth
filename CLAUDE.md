@@ -4,9 +4,9 @@
 
 ## 確かめるコマンド
 
-- `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・文書の検査・単体テスト（数秒）。作業を終える前に通す。Stop フックも同じものを実行する
+- `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・文書の検査・単体テスト（数秒）。作業を終える前に通す
 - `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `e2e/` の `step`
-- `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門はこれを見る。CI は PR では動かず、`main` へのマージのあとに軽く流れるだけ
+- `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門はこれを見る
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
 - 画面を動かす: `npm run dev:isolated`（URL は出力に出る。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
 
@@ -33,12 +33,13 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 - 要件定義: `/issue-new <やりたいこと>`。人が承認したら、そのまま `/issue-run` の手順で続ける
 - 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイ（本番に出るファイルは `kit.config.json` の `deployPaths`）は人が行う
 - 1 つの Issue は 1 つの PR で終える（PR の `Closes` で Issue が閉じるため）。分けたいときは、先に PR ごとの sub-issue を作る
+- 人が見送りを決めた Issue は、理由をコメントして `gh issue close <番号> --reason "not planned"` で閉じ、Done を確かめる（Backlog に戻さない）
 - 運用方針・権限の範囲・秘密の扱い・ツールや依存の採否・外部サービスの設定・業務ルールの変更など、人の判断が要る点は推測で進めずに聞く。質問は 1 回にまとめ、推奨案を添える
 
 ## 範囲外で見つけた問題
 
-作業中や審査で見つけた範囲外の問題（以前からのバグを含む）は、その PR では直さず、`docs/dev-process.md`「Issue の優先度」の起票の手順で扱う（critical・high は起票、ほかは 1 行で残す）。
+作業中や審査で見つけた範囲外の問題は、その PR では直さず、`docs/dev-process.md`「Issue の優先度」の起票の手順で扱う（critical・high は起票、ほかは 1 行で残す）。
 
 ## 規則を足すとき
 
-毎回守らせたいことは、文書に書く前に、型・lint・テスト・フックで止められないかを考える。同じ誤りが 2 回起きたら、まずそこに入れる。文書には Claude がコードから分からないことだけを、1 か所にだけ書く（ほかからは参照する）。`npm run check` の文書の上限に当たったら、足す前に削る。
+毎回守らせたいことは、文書に書く前に、型・lint・テスト・フックで止められないかを考える。同じ誤りが 2 回起きたら、まずそこに入れる。文書には Claude がコードから分からないことだけを、1 か所にだけ書く（ほかからは参照する）。
