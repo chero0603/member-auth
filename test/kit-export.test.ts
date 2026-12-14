@@ -203,7 +203,7 @@ const UPKEEP = [
 ];
 
 test("計測・振り返り・定期の起動は、中核だけの書き出しでは写さず、中核のどのファイルも触れない。upkeep を選べば規則も入る", () => {
-  const commands = ["node kit/project.mjs --review-due", "node kit/metrics.mjs"];
+  const commands = ["node kit/project.mjs --review-due", "node kit/metrics.mjs", "node kit/metrics.mjs --mutation"];
   const allowed = (dest: string) =>
     commands.filter((command) => permissionsOf(dest, "allow").some((rule) => matchesRule(rule, command)));
   withTemp((dest) => {

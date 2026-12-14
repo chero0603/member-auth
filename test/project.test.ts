@@ -259,6 +259,9 @@ test("数字を出すコマンドは、全体に変異を当てた振り返り�
   assert.match(reviewDue([measured(90 * DAY), plain], NOW).reason, whole);
   assert.match(reviewDue([measured(90 * DAY - 1000), plain], NOW).reason, usual);
   assert.match(reviewDue([plain, measured(DAY)], NOW).reason, usual, "時期の前に人が始めたときも、同じコマンドを使う");
+  const mention = "- 案: 前回の計測で生き残った変異: 3 件へのテストを足す\n- 案: 「" + line + "」を減らす";
+  const planned = { createdAt: before(30 * DAY), body: `## 振り返り\n\n${mention}` };
+  assert.match(reviewDue([planned], NOW).reason, whole, "計測の行でなければ、数えたことにしない");
   const other = { createdAt: before(DAY), body: `## 今週の状況\n\n${line}` };
   assert.match(reviewDue([other, plain], NOW).reason, whole, "振り返りでない状態更新は見ない");
 });
@@ -362,6 +365,14 @@ const allowedBy = (command: string): unknown[] => {
 test("--review-due は許可の確認なしで動き（allow に当たる）、状態更新を書き込む --status-update は allow に当たらない", () => {
   // /issue-run と /issue-loop の最後に毎回動く、読むだけのコマンド。人の決定（#146）で、この形のまま allow に入れる
   assert.deepEqual(allowedBy("node kit/project.mjs --review-due"), ["Bash(node kit/project.mjs --review-due)"]);
+  // --review-due が出すコマンドは、どちらも人の承認を待たずに動く（#194）
+  for (const updates of [
+    [],
+    [{ createdAt: before(DAY), body: "## 振り返り\n\n- 対象の全体（1 ファイル）で生き残った変異: 0（0 分）" }],
+  ]) {
+    const command = /node kit\/metrics\.mjs(?: --mutation)?/.exec(reviewDue(updates, NOW).reason)?.[0] ?? "";
+    assert.deepEqual(allowedBy(command), [`Bash(${command})`]);
+  }
   // node kit/project.mjs * のような広い形を allow に入れると、ここで落ちる
   assert.deepEqual(allowedBy("node kit/project.mjs --status-update status.md"), []);
 });

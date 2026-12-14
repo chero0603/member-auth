@@ -1,7 +1,7 @@
 // 振り返り（/process-review）の時期かの判定（kit/project.mjs --review-due が使い、/process-review が読む）。
 // Project の状態更新の読んだ値を受け取るだけで、何も読み書きしない
 import { isRecord } from "./config.ts";
-import { MUTATION_LABEL } from "./metrics.ts";
+import { MUTATION_LINE } from "./metrics.ts";
 
 /**
  * 振り返りの要約（Project の状態更新）の始まり。/process-review が投稿する本文は、これで始める
@@ -35,7 +35,7 @@ export function reviewDue(updates: unknown, now: Date): ReviewDue {
     if (body?.startsWith(REVIEW_HEADING)) reviews.push({ time, createdAt, body });
   }
   const measured = reviews.some(
-    ({ time, body }) => body.includes(MUTATION_LABEL) && now.getTime() - time < MUTATION_INTERVAL_DAYS * DAY,
+    ({ time, body }) => MUTATION_LINE.test(body) && now.getTime() - time < MUTATION_INTERVAL_DAYS * DAY,
   );
   const numbers = measured
     ? "数字は node kit/metrics.mjs で出す"

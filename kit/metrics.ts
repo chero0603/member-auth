@@ -49,8 +49,8 @@ export function settingsCounts(settings: unknown): { allow: number; ask: number;
   };
 }
 
-/** 対象の全体に変異を当てた結果の行にある語。振り返りの記録にこれがあれば、全体を数えた（kit/review-due.ts） */
-export const MUTATION_LABEL = "で生き残った変異: ";
+/** 対象の全体に変異を当てた結果の行（下の mutationLines が出す形）。振り返りの記録にこの行があれば、全体を数えた（kit/review-due.ts） */
+export const MUTATION_LINE = /^- 対象の全体（\d+ ファイル）で生き残った変異: \d+（/m;
 
 /**
  * 対象の全体で生き残った変異の数（と、多いファイル 3 つまで）の行。コマンドの引数 args に --mutation が無いか、kit.config.json に
@@ -80,5 +80,5 @@ export function mutationLines(
     .slice(0, 3)
     .map(({ file, count }) => `${file} ${count}`);
   const most = top.length ? `多いのは ${top.join("・")}。` : "";
-  return [`- 対象の全体（${ranges.length} ファイル）${MUTATION_LABEL}${left.length}（${most}${minutes} 分）`];
+  return [`- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left.length}（${most}${minutes} 分）`];
 }
