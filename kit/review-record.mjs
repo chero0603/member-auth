@@ -3,11 +3,15 @@
 // 使い方: node kit/review-record.mjs <PR 番号>                     … 審査に合格した、今の PR の差分を記録する
 //         node kit/review-record.mjs <PR 番号> --carry <前の SHA>  … main を取り込んだあと、前のコミットの合格を
 //                                                                   引き継ぐ（PR の差分の指紋が同じときだけ）
+// kit.config.json に mutation があれば、生き残った変異のすべてに許容する理由があるときだけ記録する（kit/mutation.ts）
 // Claude Code が gh api で statuses に直接書き込むことは関門が止める。記録するのは、このスクリプトと node kit/verify.mjs の
 // 子プロセスだけ（このフックを通らない）
 import { spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { agentReviewBlocker, agentReviewDescription } from "./gate.ts";
-import { repoName } from "./load-config.mjs";
+import { loadConfig, repoName } from "./load-config.mjs";
+import { mutantsFile, mutationBlocker } from "./mutation.ts";
 import { diffFingerprint } from "./review-fingerprint.mjs";
 
 const REPO = repoName();
@@ -27,9 +31,9 @@ const usage =
   !/^\d+$/.test(number ?? "") || (flag !== undefined && (flag !== "--carry" || !/^[0-9a-f]{40}$/.test(since ?? "")));
 if (usage) stop("使い方: node kit/review-record.mjs <PR 番号> [--carry <前に審査した 40 文字の SHA>]");
 
-const pr = capture("gh", ["pr", "view", number, "--json", "headRefName,headRefOid"]);
+const pr = capture("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,comments"]);
 if (!pr.ok) stop(`PR を読めませんでした（${pr.err}）。`);
-const { headRefName, headRefOid } = JSON.parse(pr.out);
+const { headRefName, headRefOid, comments } = JSON.parse(pr.out);
 // 記録するコミットと、指紋を計算する中身を、PR の最新のコミットにそろえる
 const head = capture("git", ["rev-parse", "HEAD"]).out;
 if (capture("git", ["branch", "--show-current"]).out !== headRefName || head !== headRefOid) {
@@ -51,6 +55,11 @@ if (flag === "--carry") {
   const prev = JSON.parse(status.out).statuses?.find((s) => s.context === "agent-review");
   const reason = agentReviewBlocker(prev && { state: prev.state, description: prev.description ?? "" }, fingerprint);
   if (reason) stop(`前のコミット（${since.slice(0, 7)}）の合格を引き継げません: ${reason}`);
+} else if (loadConfig().mutation) {
+  const file = join(capture("git", ["rev-parse", "--git-dir"]).out, "agent-review", mutantsFile(number));
+  const written = comments.filter((c) => c.viewerDidAuthor).map((c) => c.body);
+  const reason = mutationBlocker(existsSync(file) ? readFileSync(file, "utf8") : null, head, written);
+  if (reason) stop(`合格を記録できません: ${reason}`);
 }
 
 const posted = capture("gh", [

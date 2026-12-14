@@ -30,6 +30,7 @@ import {
   parseKitVersion,
   parseManifest,
 } from "../kit/export.ts";
+import { isRecord } from "../kit/config.ts";
 import { securityReviewFiles } from "../kit/gate.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -834,7 +835,14 @@ test("Node のプリセットで書き出した先でも、依存を入れる手
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "node");
     assert.equal(r.status, 0, r.stderr);
-    assert.match(readFileSync(join(dest, "kit.config.json"), "utf8"), /"install": "node kit\/npm-install\.mjs"/);
+    const written: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.ok(isRecord(written) && isRecord(written["commands"]) && isRecord(written["mutation"]));
+    assert.equal(written["commands"]["install"], "node kit/npm-install.mjs");
+    const command = written["mutation"]["command"];
+    assert.ok(
+      typeof command === "string" && existsSync(join(dest, command.replace("node ", ""))),
+      "変異のコマンドも写す",
+    );
     // 止める振る舞いは test/npm-install.test.ts が本物の npm で確かめる。書き出した先の手順のファイルと、npm install・npm ci が
     // 読む .npmrc が同じなら、同じ守りになる
     for (const file of ["kit/npm-install.mjs", "kit/npm.ts", ".npmrc"]) {

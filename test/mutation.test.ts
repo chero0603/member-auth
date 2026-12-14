@@ -10,9 +10,10 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../kit/config.ts";
-import { mutationRanges } from "../kit/mutation.ts";
+import { mutationBlocker, mutationRanges, mutantsText, survivors } from "../kit/mutation.ts";
 
 const INPUT = fileURLToPath(new URL("../kit/review-input.mjs", import.meta.url));
+const RECORD = fileURLToPath(new URL("../kit/review-record.mjs", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 const TARGET = { paths: ["src/domain/", "kit/"], extensions: [".ts"] };
 
@@ -124,19 +125,19 @@ function commit(dir: string, files: Record<string, string>) {
 /**
  * 偽の変異のコマンド。受け取った引数を標準出力の 1 行目に出し、変異を当てている目印（git の管理場所の kit-mutation.pid に、
  * 起動した kit/review-input.mjs のプロセスの番号）があるかを続け、生き残った変異の一覧の代わりの文を出す。作業ツリーの外
- * （1 つ上）の mode.txt が dirty なら作業ツリーのファイルを書き換えたまま、fail なら失敗の文を出して 1 で終わる
+ * （1 つ上）の mode.txt が none なら何も出さず（生き残りが無い）、dirty なら作業ツリーのファイルを書き換えたまま、fail なら失敗の文を出して 1 で終わる
  */
 const FAKE_MUTATION = `import { existsSync, readFileSync, writeFileSync } from "node:fs";
-console.log("ARGS " + JSON.stringify(process.argv.slice(2)));
-const marker = ".git/kit-mutation.pid";
-console.log("MARKER " + (existsSync(marker) && readFileSync(marker, "utf8") === String(process.ppid)));
 const mode = existsSync("../mode.txt") ? readFileSync("../mode.txt", "utf8") : "";
+if (mode !== "none") console.log("ARGS " + JSON.stringify(process.argv.slice(2)));
+const marker = ".git/kit-mutation.pid";
+if (mode !== "none") console.log("MARKER " + (existsSync(marker) && readFileSync(marker, "utf8") === String(process.ppid)));
 if (mode === "dirty") writeFileSync("kit/gate.ts", "// 変異を埋め込んだまま\\n");
 if (mode === "fail") {
   console.log("初めのテストが失敗した");
   process.exit(1);
 }
-console.log("[Survived] kit/gate.ts:2:1");
+if (mode !== "none") console.log("\\nkit/gate.ts:2:1 a → b");
 `;
 
 /**
@@ -219,12 +220,16 @@ test("審査の入力: 対象のファイルを変えた PR では、変えた�
   assert.ok(r.mutants, `生き残った変異の一覧のファイルを渡す: ${r.stdout}`);
   assert.match(
     r.mutants,
-    /^ARGS \["kit\/gate\.ts:2-2","kit\/gate\.ts:4-4"\]$/m,
+    /^M-[0-9a-f]{7}-\d+ ARGS \["kit\/gate\.ts:2-2","kit\/gate\.ts:4-4"\]$/m,
     "変えた行だけを、対象のファイルだけ渡す",
   );
-  assert.match(r.mutants, /\[Survived\] kit\/gate\.ts:2:1/, "コマンドの出力をそのまま入れる");
+  assert.match(r.mutants, /^M-[0-9a-f]{7}-\d+ kit\/gate\.ts:2:1 a → b$/m, "生き残りの 1 行ごとに番号を付ける");
   assert.match(r.stderr, /変異: kit\/gate\.ts の 2 か所に当てました/);
-  assert.match(r.mutants, /^MARKER true$/m, "当てているあいだは目印を置く（Stop フックが検査しない）");
+  assert.match(
+    r.mutants,
+    /^M-[0-9a-f]{7}-\d+ MARKER true$/m,
+    "当てているあいだは目印を置く（Stop フックが検査しない）",
+  );
   assert.ok(!existsSync(join(dir, ".git", "kit-mutation.pid")), "終わったら目印を消す");
   assert.equal(git(dir, "status", "--porcelain"), "", "作業ツリーは clean のまま");
 });
@@ -260,7 +265,7 @@ test("審査の入力: 2 回目も、PR の全体（main と分かれたとこ�
   writeFileSync(noted, "## 止める指摘\n\n- kit/gate.ts:1 生き残った変異\n");
   const r = reviewInput(base, dir, ["9", reviewed, noted]);
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.mutants ?? "", /^ARGS \["kit\/gate\.ts:1-1","kit\/gate\.ts:3-3"\]$/m, r.stdout);
+  assert.match(r.mutants ?? "", /^M-[0-9a-f]{7}-\d+ ARGS \["kit\/gate\.ts:1-1","kit\/gate\.ts:3-3"\]$/m, r.stdout);
 });
 
 test("審査の入力: 作業ツリーが clean でなければ、コマンドを動かさずに止まる。コマンドの後に元に戻っていないときと、コマンドが失敗したときも止まる", (t) => {
@@ -287,4 +292,126 @@ test("審査の入力: 作業ツリーが clean でなければ、コマンド�
   assert.equal(failed.mutants, null);
   assert.ok(!existsSync(join(dir, ".git", "kit-mutation.pid")), "失敗しても目印を消す");
   assert.ok(!existsSync(join(dir, ".git", "agent-review", "pr-9.diff")), "ほかの入力も書き出さない");
+});
+
+test("審査の入力: 生き残りが無ければ、審査役に渡さず、確かめたコミットだけを残す（合格の記録が使う）", (t) => {
+  const { base, dir } = repo(t);
+  const head = commit(dir, { "kit/gate.ts": "export const a = 10;\n" });
+  const r = reviewInput(base, dir, ["9"], { mode: "none" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.mutants, null, r.stdout);
+  const text = readFileSync(join(dir, ".git", "agent-review", "pr-9-mutants.txt"), "utf8");
+  assert.equal(text, `確かめたコミット: ${head}\n`);
+});
+
+const HEAD = "a".repeat(40);
+
+test("合否: 生き残った変異のすべてに、番号と理由を書いた「許容」の行があるときだけ通す", () => {
+  const text = mutantsText(HEAD, "a.py:1:2 x → y\n\n  b.py:3:4 p → q\n");
+  const ids = survivors(text).map((line) => line.split(" ")[0] ?? "");
+  assert.deepEqual(
+    survivors(text).map((line) => line.replace(/^M-[0-9a-f]{7}-\d+ /, "")),
+    ["a.py:1:2 x → y", "b.py:3:4 p → q"],
+  );
+  assert.equal(new Set(ids).size, 2);
+  const [a = "", b = ""] = ids;
+  assert.equal(mutationBlocker(text, HEAD, [`## 審査の結果\n\n- 許容 ${a}: 振る舞いが同じ\n- 許容 ${b}: 同じ`]), null);
+  assert.equal(
+    mutationBlocker(text, HEAD, [`許容 ${a}: 振る舞いが同じ`, `許容 ${b}: 同じ`]),
+    null,
+    "コメントを分けてもよい",
+  );
+  for (const [name, comments] of [
+    ["コメントが無い", []],
+    ["理由が空", [`- 許容 ${a}: 同じ\n- 許容 ${b}: \n- ほか`]],
+    ["止める指摘として挙げただけ", [`- 許容 ${a}: 同じ\n- 止める ${b}: テストが無い`]],
+    ["前のコミットの番号", [`- 許容 ${a}: 同じ\n- 許容 M-bbbbbbb-2: 同じ`]],
+  ] as const) {
+    const reason = mutationBlocker(text, HEAD, [...comments]) ?? "";
+    assert.match(reason, /生き残った変異があります/, name);
+    assert.ok(reason.includes("b.py:3:4 p → q"), name);
+    assert.equal(reason.includes("a.py:1:2"), !comments.length, `${name}: 理由のあるものは挙げない`);
+  }
+});
+
+test("合否: 生き残りが無ければ通し、今のコミットで確かめていなければ（結果が無い、前のコミットの結果）止める", () => {
+  assert.equal(mutationBlocker(mutantsText(HEAD, "\n"), HEAD, []), null);
+  for (const text of [null, "", mutantsText("b".repeat(40), "")]) {
+    assert.match(mutationBlocker(text, HEAD, []) ?? "", /今のコミットの変異を確かめていません/);
+  }
+});
+
+/** 偽の gh（kit/review-record.mjs 用）。PR は隣の pr.json、記録した合格は隣の posted.txt に書く */
+const FAKE_RECORD_GH = `const cp = require("node:child_process");
+const fs = require("node:fs");
+const path = require("node:path");
+const { syncBuiltinESMExports } = require("node:module");
+const real = cp.spawnSync;
+cp.spawnSync = (command, args, options) => {
+  if (command !== "gh") return real(command, args, options);
+  const ok = (stdout) => ({ status: 0, stdout, stderr: "" });
+  if (args[0] === "pr") return ok(fs.readFileSync(path.join(__dirname, "pr.json"), "utf8"));
+  if (args[0] === "repo") return ok("o/r");
+  if (args[1].includes("/commits/")) {
+    const description = fs.readFileSync(path.join(__dirname, "posted.txt"), "utf8");
+    return ok(JSON.stringify({ statuses: [{ context: "agent-review", state: "success", description }] }));
+  }
+  fs.writeFileSync(path.join(__dirname, "posted.txt"), args.at(-1).replace("description=", ""));
+  return ok("");
+};
+syncBuiltinESMExports();
+`;
+
+/** dir で kit/review-record.mjs を実行する。comments は PR のコメント。posted は、合格を記録したか */
+function record(base: string, dir: string, comments: object[] = [], args: string[] = []) {
+  const posted = join(base, "posted.txt");
+  if (!args.length) rmSync(posted, { force: true });
+  writeFileSync(join(base, "record-gh.cjs"), FAKE_RECORD_GH);
+  const headRefOid = git(dir, "rev-parse", "HEAD").trim();
+  writeFileSync(join(base, "pr.json"), JSON.stringify({ headRefName: "fix/9-sample", headRefOid, comments }));
+  const r = spawnSync("node", ["--require", join(base, "record-gh.cjs"), RECORD, "9", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+  });
+  return { ...r, posted: existsSync(posted) };
+}
+
+test("合格の記録: 生き残った変異に理由が無いか、今のコミットで確かめていなければ、記録せずに止まる", (t) => {
+  const { base, dir } = repo(t);
+  const first = commit(dir, { "kit/gate.ts": "export const a = 10;\n" });
+  const unchecked = record(base, dir);
+  assert.equal(unchecked.status, 1);
+  assert.match(unchecked.stderr, /今のコミットの変異を確かめていません/);
+  assert.ok(!unchecked.posted);
+
+  const { mutants } = reviewInput(base, dir, ["9"]);
+  const body = survivors(mutants ?? "")
+    .map((line) => `- 許容 ${line.split(" ")[0]}: 振る舞いが同じ`)
+    .join("\n");
+  const bare = record(base, dir);
+  assert.equal(bare.status, 1);
+  assert.match(bare.stderr, /生き残った変異があります[^]*kit\/gate\.ts:2:1 a → b/);
+  assert.ok(!bare.posted);
+  const stranger = record(base, dir, [{ body, viewerDidAuthor: false }]);
+  assert.equal(stranger.status, 1, "ほかの人のコメントは理由に数えない");
+  assert.ok(!stranger.posted);
+
+  const excused = record(base, dir, [{ body, viewerDidAuthor: true }]);
+  assert.equal(excused.status, 0, excused.stderr);
+  assert.ok(excused.posted);
+
+  // PR の差分が同じまま進んだコミットへの引き継ぎでは、確かめ直さない
+  git(dir, "commit", "-q", "--allow-empty", "-m", "差分は同じ");
+  const carried = record(base, dir, [], ["--carry", first]);
+  assert.equal(carried.status, 0, carried.stderr);
+  // 引き継ぎでなければ、前のコミットの結果では通さない
+  assert.match(record(base, dir, [{ body, viewerDidAuthor: true }]).stderr, /今のコミットの変異を確かめていません/);
+});
+
+test("合格の記録: mutation を書いていないプロジェクトでは、変異の確かめを求めない", (t) => {
+  const { base, dir } = repo(t, null);
+  commit(dir, { "kit/gate.ts": "export const a = 10;\n" });
+  const r = record(base, dir);
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(r.posted);
 });

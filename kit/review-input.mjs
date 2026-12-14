@@ -11,7 +11,8 @@
 // pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
 // ミューテーションテスト（kit.config.json の mutation。判定は kit/mutation.ts）: 対象のファイルを変えた PR では、ほかの入力を
 // 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
-// 変異を当て、生き残った変異の一覧（コマンドの標準出力）を pr-<番号>-mutants.txt に書く。Dependabot の PR では、新しい依存の
+// 変異を当てる。結果（確かめたコミットと、番号を付けた生き残りの一覧）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が
+// 合否に使う（審査役には、生き残りがあるときだけ渡す）。Dependabot の PR では、新しい依存の
 // コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
 // 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
 import { execFileSync, spawnSync } from "node:child_process";
@@ -20,7 +21,7 @@ import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
-import { MUTATION_MARKER, mutationRanges } from "./mutation.ts";
+import { MUTATION_MARKER, mutantsFile, mutantsText, mutationRanges, survivors } from "./mutation.ts";
 
 const fail = (message) => {
   console.error(message);
@@ -70,11 +71,11 @@ run("git", ["fetch", "--quiet", "origin", "main"]);
 const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
-/** 変異を当て、コマンドの標準出力を返す。当てないときは理由を出して null */
+/** 変異を当て、コマンドの標準出力（生き残りを 1 行に 1 つ）を返す。当てないときは理由を出して空 */
 function mutate() {
   const skip = (why) => {
     console.error(`変異: 当てません（${why}）`);
-    return null;
+    return "";
   };
   const { mutation } = config;
   if (!mutation) return skip("kit.config.json に mutation が無い");
@@ -125,9 +126,9 @@ function mutate() {
   const files = [...new Set(ranges.map((range) => range.slice(0, range.lastIndexOf(":"))))];
   const seconds = Math.round((Date.now() - started) / 1000);
   console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
-  return `# 生き残った変異（PR の変えた行だけに変異を当てた結果）\n\n当てた範囲: ${ranges.join(", ")}\n\n${r.stdout}`;
+  return r.stdout;
 }
-const mutants = mutate();
+const mutants = mutantsText(head, mutate());
 
 const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
@@ -144,7 +145,8 @@ if (since) {
 } else {
   write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD"]));
 }
-if (mutants !== null) write(`pr-${number}-mutants.txt`, mutants);
+write(mutantsFile(number), mutants);
+if (!survivors(mutants).length) paths.pop(); // 審査役が見るものが無い
 
 if (pr.author.login === "app/dependabot") {
   write(`pr-${number}-body.md`, pr.body);
