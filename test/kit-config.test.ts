@@ -156,3 +156,47 @@ test("再現テスト（regressionTests）は、書くならパスと拡張子�
   const parsed = parseKitConfig(none);
   assert.ok("config" in parsed && !("regressionTests" in parsed.config), JSON.stringify(parsed));
 });
+
+test("形の違う項目は、名前と求める形で、すべて挙げる", () => {
+  assert.deepEqual(parseKitConfig({ bypass: { patterns: [{}] } }), {
+    problems: [
+      "bypass.patterns[0].pattern（正規表現の文字列）",
+      "bypass.patterns[0].why（文字列）",
+      "project.owner（文字列）",
+      "project.number（正の整数）",
+      "commands.install（文字列）",
+      "commands.check（文字列）",
+      "commands.test（文字列）",
+      "commands.secrets（文字列）",
+      "commands.format（文字列）",
+      "formatExtensions（文字列の配列）",
+      "dependencyFiles（文字列の配列）",
+      "securityReviewPaths（文字列の配列）",
+      "docs.rules（文字列）",
+      "docs.devProcess（文字列）",
+      "docs.shared（文字列の配列）",
+      "bypass.extensions（文字列の配列）",
+    ],
+  });
+  assert.ok(isRecord(real));
+  const patterns = [{ pattern: 1, why: "例" }];
+  const cases: [string, Record<string, unknown>][] = [
+    ["project.number（正の整数）", { project: { owner: "o", number: 0 } }],
+    ["project.number（正の整数）", { project: { owner: "o", number: 1.5 } }],
+    ["nodeVersionFile（文字列）", { nodeVersionFile: 26 }],
+    ["deployPaths（文字列の配列）", { deployPaths: ["src/", 1] }],
+    ["docs.dependencyReview（文字列）", { docs: { rules: "r", devProcess: "d", shared: ["s"], dependencyReview: 1 } }],
+    ["bypass.patterns（1 つ以上の配列）", { bypass: { extensions: [".ts"] } }],
+    // 数は正規表現に直せてしまうので、文字列でないことを先に確かめる
+    ["bypass.patterns[0].pattern（正規表現の文字列）", { bypass: { extensions: [".ts"], patterns } }],
+  ];
+  for (const [problem, over] of cases) {
+    assert.deepEqual(parseKitConfig({ ...real, ...over }), { problems: [problem] });
+  }
+});
+
+test("Node の版を書いたファイル（nodeVersionFile）は、書けば config に入る", () => {
+  assert.ok(isRecord(real));
+  const parsed = parseKitConfig({ ...real, nodeVersionFile: ".node-version" });
+  assert.ok("config" in parsed && parsed.config.nodeVersionFile === ".node-version", JSON.stringify(parsed));
+});

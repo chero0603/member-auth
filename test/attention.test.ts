@@ -67,3 +67,11 @@ test("gh の出力が JSON でない・形が違うときも、調べられな�
     assert.equal(attention(none, broken).code, 2, `main の CI: ${broken}`);
   }
 });
+
+test("理由には、何を調べられなかったか、何も無かったことを書く", () => {
+  assert.deepEqual(attention(null, null).reasons, [
+    "開いている Dependabot の PR を調べられなかった",
+    "main の CI の最新を調べられなかった",
+  ]);
+  assert.deepEqual(attention(none, none).reasons, ["開いている Dependabot の PR も、main の CI の失敗も無い"]);
+});

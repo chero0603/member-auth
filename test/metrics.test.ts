@@ -163,3 +163,8 @@ test("生き残った変異: --mutation を付けないとき、mutation を書�
   assert.deepEqual(mutationLines(["--mutation"], undefined, [], ["src/a.ts"], never, never, never), []);
   assert.deepEqual(mutationLines(["--mutation"], mutation, [], ["docs/a.md"], never, never, never), []);
 });
+
+test("2 回目の審査: 2 桁の回も、空白の無い書き方も読む", () => {
+  assert.equal(secondReview(["## 審査の結果（10 回目）"]), true);
+  assert.equal(secondReview(["## 審査の結果（2回目）"]), true);
+});

@@ -88,6 +88,8 @@ test("Node のメジャー版が .nvmrc と違うときは、今の版・要る�
 test(".nvmrc から版を読めないときは、始めずに理由を返す", () => {
   assert.match(nodeVersionBlocker("lts/*", "26.15.0") ?? "", /\.nvmrc/);
   assert.match(nodeVersionBlocker("", "26.15.0") ?? "", /\.nvmrc/);
+  assert.match(nodeVersionBlocker("lts/*\n", "26.15.0") ?? "", /^\.nvmrc から Node の版を読めません（「lts\/\*」）/);
+  assert.match(nodeVersionBlocker("node-26", "26.15.0") ?? "", /読めません/, "版の前に余分な文字");
 });
 
 const R = "https://registry.npmjs.org";
@@ -168,4 +170,30 @@ test("lockfile の形でなければ止める", () => {
   for (const value of [null, {}, { packages: [] }, "text"]) {
     assert.match(lockfileProblems(value).join(), /packages/, JSON.stringify(value));
   }
+});
+
+test("lockfile の版は、先行版・ビルドのどの形（SemVer）も読む", () => {
+  for (const version of ["1.0.0-1", "1.0.0-rc", "1.0.0-a.b.c", "1.0.0+5", "1.0.0+build", "1.0.0+b.10.c"]) {
+    const entry = { version, resolved: `${R}/hono/-/hono-${version}.tgz`, integrity: INTEGRITY };
+    assert.deepEqual(lockfileProblems(lock({ "node_modules/hono": entry })), [], version);
+  }
+});
+
+test("lockfile の問題には、あるべき URL と今の値を出す。決まった形に余分なものが付いた値も止める", () => {
+  const ok = { version: "5.0.1", resolved: `${R}/hono/-/hono-5.0.1.tgz`, integrity: INTEGRITY };
+  const problems = (entry: unknown, path = "node_modules/hono") => lockfileProblems(lock({ [path]: entry }));
+  const at = "node_modules/hono: resolved が、レジストリの決まった URL";
+  assert.deepEqual(problems({ ...ok, resolved: "https://evil.example/x.tgz" }), [
+    `${at}（${ok.resolved}）ではありません（https://evil.example/x.tgz）`,
+  ]);
+  assert.deepEqual(problems({ ...ok, resolved: undefined }), [`${at}（${ok.resolved}）ではありません（なし）`]);
+  const unnamed = `${at}（名前か版が決まった形ではありません）ではありません（${ok.resolved}）`;
+  assert.deepEqual(problems({ ...ok, version: "5" }), [unnamed]);
+  assert.deepEqual(problems({ ...ok, version: ["5.0.1"] }), [unnamed], "版が文字列でない");
+  for (const integrity of [`${INTEGRITY} sha1-AbC=`, `sha1-AbC= ${INTEGRITY}`, [INTEGRITY]]) {
+    assert.deepEqual(problems({ ...ok, integrity }), ["node_modules/hono: integrity が sha512 ではありません"]);
+  }
+  const query = { ...ok, resolved: `${R}/a?x/-/a?x-5.0.1.tgz` };
+  assert.equal(problems(query, "node_modules/a?x").length, 1, "名前の後ろに URL の区切り");
+  assert.deepEqual(problems(null), ["node_modules/hono: 形が違います"]);
 });

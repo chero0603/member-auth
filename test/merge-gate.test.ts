@@ -224,3 +224,33 @@ test("Issue のブランチでない PR（Dependabot など）は、Decisions �
     "途中が <語>/<数字>- の形",
   );
 });
+
+test("閉じる書き方は、GitHub が読む形（現在形・過去形・空白が続くもの・長い名前の URL）をすべて読む", () => {
+  for (const word of ["close", "closes", "closed", "fix", "fixes", "fixed", "resolve", "resolves", "resolved"]) {
+    assert.equal(closesBlocker("fix/7-x", `${word} #7`, [], REPO, OPEN), null, word);
+  }
+  assert.equal(closesBlocker("fix/7-x", "Closes  #7", [], REPO, OPEN), null, "空白が 2 つ");
+  assert.equal(
+    closesBlocker("fix/7-x", "Closes https://github.com/owner/repo-1/issues/7", [], "Owner/repo-1", OPEN),
+    null,
+    "URL",
+  );
+});
+
+test("ほかの Issue を閉じるときの理由: このリポジトリのものは #番号、ほかはリポジトリの名前を付けて、すべて挙げる", () => {
+  assert.match(
+    closesBlocker("fix/7-x", "Closes #7, fixes #12, fixes other/repo#3", [], "O/R", OPEN) ?? "",
+    /^本文が開いている #12、other\/repo#3 も閉じます。/,
+  );
+  assert.match(
+    closesBlocker("fix/7-x", "Closes #7", ["fixes #12"], REPO, OPEN) ?? "",
+    /開いている #12 も閉じます[^]*メッセージを直して、PR を作り直してください。$/,
+  );
+});
+
+test("gh api の判定: 空白が続いても同じものとして止め、gh api でないコマンドは、同じ語を含んでも止めない", () => {
+  assert.match(ghApiBlocker("gh  api -X PUT repos/o/r/pulls/1/merge") ?? "", /マージ/);
+  for (const command of ["ls docs/merge", "git log --grep mergePullRequest", "cat statuses"]) {
+    assert.equal(ghApiBlocker(command), null, command);
+  }
+});

@@ -291,3 +291,33 @@ test("開いている sub-issue のある親の Issue は、着手できるも�
     [21, 22],
   );
 });
+
+test("Project の項目のうち、番号・題・状態・リポジトリのどれかが読めないものは飛ばす", () => {
+  const good = node(1);
+  const content = { ...good.content };
+  const broken = [
+    null,
+    { Status: null, Priority: null },
+    { ...good, content: null },
+    { ...good, content: { ...content, number: "1" } },
+    { ...good, content: { ...content, title: null } },
+    { ...good, content: { ...content, state: 1 } },
+    { ...good, content: { ...content, repository: null } },
+    { ...good, content: { ...content, repository: { nameWithOwner: 1 } } },
+  ];
+  assert.deepEqual(projectIssues(broken), []);
+  assert.deepEqual(
+    projectIssues([...broken, good]).map((i) => i.number),
+    [1],
+  );
+});
+
+test("Project の欄の値や数が読めない形なら、値は無い、数は 0 とみなす", () => {
+  const { content } = node(1);
+  const read = (over: Record<string, unknown>) => projectIssues([{ content: { ...content, ...over } }])[0];
+  assert.equal(projectIssues([{ content, Status: { name: 1 } }])[0]?.status, null);
+  assert.equal(read({ issueDependenciesSummary: { blockedBy: "1" } })?.openBlockers, 0);
+  for (const subs of [{ total: 3 }, { completed: 1 }, { total: "3", completed: 1 }, { total: 3, completed: "1" }]) {
+    assert.equal(read({ subIssuesSummary: subs })?.openSubIssues, 0, JSON.stringify(subs));
+  }
+});
