@@ -285,10 +285,14 @@ signup.post("/signup/verify", async (c) => {
   return complete(c, s, email, fields);
 });
 
-// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）。登録を完了する処理が先に
-// 受け付けていれば、やめられなかったことを知らせる
+// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）。やめたと答えるのは、会員を作らないと
+// 言い切れるときだけ:
+// - 途中の情報を消せた、期限切れか取り消しで既に無い → やめた
+// - 登録を完了する処理が先に受け付けていた（済んだ後も） → やめられなかった
+// - Cookie が無い（済んだ後に、別のタブに残った画面で押したなど） → ログイン中なら会員になったこと、でなければ何も言わない
 signup.post("/signup/cancel", async (c) => {
   const s = await readSignUp(c);
-  const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash) : s.kind !== "busy";
+  if (s.kind === "none") return c.redirect((await getSession(c)) ? "/mypage?done=registered" : "/");
+  const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash) : s.kind === "expired";
   return c.redirect(cancelled ? "/?done=signup_cancelled" : "/?error=signup_busy");
 });

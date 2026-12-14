@@ -83,6 +83,26 @@ test("登録が済んだ後に「登録をやめる」が届いても、やめ�
   assert.equal((await late.post("/signup", FORM)).location, "/?error=signup_busy");
 });
 
+test("登録が済んだ後に、別のタブに残った画面で「登録をやめる」を押すと、会員になったことを伝える。ログアウトした後も、やめたとは伝えない", async (t) => {
+  const { tab } = await signingUp(t);
+  assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
+  assert.equal((await tab.post("/signup/cancel")).location, "/mypage?done=registered");
+  await tab.post("/logout");
+  assert.equal((await tab.post("/signup/cancel")).location, "/");
+});
+
+test("期限が切れた後に「登録をやめる」を押したときと、2 つのタブで続けて押したときは、会員はできず、やめたと伝える", async (t) => {
+  for (const expired of [true, false]) {
+    const { app, tab } = await signingUp(t);
+    const other = app.browser();
+    for (const [name, value] of tab.cookies) other.cookies.set(name, value);
+    if (expired) app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(0).toISOString());
+    assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
+    assert.equal((await other.post("/signup/cancel")).location, "/?done=signup_cancelled");
+    assert.deepEqual([count(app, "user"), pending(app)], [0, 0]);
+  }
+});
+
 test("「登録をやめる」が途中の情報を読んだ後に、登録が先に済んでも、やめたとは伝えない", async (t) => {
   const { app, tab } = await signingUp(t);
   let done: string | null = null;
