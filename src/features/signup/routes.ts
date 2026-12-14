@@ -130,22 +130,33 @@ function memberFields(values: SignUpValues): MemberFields | null {
  */
 async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   const { signUps } = c.var.store;
-  const now = new Date();
-  const taken = await signUps.claim(s.tokenHash, now, signUpMarkExpiresAt(now));
+  const taken = await signUps.claim(s.tokenHash, signUpMarkExpiresAt(new Date()));
   if (taken !== "done") return c.redirect(taken === "busy" ? BUSY : "/?error=signup_expired");
   /** 作れなかったときに、送り直せるよう途中の情報を戻す */
   const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date(), s.expiresAt);
-  const res = await c
-    .get("auth")
-    .api.completeSignUp({
+  /**
+   * 思いがけない失敗。会員ができていない（調べて確かめられた）ときだけ、途中の情報を戻す。会員ができた後の失敗（ログイン状態を
+   * 作れなかったなど）なら、登録は済んでいるので、ログインしてもらう
+   */
+  const failed = async (error: unknown) => {
+    if (!(await c.var.store.users.emailTaken(email))) {
+      await release(s.data);
+      throw error;
+    }
+    console.error("会員を作った後の処理に失敗しました", error);
+    await signUps.finish(s.tokenHash);
+    return c.redirect("/?error=signup_registered");
+  };
+  let res: Response;
+  try {
+    res = await c.get("auth").api.completeSignUp({
       body: { email, ...fields, ...(s.data.account ? { account: s.data.account } : {}) },
       headers: authHeaders(c),
       asResponse: true,
-    })
-    .catch(async (e: unknown) => {
-      await release(s.data);
-      throw e;
     });
+  } catch (error) {
+    return failed(error);
+  }
   if (!res.ok) {
     const { code } = await apiError(res);
     // 確かめたあとに、ほかの会員が同じ番号を登録した。確かめたメールアドレスは残し（コードは使い切っているため）、
@@ -161,8 +172,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
       await discardSignUp(c, s.tokenHash);
       return c.redirect(`/?error=${code === SIGNUP_EMAIL_TAKEN ? "signup_registered" : "signup_account_registered"}`);
     }
-    await release(s.data);
-    throw new Error(`新規登録を完了できませんでした（${res.status}）`);
+    return failed(new Error(`新規登録を完了できませんでした（${res.status}）`));
   }
   await signUps.finish(s.tokenHash);
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）

@@ -88,17 +88,18 @@ export const signUpStore = (db: D1Database) => ({
 
   /**
    * 登録を完了する前に受け取り、markExpiresAt まで残る印にする。受け取れるのは 1 回だけで、その後の cancel は効かない。
-   * 期限が過ぎていれば受け取れない
+   * 期限が過ぎていれば受け取れない（文が届くまでに過ぎた分も断るよう、D1 の時計で比べる）
    */
-  claim: (tokenHash: string, now: Date, markExpiresAt: Date) =>
+  claim: (tokenHash: string, markExpiresAt: Date) =>
     take(
       db,
       tokenHash,
       db
         .prepare(
-          'UPDATE "verification" SET "identifier" = ?, "value" = ?, "expiresAt" = ? WHERE "identifier" = ? AND "expiresAt" > ?',
+          `UPDATE "verification" SET "identifier" = ?, "value" = ?, "expiresAt" = ?
+            WHERE "identifier" = ? AND "expiresAt" > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`,
         )
-        .bind(claimed(tokenHash), PROCESSING, markExpiresAt.toISOString(), identifier(tokenHash), now.toISOString()),
+        .bind(claimed(tokenHash), PROCESSING, markExpiresAt.toISOString(), identifier(tokenHash)),
     ),
 
   /** 受け取った途中の情報を、入力し直せるよう data にして戻す。expiresAt は、受け取る前の期限 */

@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
+import { setTimeout } from "node:timers/promises";
 import { SIGNUP_COOKIE_MAX_AGE_SEC } from "../src/domain/signup.ts";
 import { type App, startApp } from "./app.ts";
 
@@ -264,6 +265,47 @@ test("2 回の送信が、どちらも途中の情報を読んだ後で重なっ
   resume.resolve();
   assert.equal((await overtaking)?.location, "/mypage?done=registered");
   assert.equal(count(app, "user"), 1);
+});
+
+test("登録を受け取る文が届くまでのあいだに期限が切れると、会員はできない", async (t) => {
+  const { app, tab } = await signingUp(t);
+  interrupt(app, CHECK_PHONE, () => {
+    // 次の BEGIN は、途中の情報を受け取る文（画面の処理は、もう送り出している）
+    interrupt(app, /^BEGIN$/, async () => {
+      await setTimeout(5);
+      app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(Date.now() - 1).toISOString());
+    });
+  });
+  assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_expired");
+  assert.equal(count(app, "user"), 0);
+});
+
+test("会員ができた後にログイン状態を作れなかったら、会員になったことを伝え、「登録をやめる」に、やめたとは伝えない", async (t) => {
+  const { app, tab } = await signingUp(t);
+  const errors = t.mock.method(console, "error", () => {});
+  interrupt(app, /^insert into "session"/i, () => {
+    throw new Error("D1 の一時的な失敗");
+  });
+  assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_registered");
+  assert.ok(errors.mock.callCount() > 0, "失敗を記録する");
+  assert.equal(count(app, "user"), 1);
+  assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
+  assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_busy");
+});
+
+test("失敗した後に、会員ができたかを調べられなければ、「登録をやめる」に、やめたとは伝えない", async (t) => {
+  const { app, tab } = await signingUp(t);
+  t.mock.method(console, "error", () => {});
+  let failing = false;
+  app.hook.before = (sql) => {
+    const session = /^insert into "session"/i.test(sql);
+    failing ||= session;
+    if (session || (failing && /^SELECT .* FROM "user"/.test(sql))) throw new Error("D1 の一時的な失敗");
+  };
+  assert.equal((await tab.post("/signup", FORM)).status, 500);
+  app.hook.before = () => {};
+  assert.equal(count(app, "user"), 1);
+  assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
 });
 
 test("会員を作れずに失敗したら、途中の情報を戻すので、送り直して登録できる", async (t) => {
