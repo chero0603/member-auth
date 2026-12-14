@@ -334,5 +334,301 @@
     "at": 46,
     "change": "\"\" → \"Stryker was here!\"",
     "reason": "split は必ず 1 つ以上の要素を返すので、first の既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "telemetry: { enabled: false },",
+    "nth": "1/1",
+    "at": 12,
+    "change": "{ enabled: false } → {}",
+    "reason": "enabled を省いたときの Better Auth の既定も false で、振る舞いは同じ。既定が変わっても送らないよう、明示している"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "telemetry: { enabled: false },",
+    "nth": "1/1",
+    "at": 23,
+    "change": "false → true",
+    "reason": "送り先（環境変数 BETTER_AUTH_TELEMETRY_ENDPOINT）を置いていないので、true でも Better Auth は何も送らない。送らない意思を明示している"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "trustedOrigins: [new URL(config.baseUrl).origin],",
+    "nth": "1/1",
+    "at": 17,
+    "change": "[new URL(config.baseUrl).origin] → []",
+    "reason": "Better Auth は baseURL の Origin をいつも信頼するので、空でも同じ。信頼する範囲を読み手に分かるよう、明示している"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "if (verdict && source.method === \"oauth\" && source.oauth) {",
+    "nth": "1/1",
+    "at": 16,
+    "change": "source.method === \"oauth\" → true",
+    "reason": "source.oauth があるのは method が oauth のときだけ（Better Auth の型と assertValidUserInfoSource）なので、後ろの source.oauth の条件だけで決まる"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "const sending: Promise<void>[] = [];",
+    "nth": "1/1",
+    "at": 34,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "sendCode は始めに空にしてから使うので、最初の中身は使われない"
+  },
+  {
+    "file": "src/infra/auth.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ return null; } → {}",
+    "reason": "呼び出し側は ?? と真偽でだけ見るので、undefined でも null でも、地域の行を出さない"
+  },
+  {
+    "file": "src/infra/db/credentials.ts",
+    "code": "(",
+    "nth": "1/1",
+    "at": 1,
+    "change": "( await one( db.prepare('SELECT COUNT(*) AS \"n\" FROM \"passkey\" WHERE \"userId\" = ?').bind(userId), z.object({ n: z.number() }), ) )?.n → (await one(db.prepare('SELECT COUNT(*) AS \"n\" FROM \"passkey\" WHERE \"userId\" = ?').bind(userId), z.object({ n: z.number() }))).n",
+    "reason": "COUNT(*) はいつも 1 行を返すので、one が null を返すことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/db/devices.ts",
+    "code": "(",
+    "nth": "2/2",
+    "at": 1,
+    "change": "( await one( db.prepare('SELECT COUNT(*) AS \"n\" FROM \"knownDevice\" WHERE \"userId\" = ?').bind(userId), z.object({ n: z.number() }), ) )?.n → (await one(db.prepare('SELECT COUNT(*) AS \"n\" FROM \"knownDevice\" WHERE \"userId\" = ?').bind(userId), z.object({ n: z.number() }))).n",
+    "reason": "COUNT(*) はいつも 1 行を返すので、one が null を返すことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/db/signups.ts",
+    "code": "if (taken?.meta.changes) return \"done\";",
+    "nth": "1/1",
+    "at": 5,
+    "change": "taken?.meta → taken.meta",
+    "reason": "batch は渡した文と同じ数の結果を返すので、無いことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/db/signups.ts",
+    "code": "return busy?.results.length ? \"busy\" : \"gone\";",
+    "nth": "1/1",
+    "at": 8,
+    "change": "busy?.results → busy.results",
+    "reason": "batch は渡した文と同じ数の結果を返すので、無いことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/db/throttle.ts",
+    "code": "return (g === undefined ? [] : typeof g === \"number\" ? [g] : g).map((sec) => sec * 1000);",
+    "nth": "1/1",
+    "at": 27,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "文字列に 1000 を掛けた NaN が JSON の null になり、SQL の「間隔 > 0」が成り立たないので、間隔を決めていないのと同じ"
+  },
+  {
+    "file": "src/infra/db/throttle.ts",
+    "code": "const rows = z.array(keyedRow).parse(before?.results ?? []);",
+    "nth": "1/1",
+    "at": 38,
+    "change": "before?.results → before.results",
+    "reason": "batch は渡した文と同じ数の結果を返すので、無いことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/db/throttle.ts",
+    "code": "const rows = z.array(keyedRow).parse(before?.results ?? []);",
+    "nth": "1/1",
+    "at": 57,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "batch は渡した文と同じ数の結果を返すので、?? の右は使われない（型のため）"
+  },
+  {
+    "file": "src/infra/db/users.ts",
+    "code": ".bind(phone, userId ?? \"\")",
+    "nth": "1/1",
+    "at": 24,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "会員の id と一致しなければよい値で、空でもこの文字列でも、誰も除かない"
+  },
+  {
+    "file": "src/infra/db/users.ts",
+    "code": ".bind(email, userId ?? \"\")",
+    "nth": "1/1",
+    "at": 24,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "会員の id と一致しなければよい値で、空でもこの文字列でも、誰も除かない"
+  },
+  {
+    "file": "src/infra/mail.ts",
+    "code": "service: \"ses\",",
+    "nth": "1/1",
+    "at": 10,
+    "change": "\"ses\" → \"\"",
+    "reason": "空なら aws4fetch が送り先のホスト名（email.…）から ses と判断するので、署名は同じ。テストが署名の中の ses を確かめている"
+  },
+  {
+    "file": "src/infra/mail.ts",
+    "code": "method: \"POST\",",
+    "nth": "2/2",
+    "at": 9,
+    "change": "\"POST\" → \"\"",
+    "reason": "本文があれば aws4fetch が POST にするので同じ。テストが POST で送ることを確かめている"
+  },
+  {
+    "file": "src/infra/mail.ts",
+    "code": "const body = sesErrorBody.safeParse(await res.json().catch(() => null));",
+    "nth": "1/1",
+    "at": 60,
+    "change": "() => null → () => undefined",
+    "reason": "JSON でない本文を null と undefined のどちらにしても、次の safeParse が失敗して、同じに扱う"
+  },
+  {
+    "file": "src/infra/mail.ts",
+    "code": "res.headers.get(\"x-amzn-errortype\")?.split(\",\", 1)[0]?.trim() ||",
+    "nth": "1/1",
+    "at": 1,
+    "change": "res.headers.get(\"x-amzn-errortype\")?.split(\",\", 1)[0]?.trim → res.headers.get(\"x-amzn-errortype\")?.split(\",\", 1)[0].trim",
+    "reason": "split は必ず 1 つ以上を返すので、[0] が無いことはない（型のための ?.）"
+  },
+  {
+    "file": "src/infra/mail.ts",
+    "code": "const beforeColon = raw?.split(\":\", 1)[0] ?? \"\";",
+    "nth": "1/1",
+    "at": 46,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "この文字列は空白と記号を含むので、次の形の検査で落ち、空のときと同じ「種類は不明」になる"
+  },
+  {
+    "file": "src/infra/schema.ts",
+    "code": "id: \"app-tables\",",
+    "nth": "1/1",
+    "at": 5,
+    "change": "\"app-tables\" → \"\"",
+    "reason": "プラグインの名前で、どこからも読まない。表の定義は schema だけで決まる"
+  },
+  {
+    "file": "src/infra/schema.ts",
+    "code": "type: \"string\",",
+    "nth": "1/1",
+    "at": 7,
+    "change": "\"string\" → \"\"",
+    "reason": "参照（references）のある列は、Better Auth が参照先の id から型を決めるので、作る表は同じ"
+  },
+  {
+    "file": "src/infra/schema.ts",
+    "code": "references: { model: \"user\", field: \"id\", onDelete: \"cascade\" },",
+    "nth": "1/1",
+    "at": 53,
+    "change": "\"cascade\" → \"\"",
+    "reason": "省いたとき（空を含む）の Better Auth の既定も cascade で、作る表は同じ。会員と一緒に消すことを明示している"
+  },
+  {
+    "file": "src/infra/signup-completion.ts",
+    "code": "id: \"signup-completion\",",
+    "nth": "1/1",
+    "at": 5,
+    "change": "\"signup-completion\" → \"\"",
+    "reason": "プラグインの名前で、どこからも読まない。API は endpoints だけで決まる"
+  },
+  {
+    "file": "src/infra/signup-completion.ts",
+    "code": "{ method: \"POST\", body, metadata: { SERVER_ONLY: true } },",
+    "nth": "1/1",
+    "at": 11,
+    "change": "\"POST\" → \"\"",
+    "reason": "サーバーの中から関数として呼ぶだけ（SERVER_ONLY）で、HTTP のメソッドは使われない"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "new SmtpFailure(`SMTP の送信に失敗しました（${detail}）`, cause === undefined ? undefined : { cause });",
+    "nth": "1/1",
+    "at": 47,
+    "change": "cause === undefined → false",
+    "reason": "cause の項目が undefined で残るかどうかだけの違いで、誤りの文と、読んだ値は同じ"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "const enhanced = (reply.lines[0] ?? \"\").match(/^([245]\\.[0-9]{1,3}\\.[0-9]{1,3})(?: |$)/)?.[1];",
+    "nth": "1/1",
+    "at": 37,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "応答は必ず 1 行以上あるので、?? の右は使われない（型のため）"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "`Date: ${new Date().toUTCString().replace(/GMT$/, \"+0000\")}`,",
+    "nth": "1/1",
+    "at": 43,
+    "change": "/GMT$/ → /GMT/",
+    "reason": "toUTCString の結果で GMT が出るのは末尾だけなので、$ が無くても同じところに当たる"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "lines.push(m[3] ?? \"\");",
+    "nth": "1/1",
+    "at": 20,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "(.*) の組は空でも必ず当たるので、?? の右は使われない（型のため）"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "signal.addEventListener(\"abort\", () => reject(failure(`${state.stage}: 時間切れ`, signal.reason)), { once: true });",
+    "nth": "1/1",
+    "at": 96,
+    "change": "{ once: true } → {}",
+    "reason": "abort の出来事は 1 つの signal で 1 回しか起きないので、once が無くても同じ"
+  },
+  {
+    "file": "src/infra/smtp.ts",
+    "code": "signal.addEventListener(\"abort\", () => reject(failure(`${state.stage}: 時間切れ`, signal.reason)), { once: true });",
+    "nth": "1/1",
+    "at": 104,
+    "change": "true → false",
+    "reason": "abort の出来事は 1 つの signal で 1 回しか起きないので、once が無くても同じ"
+  },
+  {
+    "file": "src/infra/social-signup.ts",
+    "code": "if (!provider || !v.oauth.profile) return;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "!provider || !v.oauth.profile → false",
+    "reason": "コールバックの処理中の provider と、OAuth の profile は必ずある（Better Auth のコールバック）。型のための確かめ"
+  },
+  {
+    "file": "src/infra/social-signup.ts",
+    "code": "if (!provider || !v.oauth.profile) return;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "!provider || !v.oauth.profile → !provider && !v.oauth.profile",
+    "reason": "コールバックの処理中の provider と、OAuth の profile は必ずある（Better Auth のコールバック）。型のための確かめ"
+  },
+  {
+    "file": "src/infra/social-signup.ts",
+    "code": "email: typeof v.user.email === \"string\" ? v.user.email : \"\",",
+    "nth": "1/1",
+    "at": 8,
+    "change": "typeof v.user.email === \"string\" → true",
+    "reason": "メールアドレスの無い人は、ここより前に Better Auth が email_not_found で断るので、文字列でないことはない（型のための確かめ）"
+  },
+  {
+    "file": "src/infra/social-signup.ts",
+    "code": "email: typeof v.user.email === \"string\" ? v.user.email : \"\",",
+    "nth": "1/1",
+    "at": 58,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "メールアドレスの無い人は、ここより前に Better Auth が email_not_found で断るので、: の右は使われない（型のため）"
+  },
+  {
+    "file": "src/infra/social-signup.ts",
+    "code": "if (!data) return;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "!data → false",
+    "reason": "null になるのは識別子が空のときだけで、その前に Better Auth が OAUTH_ACCOUNT_SUBJECT_INVALID で断る（空の sub で確かめた）。型のための確かめ"
+  },
+  {
+    "file": "src/infra/turnstile.ts",
+    "code": "const parsed = siteverifyBody.safeParse(await res.json().catch(() => null));",
+    "nth": "1/1",
+    "at": 64,
+    "change": "() => null → () => undefined",
+    "reason": "JSON でない本文を null と undefined のどちらにしても、次の safeParse が失敗して、同じに扱う"
   }
 ]

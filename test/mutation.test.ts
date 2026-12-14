@@ -61,15 +61,24 @@ test("範囲は、対象のディレクトリにある対象の拡張子のフ�
   );
 });
 
-test("このリポジトリの設定では、src/usecases/ の変えた行も対象になる", () => {
+test("このリポジトリの設定では、src/usecases/ と src/infra/（下の db/ も）の変えた行も対象になり、画面の HTML・CSS は対象にならない", () => {
   const parsed = parseKitConfig(JSON.parse(readFileSync(CONFIG, "utf8")));
   assert.ok("config" in parsed && parsed.config.mutation);
-  const diff = ["src/usecases/send-code.ts", "src/domain/kana.ts", "src/http/form.ts"]
+  const diff = [
+    "src/usecases/send-code.ts",
+    "src/domain/kana.ts",
+    "src/infra/mail.ts",
+    "src/infra/db/users.ts",
+    "src/http/views/layout.ts",
+    "src/http/views/css.ts",
+  ]
     .map((path) => fileDiff(path, "@@ -3 +3 @@\n-a\n+b"))
     .join("\n");
   assert.deepEqual(mutationRanges(diff, parsed.config.mutation), [
     "src/usecases/send-code.ts:3-3",
     "src/domain/kana.ts:3-3",
+    "src/infra/mail.ts:3-3",
+    "src/infra/db/users.ts:3-3",
   ]);
 });
 

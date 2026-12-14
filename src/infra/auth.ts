@@ -14,9 +14,10 @@ import { signUpGate } from "../domain/signup.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { throttleStore } from "./db/throttle.ts";
+import { DISABLED_PATHS } from "./disabled-paths.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
-import { SIGNUP_COMPLETE_PATH, signUpCompletion } from "./signup-completion.ts";
+import { signUpCompletion } from "./signup-completion.ts";
 import { startSocialSignUp } from "./social-signup.ts";
 
 const DAY = 24 * 60 * 60;
@@ -32,22 +33,6 @@ const FRESH_ONLY_PATHS = new Set([
   "/email-otp/request-email-change",
   "/email-otp/change-email",
 ]);
-
-/** 画面（Hono 側）から呼ぶだけにして、/api/auth/* では直接受け付けない API */
-const DISABLED_PATHS = [
-  "/email-otp/send-verification-otp",
-  "/sign-in/email-otp",
-  "/email-otp/request-email-change",
-  "/email-otp/change-email",
-  "/email-otp/verify-email",
-  "/email-otp/check-verification-otp",
-  "/email-otp/request-password-reset",
-  "/forget-password/email-otp",
-  "/email-otp/reset-password",
-  "/change-email",
-  // 新規登録の完了（SERVER_ONLY でも受け付けないが、念のため閉じる）
-  SIGNUP_COMPLETE_PATH,
-];
 
 /** LINE・Google のログイン。鍵が設定されているものだけ使う */
 function socialProviders(secrets: Bindings["secrets"]) {
