@@ -7,7 +7,26 @@ import { loadConfig } from "./load-config.mjs";
 
 // 止める書き方と、調べるファイルの拡張子は kit.config.json の bypass から読む（言語ごとに替える）
 const { extensions, patterns } = loadConfig().bypass;
-const RULES = patterns.map(({ pattern, why }) => ({ re: new RegExp(pattern), why }));
+const RULES = patterns.map(({ pattern, why }) => ({
+  inLine: new RegExp(pattern),
+  acrossLines: new RegExp(pattern, "gm"),
+  why,
+}));
+
+/**
+ * 書き方が当たる行の番号（0 始まり）。まず 1 行ずつ照らし、整形が改行した形（{ の次の行に書いたオプションなど）は 1 行ずつでは
+ * 見つからないので、ファイル全体にも照らして、改行をまたいで当たったものを足す。またいだものは、{ だけの行ではなく、
+ * 当たった中で最初に字か数字がある行を指す
+ */
+function hitLines({ inLine, acrossLines }, text, lines) {
+  const hits = new Set(lines.flatMap((line, i) => (inLine.test(line) ? [i] : [])));
+  for (const { 0: hit, index } of text.matchAll(acrossLines)) {
+    if (!hit.trim().includes("\n")) continue;
+    const word = Math.max(hit.search(/[\p{L}\p{N}]/u), 0);
+    hits.add(text.slice(0, index + word).split("\n").length - 1);
+  }
+  return hits;
+}
 
 const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard"], { encoding: "utf8" })
   .split("\n")
@@ -21,9 +40,11 @@ for (const file of files) {
   } catch {
     continue; // 削除済みでまだコミットしていないファイル
   }
-  text.split("\n").forEach((line, i) => {
-    for (const { re, why } of RULES) {
-      if (re.test(line)) found.push(`${file}:${i + 1}: ${why}: ${line.trim()}`);
+  const lines = text.split("\n");
+  const hits = RULES.map((rule) => ({ why: rule.why, at: hitLines(rule, text, lines) }));
+  lines.forEach((line, i) => {
+    for (const { why, at } of hits) {
+      if (at.has(i)) found.push(`${file}:${i + 1}: ${why}: ${line.trim()}`);
     }
   });
 }
