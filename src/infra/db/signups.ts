@@ -5,11 +5,14 @@ import { type SignUpData, signUpDataSchema } from "../../domain/signup.ts";
 import { one } from "./rows.ts";
 
 const identifier = (tokenHash: string) => `signup:${tokenHash}`;
-/** 登録を完了する処理が受け取ったもの。「登録をやめる」や、ほかの画面からの完了は、もう受け付けない */
+/**
+ * 登録を完了する処理が受け取ったもの。「登録をやめる」や、ほかの画面からの完了は、もう受け付けない。完了した後も、後から届いた
+ * 「登録をやめる」にやめたと答えないよう、中身だけを消して期限まで残す
+ */
 const claimed = (tokenHash: string) => `signup-claimed:${tokenHash}`;
-const row = z.object({ value: z.string(), expiresAt: z.string() });
+const row = z.object({ identifier: z.string(), value: z.string(), expiresAt: z.string() });
 
-/** 取り合いの結果。done は取れた、busy はほかの処理が先に受け取っている、gone は無い（取り消し・完了・期限切れ） */
+/** 取り合いの結果。done は取れた、busy は登録を完了する処理が先に受け取った（完了した後も）、gone は無い（取り消し・期限切れ） */
 type Taken = "done" | "busy" | "gone";
 
 /** 置いた JSON を読む。形が違えば（壊れた行など）null */
@@ -50,14 +53,24 @@ export const signUpStore = (db: D1Database) => ({
       .run();
   },
 
-  /** 登録の途中の情報（期限が過ぎていても返す）。無いか、読めなければ null */
+  /**
+   * 登録の途中の情報（期限が過ぎていても返す）。無ければ null。claimed は、登録を完了する処理が受け取ったか（完了した後も）。
+   * data は、読めなければ null
+   */
   find: async (tokenHash: string) => {
     const found = await one(
-      db.prepare('SELECT "value", "expiresAt" FROM "verification" WHERE "identifier" = ?').bind(identifier(tokenHash)),
+      db
+        .prepare('SELECT "identifier", "value", "expiresAt" FROM "verification" WHERE "identifier" IN (?, ?)')
+        .bind(identifier(tokenHash), claimed(tokenHash)),
       row,
     );
-    const data = found ? parseData(found.value) : null;
-    return found && data ? { data, expiresAt: new Date(found.expiresAt) } : null;
+    return (
+      found && {
+        claimed: found.identifier === claimed(tokenHash),
+        data: parseData(found.value),
+        expiresAt: new Date(found.expiresAt),
+      }
+    );
   },
 
   /** 登録の途中の情報を書き換える（期限はそのまま） */
@@ -86,9 +99,9 @@ export const signUpStore = (db: D1Database) => ({
       .run();
   },
 
-  /** 受け取った途中の情報を消す（登録の完了） */
+  /** 受け取った途中の情報の中身を消す（登録の完了）。受け取ったことは、期限まで残す */
   finish: async (tokenHash: string) => {
-    await db.prepare('DELETE FROM "verification" WHERE "identifier" = ?').bind(claimed(tokenHash)).run();
+    await db.prepare('UPDATE "verification" SET "value" = \'\' WHERE "identifier" = ?').bind(claimed(tokenHash)).run();
   },
 
   /** 途中の情報を消す（取り消し・期限切れ）。登録を完了する処理が先に受け取っていれば、消さずに busy */

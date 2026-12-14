@@ -17,8 +17,8 @@ export async function startSignUp(c: C, data: SignUpData) {
 }
 
 /**
- * 登録の途中の情報。none は Cookie が無い。expired は Cookie があっても、情報が無いか期限が過ぎている（完了・取り消しの
- * あとの Cookie を含む。そのときは情報と Cookie を消す）。busy は、ほかの画面（送り直しを含む）で登録を完了する処理が進んでいる
+ * 登録の途中の情報。none は Cookie が無い。expired は Cookie があっても、情報が無いか期限が過ぎている（取り消しの
+ * あとの Cookie を含む。そのときは情報と Cookie を消す）。busy は、登録を完了する処理が先に受け付けている（済んだ後も）
  */
 export type SignUp =
   | { kind: "none" }
@@ -31,8 +31,12 @@ export async function readSignUp(c: C): Promise<SignUp> {
   if (!token) return { kind: "none" };
   const tokenHash = await sha256(token);
   const found = await c.var.store.signUps.find(tokenHash);
-  if (found && found.expiresAt.getTime() > Date.now()) return { kind: "active", data: found.data, tokenHash };
-  return { kind: (await cancelSignUp(c, tokenHash)) ? "expired" : "busy" };
+  if (found?.claimed) return { kind: "busy" };
+  if (found?.data && found.expiresAt.getTime() > Date.now()) return { kind: "active", data: found.data, tokenHash };
+  // 期限の過ぎたものは、登録を完了する処理も受け取れないので、消しても取り合いにならない
+  if (found) await c.var.store.signUps.cancel(tokenHash);
+  forgetCookie(c);
+  return { kind: "expired" };
 }
 
 /** 登録の途中の情報を書き換える（期限はそのまま） */
@@ -41,14 +45,14 @@ export const saveSignUp = (c: C, tokenHash: string, data: SignUpData) =>
 
 const forgetCookie = (c: C) => deleteCookie(c, signUpCookieName(c.env.config), cookieOptions(c.env.config));
 
-/** 登録の途中の情報と Cookie を消す（取り消し・期限切れ）。登録を完了する処理が先に受け付けていれば、どちらも残して false */
+/** 登録の途中の情報と Cookie を消す（取り消し）。登録を完了する処理が先に受け付けていれば、どちらも残して false */
 export async function cancelSignUp(c: C, tokenHash: string): Promise<boolean> {
   if ((await c.var.store.signUps.cancel(tokenHash)) === "busy") return false;
   forgetCookie(c);
   return true;
 }
 
-/** 受け取った（claim）登録の途中の情報と Cookie を消す（完了。ほかで登録が済んでいて続けられないときも） */
+/** 受け取った（claim）登録の途中の情報の中身と Cookie を消す（完了。ほかで登録が済んでいて続けられないときも） */
 export async function finishSignUp(c: C, tokenHash: string) {
   await c.var.store.signUps.finish(tokenHash);
   forgetCookie(c);
