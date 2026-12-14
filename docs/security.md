@@ -37,18 +37,18 @@
 
 | ルート | 受け取る値 | 返す値（画面・転送先） | 送るメール | ログ | 置く Cookie |
 | --- | --- | --- | --- | --- | --- |
-| `GET` `/` | `?error`・`?done`（決まったコードだけを文に引く） | ログイン画面。ログイン中は `/mypage`、`?error=SIGNUP_REQUIRED` は `/signup` へ | なし | なし | なし |
+| `GET` `/` | `?error`・`?done`（決まったコードだけを文に引く） | ログイン画面。ログイン中は `/mypage`（`?error=signup_busy` なら、登録が済んだか処理中かの案内の画面）、`?error=SIGNUP_REQUIRED` は `/signup` へ | なし | なし | なし |
 | `POST` `/login/:provider{line\|google}` | なし | LINE・Google の認可の画面へ | なし | なし | Better Auth の state（OAuth の照合） |
 | `POST` `/logout` | なし | `/` へ | なし | なし | セッションを消す |
 | `GET` `POST` `/login/email` | メールアドレス、Turnstile のトークン | コードの画面へ（会員の有無で変わらない） | ログインコード（会員の有無を問わず。回数制限） | なし | `otp_email`（暗号化・10 分） |
 | `GET` `/login/email/code` | なし | コードの画面（宛先は伏せる） | なし | なし | なし |
 | `POST` `/login/email/resend` | なし | コードの画面と再送の案内 | ログインコード | なし | なし |
 | `POST` `/login/email/verify` | 確認コード | 会員なら `/mypage`、いなければ会員を作らずに `/signup` | 新しい端末の通知（会員で、初めての端末のとき） | なし | セッション・端末（`mdev`）、登録の途中（`signup`。乱数で、D1 にはハッシュ） |
-| `GET` `POST` `/signup` | 姓・名・セイ・メイ・電話番号（確かめたアドレスが無ければメールアドレスも） | 入力の画面。完了なら `/mypage?done=registered`、コードが要れば `/signup/verify`、途中の情報が無い・期限切れならログイン画面 | 完了なら電話番号の登録の通知。コードが要るときは、ログインコードか、会員のアドレスならお知らせ | なし | 完了ならセッション・端末を置き、`signup` を消す |
+| `GET` `POST` `/signup` | 姓・名・セイ・メイ・電話番号（確かめたアドレスが無ければメールアドレスも） | 入力の画面。完了なら `/mypage?done=registered`、コードが要れば `/signup/verify`、途中の情報が無い・期限切れならログイン画面、登録を完了する処理が先に受け付けていれば `/?error=signup_busy` | 完了なら電話番号の登録の通知。コードが要るときは、ログインコードか、会員のアドレスならお知らせ | なし | 完了ならセッション・端末を置く（`signup` は済んだ印を指したまま、切れるまで残る） |
 | `GET` `/signup/verify` | なし | コードの画面（宛先は伏せる。会員の有無で変わらない） | なし | なし | なし |
 | `POST` `/signup/resend` | なし | コードの画面と再送の案内 | ログインコードかお知らせ | なし | なし |
-| `POST` `/signup/verify` | 確認コード | 完了なら `/mypage?done=registered`、確かめるあいだに同じアドレスの会員ができたら `/?error=signup_registered` | 電話番号の登録の通知 | なし | セッション・端末を置き、`signup` を消す |
-| `POST` `/signup/cancel` | なし | `/?done=signup_cancelled` | なし | なし | `signup` を消す |
+| `POST` `/signup/verify` | 確認コード | 完了なら `/mypage?done=registered`、確かめるあいだに同じアドレスの会員ができたら `/?error=signup_registered` | 電話番号の登録の通知 | なし | セッション・端末を置く（`signup` は同上） |
+| `POST` `/signup/cancel` | なし | `/?done=signup_cancelled`。登録を完了する処理が先に受け付けていれば `/?error=signup_busy` | なし | なし | `signup` を消す |
 | `GET` `POST` `/onboarding` | すでにいる会員で足りない項目 | 入力の画面。済めば `/mypage?done=registered`、メールアドレスを登録するなら `/onboarding/verify` | 電話番号の登録の通知、メールアドレスの確認コード | なし | `onboard`（暗号化・10 分） |
 | `GET` `/onboarding/verify` | なし | コードの画面（宛先は伏せる） | なし | なし | なし |
 | `POST` `/onboarding/resend` | なし | コードの画面と再送の案内 | 確認コード | なし | `onboard` |
@@ -126,7 +126,7 @@
 | (1) 会員の有無が分かる応答 | メールアドレスでのログインは、会員の有無を問わず同じ応答で、同じくログインコードを送る。LINE などの新規登録で入力したアドレスが会員のものでも、同じ応答にし、コードの代わりにお知らせを送る（コードは作るが送らず、間違えた回数・期限の応答も同じ） | e2e「情報漏えいの確認: 会員のいるアドレス・いないアドレスで…」「LINE の新規登録で、ほかの会員のメールアドレスを入力しても…」 |
 | (2) URL・ログ・画面・メールに出る個人情報と確認コード | 転送先は決まったパスだけ。ログには宛先とコードを出さない（コードを出す送信方法 `console` は `BASE_URL` が localhost のときだけ）。画面の宛先は伏せる。Cookie は暗号化。メールにリンクを入れない | e2e「情報漏えいの確認: 応答の転送先・ヘッダー・Set-Cookie と wrangler のログに…」「メールのコードで会員登録（端末A）」、単体 `test/mail.test.ts` |
 | (3) Cookie の属性と中身 | `HttpOnly`・`SameSite=Lax`、https では `Secure`（端末と登録の途中は `__Host-` も）。アプリが置く Cookie の属性は 1 か所（`src/http/cookies.ts` の `cookieOptions`）で決める。画面をまたぐ値は暗号化（AES-GCM。Cookie の名前を結び付け、付け替えを防ぐ）、そのほかは乱数 | e2e「情報漏えいの確認: HTML と JSON の応答はすべて no-store、Cookie はすべて HttpOnly・SameSite」、単体 `test/cookies.test.ts`（https の `Secure`）・`test/seal.test.ts`・`test/signup.test.ts`・`test/session.test.ts`。Better Auth が置く Cookie（セッション・state・パスキーのチャレンジ）と、Better Auth の中で置く端末・LINE や Google の登録の途中の Cookie は、e2e が http で動くので `Secure` を確かめられない（`BASE_URL` が https のとき、`useSecureCookies` と `secure: config.secure` を渡している。`src/infra/auth.ts`・`src/infra/social-signup.ts`） |
-| (4) 登録の途中の情報 | 32 バイトの乱数の Cookie で指し、D1 にはハッシュだけ。1 時間で無効。完了・取り消し・期限切れで消し、同じ Cookie では二度と完了できない。Cookie を持つブラウザだけが続けられる | e2e「メールのコードで会員登録（端末A）」「新規登録の途中: 無い・期限切れ・やめたとき…」 |
+| (4) 登録の途中の情報 | 32 バイトの乱数の Cookie で指し、D1 にはハッシュだけ。1 時間で無効。完了・取り消し・期限切れで消し（完了では、会員の情報を含まない受け付けた印だけを、Cookie が切れる 25 時間まで残す）、同じ Cookie では二度と完了できない。Cookie を持つブラウザだけが続けられる | e2e「メールのコードで会員登録（端末A）」「新規登録の途中: 無い・期限切れ・やめたとき…」 |
 | (5) セッション | ログイン・登録の完了・本人確認で、Better Auth が新しいセッションを作る（前のセッションを引き継がない）。登録の途中の Cookie はセッションの代わりにならない。本人確認の続きは、会員とセッションに結び付けて暗号化する | e2e「メールのコードで会員登録（端末A）」「メールのコードで本人確認すると元の操作に戻り、古いセッションは消える」「本人確認の途中で別の会員としてログインすると…」 |
 | (6) LINE・Google | state を Cookie と照合（Better Auth）。戻り先は固定のパス。Google は信頼済みに含めず、メールアドレスが確認済み同士のときだけ自動で結び付く。識別子は確かめたトークンから取り、フォームや URL からは受け取らない | e2e「LINE ログインの転送先」「Google ログインの転送先」「Google で始めた新規登録」、単体 `test/signup.test.ts` |
 | (7) 確認コード | 6 桁・5 分・3 回まで（Better Auth。ハッシュで保存）。再送は間隔を延ばし、同じ宛先は 1 時間に 5 回、同じ IP は 30 回まで。ほかの会員のアドレスに作るコードは、本人のログインコードとは別の種類 | e2e「コードの再送」「LINE の新規登録で、ほかの会員の…」（4 回目で使えなくなる、本人のログインコードは使える） |

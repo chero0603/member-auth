@@ -1,20 +1,21 @@
 // 新規登録の完了の仕様を総当たりで確かめる（#186 の試行）。docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」
 // から起こしたモデルで、2 つの画面（2 つの端末か、同じ Cookie の 2 つのタブ）の完了・取り消し・期限切れが、どの順で
 // 起きても、「同じ本人から会員は 1 人まで」「完了・取り消し・期限切れの後は完了できない」が成り立つかを調べる。
+// 完了の処理は、会員を作る前に途中の情報を受け取り、先に受け付けた方だけを有効にする（#197）。
 //
 // 実装（src/features/signup/routes.ts、src/infra/signup-completion.ts）を呼ばず、仕様と処理の順番だけを写したモデルなので、
-// 実装の順番を変えたらここも直す。同じ本人とは、メールアドレス・電話番号・LINE や Google のアカウントのどれかが同じこと
+// 実装の順番を変えたらここも直す（実物の処理に割り込ませる確かめは test/signup-race.test.ts）。同じ本人とは、メールアドレス・電話番号・LINE や Google のアカウントのどれかが同じこと
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type Event, explore } from "./model.ts";
 
 type Ended = "完了" | "取り消し" | "期限切れ";
 /** 登録の途中の情報（Cookie が指す）。email は確かめたメールアドレス、account は LINE・Google のアカウント */
-type Pending = { email: string; account: string | null; status: "途中" | Ended };
+type Pending = { email: string; account: string | null; status: "途中" | "受け取り済み" | Ended };
 /** 会員。screen は作った画面。ready は、ログイン方法まで付いて使えること */
 type User = { screen: number; email: string; phone: string; account: string | null; ready: boolean };
-/** 完了の処理がどこまで進んだか。受け付けた → 同じアカウントの会員がいないと確かめた → 会員を作った → ログイン方法を付けた */
-type Progress = "待ち" | "受け付けた" | "確かめた" | "会員を作った" | "ログイン方法を付けた";
+/** 完了の処理がどこまで進んだか。途中の情報を読んだ → 受け取った（受け付けた） → 同じアカウントの会員がいないと確かめた → 会員を作った → ログイン方法を付けた */
+type Progress = "待ち" | "読んだ" | "受け付けた" | "確かめた" | "会員を作った" | "ログイン方法を付けた";
 type State = {
   pending: Pending[];
   /** 画面ごとの、開いている登録（pending の番号）、入力した電話番号、進み具合 */
@@ -31,8 +32,10 @@ type Rules = {
   unique: Guard[];
   /** 途中の情報が無いか期限が過ぎていれば、受け付けない */
   refuseEnded: boolean;
+  /** 会員を作る前に、途中の情報を 1 回だけ受け取る。受け取った後は、取り消しも期限切れも、ほかの画面の完了も効かない */
+  claim: boolean;
 };
-const RULES: Rules = { unique: ["email", "phone", "account"], refuseEnded: true };
+const RULES: Rules = { unique: ["email", "phone", "account"], refuseEnded: true, claim: true };
 
 const replace = <T>(list: T[], index: number, item: T) => list.map((x, i) => (i === index ? item : x));
 const at = <T>(list: T[], index: number): T => list[index] ?? assert.fail(`${index} 番目が無い`);
@@ -54,26 +57,31 @@ function completion(i: number, rules: Rules): Event<State>[] {
     ...s,
     screens: replace(s.screens, i, { ...at(s.screens, i), at: to }),
   });
-  /** 途中の情報を消して、処理を終える */
-  const end = (s: State): State => {
+  const mark = (s: State, status: Pending["status"]): State => {
     const { cookie } = at(s.screens, i);
-    const p = at(s.pending, cookie);
-    const pending = p.status === "途中" ? replace(s.pending, cookie, { ...p, status: "完了" as const }) : s.pending;
-    return move({ ...s, pending }, "待ち");
+    return { ...s, pending: replace(s.pending, cookie, { ...at(s.pending, cookie), status }) };
   };
+  const held = rules.claim ? "受け取り済み" : "途中";
+  /** 途中の情報を消して、処理を終える */
+  const end = (s: State): State =>
+    move(at(s.pending, at(s.screens, i).cookie).status === held ? mark(s, "完了") : s, "待ち");
   const taken = (s: State, guard: Guard, value: string) =>
     rules.unique.includes(guard) && s.users.some((u) => u[guard] === value);
   return [
-    step("登録を送る", "待ち", (s, p) => (p.status === "途中" || !rules.refuseEnded ? move(s, "受け付けた") : s)),
+    step("登録を送る", "待ち", (s, p) => (p.status === "途中" || !rules.refuseEnded ? move(s, "読んだ") : s)),
+    step("途中の情報を受け取る", "読んだ", (s, p) => {
+      if (!rules.claim) return move(s, "受け付けた");
+      return p.status === "途中" ? move(mark(s, "受け取り済み"), "受け付けた") : move(s, "待ち");
+    }),
     step("同じアカウントの会員を探す", "受け付けた", (s, p) =>
       p.account && s.users.some((u) => u.account === p.account) ? end(s) : move(s, "確かめた"),
     ),
     step("会員を作る", "確かめた", (s, p, { phone }) => {
       // 同じメールアドレスの会員がいれば、この登録は終える。同じ電話番号なら、直して送り直せるよう残す
       if (taken(s, "email", p.email)) return end(s);
-      if (taken(s, "phone", phone)) return move(s, "待ち");
+      if (taken(s, "phone", phone)) return move(rules.claim ? mark(s, "途中") : s, "待ち");
       const user: User = { screen: i, email: p.email, phone, account: null, ready: p.account === null };
-      const late = p.status === "途中" ? s.late : p.status;
+      const late = p.status === "途中" || p.status === "受け取り済み" ? s.late : p.status;
       return move({ ...s, users: [...s.users, user], late }, "会員を作った");
     }),
     step("ログイン方法を付ける", "会員を作った", (s, p) => {
@@ -104,9 +112,16 @@ const ending = (cookie: number, status: Ended): Event<State> => ({
 const signup = (email: string, account: string | null = null): Pending => ({ email, account, status: "途中" });
 /**
  * 始め方の組み合わせ（画面ごとに開いている登録と、入力した電話番号）。同じ本人が、2 つの画面で登録を進める。guards は、
- * 2 人目を止めている一意の制約。どの制約も、それだけが止める組み合わせがある（ほかの制約の陰に隠れて、確かめ漏れない）
+ * 2 人目を止めている一意の制約（claim は、途中の情報を 1 回だけ受け取ることも止めている）。どの制約も、それだけが止める組み合わせがある（ほかの制約の陰に隠れて、確かめ漏れない）
  */
-const SCENARIOS: { name: string; pending: Pending[]; cookies: number[]; phones: string[]; guards: Guard[] }[] = [
+const SCENARIOS: {
+  name: string;
+  pending: Pending[];
+  cookies: number[];
+  phones: string[];
+  guards: Guard[];
+  claim?: true;
+}[] = [
   {
     name: "2 つの端末で同じメール、別の電話番号",
     pending: [signup("a"), signup("a")],
@@ -141,6 +156,7 @@ const SCENARIOS: { name: string; pending: Pending[]; cookies: number[]; phones: 
     cookies: [0, 0],
     phones: ["1", "2"],
     guards: ["email", "account"],
+    claim: true,
   },
 ];
 type Scenario = (typeof SCENARIOS)[number];
@@ -186,27 +202,30 @@ for (const scenario of SCENARIOS) {
     assert.deepEqual({ trace: r.trace, exhausted: r.exhausted }, { trace: null, exhausted: true });
   });
 
-  test(`${scenario.name}: 一意の制約（${scenario.guards.join("・")}）が無ければ、会員が 2 人できる手順を見つける`, (t) => {
+  const guards = [...scenario.guards, ...(scenario.claim ? ["受け取り"] : [])].join("・");
+  test(`${scenario.name}: 守り（${guards}）が無ければ、会員が 2 人できる手順を見つける`, (t) => {
     const unique = RULES.unique.filter((guard) => !scenario.guards.includes(guard));
-    const trace = counterexample(scenario, interleaved({ ...RULES, unique }), oneMember);
+    const trace = counterexample(scenario, interleaved({ ...RULES, unique, claim: !scenario.claim }), oneMember);
     t.diagnostic(trace.join(" → "));
     assert.equal(trace.filter((name) => name.endsWith("会員を作る")).length, 2);
   });
 }
 
-test("終わった登録を断らなければ、終わった後に完了できる手順を見つける", (t) => {
+test("終わった登録を断らず、途中の情報も受け取らなければ、終わった後に完了できる手順を見つける", (t) => {
   for (const scenario of SCENARIOS) {
-    const trace = counterexample(scenario, whole({ ...RULES, refuseEnded: false }), notLate);
+    const trace = counterexample(scenario, whole({ ...RULES, refuseEnded: false, claim: false }), notLate);
     t.diagnostic(`${scenario.name}: ${trace.join(" → ")}`);
     assert.equal(trace.length, 2);
   }
 });
 
-test("残る隙間: 登録を送った処理の途中で取り消すか期限が切れると、その後に会員ができる", (t) => {
-  const before = ["画面 1: 登録を送る", "画面 1: 同じアカウントの会員を探す"];
+test("登録を送った処理の途中で、取り消しや期限切れがどう重なっても、その後に会員ができることはない", (t) => {
   for (const scenario of SCENARIOS) {
-    const trace = counterexample(scenario, interleaved(), notLate);
+    const r = check(scenario, interleaved(), notLate);
+    assert.deepEqual({ trace: r.trace, exhausted: r.exhausted }, { trace: null, exhausted: true });
+    // 途中の情報を受け取らずに作ると、取り消した後に会員ができる（#197 の不具合）
+    const trace = counterexample(scenario, interleaved({ ...RULES, claim: false }), notLate);
     t.diagnostic(`${scenario.name}: ${trace.join(" → ")}`);
-    assert.deepEqual(trace, [...before, "登録 1: 取り消し", "画面 1: 会員を作る"]);
+    assert.deepEqual(trace.slice(-2), ["登録 1: 取り消し", "画面 1: 会員を作る"]);
   }
 });
