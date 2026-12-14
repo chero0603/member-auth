@@ -30,10 +30,7 @@ export type KitConfig = {
    * 依存の更新の PR を審査するときの、このリポジトリに固有の観点（あれば。Dependabot の PR の審査役に渡す）
    */
   docs: { rules: string; devProcess: string; shared: string[]; dependencyReview?: string };
-  /**
-   * 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める。
-   * \s や [^…] は改行にも当たる（整形が改行した形も止めるため）。^・$ は行の始めと終わりで、. は改行をまたがない
-   */
+  /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
   /**
    * ミューテーションテスト（/pr-merge の審査の前に kit/review-input.mjs が行う。書かなければ行わない）。PR が paths（/ で
