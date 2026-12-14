@@ -27,7 +27,8 @@ function setup(t: TestContext, owners: Record<string, string> = {}, config: AppC
         return true;
       },
     },
-    notify: (mail: Mail) => {
+    notify: (mail: Mail, what: string) => {
+      assert.equal(what, "電話番号の変更通知", "送れなかったときにログに出す名前");
       sent.push(mail);
     },
   };

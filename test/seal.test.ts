@@ -24,3 +24,18 @@ test("書き換えた値・別の名前の Cookie・別の秘密・壊れた値�
     assert.equal(await unseal(SECRET, "otp_email", broken), null, broken);
   }
 });
+
+test("どの長さの値も、Cookie にそのまま置ける文字だけになり、元に戻せる", async () => {
+  for (const value of ["", "a", "ab", "abc"]) {
+    const sealed = await seal(SECRET, "onboard", value);
+    assert.match(sealed, /^[A-Za-z0-9_-]+$/, `${value.length} 文字`);
+    assert.equal(await unseal(SECRET, "onboard", sealed), value);
+  }
+});
+
+test("前に暗号化した値を読める（鍵の作り方を変えると、入力の途中の人の Cookie が読めなくなる）", async () => {
+  assert.equal(
+    await unseal(SECRET, "onboard", "951grIOfDKk0fHVIs5W86bAfj0fR3WQcl-X2hSHckj8o8HL089aDYrOWzw"),
+    "taro@example.jp",
+  );
+});

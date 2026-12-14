@@ -33,6 +33,8 @@ test("電話番号: 全角数字を半角に、ハイフン・空白・括弧・
   assert.equal(normalizeField("phone", "０９０-１２３４-５６７８"), "09012345678");
   assert.equal(normalizeField("phone", "+81 (90) 1234 5678"), "09012345678");
   assert.equal(normalizeField("phone", "03-1234-5678"), "0312345678", "受け付けない番号も、区切りは取り除いて見せる");
+  assert.equal(normalizeField("phone", "819012345678"), "09012345678", "+ の無い 81");
+  assert.equal(normalizeField("phone", "81-1234"), "811234", "81 で始まっても、桁が合わなければ国番号とみなさない");
   assert.equal(fieldError("phone", "携帯電話番号", "090-1234-5678"), null);
   assert.equal(fieldError("phone", "携帯電話番号", ""), "携帯電話番号を入力してください。");
   assert.equal(

@@ -97,8 +97,7 @@ export function regionLabel(cf: unknown): string | null {
   if (!parsed.success) return null;
   const { country, regionCode } = parsed.data;
   if (country === "JP") {
-    const n = Number(regionCode);
-    return Number.isInteger(n) && n >= 1 && n <= 47 ? (PREFECTURES[n - 1] ?? "日本国内") : "日本国内";
+    return PREFECTURES[Number(regionCode) - 1] ?? "日本国内";
   }
   return country ? `国外（${country}）` : null;
 }

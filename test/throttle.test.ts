@@ -84,3 +84,29 @@ test("IPv4（IPv6 に入れた形を含む）は、アドレスごとに数え�
   assert.equal(limitKeyIp("::ffff:203.0.113.1"), "203.0.113.1");
   assert.equal(limitKeyIp("unknown"), "unknown", "読めない値はそのまま（ひとまとめに数える）");
 });
+
+test("送るたびに変わらない間隔（数）を決めた制限は、何回目でも同じだけ空ける", () => {
+  const fixed: Limit = { windowSec: 3600, max: 5, minGapSec: 30 };
+  for (const count of [1, 4]) {
+    const row = { count, windowStart: 0, lastAt: 100 * S };
+    assert.deepEqual(judge(row, fixed, 130 * S - 1), { ok: false, reason: "gap", retryAfterSec: 1 }, `${count} 回`);
+    assert.deepEqual(judge(row, fixed, 130 * S), { ok: true }, `${count} 回`);
+  }
+});
+
+test("IPv6 の形でない値は、/64 にまとめず、そのまま数える（別の送り元を 1 つにまとめない）", () => {
+  for (const [ip, why] of [
+    ["g001:db8:1:2:0:0:0:1", "先頭に 16 進でない文字"],
+    ["2001:db8:1:2:0:0:0:g", "最後に 16 進でない文字"],
+    ["1::2::3", "省略が 2 か所"],
+    ["1:2:3", "まとまりが足りない"],
+    ["1:2:3:4:5:6:7:8:9", "まとまりが多い"],
+    ["1:2:3:4:5:6:7:8::", "省略する余地が無い"],
+    ["1:2:3:4:5:6:7:", "空のまとまり"],
+    ["12345:2:3:4:5:6:7:8", "5 桁のまとまり"],
+    ["x::ffff:203.0.113.1", "IPv6 に入れた IPv4 の前に余分な文字"],
+    ["::ffff:203.0.113.1x", "IPv6 に入れた IPv4 の後ろに余分な文字"],
+  ] as const) {
+    assert.equal(limitKeyIp(ip), ip, why);
+  }
+});

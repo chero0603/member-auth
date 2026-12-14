@@ -2,12 +2,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  SIGNUP_ACCOUNT_TAKEN,
   SIGNUP_COOKIE_MAX_AGE_SEC,
+  SIGNUP_EMAIL_TAKEN,
   SIGNUP_METHOD,
+  SIGNUP_PHONE_TAKEN,
   SIGNUP_REQUIRED,
   SIGNUP_TTL_SEC,
   reusableAt,
   signUpCookieName,
+  signUpDataSchema,
   signUpExpiresAt,
   signUpGate,
   socialSignUpData,
@@ -108,4 +112,48 @@ test("受け付けない形のお名前は下書きにしない。LINE・Google 
   const base = { email: "a@example.com", emailVerified: true, profile: {} };
   assert.equal(socialSignUpData({ ...base, providerId: "github", accountId: "1" }), null);
   assert.equal(socialSignUpData({ ...base, providerId: "google", accountId: "" }), null);
+});
+
+test("止めた理由の code は、空でなく、どれも違う（画面は code で行き先を分ける）", () => {
+  const codes = [SIGNUP_REQUIRED, SIGNUP_EMAIL_TAKEN, SIGNUP_PHONE_TAKEN, SIGNUP_ACCOUNT_TAKEN, SIGNUP_METHOD];
+  assert.ok(codes.every(Boolean), codes.join("、"));
+  assert.equal(new Set(codes).size, codes.length);
+});
+
+test("D1 に置いた登録の途中の情報は、すべての項目を読み戻せ、形の違うものは受け付けない", () => {
+  const data = {
+    email: "taro@example.jp",
+    account: { providerId: "google", accountId: "g-123" },
+    draft: { familyName: "高橋", givenName: "花子" },
+    entered: {
+      familyName: "高橋",
+      givenName: "花子",
+      familyNameKana: "タカハシ",
+      givenNameKana: "ハナコ",
+      email: "hanako@example.jp",
+      phoneNumber: "09011112222",
+      sentAt: T0,
+      notified: false,
+    },
+  };
+  assert.deepEqual(signUpDataSchema.parse(data), data);
+  assert.deepEqual(signUpDataSchema.parse({}), {}, "どの項目も無くてよい");
+  for (const bad of [
+    { account: {} },
+    { account: { providerId: "google", accountId: "" } },
+    { account: { providerId: "github", accountId: "1" } },
+    { draft: {} },
+    { entered: {} },
+  ]) {
+    assert.equal(signUpDataSchema.safeParse(bad).success, false, JSON.stringify(bad));
+  }
+});
+
+test("Google のメールアドレスは前後の空白を除く。LINE が姓・名を返しても下書きにしない", () => {
+  const base = { accountId: "1", emailVerified: true, profile: GOOGLE_PROFILE };
+  assert.equal(
+    socialSignUpData({ ...base, providerId: "google", email: " Hanako@Gmail.com " })?.email,
+    "hanako@gmail.com",
+  );
+  assert.equal(socialSignUpData({ ...base, providerId: "line", email: "" })?.draft, undefined);
 });
