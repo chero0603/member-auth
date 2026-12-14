@@ -25,21 +25,23 @@ export type ReviewDue = { code: 0 | 1 | 2; reason: string };
 export function reviewDue(updates: unknown, now: Date): ReviewDue {
   const unknown: ReviewDue = { code: 2, reason: "Project の状態更新の形が違い、前回の振り返りを調べられなかった" };
   if (!Array.isArray(updates)) return unknown;
-  let latest: { time: number; createdAt: string } | null = null;
-  let numbers =
-    "数字は node kit/metrics.mjs --mutation で出す（1 時間以上かかることがあるので裏で。終わるまで作業ツリーを変えない）";
+  const reviews: { time: number; createdAt: string; body: string }[] = [];
   for (const update of updates) {
     if (!isRecord(update)) return unknown;
     const { createdAt, body } = update;
     if (typeof createdAt !== "string" || (typeof body !== "string" && body !== null)) return unknown;
     const time = Date.parse(createdAt);
     if (Number.isNaN(time)) return unknown;
-    if (!body?.startsWith(REVIEW_HEADING)) continue;
-    if (latest === null || time > latest.time) latest = { time, createdAt };
-    if (body.includes(MUTATION_LABEL) && now.getTime() - time < MUTATION_INTERVAL_DAYS * DAY)
-      numbers = "数字は node kit/metrics.mjs で出す";
+    if (body?.startsWith(REVIEW_HEADING)) reviews.push({ time, createdAt, body });
   }
-  if (latest === null) return { code: 0, reason: `Project の状態更新に、振り返りがまだ無い。${numbers}` };
+  const measured = reviews.some(
+    ({ time, body }) => body.includes(MUTATION_LABEL) && now.getTime() - time < MUTATION_INTERVAL_DAYS * DAY,
+  );
+  const numbers = measured
+    ? "数字は node kit/metrics.mjs で出す"
+    : "数字は node kit/metrics.mjs --mutation で出す（1 時間以上かかることがあるので裏で。終わるまで作業ツリーを変えない）";
+  const [latest] = reviews.sort((a, b) => b.time - a.time);
+  if (!latest) return { code: 0, reason: `Project の状態更新に、振り返りがまだ無い。${numbers}` };
   const days = Math.floor((now.getTime() - latest.time) / DAY);
   const last = `前回の振り返りは ${latest.createdAt}（${days} 日前）`;
   return now.getTime() - latest.time >= REVIEW_INTERVAL_DAYS * DAY
