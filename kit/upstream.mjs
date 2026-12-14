@@ -21,9 +21,9 @@ const recordAt = (ref) => {
     return null;
   }
   const record = parseKitVersion(text);
-  if (!record) return null;
+  if (!record?.presets) return null;
   const { version, presets, unwritten, source } = record;
-  return formatKitVersion(version, presets ?? [], unwritten, source) === text ? record : null;
+  return formatKitVersion(version, presets, unwritten, source) === text ? record : null;
 };
 
 function compare(changed) {

@@ -994,6 +994,7 @@ test("元のリポジトリの「owner/名前」は、origin の URL（https・s
   for (const url of [
     "",
     "/srv/git/some-one/kit.git",
+    "/srv/git:some-one/kit.git",
     "../some-one/kit.git",
     "file:///srv/some-one/kit.git",
     "C:/git/some-one/kit.git",

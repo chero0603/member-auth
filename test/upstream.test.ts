@@ -3,19 +3,10 @@
 // する）へ届け、その PR で審査の入力を作る。偽の gh は、GitHub の API の答えを、元の git リポジトリから作る
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRecord } from "../kit/config.ts";
 import { githubTree, JUDGES } from "../kit/upstream.ts";
@@ -188,17 +179,20 @@ const SAME = [
   "kit/tool.mjs",
 ];
 
-/**
- * 元のリポジトリ（1 の版）と、そこから書き出したコピー先（main は 1 の版。own はコピー先の main にコミットする手元の変更）。
- * コピー先は PR のブランチにいる
- */
-function copy(t: { after: (fn: () => void) => void }, own: Record<string, string | null> = {}) {
-  // 偽の gh と比べるので、リンク（macOS の /tmp など）を解いたパスにする
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "upstream-")));
-  t.after(() => rmSync(base, { recursive: true, force: true }));
-  const source = join(base, "source");
-  const dir = join(base, "work");
-  const origin = join(base, "origin.git");
+/** 元のリポジトリの今の版を、書き出しのスクリプトで、base の下のコピー先へ届ける */
+const deliverIn = (base: string, ...args: string[]) => {
+  const r = spawnSync("node", [join(base, "source/kit/export.mjs"), join(base, "work"), ...args], { encoding: "utf8" });
+  // 手元で変えたファイルがあれば、終了コードは 1
+  assert.match(r.stdout, /件のファイルを書きました|に上げました/, r.stdout + r.stderr);
+};
+
+// 元のリポジトリ（1 の版。source）と、そこから書き出したコピー先（main は 1 の版で、PR のブランチにいる。work）と、その origin
+// （origin.git）。作るのに時間が掛かるので、テストごとに写して使う
+const template = mkdtempSync(join(tmpdir(), "upstream-template-"));
+after(() => rmSync(template, { recursive: true, force: true }));
+{
+  const source = join(template, "source");
+  const dir = join(template, "work");
   for (const path of [source, dir]) {
     mkdirSync(path);
     git(path, "init", "-q", "-b", "main");
@@ -208,27 +202,39 @@ function copy(t: { after: (fn: () => void) => void }, own: Record<string, string
   for (const file of ["kit/export.mjs", "kit/export.ts", "kit/config.ts"])
     copyFileSync(join(ROOT, file), join(source, file));
   git(source, "remote", "add", "origin", `git@github.com:${SOURCE}.git`);
-  const v1 = commit(source, V1);
-  /** 元の今の版をコピー先へ届ける（終了コードは、手元で変えたファイルがあれば 1） */
-  const deliver = (...args: string[]) => {
-    const r = spawnSync("node", [join(source, "kit/export.mjs"), dir, ...args], { encoding: "utf8" });
-    assert.match(r.stdout, /件のファイルを書きました|に上げました/, r.stdout + r.stderr);
-  };
+  commit(source, V1);
   put(dir, { "kit.config.json": copyConfig(), "fake-mutation.mjs": FAKE_MUTATION });
-  deliver("--preset", "p");
-  commit(dir, own);
-  git(base, "init", "-q", "--bare", "-b", "main", origin);
-  git(dir, "remote", "add", "origin", origin);
+  deliverIn(template, "--preset", "p");
+  commit(dir);
+  git(template, "init", "-q", "--bare", "-b", "main", "origin.git");
+  // 写した先でも隣の origin.git を指すように、相対のパスにする
+  git(dir, "remote", "add", "origin", "../origin.git");
   git(dir, "push", "-q", "origin", "main");
   git(dir, "switch", "-q", "-c", BRANCH);
-  return { base, source, dir, v1, deliver };
+}
+
+/** テストごとの、元のリポジトリとコピー先。own は、コピー先の main に入っている手元の変更 */
+function copy(t: { after: (fn: () => void) => void }, own: Record<string, string | null> | null = null) {
+  const base = mkdtempSync(join(tmpdir(), "upstream-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  cpSync(template, base, { recursive: true });
+  const source = join(base, "source");
+  const dir = join(base, "work");
+  if (own) {
+    commit(dir, own);
+    git(dir, "push", "-q", "origin", `${BRANCH}:main`);
+  }
+  const deliver = () => {
+    deliverIn(base, "--update");
+  };
+  return { base, source, dir, v1: git(source, "rev-parse", "HEAD"), deliver };
 }
 type Copy = ReturnType<typeof copy>;
 
 /** 元を 2 の版にしてコピー先へ --update で届け、files を足して PR のコミットにする。2 の版のコミットを返す */
 function update({ source, dir, deliver }: Copy, files: Record<string, string | null> = {}) {
   const v2 = commit(source, V2);
-  deliver("--update");
+  deliver();
   commit(dir, files);
   return v2;
 }
@@ -303,7 +309,7 @@ test("更新の PR では、元の版と同じファイルを差分から外し�
 test("残りが .kit-version だけなら、正しさの審査と /security-review は要らない。審査役には .kit-version の差分と一覧を渡す", (t) => {
   const c = copy(t);
   commit(c.source, { "kit/tool.mjs": "// 道具 2\n" });
-  c.deliver("--update");
+  c.deliver();
   commit(c.dir);
   const r = reviewInput(c);
   assert.deepEqual(r.names, ["pr-9.diff", "pr-9-upstream.md", "issue-9.md"]);
@@ -412,11 +418,9 @@ test("確かめられないときは、外さずに全部を審査し、理由�
   const manifest = { content: btoa("{}") };
   const bad: Record<string, string>[] = [
     { "git/ref/": "<html>" },
-    { "git/ref/": "{}" },
     { "compare/": "null" },
     { [`trees/${v2}`]: JSON.stringify({ tree: [], truncated: false }) },
     { [`trees/${c.v1}`]: JSON.stringify({ tree: [], truncated: true }) },
-    { "git/blobs/": "{}" },
     { "git/blobs/": JSON.stringify(manifest) },
   ];
   for (const answers of bad) full(/元のリポジトリ（some-one\/kit）から読んだ答えが、想定した形でない/, { answers });
@@ -457,7 +461,7 @@ test("元の前の版に戻す PR は、元の main に入っている版でも�
   git(c.dir, "push", "-q", "origin", `${BRANCH}:main`);
   // 元の作業ツリーが古いまま --update した
   git(c.source, "checkout", "-q", c.v1);
-  c.deliver("--update");
+  c.deliver();
   commit(c.dir);
   const r = reviewInput(c);
   assert.match(

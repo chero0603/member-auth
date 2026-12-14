@@ -26,15 +26,7 @@ export type Tree = Map<string, string>;
 
 /** 手元のコミットの一覧（git ls-tree -r -z の出力） */
 export const localTree = (text: string): Tree =>
-  new Map(
-    text
-      .split("\0")
-      .filter(Boolean)
-      .map((line) => {
-        const tab = line.indexOf("\t");
-        return [line.slice(tab + 1), line.slice(0, tab)];
-      }),
-  );
+  new Map([...text.matchAll(/([^\t]+)\t([^\0]+)\0/g)].map(([, entry = "", path = ""]) => [path, entry]));
 
 /** GitHub のコミットの一覧（git/trees の答え）。大きすぎて途中で切れたか、想定した形でなければ null */
 export function githubTree(raw: unknown): Tree | null {
@@ -51,24 +43,23 @@ export function githubTree(raw: unknown): Tree | null {
 
 /**
  * PR の変えたファイル（changed）のうち、審査から外してよいもの。次をすべて満たすものだけ
- * - 元の PR の版（manifest と upstream）で、コピー先の選んだプリセットで届くファイル（元のリポジトリにあるだけのものは、
- *   コピー先で動かすものとして審査していない）で、書けなかったと記録されていない
- * - PR の中身（head）が、元の PR の版（upstream）と同じ
- * - main の中身（main）が、元の main の版（base）のまま（どちらにも無いことを含む）。違えば、手元の変更を捨てる PR なので、
- *   何を捨てたかを審査する
+ * - PR の版の元（その manifest と、ファイルの一覧 upstream）から、選んだプリセット（presets）で届くファイル（元のリポジトリに
+ *   あるだけのものは、コピー先で動かすものとして審査していない）で、書けなかったと記録されて（unwritten）いない
+ * - PR の中身（head）が、PR の版の元（upstream）と同じ
+ * - コピー先の main の中身（main）が、main の版の元（base）のまま（どちらにも無いことを含む）。違えば、手元の変更を捨てる PR
+ *   なので、何を捨てたかを審査する
  */
 export function sameFiles(
   changed: string[],
-  record: KitVersion,
+  { presets, unwritten }: { presets: string[]; unwritten: KitVersion["unwritten"] },
   manifest: Manifest,
-  trees: { head: Tree; upstream: Tree; main: Tree; base: Tree },
+  { head, upstream, main, base }: { head: Tree; upstream: Tree; main: Tree; base: Tree },
 ): string[] {
-  const { head, upstream, main, base } = trees;
-  const delivered = new Set(exportedFiles(manifest, record.presets ?? [], [...upstream.keys()]));
+  const delivered = new Set(exportedFiles(manifest, presets, [...upstream.keys()]));
   return changed.filter(
     (file) =>
       delivered.has(file) &&
-      !record.unwritten.has(file) &&
+      !unwritten.has(file) &&
       head.get(file) === upstream.get(file) &&
       main.get(file) === base.get(file),
   );
