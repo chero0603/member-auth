@@ -1,9 +1,10 @@
 // PR の審査の前に、変えた行だけに変異を当てる（ミューテーションテスト）ときの判定（kit/review-input.mjs が使う）と、
 // 生き残った変異（テストが見逃した変更）の合否（kit/review-record.mjs が使う）。
-// 対象（kit.config.json の mutation）のファイルを選び、git diff の出力から変えた行の範囲を出す
+// 対象（kit.config.json の mutation）のファイルを選び、git diff の出力から変えた行の範囲を出す。対象の全体に当てるとき
+// の範囲も出す
 
 /**
- * 変異を当てているあいだの目印（git の管理場所に置く、kit/review-input.mjs のプロセスの番号を書いたファイル）。そのあいだの
+ * 変異を当てているあいだの目印（git の管理場所に置く、kit/run-mutation.mjs を使うプロセスの番号を書いたファイル）。そのあいだの
  * 作業ツリーは変異を埋め込んだ中身なので、Stop フック（.claude/hooks/stop-check.mjs）は、このプロセスが動いていれば検査しない
  */
 export const MUTATION_MARKER = "kit-mutation.pid";
@@ -47,6 +48,10 @@ export function mutationRanges(diff: string, target: Target): string[] {
   }
   return ranges;
 }
+
+/** files のうち対象のファイルの、始めから終わりまでの範囲（mutationRanges と同じ形）。read はファイルの中身を返す */
+export const wholeRanges = (files: string[], target: Target, read: (file: string) => string) =>
+  files.filter((file) => isTarget(file, target)).map((file) => `${file}:1-${read(file).split("\n").length}`);
 
 /** 変異を確かめた結果のファイルの名前（git の管理場所の agent-review/ に置く） */
 export const mutantsFile = (pr: string) => `pr-${pr}-mutants.txt`;

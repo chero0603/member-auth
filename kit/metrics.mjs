@@ -1,11 +1,14 @@
 // 開発環境の直近 30 日の数字を、GitHub とリポジトリから毎回計算して出す（/process-review が読む）。何も保存しない。
 // 使い方: node kit/metrics.mjs
+// kit.config.json に mutation があれば、対象の全体に変異を当てる。数十分かかり、そのあいだは作業ツリーのファイルを書き換えるので、
+// 終わるまでほかの作業をしない。未コミットの変更があれば、何も数えずに止まる（kit/run-mutation.mjs）
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
 import { loadConfig } from "./load-config.mjs";
-import { median, ratio, secondReview, settingsCounts } from "./metrics.ts";
+import { median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
+import { runMutation } from "./run-mutation.mjs";
 
 const DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
@@ -25,6 +28,12 @@ const duration = (ms) => {
   if (minutes < 60) return `${Math.round(minutes)} 分`;
   return minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} 時間` : `${(minutes / 60 / 24).toFixed(1)} 日`;
 };
+
+// ---------- 変異（作業ツリーが clean でなければ止まるので、ほかの数字より先に行う） ----------
+
+const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
+const read = (file) => readFileSync(file, "utf8");
+const mutants = mutationLines(config.mutation, tracked, read, runMutation, () => performance.now() / 1000);
 
 // ---------- GitHub ----------
 
@@ -100,5 +109,6 @@ console.log(
     `- permissions の規則: ${allow + ask + deny}（allow ${allow}・ask ${ask}・deny ${deny}）`,
     `- フック: Claude Code ${hooks}・git ${gitHooks}`,
     `- 検査（${config.commands.check}）の所要時間: ${seconds} 秒（${checkResult}）`,
+    ...mutants,
   ].join("\n"),
 );

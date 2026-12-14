@@ -1,5 +1,6 @@
 // 開発環境の数字（kit/metrics.mjs）の計算。GitHub とリポジトリから読んだ値を受け取るだけで、何も読み書きしない
-import { isRecord } from "./config.ts";
+import { isRecord, type KitConfig } from "./config.ts";
+import { wholeRanges } from "./mutation.ts";
 
 /** 中央値（数が偶数なら真ん中の 2 つの平均）。値が無ければ null */
 export function median(values: number[]): number | null {
@@ -46,4 +47,26 @@ export function settingsCounts(settings: unknown): { allow: number; ask: number;
     deny: count(permissions["deny"]),
     hooks,
   };
+}
+
+/**
+ * 対象の全体で生き残った変異の数の行。kit.config.json に mutation が無いか、files に対象のファイルが無ければ、変異を当てず、
+ * 行も無い。read はファイルの中身を、run は範囲に変異を当てた出力（生き残りを 1 行に 1 つ）を、seconds は経過した秒数を返す
+ */
+export function mutationLines(
+  mutation: KitConfig["mutation"],
+  files: string[],
+  read: (file: string) => string,
+  run: (mutation: NonNullable<KitConfig["mutation"]>, ranges: string[]) => string,
+  seconds: () => number,
+): string[] {
+  if (!mutation) return [];
+  const ranges = wholeRanges(files, mutation, read);
+  if (!ranges.length) return [];
+  const started = seconds();
+  const left = run(mutation, ranges)
+    .split("\n")
+    .filter((line) => line.trim()).length;
+  const minutes = Math.round((seconds() - started) / 60);
+  return [`- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left}（${minutes} 分）`];
 }

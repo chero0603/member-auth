@@ -33,7 +33,11 @@
     "scripts/codex-review.mjs"
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
-  "mutation": { "paths": ["src/domain/", "kit/"], "extensions": [".ts"], "command": "node kit/node/mutate.mjs" },
+  "mutation": {
+    "paths": ["src/domain/", "src/usecases/", "kit/"],
+    "extensions": [".ts"],
+    "command": "node kit/node/mutate.mjs"
+  },
   "codeReview": "node scripts/codex-review.mjs",
   "docs": {
     "rules": "docs/rules.md",
