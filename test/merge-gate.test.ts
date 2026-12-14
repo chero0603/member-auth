@@ -196,6 +196,13 @@ test("Decisions の節が空か、ひな形の説明（HTML コメント）の�
   assert.match(decisionsBlocker("chore/184-x", "Closes #184\n\n## Decisions") ?? "", /Decisions/, "見出しで終わる本文");
 });
 
+test("コードブロックに貼った出力の中の「## Decisions」は節とみなさず、上位の見出しも次の節とみなす", () => {
+  const quoted = "## Verification\n\n```\n## Decisions\n\nなし\n```\n";
+  assert.match(decisionsBlocker("chore/184-x", quoted) ?? "", /Decisions/, "節は無く、出力の引用だけ");
+  assert.match(decisionsBlocker("chore/184-x", "## Decisions\n\n# Verification\n\n確かめた") ?? "", /Decisions/);
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n```\n決めた形\n```\n")), null, "節の中身がコードブロック");
+});
+
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
   assert.equal(
