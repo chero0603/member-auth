@@ -80,18 +80,20 @@ const mutation = { paths: ["src/"], extensions: [".ts"], command: "mutate" };
 test("生き残った変異: 対象の全体に当てた出力の行を数え、ファイルの数とかかった時間を添える", () => {
   const times = [100, 100 + 25 * 60 + 10];
   const lines = mutationLines(
+    ["--mutation"],
     mutation,
     ["src/a.ts", "docs/a.md", "src/b.ts"],
     (file) => (file === "src/a.ts" ? "1\n2\n3" : "1"),
     (given, ranges) => {
       assert.equal(given, mutation);
       assert.deepEqual(ranges, ["src/a.ts:1-3", "src/b.ts:1-1"]);
-      return "src/a.ts:1:1 a → b\n  \nsrc/b.ts:2:1 c → d\n";
+      return "src/a.ts:1:1 a → b\n  \nsrc/b.ts:2:1 c → d\nsrc/b.ts:3:1 e → f: g\n";
     },
     () => times.shift() ?? assert.fail("時刻は始めと終わりにだけ見る"),
   );
-  assert.deepEqual(lines, ["- 対象の全体（2 ファイル）で生き残った変異: 2（25 分）"]);
+  assert.deepEqual(lines, ["- 対象の全体（2 ファイル）で生き残った変異: 3（多いのは src/b.ts 2・src/a.ts 1。25 分）"]);
   const none = mutationLines(
+    ["--mutation"],
     mutation,
     ["src/a.ts"],
     () => "",
@@ -101,8 +103,25 @@ test("生き残った変異: 対象の全体に当てた出力の行を数え、
   assert.match(none.join(), /: 0（0 分）$/, "生き残りが無ければ 0 と出す");
 });
 
-test("生き残った変異: mutation を書いていないプロジェクトと、対象のファイルが無いときは、変異を当てず、行も出さない", () => {
+test("生き残った変異: 多いファイルは、多い順に 3 つまで添える", () => {
+  const left = { "src/a.ts": 1, "src/b.ts": 4, "src/c.ts": 2, "src/d.ts": 3 };
+  const output = Object.entries(left).flatMap(([file, count]) =>
+    Array.from({ length: count }, () => `${file}:1:1 x → y`),
+  );
+  const lines = mutationLines(
+    ["--mutation"],
+    mutation,
+    Object.keys(left),
+    () => "",
+    () => output.join("\n"),
+    () => 0,
+  );
+  assert.match(lines.join(), /: 10（多いのは src\/b\.ts 4・src\/d\.ts 3・src\/c\.ts 2。0 分）$/);
+});
+
+test("生き残った変異: --mutation を付けないとき、mutation を書いていないプロジェクト、対象のファイルが無いときは、変異を当てず、行も出さない", () => {
   const never = () => assert.fail("当てない");
-  assert.deepEqual(mutationLines(undefined, ["src/a.ts"], never, never, never), []);
-  assert.deepEqual(mutationLines(mutation, ["docs/a.md"], never, never, never), []);
+  assert.deepEqual(mutationLines([], mutation, ["src/a.ts"], never, never, never), []);
+  assert.deepEqual(mutationLines(["--mutation"], undefined, ["src/a.ts"], never, never, never), []);
+  assert.deepEqual(mutationLines(["--mutation"], mutation, ["docs/a.md"], never, never, never), []);
 });

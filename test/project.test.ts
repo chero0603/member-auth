@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
+import { mutationLines } from "../kit/metrics.ts";
 import { reviewDue } from "../kit/review-due.ts";
 
 const SCRIPT = fileURLToPath(new URL("../kit/project.mjs", import.meta.url));
@@ -237,6 +238,29 @@ test("振り返りが複数あれば、並びによらず最新のもので決�
   assert.equal(reviewDue([recent, old], NOW).code, 1);
   // 振り返りでない新しい状態更新は、間隔を縮めない
   assert.equal(reviewDue([{ createdAt: before(DAY), body: "## 今週の状況" }, old], NOW).code, 0);
+});
+
+test("数字を出すコマンドは、全体に変異を当てた振り返りが 90 日以内に無ければ --mutation つき。1 度も無いときも付ける", () => {
+  /** 本物の計測の行を入れた振り返り */
+  const [line = ""] = mutationLines(
+    ["--mutation"],
+    { paths: ["src/"], extensions: [".ts"], command: "mutate" },
+    ["src/a.ts"],
+    () => "",
+    () => "src/a.ts:1:1 a → b",
+    () => 0,
+  );
+  const measured = (ms: number) => ({ createdAt: before(ms), body: `## 振り返り\n\n${line}` });
+  const plain = review(before(30 * DAY));
+  const whole = /node kit\/metrics\.mjs --mutation で出す（.*裏で/;
+  const usual = /node kit\/metrics\.mjs で出す$/;
+  assert.match(reviewDue([], NOW).reason, whole);
+  assert.match(reviewDue([plain], NOW).reason, whole);
+  assert.match(reviewDue([measured(90 * DAY), plain], NOW).reason, whole);
+  assert.match(reviewDue([measured(90 * DAY - 1000), plain], NOW).reason, usual);
+  assert.match(reviewDue([plain, measured(DAY)], NOW).reason, usual, "時期の前に人が始めたときも、同じコマンドを使う");
+  const other = { createdAt: before(DAY), body: `## 今週の状況\n\n${line}` };
+  assert.match(reviewDue([other, plain], NOW).reason, whole, "振り返りでない状態更新は見ない");
 });
 
 test("状態更新の一覧の形が違えば、調べられなかった（2）", () => {
