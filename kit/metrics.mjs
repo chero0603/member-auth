@@ -8,7 +8,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
 import { loadConfig } from "./load-config.mjs";
 import { median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
-import { wholeRanges } from "./mutation.ts";
 import { runMutation } from "./run-mutation.mjs";
 
 const DAYS = 30;
@@ -32,15 +31,9 @@ const duration = (ms) => {
 
 // ---------- 変異（作業ツリーが clean でなければ止まるので、ほかの数字より先に行う） ----------
 
-const { mutation } = config;
 const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
-const mutants = mutation
-  ? mutationLines(
-      wholeRanges(tracked, mutation, (file) => readFileSync(file, "utf8")),
-      (ranges) => runMutation(mutation, ranges),
-      () => performance.now() / 1000,
-    )
-  : [];
+const read = (file) => readFileSync(file, "utf8");
+const mutants = mutationLines(config.mutation, tracked, read, runMutation, () => performance.now() / 1000);
 
 // ---------- GitHub ----------
 
