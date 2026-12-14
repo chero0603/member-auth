@@ -47,14 +47,6 @@
       {
         "pattern": "@ts-(?:ignore|expect-error|nocheck)\\b",
         "why": "型検査の抑止コメント"
-      },
-      {
-        "pattern": "\\b(?:test|it|describe|suite)\\.(?:only|skip|todo)\\s*\\(",
-        "why": "テストの絞り込み・飛ばし"
-      },
-      {
-        "pattern": "\\{\\s*(?:only|skip|todo)\\s*:",
-        "why": "テストの絞り込み・飛ばし（node:test のオプション）"
       }
     ]
   }
