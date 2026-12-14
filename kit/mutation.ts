@@ -10,9 +10,9 @@
 export const MUTATION_MARKER = "kit-mutation.pid";
 
 /** 対象のファイル。paths（/ で終わるものはディレクトリ）にあり、extensions のどれかで終わるもの */
-type Target = { paths: string[]; extensions: string[] };
+export type Target = { paths: string[]; extensions: string[] };
 
-const isTarget = (file: string, { paths, extensions }: Target) =>
+export const isTarget = (file: string, { paths, extensions }: Target) =>
   extensions.some((e) => file.endsWith(e)) && paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
 
 /** 区切りの行（@@ -<前の行>[,<数>] +<後の行>[,<数>] @@）の、前の行の数と、後の始めの行と行の数 */
