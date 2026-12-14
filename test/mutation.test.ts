@@ -10,8 +10,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRecord } from "../kit/config.ts";
-import { mutationBlocker, mutationRanges, mutantsText, survivors } from "../kit/mutation.ts";
+import { isRecord, parseKitConfig } from "../kit/config.ts";
+import { mutationBlocker, mutationRanges, mutantsText, survivors, wholeRanges } from "../kit/mutation.ts";
 
 const INPUT = fileURLToPath(new URL("../kit/review-input.mjs", import.meta.url));
 const RECORD = fileURLToPath(new URL("../kit/review-record.mjs", import.meta.url));
@@ -52,6 +52,28 @@ test("範囲は、対象のディレクトリにある対象の拡張子のフ�
     [],
     "/ で終わらなければファイル",
   );
+});
+
+test("このリポジトリの設定では、src/usecases/ の変えた行も対象になる", () => {
+  const parsed = parseKitConfig(JSON.parse(readFileSync(CONFIG, "utf8")));
+  assert.ok("config" in parsed && parsed.config.mutation);
+  const diff = ["src/usecases/send-code.ts", "src/domain/kana.ts", "src/http/form.ts"]
+    .map((path) => fileDiff(path, "@@ -3 +3 @@\n-a\n+b"))
+    .join("\n");
+  assert.deepEqual(mutationRanges(diff, parsed.config.mutation), [
+    "src/usecases/send-code.ts:3-3",
+    "src/domain/kana.ts:3-3",
+  ]);
+});
+
+test("全体に当てるときの範囲は、対象のファイルの始めから終わりまで。対象でないファイルは読まない", () => {
+  const text: Record<string, string> = { "kit/gate.ts": "a\nb\nc", "src/domain/kana.ts": "a" };
+  const ranges = wholeRanges(
+    ["kit/gate.ts", "kit/verify.mjs", "src/app.ts", "src/domain/kana.ts"],
+    TARGET,
+    (file) => text[file] ?? assert.fail(`${file} は対象でない`),
+  );
+  assert.deepEqual(ranges, ["kit/gate.ts:1-3", "src/domain/kana.ts:1-1"]);
 });
 
 test("対象のファイルを変えていなければ、範囲は空（変異を当てない）", () => {
@@ -479,4 +501,39 @@ require("node:module").registerHooks({
   const none = run(caught);
   assert.deepEqual([none.status, none.stdout], [0, ""], none.stderr);
   assert.notEqual(run([], "b.ts:1-1").status, 0);
+});
+
+test("Node のコマンド: ファイルごとに、それを直接 import しているテストを小さいものから 1 つずつ先に流し、どれも通ったときだけ単体テストをすべて流す", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "mutate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const files = {
+    "test/a.test.ts": 'import { a } from "../src/a.ts"; // ほかより大きい',
+    "test/b.test.ts": 'import { a } from "../src/a.ts";',
+    "test/other.test.ts": 'import { a } from "../other/src/a.ts";',
+    "fake.mjs": `export class Stryker {
+  constructor({ mutate, commandRunner }) { console.log(mutate.join(), commandRunner.command); }
+  async runMutationTest() { return []; }
+}`,
+    "hook.cjs": `const { pathToFileURL } = require("node:url");
+require("node:module").registerHooks({
+  resolve: (name, context, next) =>
+    name.startsWith("@stryker") ? { url: pathToFileURL(__dirname + "/fake.mjs").href, shortCircuit: true } : next(name, context),
+});`,
+  };
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
+  const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
+  const args = ["--require", join(dir, "hook.cjs"), script, "src/a.ts:1-2", "src/b.ts:3-3", "src/a.ts:5-5"];
+  const r = spawnSync("node", args, { cwd: dir, encoding: "utf8" });
+  assert.equal(
+    r.stdout,
+    [
+      'src/a.ts:1-2,src/a.ts:5-5 node --test "test/b.test.ts" && node --test "test/a.test.ts" && node --test "test/**/*.test.ts"',
+      'src/b.ts:3-3 node --test "test/**/*.test.ts"',
+      "",
+    ].join("\n"),
+    r.stderr,
+  );
 });

@@ -47,3 +47,17 @@ export function settingsCounts(settings: unknown): { allow: number; ask: number;
     hooks,
   };
 }
+
+/**
+ * 対象の全体で生き残った変異の数の行。対象（ranges）が無ければ行も無い。run は ranges に変異を当て、生き残りを 1 行に 1 つ
+ * 返す。seconds は経過した秒数を返す
+ */
+export function mutationLines(ranges: string[], run: (ranges: string[]) => string, seconds: () => number): string[] {
+  if (!ranges.length) return [];
+  const started = seconds();
+  const left = run(ranges)
+    .split("\n")
+    .filter((line) => line.trim()).length;
+  const minutes = Math.round((seconds() - started) / 60);
+  return [`- 対象の全体（${ranges.length} ファイル）で生き残った変異: ${left}（${minutes} 分）`];
+}

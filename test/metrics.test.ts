@@ -1,8 +1,8 @@
 // 開発環境の数字（kit/metrics.mjs）の計算（kit/metrics.ts）。中央値・割合と、PR のコメントから 2 回目の審査に入ったかの判定、
-// permissions の規則とフックの数え方
+// permissions の規則とフックの数え方、生き残った変異の行
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { median, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
+import { median, mutationLines, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
 
 test("中央値: 数が奇数なら真ん中の値、偶数なら真ん中の 2 つの平均。並んでいない値でもよく、渡した配列は並べ替えない", () => {
   const values = [30, 10, 20];
@@ -73,4 +73,37 @@ test("permissions やフックが無い・形が違う設定は、その部分�
     hooks: 0,
   });
   assert.deepEqual(settingsCounts(null), { allow: 0, ask: 0, deny: 0, hooks: 0 });
+});
+
+test("生き残った変異: 対象の全体に当てた出力の行を数え、ファイルの数とかかった時間を添える", () => {
+  const times = [100, 100 + 25 * 60 + 10];
+  const lines = mutationLines(
+    ["src/a.ts:1-3", "src/b.ts:1-9"],
+    (ranges) => {
+      assert.deepEqual(ranges, ["src/a.ts:1-3", "src/b.ts:1-9"]);
+      return "src/a.ts:1:1 a → b\n\nsrc/b.ts:2:1 c → d\n";
+    },
+    () => times.shift() ?? assert.fail("時刻は始めと終わりにだけ見る"),
+  );
+  assert.deepEqual(lines, ["- 対象の全体（2 ファイル）で生き残った変異: 2（25 分）"]);
+  assert.match(
+    mutationLines(
+      ["a.ts:1-1"],
+      () => "",
+      () => 0,
+    ).join(),
+    /: 0（0 分）$/,
+    "生き残りが無ければ 0 と出す",
+  );
+});
+
+test("生き残った変異: 対象が無ければ、変異を当てず、行も出さない", () => {
+  assert.deepEqual(
+    mutationLines(
+      [],
+      () => assert.fail("当てない"),
+      () => 0,
+    ),
+    [],
+  );
 });

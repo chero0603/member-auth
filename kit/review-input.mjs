@@ -13,16 +13,17 @@
 // 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
 // 変異を当てる。結果（確かめたコミットと、番号を付けた生き残りの一覧）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が
 // 合否に使う（審査役には、生き残りがあるときだけ渡す）。Dependabot の PR では、新しい依存の
-// コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
-// 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
-import { execFileSync, spawnSync } from "node:child_process";
+// コードを審査と承認の前に手元で動かさないよう当てない。作業ツリーのファイルを書き換えることがあるので（kit/run-mutation.mjs）、
+// /pr-merge は、ほかの確かめと審査をこの後に始める
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
-import { MUTATION_MARKER, mutantsFile, mutantsText, mutationRanges, survivors } from "./mutation.ts";
+import { mutantsFile, mutantsText, mutationRanges, survivors } from "./mutation.ts";
+import { runMutation } from "./run-mutation.mjs";
 
 const fail = (message) => {
   console.error(message);
@@ -71,7 +72,6 @@ const config = loadConfig();
 run("git", ["fetch", "--quiet", "origin", "main"]);
 const diff = run("git", ["diff", "origin/main...HEAD"]);
 if (!diff.trim()) fail("PR の差分が空です（main との違いがありません）。審査する中身が無いので、合格にはできません。");
-const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
 /** 変異を当て、コマンドの標準出力（生き残りを 1 行に 1 つ）を返す。当てないときは理由を出して空 */
@@ -97,39 +97,17 @@ function mutate() {
   ]);
   const ranges = mutationRanges(lines, mutation);
   if (!ranges.length) return skip("対象のファイルを変えていない");
-  const before = dirtyFiles();
-  if (before) {
-    fail(
-      "変異を当てる前に、作業ツリーに未コミットの変更があります。前の実行が途中で切れたときは、変異を埋め込んだままの" +
-        `ファイルが残っているので、git restore で戻してください。ほかの変更は、コミットするか片付けてから実行してください。\n${before}`,
-    );
-  }
-  const [command = "", ...args] = mutation.command.split(/\s+/).filter(Boolean);
   const started = Date.now();
-  const marker = join(gitDir, MUTATION_MARKER);
-  writeFileSync(marker, String(process.pid));
-  const r = spawnSync(command, [...args, ...ranges], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "inherit"],
-  });
-  rmSync(marker, { force: true });
-  const after = dirtyFiles();
-  if (after) {
-    fail(
-      `変異を当てたあと、作業ツリーが元に戻っていません。変異を埋め込んだままのファイルを git restore などで戻し、git status が空に` +
-        `なってから実行し直してください（ほかの確かめと審査は、まだ始めない）。\n${after}`,
-    );
-  }
-  if (r.status !== 0) {
-    fail(
-      `変異を当てるコマンド（${mutation.command}）が失敗しました。出力を確かめてください。\n${r.stdout ?? ""}${r.error ?? ""}`,
-    );
+  let output = "";
+  try {
+    output = runMutation(mutation, ranges);
+  } catch (e) {
+    fail(e.message);
   }
   const files = [...new Set(ranges.map((range) => range.slice(0, range.lastIndexOf(":"))))];
   const seconds = Math.round((Date.now() - started) / 1000);
   console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
-  return r.stdout;
+  return output;
 }
 const mutants = mutantsText(head, mutate(), (text) => createHash("sha256").update(text).digest("hex"));
 
