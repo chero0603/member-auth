@@ -17,7 +17,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { platform, tmpdir } from "node:os";
+import { platform, tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -394,6 +394,7 @@ test("--update は、手元の変更を残したまま今の版の変更を合�
     write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
     const files = ["docs/a.md", "docs/b.md", "docs/added.md", "preset/a.md", "other/a.md", ".npmrc"];
+    if (platform() !== "win32") chmodSync(join(src, "docs/a.md"), 0o755);
     const head = release(next, files);
 
     const r = run("--update");
@@ -410,7 +411,8 @@ test("--update は、手元の変更を残したまま今の版の変更を合�
     assert.match(r.stdout, /無くなった[^\n]*\n\s+docs\/gone\.md\n/);
     assert.deepEqual(JSON.parse(text(".claude/settings.json")), { permissions: { allow: ["Bash(a)", "Bash(b)"] } });
     assert.equal(text(".kit-version"), `${head}\npresets: p\n`);
-    if (platform() !== "win32") assert.equal(statSync(join(dest, "docs/a.md")).mode & 0o777, 0o600);
+    if (platform() !== "win32")
+      assert.equal(statSync(join(dest, "docs/a.md")).mode & 0o777, 0o700, "実行できるようにし、読める人は広げない");
 
     // Project を替えれば入れ直し、コピー先で書き換えた projects（Project を 2 つ）は手元の変更として残す
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
@@ -466,6 +468,7 @@ test("--update は、コピー先の git で戻せないときと、書けない
       assert.equal(text("docs/b.md"), lines);
     };
     stops(/使い方/, "--preset", "p");
+    stops(/使い方/, "--no-preset");
 
     // 途中で止まった（a だけを書いた後の）形。git で戻せば、やり直せる
     write(dest, "docs/a.md", "2\n");
@@ -480,8 +483,37 @@ test("--update は、コピー先の git で戻せないときと、書けない
     assert.deepEqual(readdirSync(outside), [], "リンクの先には書かない");
     rmSync(join(dest, "docs/out"), { recursive: true });
 
+    // git が管理していないファイルは、git で戻せない
+    write(dest, ".gitignore", ".npmrc\n");
+    git("rm", "-q", "--cached", ".npmrc");
+    save();
+    stops(/何も変えずに止まります/);
+    assert.match(run("--update").stdout, /戻せないファイル:\n\s+\.npmrc\n/);
+    rmSync(join(dest, ".gitignore"));
+    save();
+
+    // 書き込みを断られる場所（Windows と root では、アクセス権で断てない）
+    if (userInfo().uid > 0) {
+      for (const [path, mode] of [
+        [".kit-version", 0o444],
+        ["docs/b.md", 0o444],
+        ["docs", 0o555],
+      ] as const) {
+        const original = statSync(join(dest, path)).mode;
+        chmodSync(join(dest, path), mode);
+        stops(/何も変えずに止まります/);
+        chmodSync(join(dest, path), original);
+      }
+    }
+
+    // git の状態を読めない
+    const index = readFileSync(join(dest, ".git/index"));
+    writeFileSync(join(dest, ".git/index"), "壊れた");
+    assert.match(run("--update").stderr, /git の状態を読めません/);
+    writeFileSync(join(dest, ".git/index"), index);
+
     for (const [version, reason] of [
-      [`${head}\n`, /プリセットの記録がありません/],
+      [`${head}\n`, /プリセットの記録がありません[^\n]*2 行目に「presets: <名前>」/],
       [`${head}\npresets: constructor\n`, /プリセット constructor はありません/],
       ["main\npresets: p\n", /コミットの形ではありません/],
       [`${"0".repeat(40)}\npresets: p\n`, /git fetch/],
@@ -512,8 +544,8 @@ test("コピー先の .claude/settings.json がシンボリックリンクなら
     mkdirSync(shared);
     symlinkSync(shared, join(dest, ".claude/settings.json"), "junction");
     const r = exportTo(dest);
-    assert.equal(r.status, 1, "JSON として読めない");
-    assert.match(r.stdout, /規則を足していません/);
+    assert.equal(r.status, 0, "ふつうの書き出しは 0");
+    assert.match(r.stdout, /手で足してください:\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)\n/);
     assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
   });
   if (platform() === "win32") return;

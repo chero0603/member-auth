@@ -11,7 +11,9 @@
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
 import {
+  accessSync,
   chmodSync,
+  constants,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -67,6 +69,7 @@ const found = (file) => lstatSync(target(file), { throwIfNoEntry: false });
 const kitVersion = found(".kit-version")?.isFile()
   ? parseKitVersion(readFileSync(target(".kit-version"), "utf8"))
   : undefined;
+const destGit = (...a) => spawnSync("git", a, { cwd: dest, encoding: "utf8" });
 if (mode === "update") {
   if (kitVersion === undefined)
     stop("--update は、書き出した先（.kit-version があるコピー先）で使います。初めて入れるときは付けません。");
@@ -77,11 +80,12 @@ if (mode === "update") {
     );
   }
   presets.push(...kitVersion.presets);
-  const destGit = (...a) => spawnSync("git", a, { cwd: dest, encoding: "utf8" });
   const prefix = destGit("rev-parse", "--show-prefix");
   if (prefix.status !== 0 || prefix.stdout.trim())
     stop("--update のコピー先は、git のリポジトリの直下にしてください。");
-  if (destGit("status", "--porcelain").stdout !== "") {
+  const status = destGit("status", "--porcelain");
+  if (status.status !== 0) stop(`コピー先の git の状態を読めません（${status.stderr.trim()}）。`);
+  if (status.stdout !== "") {
     stop(
       "コピー先に未コミットの変更があります。コミットするか片付けてから実行してください（前の --update が途中で止まったのなら、git restore と git clean で戻してから、やり直してください）。",
     );
@@ -201,23 +205,31 @@ if (mode === "diff") {
 }
 
 const realDest = realpathSync(dest);
-/** file がリンクでなく、リンクをたどってもコピー先の中に書けるか */
+/** file がリンクでなく、リンクをたどってもコピー先の中で、書き込みを断られないか */
 const writable = (file) => {
   if (found(file) && !found(file).isFile()) return false;
   let parent = dirname(target(file));
   while (!lstatSync(parent, { throwIfNoEntry: false })) parent = dirname(parent);
   if (!existsSync(parent) || !statSync(parent).isDirectory()) return false;
   const rel = relative(realDest, realpathSync(parent));
-  return !rel.startsWith("..") && !isAbsolute(rel);
+  if (rel.startsWith("..") || isAbsolute(rel)) return false;
+  try {
+    accessSync(found(file) ? target(file) : parent, constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
 };
-const executable = (path) => (statSync(path).mode & 0o111) !== 0;
 /** コピー先に file を書く。アクセス権は、今のファイルのものを残し、実行できるかだけを from（元のファイル）に合わせる */
 const write = (file, data, from) => {
   const path = target(file);
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, data);
-  const exec = from !== undefined && executable(from);
-  if (from !== undefined && exec !== executable(path)) chmodSync(path, exec ? 0o755 : 0o644);
+  if (from === undefined) return;
+  const now = statSync(path).mode & 0o777;
+  // 実行できるようにするのは、読める人だけ
+  const wanted = statSync(from).mode & 0o111 ? now | ((now & 0o444) >> 2) : now & 0o666;
+  if (wanted !== now) chmodSync(path, wanted);
 };
 
 /** commit（.kit-version に書いてあるもの）の版で、選んだプリセットで書き出したファイル */
@@ -234,9 +246,15 @@ const baseFiles = mode === "update" ? exportedAt(kitVersion.commit) : [];
 
 // 書き出すときは、すでにあるもの（リンクを含む）には書かないので、無いものだけを見る
 const blocked = files.filter((file) => (mode === "update" || !found(file)) && !writable(file));
-if (mode === "update" && blocked.length) {
-  report("シンボリックリンクの先など、書けない場所にあるファイル:", blocked);
-  stop("何も変えずに止まります。書けるようにしてコミットしてから実行してください。");
+if (mode === "update") {
+  // git が管理していないファイル（.gitignore で外したもの）は、書き換えると git で戻せない
+  const tracked = new Set(destGit("ls-files", "-z").stdout.split("\0"));
+  const untracked = files.filter((file) => found(file) && !tracked.has(file));
+  if (!writable(".kit-version")) blocked.push(".kit-version");
+  report("書けないファイル（シンボリックリンクの先、書き込みを断られる場所など）:", blocked);
+  report("コピー先の git が管理していないので、書き換えると戻せないファイル:", untracked);
+  if (blocked.length || untracked.length)
+    stop("何も変えずに止まります。上のファイルを直してコミットしてから実行してください。");
 }
 
 const written = [];
@@ -287,7 +305,10 @@ for (const [file, source] of Object.entries(createdFiles(manifest, presets))) {
 }
 
 // .claude/settings.json には、足りない規則だけを足す。リンクなら触らずに、足りない規則を挙げる
-const before = found(".claude/settings.json") ? destSettings() : {};
+const settingsAt = found(".claude/settings.json");
+const linked = settingsAt !== undefined && !settingsAt.isFile();
+// 読めないリンク（先が無いなど）は、規則が 1 つも無いものとして、足りない規則を挙げる
+const before = destSettings() ?? (settingsAt === undefined || linked ? {} : null);
 const merged = addSettings(before ?? {}, settings);
 const conflicting = missingSettings(settings, merged);
 const added = missingSettings(settings, before).filter((rule) => !conflicting.includes(rule));
@@ -331,5 +352,5 @@ if (mode === "export") {
     "次に、docs/dev-process.md の「ほかのプロジェクトへ書き出す」のとおり、コピー先で kit.config.json を埋め、git のフックを有効にしてください。",
   );
 }
-const unfinishedSettings = before === null || (mode === "update" && !settingsWritable && added.length > 0);
+const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
 if (blocked.length || conflicts.length || unfinishedSettings) process.exit(1);
