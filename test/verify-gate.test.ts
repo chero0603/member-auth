@@ -69,6 +69,8 @@ test("変えたファイルが securityReviewPaths（/ で終わるものはデ�
   assert.deepEqual(securityReviewFiles(["README.md", "docs/rules.md", "srcx/a.ts", "wrangler.jsonc.bak"], paths), []);
   // kit.config.json（この一覧そのもの）を変えた PR は、一覧に書いてなくても見る（一覧からパスを消す変更を見逃さない）
   assert.deepEqual(securityReviewFiles(["kit.config.json"], []), ["kit.config.json"]);
+  // .kit-version（審査から外すファイルを決める、元のリポジトリの記録）も同じ（偽の元を指す変更を見逃さない）
+  assert.deepEqual(securityReviewFiles([".kit-version", "x/.kit-version"], []), [".kit-version"]);
 });
 
 test("Node のメジャー版が .nvmrc と同じなら始められる（.nvmrc は 26・v26・26.1.0 のどの形でも読む）", () => {

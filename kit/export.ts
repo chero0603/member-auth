@@ -80,10 +80,18 @@ export function issueTemplateProject(text: string, project: { owner: string; num
 /**
  * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
  * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null。
- * 3 行目からは、--update で今の版を書けていないファイル（unwritten: の後ろに、コピー先の中身の元の版のコミットとパス。
+ * 3 行目は、写した元のリポジトリ（source: の後ろに、GitHub の「owner/名前」）。コピー先の審査が、元の版と同じファイルを
+ * 見分けるのに使う（kit/upstream.ts）。行の無い古い形と、元の名前を読めなかったときは source が null。
+ * その後ろは、--update で今の版を書けていないファイル（unwritten: の後ろに、コピー先の中身の元の版のコミットとパス。
  * 無ければ行も無い。--update が途中で止まると、書いた後のファイルも残る）。unwritten は、パスからコミットへの対応
  */
-export type KitVersion = { version: string; commit: string; presets: string[] | null; unwritten: Map<string, string> };
+export type KitVersion = {
+  version: string;
+  commit: string;
+  presets: string[] | null;
+  source: string | null;
+  unwritten: Map<string, string>;
+};
 
 /** .kit-version を読む。1 行目がコミットの形でなければ null */
 export function parseKitVersion(text: string): KitVersion | null {
@@ -93,19 +101,33 @@ export function parseKitVersion(text: string): KitVersion | null {
   if (commit === undefined) return null;
   const line = rest.find((l) => l.startsWith("presets:"));
   const presets = line === undefined ? null : line.slice("presets:".length).split(/\s+/).filter(Boolean);
+  const source = /^source: ([\w.-]+\/[\w.-]+)\s*$/m.exec(text)?.[1] ?? null;
   const lines = text.matchAll(/^unwritten: ([0-9a-f]{40}) (.*\S)/gm);
   const unwritten = new Map([...lines].map(([, at = "", file = ""]) => [file, at]));
-  return { version, commit, presets, unwritten };
+  return { version, commit, presets, source, unwritten };
 }
 
 /** .kit-version の中身（version は 1 行目） */
-export const formatKitVersion = (version: string, presets: string[], unwritten: Map<string, string>): string =>
+export const formatKitVersion = (
+  version: string,
+  presets: string[],
+  unwritten: Map<string, string>,
+  source: string | null = null,
+): string =>
   [
     version,
     `presets:${presets.map((name) => ` ${name}`).join("")}`,
+    ...(source === null ? [] : [`source: ${source}`]),
     ...[...unwritten].map(([file, commit]) => `unwritten: ${commit} ${file}`),
     "",
   ].join("\n");
+
+/**
+ * git の remote の URL（https・ssh の URL か、scp の形の「ホスト:owner/名前」。ホストは ssh の設定の別名でもよい）から、
+ * GitHub の「owner/名前」。読めなければ（ローカルのパスなど）null
+ */
+export const repoFromUrl = (url: string): string | null =>
+  /^(?:\w+:\/\/[^/]+\/|[^/\s:]+:)([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(url.trim())?.[1] ?? null;
 
 /** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>

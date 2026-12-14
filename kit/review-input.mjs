@@ -14,6 +14,10 @@
 // 変異を当て、生き残った変異の一覧（コマンドの標準出力）を pr-<番号>-mutants.txt に書く。Dependabot の PR では、新しい依存の
 // コードを審査と承認の前に手元で動かさないよう当てない。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
 // 作業ツリーが clean かを確かめ、汚れていたら止まる（/pr-merge は、ほかの確かめと審査をこの後に始める）
+// 元の版と同じファイル（kit/export.mjs で書き出した先の PR だけ。判定は kit/upstream.ts）: 元のリポジトリで審査を終えた中身の
+// まま届いたファイルは、差分と変異と /security-review の要否から外し、一覧を pr-<番号>-upstream.md に書いて審査役に渡す。
+// 1 つでも確かめられないことがあれば、外さずに全部を審査する。外した件数か、外さなかった理由と、正しさの審査（1 回目）が要るか・
+// 対象を、標準エラー出力に出す
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -21,6 +25,7 @@ import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
 import { MUTATION_MARKER, mutationRanges } from "./mutation.ts";
+import { upstreamFiles } from "./upstream.mjs";
 
 const fail = (message) => {
   console.error(message);
@@ -70,6 +75,24 @@ run("git", ["fetch", "--quiet", "origin", "main"]);
 const dirtyFiles = () => run("git", ["status", "--porcelain"]).trimEnd();
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
+// PR の全体（main と分かれたところから）で変えたファイル。名前の変更は、消したファイルと足したファイルの両方として数える
+// （ガードのファイルをほかの場所へ移す変更を見逃さない）
+const changed = run("git", ["diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"])
+  .split("\0")
+  .filter(Boolean);
+const upstream =
+  pr.author.login === "app/dependabot" ? { same: [], reason: "Dependabot の PR" } : upstreamFiles(changed);
+const { same } = upstream;
+console.error(
+  same.length
+    ? `元の版と同じ: ${same.length} 件を審査から外します（${upstream.source} の ${upstream.commit.slice(0, 7)}。一覧は pr-${number}-upstream.md）`
+    : `元の版と同じ: 外しません（${upstream.reason}）`,
+);
+/** 審査するファイル */
+const remaining = changed.filter((file) => !same.includes(file));
+/** 審査から外すファイルを除く、git diff のパスの指定（外すものが無ければ付けない） */
+const only = same.length ? ["--", ".", ...same.map((file) => `:(exclude,literal)${file}`)] : [];
+
 /** 変異を当て、コマンドの標準出力を返す。当てないときは理由を出して null */
 function mutate() {
   const skip = (why) => {
@@ -90,6 +113,7 @@ function mutate() {
     "--no-ext-diff",
     "--no-renames",
     "origin/main...HEAD",
+    ...only,
   ]);
   const ranges = mutationRanges(diff, mutation);
   if (!ranges.length) return skip("対象のファイルを変えていない");
@@ -139,10 +163,24 @@ const write = (name, text) => {
 };
 
 if (since) {
-  write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
+  write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`, ...only]));
   write(`pr-${number}-blocking.md`, blocking);
 } else {
-  write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD"]));
+  write(`pr-${number}.diff`, run("git", ["diff", "origin/main...HEAD", ...only]));
+}
+if (same.length) {
+  write(
+    `pr-${number}-upstream.md`,
+    `# 元の版と同じことを確かめて、差分から外したファイル
+
+kit/review-input.mjs が、元のリポジトリ（${upstream.source}）の ${upstream.commit} と比べて書いた一覧。この版は、元の main に入って
+いて（元で審査してマージした版）、コピー先の main の版（${upstream.base}）か、その後の版。次のファイルは、
+中身とモードがこの版と 1 字も違わず、PR の前にも手元の変更が無かった。中身の正しさは元の審査で確かめたので、ここでは見ない。
+完了条件と、守りを緩めていないかは、これらのファイルも含めて確かめる（中身は作業ツリーにある）。
+
+${same.map((file) => `- ${file}`).join("\n")}
+`,
+  );
 }
 if (mutants !== null) write(`pr-${number}-mutants.txt`, mutants);
 
@@ -158,10 +196,21 @@ if (pr.author.login === "app/dependabot") {
   const comments = run("gh", ["issue", "view", issue, "--comments"]);
   write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
 }
-// /security-review が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
-// 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
-const changed = run("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"]).split("\n").filter(Boolean);
-// 一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを消して外れないように）
+// 正しさの審査と /security-review で見るファイル。元の版と比べられたときの .kit-version は、版と元のリポジトリをスクリプトで
+// 確かめ終えているので、数えない（差分は審査役に渡す）
+const open = same.length ? remaining.filter((file) => file !== ".kit-version") : remaining;
+if (!since) {
+  // /code-review は渡した文を対象として読むので、外したファイルがあれば、git diff に渡せる形（範囲とパス）で残りだけを示す
+  const quote = (file) => (/^[\w./@+-]+$/.test(file) ? file : JSON.stringify(file));
+  const target = same.length ? `origin/main...HEAD -- ${remaining.map(quote).join(" ")}` : number;
+  console.error(
+    open.length || !same.length
+      ? `正しさの審査: 要る（/code-review の対象は ${target}）`
+      : "正しさの審査: 要らない（.kit-version のほかに、審査するファイルが無い）",
+  );
+}
+// /security-review が要るか。パスの一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを
+// 消して外れないように）
 const mainPaths = (() => {
   try {
     // main にまだ kit.config.json が無いとき（入れる PR）は、git の誤りの文を出さずに空の一覧にする
@@ -175,7 +224,7 @@ const mainPaths = (() => {
     return [];
   }
 })();
-const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...config.securityReviewPaths])]);
+const sensitive = securityReviewFiles(open, [...new Set([...mainPaths, ...config.securityReviewPaths])]);
 console.error(
   sensitive.length
     ? `/security-review: 要る（${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`

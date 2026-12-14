@@ -153,10 +153,13 @@ export function closesBlocker(
 
 /**
  * 変えたファイル（changed）のうち、/security-review も行うパス（kit.config.json の securityReviewPaths。/ で終わるものは
- * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う。kit.config.json（この一覧そのもの）は、
- * 一覧に書いてなくても当たる（一覧からパスを消す変更を見逃さないように）
+ * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う。kit.config.json（この一覧そのもの）と
+ * .kit-version（審査から外すファイルを決める、元のリポジトリの記録。kit/upstream.mjs）は、一覧に書いてなくても当たる（一覧から
+ * パスを消す変更や、偽の元を指す変更を見逃さないように）
  */
 export const securityReviewFiles = (changed: string[], paths: string[]) =>
   changed.filter(
-    (file) => file === "kit.config.json" || paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)),
+    (file) =>
+      ["kit.config.json", ".kit-version"].includes(file) ||
+      paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)),
   );

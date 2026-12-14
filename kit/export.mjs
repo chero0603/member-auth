@@ -5,9 +5,11 @@
 //         node kit/export.mjs <コピー先> [--preset <名前>]... --diff           … コピー先のファイルと今の中核（とプリセット）の違い
 // - 中核の一覧（ディレクトリは、その下の git が扱うファイル）から、プリセットに書いたファイルを除いたものと、選んだプリセットの
 //   ファイルを写す。Issue のテンプレートの projects は、コピー先の kit.config.json の Project にする（無ければ消す）
-// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json のひな形など）と、写した元のコミットと選んだ
-//   プリセット（.kit-version）を書く。.claude/settings.json（中核と選んだプリセットの settings の規則を足し合わせたもの）は、
-//   無ければ書き、あれば足りない規則だけを足す（既存の規則は残す）
+// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json のひな形など）と、写した元のコミット・選んだ
+//   プリセット・元のリポジトリの名前（.kit-version）を書く。.claude/settings.json（中核と選んだプリセットの settings の規則を
+//   足し合わせたもの）は、無ければ書き、あれば足りない規則だけを足す（既存の規則は残す）
+// - 元のリポジトリの名前（owner/名前）は、元の git の origin の URL から読む。コピー先の審査（kit/review-input.mjs）が、元の版と
+//   同じファイルを見分けるのに使う。読めなければ、記録せずに（--update では前の記録を残して）知らせる
 // - 書き出すときは、コピー先にすでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出す（違いは --diff）
 // - --update は、.kit-version に記録したプリセットを使う（--preset・--no-preset を付けて記録と違えば止まる。記録の無い古い形の
 //   .kit-version では、どちらかを付けないと止まる）。.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で
@@ -45,6 +47,7 @@ import {
   missingSettings,
   parseKitVersion,
   parseManifest,
+  repoFromUrl,
   settingsFiles,
 } from "./export.ts";
 
@@ -262,6 +265,11 @@ const baseOf = (file) => {
 
 const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
 const version = `${git("rev-parse", "HEAD").trim()}${dirty ? "-dirty" : ""}`;
+/** 元のリポジトリの「owner/名前」。origin の URL から読めなければ、コピー先の前の記録（どちらも無ければ null） */
+const source =
+  repoFromUrl(spawnSync("git", ["remote", "get-url", "origin"], { cwd: root, encoding: "utf8" }).stdout) ??
+  kitVersion?.source ??
+  null;
 const written = [];
 const updated = [];
 const kept = [];
@@ -336,9 +344,12 @@ const replace = (file, data, mode) => {
   }
 };
 
-/** .kit-version の中身。写した元のコミットと選んだプリセット、今の版を書けていないファイル（unwritten）とその中身の元の版 */
+/**
+ * .kit-version の中身。写した元のコミットと選んだプリセット、元のリポジトリ、今の版を書けていないファイル（unwritten）とその
+ * 中身の元の版
+ */
 const record = (unwritten) =>
-  formatKitVersion(version, [...new Set(presets)], new Map(unwritten.map((file) => [file, baseOf(file)])));
+  formatKitVersion(version, [...new Set(presets)], new Map(unwritten.map((file) => [file, baseOf(file)])), source);
 // --update は、書き始める前に、どのファイルもまだ書けていないと記録し、終わりに、書けなかったものだけにする。途中で止まっても
 // （ディスクの空きが無いなど）、次の --update が、ファイルごとに元の版と比べられる。記録できなければ、何も変えずに止まる
 if (update && !replace(".kit-version", Buffer.from(record([...new Set([...base.files, ...files])])), 0))
@@ -457,6 +468,10 @@ report(
   linkedMissing,
 );
 report("シンボリックリンクをたどるとコピー先の外になるので、書かなかったファイル:", outside);
+if (source === null)
+  console.log(
+    "元のリポジトリの名前を、元の git の origin の URL から読めないので、.kit-version に記録していません（コピー先の審査は、元の版と同じファイルも含めて全部を見ます）。",
+  );
 if (written.includes("kit.config.json")) {
   const check = parseKitConfig(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));
   if ("problems" in check) console.log(`kit.config.json の埋める項目: ${check.problems.join("、")}`);

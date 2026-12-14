@@ -32,6 +32,7 @@ import {
   missingSettings,
   parseKitVersion,
   parseManifest,
+  repoFromUrl,
 } from "../kit/export.ts";
 import { securityReviewFiles } from "../kit/gate.ts";
 
@@ -47,6 +48,8 @@ const [owner = "", repo = ""] =
     ?.slice(1) ?? [];
 /** 中核に混ざってはいけない語（このリポジトリの名前と owner、このアプリの道具） */
 const FORBIDDEN = [repo, owner, "wrangler", "npm "];
+/** このリポジトリの名前が入ってよい、ただ 1 つの場所（コピー先の .kit-version の、元のリポジトリの記録の行） */
+const SOURCE_RECORD = [`.kit-version:3: ${repo}`, `.kit-version:3: ${owner}`];
 
 /** dir の下のファイル（/ でつないだ相対パス） */
 const filesIn = (dir: string) =>
@@ -80,7 +83,7 @@ test("固有名を読めている（origin の URL から owner と名前を取�
   assert.ok(owner && repo, `owner=${owner} repo=${repo}`);
 });
 
-test("中核だけを書き出すと、どのファイルにもこのリポジトリの名前・owner・wrangler・npm が無い", () => {
+test("中核だけを書き出すと、どのファイルにもこのリポジトリの名前・owner・wrangler・npm が無い（.kit-version の元のリポジトリの記録だけは除く）", () => {
   withTemp((dest) => {
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
@@ -88,7 +91,7 @@ test("中核だけを書き出すと、どのファイルにもこのリポジ�
     assert.ok(existsSync(join(dest, ".claude/skills/issue-run/SKILL.md")), "スキルを写す");
     assert.ok(existsSync(join(dest, "docs/dev-process.md")), "開発の進め方の文書を写す");
     assert.ok(!existsSync(join(dest, "kit/npm.ts")), "Node のプリセットのファイルは写さない");
-    assert.deepEqual(hits(dest, FORBIDDEN), []);
+    assert.deepEqual(hits(dest, FORBIDDEN), SOURCE_RECORD);
   });
 });
 
@@ -110,14 +113,14 @@ test("中核のファイルには、ミューテーションテストの道具�
   assert.equal(r.status, 1, `中核に道具の名前がある:\n${r.stdout}${r.stderr}`);
 });
 
-test("Node のプリセットを足して書き出しても、このリポジトリの名前・owner・wrangler は無い", () => {
+test("Node のプリセットを足して書き出しても、このリポジトリの名前・owner・wrangler は無い（.kit-version の元のリポジトリの記録だけは除く）", () => {
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "node");
     assert.equal(r.status, 0, r.stderr);
     for (const file of ["kit/npm.ts", "biome.json", ".github/workflows/ci.yml", "tsconfig.json", ".oxlintrc.json"]) {
       assert.ok(existsSync(join(dest, file)), `${file} を書く`);
     }
-    assert.deepEqual(hits(dest, [repo, owner, "wrangler"]), []);
+    assert.deepEqual(hits(dest, [repo, owner, "wrangler"]), SOURCE_RECORD);
   });
 });
 
@@ -808,12 +811,15 @@ test("足りない規則（permissions・フック・プラグイン）を挙げ
   assert.equal(missingSettings(core, null).length, 5, "設定の形でなければ、すべて足りない");
 });
 
-test("kit.config.json のひな形と .kit-version（写した元のコミットと、選んだプリセット）を書く", () => {
+test("kit.config.json のひな形と .kit-version（写した元のコミット、選んだプリセット、元のリポジトリ）を書く", () => {
   withTemp((dest) => {
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
     const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: ROOT, encoding: "utf8" }).trim();
-    assert.match(readFileSync(join(dest, ".kit-version"), "utf8"), new RegExp(`^${head}(?:-dirty)?\\npresets:\\n$`));
+    assert.match(
+      readFileSync(join(dest, ".kit-version"), "utf8"),
+      new RegExp(`^${head}(?:-dirty)?\\npresets:\\nsource: ${owner}/${repo}\\n$`),
+    );
     const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
     assert.ok(typeof config === "object" && config !== null && "project" in config, "ひな形を書く");
     assert.match(r.stdout, /kit\.config\.json の埋める項目: .*project\.owner/);
@@ -935,7 +941,7 @@ test(".kit-version は、写した元のコミット（-dirty を含む）・選
   const none = new Map<string, string>();
   assert.equal(formatKitVersion(sha, ["node", "x"], none), `${sha}\npresets: node x\n`);
   assert.equal(formatKitVersion(`${sha}-dirty`, [], none), `${sha}-dirty\npresets:\n`);
-  const plain = { version: sha, commit: sha, unwritten: none };
+  const plain = { version: sha, commit: sha, source: null, unwritten: none };
   assert.deepEqual(parseKitVersion(`${sha}\npresets: node x\n`), { ...plain, presets: ["node", "x"] });
   assert.deepEqual(parseKitVersion(`${sha}-dirty\npresets:\n`), { ...plain, version: `${sha}-dirty`, presets: [] });
   assert.deepEqual(parseKitVersion(`${sha}\n`), { ...plain, presets: null }, "古い形");
@@ -957,6 +963,82 @@ test(".kit-version は、写した元のコミット（-dirty を含む）・選
   assert.equal(parseKitVersion("main\npresets: node\n"), null, "1 行目がコミットの形でなければ読めない");
   assert.equal(parseKitVersion(`${sha}x\n`), null);
   assert.equal(parseKitVersion(`x${sha}\n`), null);
+  // 元のリポジトリ。「owner/名前」の形でなければ、記録が無いとして読む
+  const recorded = `${sha}\npresets: node\nsource: some-one/kit.repo_1\nunwritten: ${sha} kit/x.mjs\n`;
+  const x = new Map([["kit/x.mjs", sha]]);
+  assert.equal(formatKitVersion(sha, ["node"], x, "some-one/kit.repo_1"), recorded);
+  assert.deepEqual(parseKitVersion(recorded), {
+    ...plain,
+    presets: ["node"],
+    source: "some-one/kit.repo_1",
+    unwritten: x,
+  });
+  for (const source of ["", "kit", "a/b/c", "a/b c", "a/b?x=1", "/b", "a/", "https://github.com/a/b", "# a/b"]) {
+    assert.equal(parseKitVersion(`${sha}\npresets:\nsource: ${source}\n`)?.source, null, source);
+  }
+  assert.equal(parseKitVersion(`${sha}\npresets:\n# source: a/b\n`)?.source, null, "行の途中にあるものは読まない");
+});
+
+test("元のリポジトリの「owner/名前」は、origin の URL（https・ssh・scp の形）から読む。ローカルのパスなど、読めなければ null", () => {
+  for (const url of [
+    "https://github.com/some-one/kit.repo_1.git",
+    "https://github.com/some-one/kit.repo_1",
+    "https://github.com/some-one/kit.repo_1/",
+    "https://user@github.com/some-one/kit.repo_1.git",
+    "ssh://git@github.com/some-one/kit.repo_1.git",
+    "git@github.com:some-one/kit.repo_1.git",
+    "github-work:some-one/kit.repo_1\n",
+  ]) {
+    assert.equal(repoFromUrl(url), "some-one/kit.repo_1", url);
+  }
+  for (const url of [
+    "",
+    "/srv/git/some-one/kit.git",
+    "../some-one/kit.git",
+    "file:///srv/some-one/kit.git",
+    "C:/git/some-one/kit.git",
+    "https://example.com/group/some-one/kit.git",
+    "https://github.com/kit.git",
+    "git@github.com:some one/kit.git",
+  ]) {
+    assert.equal(repoFromUrl(url), null, url);
+  }
+});
+
+test("書き出しと --update は、元のリポジトリを .kit-version に記録する。記録の無い今のコピー先にも、次の --update で入る", () => {
+  withTemp((dir) => {
+    const dest = join(dir, "dest");
+    const version = () => readFileSync(join(dest, ".kit-version"), "utf8");
+    mkdirSync(dest);
+    const { src, commit, runAt } = kitSource(dir, {
+      core: { files: ["docs/"], settings: "kit/settings.core.json", create: {} },
+      presets: {},
+    });
+    const origin = (...args: string[]) => execFileSync("git", ["remote", ...args], { cwd: src });
+    // origin が無ければ名前を読めないので、記録せずに知らせる（書き出しは続ける）
+    write(src, "docs/a.md", "1\n");
+    const head1 = commit("1");
+    const unnamed = runAt(dest);
+    assert.equal(unnamed.status, 0, unnamed.stderr);
+    assert.equal(version(), `${head1}\npresets:\n`);
+    assert.match(unnamed.stdout, /元のリポジトリ[^\n]*記録していません/);
+
+    // 記録の無いコピー先（今までの版で書き出したもの）にも、--update で入る。書けなかったファイルの行より前に書く
+    origin("add", "origin", "git@github.com:some-one/kit.git");
+    write(src, "docs/a.md", "2\n");
+    const head2 = commit("2");
+    const updated = runAt(dest, "--update");
+    assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+    assert.equal(version(), `${head2}\npresets:\nsource: some-one/kit\n`);
+    assert.doesNotMatch(updated.stdout, /記録していません/);
+
+    // 名前を読めない場所から上げても、前の記録を消さない
+    origin("set-url", "origin", "/srv/kit.git");
+    write(src, "docs/a.md", "3\n");
+    const head3 = commit("3");
+    assert.equal(runAt(dest, "--update").status, 0);
+    assert.equal(version(), `${head3}\npresets:\nsource: some-one/kit\n`);
+  });
 });
 
 test("Issue のテンプレートの projects は、コピー先の Project にする（分からなければ消す）", () => {
