@@ -484,18 +484,21 @@ test("--update は、コピー先の git で戻せないときと、書けない
     rmSync(join(dest, "docs/out"), { recursive: true });
 
     // git が管理していないファイルは、git で戻せない
-    write(dest, ".gitignore", ".npmrc\n");
-    git("rm", "-q", "--cached", ".npmrc");
-    save();
-    stops(/何も変えずに止まります/);
-    assert.match(run("--update").stdout, /戻せないファイル:\n\s+\.npmrc\n/);
-    rmSync(join(dest, ".gitignore"));
-    save();
+    for (const file of [".npmrc", ".claude/settings.json"]) {
+      write(dest, ".gitignore", `${file}\n`);
+      git("rm", "-q", "--cached", file);
+      save();
+      stops(/何も変えずに止まります/);
+      assert.ok(run("--update").stdout.includes(`戻せないファイル:\n  ${file}\n`), file);
+      rmSync(join(dest, ".gitignore"));
+      save();
+    }
 
     // 書き込みを断られる場所（Windows と root では、アクセス権で断てない）
     if (userInfo().uid > 0) {
       for (const [path, mode] of [
         [".kit-version", 0o444],
+        [".claude/settings.json", 0o444],
         ["docs/b.md", 0o444],
         ["docs", 0o555],
       ] as const) {

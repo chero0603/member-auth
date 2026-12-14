@@ -244,13 +244,16 @@ const exportedAt = (commit) => {
 };
 const baseFiles = mode === "update" ? exportedAt(kitVersion.commit) : [];
 
+// .claude/settings.json がリンクなら、書かずに足りない規則を挙げるので、ここでは見ない
+const settingsAt = found(".claude/settings.json");
+const linked = settingsAt !== undefined && !settingsAt.isFile();
 // 書き出すときは、すでにあるもの（リンクを含む）には書かないので、無いものだけを見る
-const blocked = files.filter((file) => (mode === "update" || !found(file)) && !writable(file));
+const touched = mode === "update" ? [...files, ".kit-version", ...(linked ? [] : [".claude/settings.json"])] : files;
+const blocked = touched.filter((file) => (mode === "update" || !found(file)) && !writable(file));
 if (mode === "update") {
   // git が管理していないファイル（.gitignore で外したもの）は、書き換えると git で戻せない
   const tracked = new Set(destGit("ls-files", "-z").stdout.split("\0"));
-  const untracked = files.filter((file) => found(file) && !tracked.has(file));
-  if (!writable(".kit-version")) blocked.push(".kit-version");
+  const untracked = touched.filter((file) => found(file) && !tracked.has(file));
   report("書けないファイル（シンボリックリンクの先、書き込みを断られる場所など）:", blocked);
   report("コピー先の git が管理していないので、書き換えると戻せないファイル:", untracked);
   if (blocked.length || untracked.length)
@@ -305,8 +308,6 @@ for (const [file, source] of Object.entries(createdFiles(manifest, presets))) {
 }
 
 // .claude/settings.json には、足りない規則だけを足す。リンクなら触らずに、足りない規則を挙げる
-const settingsAt = found(".claude/settings.json");
-const linked = settingsAt !== undefined && !settingsAt.isFile();
 // 読めないリンク（先が無いなど）は、規則が 1 つも無いものとして、足りない規則を挙げる
 const before = destSettings() ?? (settingsAt === undefined || linked ? {} : null);
 const merged = addSettings(before ?? {}, settings);
