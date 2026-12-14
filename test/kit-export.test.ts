@@ -880,6 +880,15 @@ test("持ち出すファイルは、中核の一覧からプリセットに書�
   ]);
   const bad = parseManifest({ core: { files: [] }, presets: { x: { files: "a" } } });
   assert.ok("problems" in bad && bad.problems.length >= 3, JSON.stringify(bad));
+  for (const create of ["x", { "a.json": 1 }]) {
+    const wrong = parseManifest({ core: { files: ["a"], create }, presets: {} });
+    assert.ok("problems" in wrong && wrong.problems[0]?.startsWith("core.create"), JSON.stringify(wrong));
+  }
+  const list = parseManifest({
+    core: { files: ["a"], create: { "a.json": [], "b.json": {}, "c.json": "c" } },
+    presets: {},
+  });
+  assert.ok("manifest" in list, JSON.stringify(list));
 });
 
 test("このリポジトリの kit/manifest.json は、形が正しく、書いたファイルがある", () => {

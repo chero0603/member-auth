@@ -395,6 +395,15 @@ test("記録: 行がずれても、字下げが変わっても当たる。行の
   }
 });
 
+test("記録: 行も桁も 2 桁のものを読む", () => {
+  const lines = [...Array.from({ length: 11 }, () => "pass"), `${" ".repeat(8)}z = 3`].join("\n");
+  const entry = { file: "c.py", code: "z = 3", at: 5, change: "3 → 0", reason: "同じ" };
+  assert.deepEqual(
+    checkSurvivors("c.py:12:13 3 → 0", [entry], () => lines),
+    { left: [], kept: 1, stale: [] },
+  );
+});
+
 test("記録: 1 件で残せるのは 1 つだけ（同じ中身の行が増えたときに、新しい生き残りを見逃さない）", () => {
   const entry = { file: "b.py", code: "y = 2", at: 5, change: "2 → 0", reason: "同じ" };
   const output = "b.py:1:5 2 → 0\nb.py:2:5 2 → 0";

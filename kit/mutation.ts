@@ -87,10 +87,12 @@ export function parseAllowed(raw: unknown): AllowedMutant[] {
 
 /** 生き残りの行（「ファイル:行:桁 変異」）の指すもの。形が違えば null（記録では残せない） */
 function locate(line: string, read: (file: string) => string): Omit<AllowedMutant, "reason"> | null {
-  const [, file, row, column, change] = /^(.+?):(\d+):(\d+) (.+)$/.exec(line) ?? [];
-  if (!file || !change) return null;
-  const text = read(file).split("\n")[Number(row) - 1] ?? "";
-  return { file, code: text.trim(), at: Number(column) - (text.length - text.trimStart().length), change };
+  const found = /(.+?):(\d+):(\d+) (.+)/.exec(line);
+  if (!found) return null;
+  const [, file, row, column, change] = found;
+  const text = String(read(String(file)).split("\n")[Number(row) - 1]);
+  const indent = text.length - text.trimStart().length;
+  return { file: String(file), code: text.trim(), at: Number(column) - indent, change: String(change) };
 }
 
 const key = (m: Omit<AllowedMutant, "reason">) => JSON.stringify([m.file, m.code, m.at, m.change]);
@@ -136,10 +138,10 @@ export const mutantsText = (head: string, left: string[]) => [`確かめたコ�
  * 確かめていないか、記録に無い生き残りがあれば止める
  */
 export function mutationBlocker(text: string | null, head: string): string | null {
-  const [first, ...left] = (text ?? "").split("\n").filter(Boolean);
-  if (first !== `確かめたコミット: ${head}`) {
+  if (!text?.startsWith(`確かめたコミット: ${head}\n`)) {
     return "今のコミットの変異を確かめていません。node kit/review-input.mjs から審査をやり直してください";
   }
+  const left = text.split("\n").slice(1).filter(Boolean);
   return left.length ? survivorsMessage(left) : null;
 }
 
