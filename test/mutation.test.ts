@@ -334,6 +334,16 @@ test("合否: 生き残った変異のすべてに、番号と理由を書いた
   }
 });
 
+test("合否: 番号が 2 桁でも、: の後に空白が無くても理由を読み、文の途中の「許容 M-…」は理由に数えず、残りを 1 行ずつ挙げる", () => {
+  const text = mutantsText(HEAD, Array.from({ length: 12 }, (_, i) => `a.py:${i + 1}:1 x → y`).join("\n"));
+  const lines = survivors(text);
+  const excuse = lines.map((line) => `- 許容 ${line.split(" ")[0]}:同じ`);
+  assert.equal(mutationBlocker(text, HEAD, [excuse.join("\n")]), null);
+  const inSentence = `テストの穴なので、許容 ${lines[0]?.split(" ")[0]}: とはしない`;
+  const reason = mutationBlocker(text, HEAD, [[inSentence, ...excuse.slice(1, 11)].join("\n")]) ?? "";
+  assert.deepEqual(reason.split("\n").slice(1), [lines[0], lines[11]]);
+});
+
 test("合否: 生き残りが無ければ通し、今のコミットで確かめていなければ（結果が無い、前のコミットの結果）止める", () => {
   assert.equal(mutationBlocker(mutantsText(HEAD, "\n"), HEAD, []), null);
   for (const text of [null, "", mutantsText("b".repeat(40), "")]) {
