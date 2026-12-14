@@ -46,6 +46,8 @@ const takePhone = (app: App) =>
 
 /** 送った電話番号がほかの会員のものかを調べるところ（途中の情報を読んだ後、受け取る前） */
 const CHECK_PHONE = /^SELECT .* FROM "user" WHERE "phoneNumber"/;
+/** 途中の情報を読むところ */
+const READ = /^SELECT .* FROM "verification" WHERE "identifier"/;
 /** 会員を作るところ（途中の情報を受け取った後） */
 const CREATE_USER = /^insert into "user"/i;
 
@@ -185,13 +187,12 @@ test("電話番号が重なって途中の情報を戻すあいだに、別の�
   interrupt(app, CREATE_USER, async () => {
     takePhone(app);
     // 別のタブは、途中の情報を読んだ次の問い合わせの前（あれば）で、登録の処理が途中の情報を戻すまで待つ
-    let queries = 0;
-    app.hook.before = async () => {
-      queries += 1;
-      if (queries !== 2) return;
-      read.resolve();
-      await resume.promise;
-    };
+    interrupt(app, READ, () => {
+      interrupt(app, /"verification"|^BEGIN$/, () => {
+        read.resolve();
+        return resume.promise;
+      });
+    });
     opening = reopened.get("/signup");
     await Promise.race([opening, read.promise]);
     app.hook.before = () => {};
