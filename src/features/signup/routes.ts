@@ -28,7 +28,7 @@ import { sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
-import { cancelSignUp, finishSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
+import { cancelSignUp, discardSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
@@ -52,12 +52,21 @@ type Active = { data: SignUpData; tokenHash: string };
 /** 会員にする値（確かめて整形したもの） */
 type MemberFields = Omit<SignUpEntered, "email" | "sentAt" | "notified">;
 
-/** 登録の途中の情報。無ければログイン画面（期限が過ぎていれば案内つき）へ、ログイン中ならマイページへ回す */
+/** 先に受け付けた登録があるので断る。ログイン中なら、ログイン画面が案内をマイページに回す（refusedSignUpPath） */
+const BUSY = "/?error=signup_busy";
+
+/**
+ * 登録の途中の情報。無ければログイン画面（期限が過ぎていれば案内つき）へ、ログイン中ならマイページへ回す。登録を完了する処理が
+ * 先に受け付けていれば（済んだ後も）、送ったものは受け付けられないと伝える
+ */
 async function activeSignUp(c: C): Promise<Active | Response> {
-  if (await getSession(c)) return c.redirect("/mypage");
   const s = await readSignUp(c);
+  const refused = s.kind === "busy" || s.kind === "done";
+  if (refused && c.req.method === "POST") return c.redirect(BUSY);
+  if (await getSession(c)) return c.redirect("/mypage");
   if (s.kind === "active") return s;
-  return c.redirect(s.kind === "none" ? "/" : `/?error=signup_${s.kind}`);
+  if (refused) return c.redirect(BUSY);
+  return c.redirect(s.kind === "expired" ? "/?error=signup_expired" : "/");
 }
 
 /** 登録を始めた方法（お知らせのメールに書く） */
@@ -121,7 +130,7 @@ function memberFields(values: SignUpValues): MemberFields | null {
 async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   const { signUps } = c.var.store;
   const taken = await signUps.claim(s.tokenHash, new Date());
-  if (taken !== "done") return c.redirect(`/?error=signup_${taken === "busy" ? "busy" : "expired"}`);
+  if (taken !== "done") return c.redirect(taken === "busy" ? BUSY : "/?error=signup_expired");
   /** 作れなかったときに、送り直せるよう途中の情報を戻す */
   const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date());
   const res = await c
@@ -147,13 +156,13 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     }
     // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
     if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {
-      await finishSignUp(c, s.tokenHash);
+      await discardSignUp(c, s.tokenHash);
       return c.redirect(`/?error=${code === SIGNUP_EMAIL_TAKEN ? "signup_registered" : "signup_account_registered"}`);
     }
     await release(s.data);
     throw new Error(`新規登録を完了できませんでした（${res.status}）`);
   }
-  await finishSignUp(c, s.tokenHash);
+  await signUps.finish(s.tokenHash);
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
@@ -285,14 +294,12 @@ signup.post("/signup/verify", async (c) => {
   return complete(c, s, email, fields);
 });
 
-// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）。やめたと答えるのは、会員を作らないと
-// 言い切れるときだけ:
-// - 途中の情報を消せた、期限切れか取り消しで既に無い → やめた
-// - 登録を完了する処理が先に受け付けていた（済んだ後も） → やめられなかった
-// - Cookie が無い（済んだ後に、別のタブに残った画面で押したなど） → ログイン中なら会員になったこと、でなければ何も言わない
+// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）。やめたと答えるのは、その登録から会員を
+// 作らないと言い切れるとき（途中の情報を消せたか、取り消し・期限切れでもう無い）だけ。登録を完了する処理が先に受け付けて
+// いれば（済んだ後も）断り、Cookie が無くてどの登録か分からなければ何も言わない
 signup.post("/signup/cancel", async (c) => {
   const s = await readSignUp(c);
-  if (s.kind === "none") return c.redirect((await getSession(c)) ? "/mypage?done=registered" : "/");
+  if (s.kind === "none") return c.redirect("/");
   const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash) : s.kind === "expired";
-  return c.redirect(cancelled ? "/?done=signup_cancelled" : "/?error=signup_busy");
+  return c.redirect(cancelled ? "/?done=signup_cancelled" : BUSY);
 });

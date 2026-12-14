@@ -98,9 +98,9 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   assert.deepEqual(counts(), before, "誤りがあれば会員を作らない");
   // セイ・メイはひらがなで入力しても、カタカナに直して登録する
   await A.signUp("山田", "太郎", "やまだ", "たろう", PHONE_A.input);
-  // 登録の途中の情報と Cookie は消え、同じ Cookie ではもう一度完了できない
+  // 登録の途中の情報は消え、同じ Cookie ではもう一度完了できない
   assert.equal(q('SELECT 1 FROM "verification" WHERE "identifier" LIKE ?', "signup:%").length, 0);
-  assert.equal(A.cookies.has("signup"), false);
+  assert.equal(A.cookies.get("signup"), token, "済んだことの印を指す Cookie だけは、期限まで残す");
   const replay = new Client(UA.iphone);
   replay.cookies.set("signup", token);
   const again = await replay.post("/signup", {

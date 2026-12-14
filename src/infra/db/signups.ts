@@ -12,6 +12,9 @@ const identifier = (tokenHash: string) => `signup:${tokenHash}`;
 const claimed = (tokenHash: string) => `signup-claimed:${tokenHash}`;
 const row = z.object({ identifier: z.string(), value: z.string(), expiresAt: z.string() });
 
+/** 登録が済んだ印（中身を消した値） */
+const DONE = "";
+
 /** 取り合いの結果。done は取れた、busy は登録を完了する処理が先に受け取った（完了した後も）、gone は無い（取り消し・期限切れ） */
 type Taken = "done" | "busy" | "gone";
 
@@ -55,7 +58,7 @@ export const signUpStore = (db: D1Database) => ({
 
   /**
    * 登録の途中の情報（期限が過ぎていても返す）。無ければ null。claimed は、登録を完了する処理が受け取ったか（完了した後も）。
-   * data は、読めなければ null
+   * done は、その登録が済んだか。data は、済んだ後と、読めないときは null
    */
   find: async (tokenHash: string) => {
     const found = await one(
@@ -67,6 +70,7 @@ export const signUpStore = (db: D1Database) => ({
     return (
       found && {
         claimed: found.identifier === claimed(tokenHash),
+        done: found.value === DONE,
         data: parseData(found.value),
         expiresAt: new Date(found.expiresAt),
       }
@@ -101,7 +105,15 @@ export const signUpStore = (db: D1Database) => ({
 
   /** 受け取った途中の情報の中身を消す（登録の完了）。受け取ったことは、期限まで残す */
   finish: async (tokenHash: string) => {
-    await db.prepare('UPDATE "verification" SET "value" = \'\' WHERE "identifier" = ?').bind(claimed(tokenHash)).run();
+    await db
+      .prepare('UPDATE "verification" SET "value" = ? WHERE "identifier" = ?')
+      .bind(DONE, claimed(tokenHash))
+      .run();
+  },
+
+  /** 受け取った途中の情報を消す（ほかで登録が済んでいて、この登録は続けられない） */
+  discard: async (tokenHash: string) => {
+    await db.prepare('DELETE FROM "verification" WHERE "identifier" = ?').bind(claimed(tokenHash)).run();
   },
 
   /** 途中の情報を消す（取り消し・期限切れ）。登録を完了する処理が先に受け取っていれば、消さずに busy */

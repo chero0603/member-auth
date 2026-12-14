@@ -6,6 +6,7 @@ import { loginError, redirectUrl, redirectWithCookies } from "../../http/auth-re
 import type { AppEnv } from "../../http/context.ts";
 import { render } from "../../http/render.ts";
 import { getSession } from "../../http/session.ts";
+import { refusedSignUpPath } from "../../http/signup.ts";
 import { emailLogin } from "./email.ts";
 import { loginBody } from "./views.ts";
 
@@ -21,8 +22,8 @@ const DONE_NOTICES = new Map(
 
 login.get("/", async (c) => {
   if (await getSession(c)) {
-    // 「登録をやめる」や送り直しより先に、同じブラウザの登録が済んでいた。やめられず、会員になったことを知らせる
-    return c.redirect(c.req.query("error") === "signup_busy" ? "/mypage?done=registered" : "/mypage");
+    // 「登録をやめる」や送り直しを断った（src/features/signup）。案内はマイページで出す
+    return c.redirect(c.req.query("error") === "signup_busy" ? await refusedSignUpPath(c) : "/mypage");
   }
   // LINE・Google で、まだ会員でない方が戻ってきた（会員は作らず、登録の途中の情報を作った。src/infra/social-signup.ts）
   if (c.req.query("error") === SIGNUP_REQUIRED) return c.redirect("/signup");
