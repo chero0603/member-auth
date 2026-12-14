@@ -2,7 +2,7 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
-import { db, log, one, resetThrottle, rewindThrottle, throttleKey, userId } from "./harness.mjs";
+import { db, log, one, q, resetThrottle, rewindThrottle, throttleKey, userId } from "./harness.mjs";
 import {
   CODE_ATTRS,
   Client,
@@ -119,7 +119,8 @@ await step(
     );
     assert.equal(accountOf("line", "U-line-1").userId, userId(LINE_EMAIL), "LINE のログイン方法を付ける");
     assert.deepEqual(counts(), [before[0] + 1, before[1] + 1, before[2] + 1]);
-    assert.equal(L.cookies.has("signup"), false);
+    const marks = q('SELECT 1 FROM "verification" WHERE "identifier" LIKE ?', "signup:%");
+    assert.equal(marks.length, 0, "登録の途中の情報は残さない");
     assert.doesNotMatch(log.slice(mark), /\[sms\]/);
   },
 );
