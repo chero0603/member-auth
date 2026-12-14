@@ -134,5 +134,213 @@
     "at": 43,
     "change": "tail === undefined → false",
     "reason": "省略（::）が無ければ、前の行の検査で missing は必ず 0 なので、0 と書いても missing と書いても同じ"
+  },
+  {
+    "file": "kit/attention.ts",
+    "code": "if (json === null) return null;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "json === null → false",
+    "reason": "JSON.parse(null) は null を返すので、この行が無くても、次の配列かの検査で同じく読めなかったことになる"
+  },
+  {
+    "file": "kit/attention.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ return null; } → {}",
+    "reason": "JSON として読めなければ undefined が返るが、次の配列かの検査で、null と同じく読めなかったことになる"
+  },
+  {
+    "file": "kit/attention.ts",
+    "code": "if (!isRecord(pr) || typeof pr[\"number\"] !== \"number\" || !Number.isInteger(pr[\"number\"])) return null;",
+    "nth": "1/1",
+    "at": 22,
+    "change": "typeof pr[\"number\"] !== \"number\" → false",
+    "reason": "数でない値は、後ろの Number.isInteger でも false になる（型を絞るために書いている）"
+  },
+  {
+    "file": "kit/attention.ts",
+    "code": "if (run === undefined) return \"\";",
+    "nth": "1/1",
+    "at": 31,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "run が無いときの値は、\"failure\" でも null でもなければ何でも同じ扱い（失敗とも、読めなかったともみなさない）"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "const isNumber = (v: unknown): v is number => typeof v === \"number\" && Number.isInteger(v) && v > 0;",
+    "nth": "1/1",
+    "at": 47,
+    "change": "typeof v === \"number\" → true",
+    "reason": "数でない値は、後ろの Number.isInteger でも false になる（型を絞るために書いている）"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ return false; } → {}",
+    "reason": "正規表現として読めなければ undefined が返るが、呼び出し元は真偽だけを見るので false と同じ"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "return pattern && why ? { pattern, why } : undefined;",
+    "nth": "1/1",
+    "at": 8,
+    "change": "pattern && why → true",
+    "reason": "pattern か why が欠けていれば、どちらの値でも problems に入って、patterns を使う前に返る"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "return pattern && why ? { pattern, why } : undefined;",
+    "nth": "1/1",
+    "at": 8,
+    "change": "pattern && why → pattern || why",
+    "reason": "pattern か why が欠けていれば、どちらの値でも problems に入って、patterns を使う前に返る"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "if (v === undefined) throw new Error(\"kit.config.json の確かめに漏れがあります\");",
+    "nth": "1/1",
+    "at": 5,
+    "change": "v === undefined → false",
+    "reason": "problems が空のときだけ通り、そのときは undefined が残っていない（確かめの漏れに気づくための守り）"
+  },
+  {
+    "file": "kit/config.ts",
+    "code": "if (v === undefined) throw new Error(\"kit.config.json の確かめに漏れがあります\");",
+    "nth": "1/1",
+    "at": 38,
+    "change": "\"kit.config.json の確かめに漏れがあります\" → \"\"",
+    "reason": "problems が空のときだけ通り、そのときは undefined が残っていないので、この文は出ない"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "files: isTexts(files) ? files : [],",
+    "nth": "1/1",
+    "at": 33,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "files の形が違えば problems に入り、manifest（この値）を返さない"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "presets[name] = { ...part(`presets.${name}`, value), description: isText(description) ? description : \"\" };",
+    "nth": "1/1",
+    "at": 103,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "description の形が違えば problems に入り、manifest（この値）を返さない"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "const chosen = presets.flatMap((name) => manifest.presets[name]?.files ?? []);",
+    "nth": "1/1",
+    "at": 75,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "manifest に無いプリセットの名前のときの既定値。変異の文字列と同じ名前のファイルが無いので、どのファイルにも当たらない"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "const line = /^projects:.*$/m.exec(text)?.[0];",
+    "nth": "1/1",
+    "at": 14,
+    "change": "/^projects:.*$/m → /^projects:.*/m",
+    "reason": ". は改行に当たらないので、$ が無くても同じく行の終わりまで読む"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "const [, owner, number] = /^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/.exec(line) ?? [];",
+    "nth": "1/1",
+    "at": 27,
+    "change": "/^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/ → /projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/",
+    "reason": "line は前の行の正規表現で取り出した、projects: で始まる 1 行なので、^ が無くても同じところに当たる"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "const [, owner, number] = /^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/.exec(line) ?? [];",
+    "nth": "1/1",
+    "at": 95,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "形が違うときの既定値。使うのは 2 番目からの要素で、要素が 1 つでも owner は undefined のまま"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "const [first = \"\", ...rest] = text.split(\"\\n\");",
+    "nth": "1/1",
+    "at": 16,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "split は必ず 1 つ以上の要素を返すので、first の既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "return { version, commit, presets: line?.slice(\"presets:\".length).split(/\\s+/).filter(Boolean) ?? null };",
+    "nth": "1/1",
+    "at": 73,
+    "change": "/\\s+/ → /\\s/",
+    "reason": "空の要素は後ろの filter(Boolean) で消えるので、空白を 1 つずつ区切っても同じ"
+  },
+  {
+    "file": "kit/export.ts",
+    "code": "return isText(matcher) ? matcher : \"\";",
+    "nth": "1/1",
+    "at": 36,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "比べる両方に同じ既定値が入るので、matcher の無いもの同士が等しいことは変わらない（変異の文字列を matcher に書いた設定は無い）"
+  },
+  {
+    "file": "kit/gate.ts",
+    "code": "].map((m) => `${(m[1] ?? m[2] ?? repo).toLowerCase()}#${m[3] ?? \"\"}`);",
+    "nth": "1/1",
+    "at": 65,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "正規表現に当たれば 3 番目の組（番号）は必ずあるので、既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "kit/metrics.ts",
+    "code": "return sorted.length % 2 === 0 && lower !== undefined ? (lower + upper) / 2 : upper;",
+    "nth": "1/1",
+    "at": 35,
+    "change": "lower !== undefined → true",
+    "reason": "要素の数が偶数で upper があれば、その 1 つ前も必ずある（型のために書いている）"
+  },
+  {
+    "file": "kit/metrics.ts",
+    "code": "const heading = body.split(\"\\n\", 1)[0] ?? \"\";",
+    "nth": "1/1",
+    "at": 43,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "split は必ず 1 つ以上の要素を返すので、見出しの既定値は使われない（型のために書いている）"
+  },
+  {
+    "file": "kit/metrics.ts",
+    "code": "const events = isRecord(root[\"hooks\"]) ? Object.values(root[\"hooks\"]) : [];",
+    "nth": "1/1",
+    "at": 73,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "hooks が無いときの既定値。変異で入る文字列はフックのまとまりではないので、次の行で飛ばされ、数は 0 のまま"
+  },
+  {
+    "file": "kit/metrics.ts",
+    "code": ".flatMap((groups) => (isList(groups) ? groups : []))",
+    "nth": "1/1",
+    "at": 49,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "まとまりの一覧でないときの既定値。変異で入る文字列はフックを持たないので、数は 0 のまま"
+  },
+  {
+    "file": "kit/project.ts",
+    "code": "const i = PRIORITY.indexOf(priority ?? \"\");",
+    "nth": "1/1",
+    "at": 40,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "priority が無いときの既定値は、PRIORITY に無い文字列なら何でも同じ（最後に並ぶ）"
+  },
+  {
+    "file": "kit/worktree.ts",
+    "code": "const first = porcelain.split(/\\r?\\n/)[0] ?? \"\";",
+    "nth": "1/1",
+    "at": 46,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "split は必ず 1 つ以上の要素を返すので、first の既定値は使われない（型のために書いている）"
   }
 ]
