@@ -110,10 +110,11 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       ? undefined
       : need("regressionTests", regression, isList, "1 つ以上の配列")?.map((t: unknown, i) => {
           const entry = isRecord(t) ? t : {};
-          const paths = need(`regressionTests[${i}].paths`, entry["paths"], isTexts, "文字列の配列");
-          const extensions = need(`regressionTests[${i}].extensions`, entry["extensions"], isTexts, "文字列の配列");
-          const line = need(`regressionTests[${i}].command`, entry["command"], isText, "文字列");
-          return paths && extensions && line ? { paths, extensions, command: line } : undefined;
+          return {
+            paths: need(`regressionTests[${i}].paths`, entry["paths"], isTexts, "文字列の配列"),
+            extensions: need(`regressionTests[${i}].extensions`, entry["extensions"], isTexts, "文字列の配列"),
+            command: need(`regressionTests[${i}].command`, entry["command"], isText, "文字列"),
+          };
         });
   const codeReview = root["codeReview"];
   if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
@@ -176,7 +177,15 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
             },
           }
         : {}),
-      ...(regressionTests ? { regressionTests: regressionTests.map(checked) } : {}),
+      ...(regressionTests
+        ? {
+            regressionTests: regressionTests.map((t) => ({
+              paths: checked(t.paths),
+              extensions: checked(t.extensions),
+              command: checked(t.command),
+            })),
+          }
+        : {}),
       ...(isText(codeReview) ? { codeReview } : {}),
     },
   };
