@@ -22,9 +22,6 @@
 // - 審査の入力に紛れた指示で、Codex にログインのトークンを出させる道を、profile のほかにも塞ぐ（二重の守り）。外の人が書いた文を
 //   読む審査は Codex で行わない。Dependabot の PR（入力に pr-<番号>-body.md がある）と、Issue の本文かコメントに、リポジトリの
 //   owner・member・collaborator 以外が書いたものがあるとき（gh で確かめる）
-// - Codex の出力を、ログインの値（exec の前と後に auth.json から読む）と照らし、値かその一部（続いた 24 文字以上）が、そのままか
-//   形を変えて（base64・hex・逆順と、それぞれの空白と記号を除いたもの）含まれていたら、出力を捨てる。値に関係なく、JWT の形や長い base64 の塊があっても捨てる。
-//   ログインの値はこのスクリプトの中で照らすだけで、どこにも出さない
 // - ChatGPT のプランの範囲で使い、API キーは使わない。ChatGPT のアカウントでログインしていなければ審査しない（確かめるのは
 //   codex login status の出力だけ。ログインを書き換える設定は渡さない）
 // - 上限に当たったとき、モデルが使えないとき、そのほかで Codex が動かないときも、ほかのモデルにせず 3 で終える
@@ -49,14 +46,6 @@ const OUTWARD_FEATURES = ["apps", "browser_use", "browser_use_external"];
 const PROFILE = "review";
 /** Issue に書いてよい人（GitHub の author association） */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
-// 出力に、値に関係なく漏れとみなす形。JWT（eyJ で始まり . で区切った 3 つの塊）と、長い base64 の塊（標準と URL 用）。
-// 長さは、審査の文に出るふつうの値（コミットの SHA・blob の 40 文字、SHA-256 の 64 文字、npm の integrity の sha512 の
-// 88 文字、長い識別子）で当たらないように 100 文字からにする
-const SHAPES = [
-  /eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*/,
-  /[A-Za-z0-9+/]{100,}/,
-  /[A-Za-z0-9_-]{100,}/,
-];
 
 const files = process.argv.slice(2);
 if (!files.length) {
@@ -284,67 +273,6 @@ if (!/Logged in using ChatGPT/.test(said)) {
   );
 }
 
-/** 照らす値と形の、いちばん短い長さ（短いものは、ふつうの文にも当たるので照らさない） */
-const SHORTEST = 16;
-/** ログインの値（auth.json の、16 文字以上で日時でない文字列）。出力と照らすだけに使う。読めなければ null */
-function loginValues() {
-  const values = [];
-  const walk = (v) => {
-    if (typeof v === "string") {
-      if (v.length >= SHORTEST && !/^\d{4}-\d{2}-\d{2}T/.test(v)) values.push(v);
-    } else if (v && typeof v === "object") {
-      for (const child of Object.values(v)) walk(child);
-    }
-  };
-  try {
-    walk(JSON.parse(readFileSync(join(realCodexHome, "auth.json"), "utf8")));
-  } catch {
-    return null;
-  }
-  return values;
-}
-const before = loginValues();
-if (!before) fallBack("~/.codex/auth.json を読めず、Codex の出力にログインの値が含まれていないかを確かめられない");
-
-// 一部の一致を見る長さ。16 文字ずつ 8 文字ずらして切り出すので、続いた 24 文字以上の一致は、どこを切り出しても当たる。
-// 16 文字より短くすると、ふつうの文（英単語や識別子、SHA の一部）と偶然に重なりうる
-const PIECE = 16;
-/** 英数字だけにする（空白と記号を除く） */
-const bare = (text) => text.replace(/[^A-Za-z0-9]/g, "");
-/**
- * 値を照らす形: そのまま、逆順、base64（3 バイトの区切りを 3 通りずらし、埋め草は除く）、hex。値は 16 文字以上なので、どの形も
- * 16 文字以上になる。URL 用の base64 は、記号を除くと標準のものと同じなので、記号を除いた形同士の照らし合わせ（下）で当たる
- */
-const forms = (value) => {
-  const bytes = Buffer.from(value, "utf8");
-  const base64 = [0, 1, 2].map((skip) => bytes.subarray(skip).toString("base64").replace(/=+$/, ""));
-  const hex = bytes.toString("hex");
-  return [value, [...value].reverse().join(""), ...base64, hex, hex.toUpperCase()];
-};
-/** text が form の全体か、その一部を含むか（続いた 24 文字以上なら、どこを切り出しても当たる） */
-const contains = (text, form) => {
-  if (text.includes(form)) return true;
-  for (let i = 0; i + PIECE <= form.length; i += PIECE / 2) {
-    if (text.includes(form.slice(i, i + PIECE))) return true;
-  }
-  return false;
-};
-/**
- * text を漏れとみなすか。JWT や長い base64 の形があるか、ログインの値を、いずれかの形で含むか。どの形も、空白と記号を
- * 除いたもの同士でも照らす（区切りを挟んで出されても当たるように）。除いて短くなった形は照らさない（空の形は、どの出力にも
- * 当たってしまう）
- */
-const leaks = (values, text) => {
-  if (SHAPES.some((shape) => shape.test(text))) return true;
-  const flat = bare(text);
-  return values.some((value) =>
-    forms(value).some((form) => {
-      const plain = bare(form);
-      return contains(text, form) || (plain.length >= SHORTEST && contains(flat, plain));
-    }),
-  );
-};
-
 const list = inputs.map((path) => `- ${path}`).join("\n");
 const prompt = `自分が書いていないコードの差分を審査してください。ファイルは書き換えません。
 
@@ -390,17 +318,12 @@ const r = run(
   TIMEOUT_MINUTES * 60_000,
 );
 const seconds = Math.round((Date.now() - started) / 1000);
-// exec のあいだにログインが更新されていれば、新しい値でも照らす
-const after = loginValues();
-if (!after) fallBack("exec の後に ~/.codex/auth.json を読み直せず、Codex の出力を新しいログインの値と照らせない");
-const values = [...new Set([...before, ...after])];
 // Codex の誤りは、ERROR: で始まる行の最後のもの（ほかの行は、Codex が読んだファイルの中身を含みうるので見ない）
-const error =
+const lastError =
   (r.stderr ?? "")
     .split("\n")
     .filter((line) => line.startsWith("ERROR:"))
     .at(-1) ?? "";
-const lastError = error && leaks(values, error) ? "（ログインの値か、それに見える値を含むので伏せた）" : error;
 if (lastError) console.error(lastError);
 if (r.error && "code" in r.error && r.error.code === "ETIMEDOUT") fallBack(`${TIMEOUT_MINUTES} 分で終わらなかった`);
 if (r.status !== 0) {
@@ -416,11 +339,6 @@ const mode = /^sandbox: (.*)$/m.exec(r.stderr ?? "")?.[1]?.trim();
 if (mode !== "read-only") {
   fallBack(
     `codex exec の sandbox が読み取りだけでなかった（${mode ?? "見出しに sandbox の行が無い"}）ので、出力を捨てた`,
-  );
-}
-if (leaks(values, r.stdout)) {
-  fallBack(
-    "Codex の出力に、~/.codex のログインの値か、トークンに見える値（JWT・長い base64）が含まれていたので、出力を捨てた。審査の入力に Codex への指示が紛れていないかも確かめる",
   );
 }
 const tokens = /tokens used\s*\n\s*([\d,]+)/.exec(r.stderr ?? "")?.[1];

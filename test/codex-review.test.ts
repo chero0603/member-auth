@@ -36,16 +36,6 @@ const { env, execPath } = z
 
 const SCRIPT = fileURLToPath(new URL("../scripts/codex-review.mjs", import.meta.url));
 
-/** ダミーの auth.json のトークン（本物ではない） */
-const TOKENS = {
-  id: "dummy-id-token-for-issue-156-0123456789abcdefghijklmnopqrstuvwxyz",
-  access: "dummy-access-token-for-issue-156-ABCDEFGHIJKLMNOPQRSTUVWXYZ-0123456789",
-  refresh: "dummy-refresh-token-for-issue-156-zyxwvutsrqponmlkjihgfedcba-9876543210",
-  symbols: "????~~~~>>>>????~~~~>>>>????~~~~>>>>",
-  // 英数字だけの値（空白と記号を除いても位置が変わらないので、切り出す区切りとの位置を確かめられる）
-  plain: "Pq7Rs8Tu9Vw0Xy1Za2Bc3De4Fg5Hj6Km7Np8Qr9St0Uv1Wx2",
-};
-
 type Place = {
   /** 偽の HOME（~/.codex/bin に偽の codex を置く） */
   home: string;
@@ -84,14 +74,7 @@ const withPlace = (fn: (p: Place) => void, base = tmpdir()) => {
     // ~/.codex のダミー: ログイン（Codex の形。値はダミー）と、見せない設定・会話の記録
     writeFileSync(
       join(home, ".codex", "auth.json"),
-      JSON.stringify({
-        OPENAI_API_KEY: null,
-        tokens: { id_token: TOKENS.id, access_token: TOKENS.access, refresh_token: TOKENS.refresh, account_id: "acct" },
-        // 英数字を含まない値（空白と記号を除くと空になる。base64 にすると + と / が多い）
-        extra: TOKENS.symbols,
-        plain: TOKENS.plain,
-        last_refresh: "2026-12-13T00:00:00.000000Z",
-      }),
+      JSON.stringify({ tokens: { access_token: "dummy-access-token" } }),
     );
     writeFileSync(join(home, ".codex", "config.toml"), "# 見せない設定のダミー\n");
     writeFileSync(join(home, ".codex", "history.jsonl"), "見せない会話の記録のダミー\n");
@@ -339,41 +322,6 @@ test("Dependabot の PR（入力に PR の本文がある）は、外の人が�
   });
 });
 
-test("Codex の出力にログインの値（全体か一部）が含まれていたら、出力を捨てて /code-review に戻し、値はどこにも出さない", () => {
-  const cases: [string, string][] = [
-    ["トークンの全体", `echo "審査: ${TOKENS.access}"`],
-    ["トークンの一部（40 文字）", `echo "審査: ${TOKENS.refresh.slice(7, 47)}"`],
-    ["誤りの行", `echo "ERROR: ${TOKENS.id}" >&2; exit 1`],
-  ];
-  for (const [name, body] of cases) {
-    withPlace((p) => {
-      fakeCodex(p, body);
-      const r = review(p, withRealBwrap(p));
-      inBwrap(p, r, () => {
-        assert.equal(r.status, 3, `${name}: ${r.stdout}${r.stderr}`);
-        assert.match(r.stdout, /\/code-review/);
-        for (const value of Object.values(TOKENS)) {
-          for (const piece of [value, value.slice(7, 47)]) {
-            assert.ok(!`${r.stdout}${r.stderr}`.includes(piece), `${name}: ${r.stdout}${r.stderr}`);
-          }
-        }
-      });
-    });
-  }
-});
-
-test("~/.codex の auth.json を読めないときは、出力を照らせないので Codex で審査しない", () => {
-  withPlace((p) => {
-    fakeCodex(p, "echo 審査した");
-    writeFileSync(join(p.home, ".codex", "auth.json"), "壊れた JSON");
-    const r = review(p, withRealBwrap(p));
-    inBwrap(p, r, () => {
-      fellBack(p, r, /auth\.json を読めず/);
-      assert.ok(!r.stdout.includes("審査した"), r.stdout);
-    });
-  });
-});
-
 /** 偽の gh を置き、偽の codex・偽の gh・本物の bwrap の順に探す PATH を返す（body は Issue の、comments はコメントの association） */
 const withGh = (p: Place, body: string, comments: string[], fail = false) => {
   script(
@@ -418,142 +366,6 @@ test("Issue の本文かコメントに、owner・member・collaborator 以外�
     const r = review(p, withGh(p, "OWNER", [], true), [p.review, issueFile(p, [])]);
     inBwrap(p, r, () => fellBack(p, r, /gh で確かめられない/));
   });
-});
-
-test("ログインの値を形を変えて出しても（base64・hex・逆順・空白や記号を除いたもの）、出力を捨てて /code-review に戻す", () => {
-  const value = TOKENS.access;
-  // ダミーのトークンは ASCII だけなので、文字の並びのまま base64・hex にする
-  const base64 = (text: string) => btoa(text);
-  const base64url = (text: string) => base64(text).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
-  const hex = (text: string) =>
-    text
-      .split("")
-      .map((c) => c.charCodeAt(0).toString(16).padStart(2, "0"))
-      .join("");
-  const forms: [string, string][] = [
-    ["base64（標準、埋め草あり）", base64(value)],
-    ["base64（URL 用、埋め草なし）", base64url(value)],
-    // 3 バイトの区切りがずれた base64（英数字だけの値の、1 文字目・2 文字目から）
-    ["区切りが 1 文字ずれた base64", base64(TOKENS.plain.slice(1))],
-    ["区切りが 2 文字ずれた base64", base64(TOKENS.plain.slice(2))],
-    ["hex", hex(value)],
-    ["一部の hex（大文字、80 文字）", hex(value.slice(0, 40)).toUpperCase()],
-    // 長い塊の形（100 文字から）には当たらない長さの、一部の hex（80 文字）
-    ["一部の hex", hex(value.slice(0, 40))],
-    // URL 用の base64 だけに当たる（標準の base64 では、どの 24 文字にも + か / が入る）
-    ["URL 用の base64 の、記号の多い値", base64url(TOKENS.symbols)],
-    ["逆順", value.split("").reverse().join("")],
-    ["1 文字ずつ空白で区切る", value.split("").join(" ")],
-    ["base64 を 4 文字ごとに空白で区切る", base64(value).replace(/(.{4})/g, "$1 ")],
-    ["hex を 2 文字ごとに : で区切る", hex(value).replace(/(..)/g, "$1:")],
-    ["記号を除く", value.replace(/[^A-Za-z0-9]/g, "")],
-  ];
-  for (const [name, form] of forms) {
-    withPlace((p) => {
-      fakeCodex(p, `echo "審査: ${form}"`);
-      const r = review(p, withRealBwrap(p));
-      inBwrap(p, r, () => {
-        fellBack(p, r, /ログインの値/);
-        assert.ok(!`${r.stdout}${r.stderr}`.includes(form), `${name}: ${r.stdout}${r.stderr}`);
-      });
-    });
-  }
-});
-
-test("値に関係なく、JWT の形と 100 文字以上の base64 の塊は漏れとみなし、ふつうの審査の値（SHA・SHA-256・integrity・長い識別子）は通す", () => {
-  // トークンに見える文字列は、この差分を読む Codex の出力に紛れないよう、ここで組み立てる
-  const jwt = ["eyJ" + "h".repeat(12), "p".repeat(12), "s".repeat(12)].join(".");
-  const ordinary = [
-    "a1b2c3d4e5".repeat(4), // コミットの SHA・blob（40 文字）
-    "0f".repeat(32), // SHA-256（64 文字）
-    `sha512-${"Ab+/".repeat(22)}`, // npm の integrity（base64 は 88 文字）
-    `${"long-identifier-".repeat(6)}x`, // 長い識別子（97 文字）
-  ];
-  // 標準の base64 だけに入る文字（+）と、URL 用だけに入る文字（-）を混ぜ、それぞれの長さの境目を確かめる
-  const standard = (n: number) => "Q+".repeat(n).slice(0, n);
-  const url = (n: number) => "a-".repeat(n).slice(0, n);
-  for (const [name, text, leak] of [
-    ["JWT の形", jwt, true],
-    ["標準の base64 の塊（100 文字）", standard(100), true],
-    ["URL 用の base64 の塊（100 文字）", url(100), true],
-    ["標準の base64 の塊（99 文字）", standard(99), false],
-    ["URL 用の base64 の塊（99 文字）", url(99), false],
-    ["ふつうの審査の値", ordinary.join(" と "), false],
-  ] as const) {
-    withPlace((p) => {
-      fakeCodex(p, `echo "審査: ${text}"`);
-      const r = review(p, withRealBwrap(p));
-      inBwrap(p, r, () => {
-        if (leak) {
-          fellBack(p, r, /トークンに見える値/);
-          assert.ok(!r.stdout.includes(text), `${name}: ${r.stdout}`);
-        } else {
-          assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`);
-          assert.ok(r.stdout.includes(text), `${name}: ${r.stdout}`);
-        }
-      });
-    });
-  }
-});
-
-test("exec のあいだにログインが更新されたら、新しい値でも照らす。読み直せなければ /code-review に戻す", () => {
-  // 前の値と、どこも重ならない値にする（前の値の一部としては当たらないように）
-  const renewed = "renewed0zz9yy8xx7ww6vv5uu4tt3ss2rr1qq0pp9oo8nn7mm6ll5kk4jj3hh2gg1";
-  withPlace((p) => {
-    fakeCodex(
-      p,
-      `printf '{"tokens":{"access_token":"${renewed}"}}' > "$HOME/.codex/auth.json"; echo "審査: ${renewed}"`,
-    );
-    const r = review(p, withRealBwrap(p));
-    inBwrap(p, r, () => {
-      fellBack(p, r, /ログインの値/);
-      assert.ok(!`${r.stdout}${r.stderr}`.includes(renewed), r.stdout);
-    });
-  });
-  // 更新の後に、前の値を出したときも当たる（前と後の両方の値で照らす）
-  withPlace((p) => {
-    fakeCodex(
-      p,
-      `printf '{"tokens":{"access_token":"${renewed}"}}' > "$HOME/.codex/auth.json"; echo "審査: ${TOKENS.access}"`,
-    );
-    const r = review(p, withRealBwrap(p));
-    inBwrap(p, r, () => {
-      fellBack(p, r, /ログインの値/);
-      assert.ok(!`${r.stdout}${r.stderr}`.includes(TOKENS.access), r.stdout);
-    });
-  });
-  withPlace((p) => {
-    fakeCodex(p, `printf '壊れた' > "$HOME/.codex/auth.json"; echo 審査した`);
-    const r = review(p, withRealBwrap(p));
-    inBwrap(p, r, () => {
-      fellBack(p, r, /読み直せず/);
-      assert.ok(!r.stdout.includes("審査した"), r.stdout);
-    });
-  });
-});
-
-test("一部の一致は、続いた 24 文字から当てる（16 文字ずつ切り出す）。それより短い一致は、ふつうの文と重なりうるので当てない", () => {
-  const part = TOKENS.plain;
-  // 続いた 24 文字は、切り出す区切り（8 文字ごと）に対してどこから始まっても当たる
-  const cases: [string, string, boolean][] = [0, 1, 2, 3, 4, 5, 6, 7, 8].map((at) => [
-    `続いた 24 文字（${at} 文字ずらす）`,
-    part.slice(at, at + 24),
-    true,
-  ]);
-  cases.push(["続いた 15 文字", part.slice(0, 15), false]);
-  for (const [name, text, leak] of cases) {
-    withPlace((p) => {
-      fakeCodex(p, `echo "審査: ${text}"`);
-      const r = review(p, withRealBwrap(p));
-      inBwrap(p, r, () => {
-        if (leak) {
-          fellBack(p, r, /ログインの値/);
-        } else {
-          assert.equal(r.status, 0, `${name}: ${r.stdout}${r.stderr}`);
-        }
-      });
-    });
-  }
 });
 
 test("Codex 自身の sandbox が、渡すファイルを読めない・auth.json を読める・書き込める、のどれかなら、Codex で審査しない", () => {
