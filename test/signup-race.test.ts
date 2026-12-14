@@ -293,6 +293,25 @@ test("会員ができた後にログイン状態を作れなかったら、会�
   assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_busy");
 });
 
+test("会員ができた後に、済んだ印へ書き換えられなくても、登録は完了し、「登録をやめる」に、やめたとは伝えない", async (t) => {
+  const errors = t.mock.method(console, "error", () => {});
+  for (const failure of [null, /^insert into "session"/i]) {
+    const { app, tab } = await signingUp(t);
+    app.hook.before = (sql) => {
+      if (sql.startsWith('UPDATE "verification" SET "value" = ? WHERE') || failure?.test(sql)) {
+        throw new Error("D1 の一時的な失敗");
+      }
+    };
+    const { location } = await tab.post("/signup", FORM);
+    assert.equal(location, failure ? "/?error=signup_registered" : "/mypage?done=registered");
+    app.hook.before = () => {};
+    assert.equal(count(app, "user"), 1);
+    if (!failure) assert.equal((await tab.get("/mypage?done=registered")).status, 200, "ログインしている");
+    assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
+  }
+  assert.ok(errors.mock.callCount() >= 3, "失敗を記録する");
+});
+
 test("失敗した後に、会員ができたかを調べられなければ、「登録をやめる」に、やめたとは伝えない", async (t) => {
   const { app, tab } = await signingUp(t);
   t.mock.method(console, "error", () => {});

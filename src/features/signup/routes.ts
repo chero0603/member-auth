@@ -134,6 +134,11 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   if (taken !== "done") return c.redirect(taken === "busy" ? BUSY : "/?error=signup_expired");
   /** 作れなかったときに、送り直せるよう途中の情報を戻す */
   const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date(), s.expiresAt);
+  /** 受け取った印を済んだ印にする。会員はもうできているので、書き換えられなくても登録は完了とする（印は処理中のまま残る） */
+  const finish = () =>
+    signUps.finish(s.tokenHash).catch((e: unknown) => {
+      console.error("登録が済んだ印を付けられませんでした", e);
+    });
   /**
    * 思いがけない失敗。会員ができていない（調べて確かめられた）ときだけ、途中の情報を戻す。会員ができた後の失敗（ログイン状態を
    * 作れなかったなど）なら、登録は済んでいるので、ログインしてもらう
@@ -144,7 +149,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
       throw error;
     }
     console.error("会員を作った後の処理に失敗しました", error);
-    await signUps.finish(s.tokenHash);
+    await finish();
     return c.redirect("/?error=signup_registered");
   };
   let res: Response;
@@ -174,7 +179,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     }
     return failed(new Error(`新規登録を完了できませんでした（${res.status}）`));
   }
-  await signUps.finish(s.tokenHash);
+  await finish();
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
