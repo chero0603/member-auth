@@ -15,4 +15,4 @@ argument-hint: <Issue 番号>
 6. `git push -u origin HEAD`。本文を `.github/pull_request_template.md` の見出しで書き（1 行目は `Closes #<番号>`、自分で決めたことは Decisions に、最後の行は `🤖 Generated with [Claude Code](https://claude.com/claude-code)`）、`gh pr create --base main --title "<日本語の 1 文>" --body-file <ファイル> --assignee @me` のあと、`node kit/project-status.mjs <番号> "In review"`
 7. `.claude/skills/pr-merge/SKILL.md` を読み、その手順で審査とマージを行う
 8. マージした PR とその Decisions、起票した Issue、本番へのデプロイが要るか（`node kit/deploy-pending.mjs` の出力）を伝える
-9. `.claude/skills/` に process-review/SKILL.md があれば、読んで行う
+9. `.claude/skills/` に explain-changes/SKILL.md、process-review/SKILL.md があれば、この順に読んで行う
