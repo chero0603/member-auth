@@ -81,7 +81,7 @@ test("生き残った変異: 対象の全体に当てた出力の行を数え、
     ["src/a.ts:1-3", "src/b.ts:1-9"],
     (ranges) => {
       assert.deepEqual(ranges, ["src/a.ts:1-3", "src/b.ts:1-9"]);
-      return "src/a.ts:1:1 a → b\n\nsrc/b.ts:2:1 c → d\n";
+      return "src/a.ts:1:1 a → b\n  \nsrc/b.ts:2:1 c → d\n";
     },
     () => times.shift() ?? assert.fail("時刻は始めと終わりにだけ見る"),
   );
