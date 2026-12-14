@@ -171,6 +171,7 @@ const bodyWith = (decisions: string) =>
 test("Issue のブランチの PR は、自分で決めたことか「なし」を Decisions の節に書いていれば通す", () => {
   assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n- 節は関門で確かめる。審査役には渡さない\n")), null);
   assert.equal(decisionsBlocker("chore/184-x", bodyWith("\nなし\n")), null);
+  assert.equal(decisionsBlocker("chore/184-x", bodyWith("なし\n")), null, "見出しのすぐ次の行");
   assert.equal(decisionsBlocker("chore/184-x", "Closes #184\r\n\r\n## Decisions\r\n\r\nなし"), null, "CRLF・最後の節");
   assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n### 判定の場所\n\n関門\n")), null, "小見出しで分けたもの");
 });
@@ -179,6 +180,11 @@ test("Decisions の節が無い PR は止め、直し方を返す", () => {
   const reason = decisionsBlocker("chore/184-x", "Closes #184\n\n## Why\n\nDecisions は無い") ?? "";
   assert.match(reason, /## Decisions/);
   assert.match(reason, /gh pr edit/);
+  assert.match(
+    decisionsBlocker("chore/184-x", "## Why\n\n### Decisions\n\nなし") ?? "",
+    /Decisions/,
+    "ほかの節の小見出し",
+  );
 });
 
 test("Decisions の節が空か、ひな形の説明（HTML コメント）のままの PR は止める", () => {
@@ -192,4 +198,9 @@ test("Decisions の節が空か、ひな形の説明（HTML コメント）の�
 
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
+  assert.equal(
+    decisionsBlocker("dependabot/github_actions/actions/7-x", "Bumps actions"),
+    null,
+    "途中が <語>/<数字>- の形",
+  );
 });

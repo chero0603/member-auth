@@ -160,8 +160,7 @@ export function closesBlocker(
  */
 export function decisionsBlocker(branch: string, body: string): string | null {
   if (!branchIssue(branch)) return null;
-  const [, ...sections] = body.replace(/<!--[\s\S]*?-->/g, "").split(/^## /m);
-  if (sections.some((section) => /^Decisions\s*\n\s*\S/.test(section))) return null;
+  if (/^## Decisions[ \t\r]*\n\s*(?!## )\S/m.test(body.replace(/<!--[\s\S]*?-->/g, ""))) return null;
   return "本文の「## Decisions」の節が無いか空です。完了条件から決まらず自分で決めたこと（無ければ「なし」）を書き、gh pr edit <PR> --body-file <ファイル> で本文を直してください。";
 }
 
