@@ -59,6 +59,15 @@ test("飛ばした・やり残しのテストがあれば、書き方に依ら�
   ]);
 });
 
+test("飛ばし・やり残しは、1 つだけでも失敗する（中身が落ちるやり残しも）", (t) => {
+  for (const line of [
+    'test("a", { skip: true }, () => {});',
+    'test("a", { todo: true }, () => {});',
+    'test("a", { todo: true }, () => { throw new Error("x"); });',
+  ])
+    assert.deepEqual(run(t, [line]), { status: 1, found: ["2: a"] }, line);
+});
+
 test("飛ばしたテストが無ければ、何も出さずに通る", (t) => {
   const lines = ['test("a", { skip: false }, () => {});', 'describe("b", () => void test("c", () => {}));'];
   assert.deepEqual(run(t, lines), { status: 0, found: [] });

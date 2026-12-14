@@ -39,6 +39,8 @@ test("抑止コメントを、このリポジトリの設定でも、書き出�
       status: 1,
       found: lines.map(([line, why], i) => `  a.ts:${i * 2 + 2}: ${why}: ${line}`),
     });
-    assert.deepEqual(check("const a = 1; // 抑止ではないコメント\n"), { status: 0, found: [] });
+    // テストの飛ばし・絞り込みは、実行結果で見る（kit/node/no-skip.mjs）ので、ここでは止めない
+    const passes = ["// 抑止ではないコメント", 'test.only("a", () => {});', 'test("a", { skip: true }, () => {});'];
+    assert.deepEqual(check(passes.join("\n")), { status: 0, found: [] });
   }
 });
