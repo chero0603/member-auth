@@ -564,31 +564,85 @@ test("--update で書けなかったファイルが残ったまま元が次の�
   });
 });
 
-// Windows（uid が -1）のアクセス権ではディレクトリに書けない形を作れず、root（0）はアクセス権に関わらず書けるので、ほかで確かめる
-test("--update は、.kit-version を書けなければ、何も変えずに止まる（記録が前の版のまま、ほかのファイルだけが今の版にならないように）", {
-  skip: userInfo().uid <= 0,
-}, () => {
+test("--update が途中で止まったまま元が次の版に進んでも、手元で変えていないファイルは今の版にし、無くなったファイルを挙げる", () => {
   withTemp((dir) => {
     const dest = join(dir, "dest");
+    const destText = (file: string) => readFileSync(join(dest, file), "utf8");
     const { src, commit, runAt } = kitSource(dir, {
-      core: { files: ["kit/", "docs/"], settings: "kit/settings.core.json", create: {} },
+      core: { files: ["docs/"], settings: "kit/settings.core.json", create: {} },
       presets: {},
     });
-    write(src, "docs/a.md", "1\n");
-    commit("1");
+    const release = (text: string, files: string[]) => {
+      for (const file of files) write(src, file, text);
+      return commit(text);
+    };
+    // アクセス権で読み書きを断てるのは、ふつうの利用者だけ（Windows では uid が -1。root（0）は、断っても読み書きできる）
+    const canDeny = userInfo().uid > 0;
+    const denied = (path: string, mode: number, fn: () => void) => {
+      const original = statSync(path).mode;
+      chmodSync(path, mode);
+      try {
+        fn();
+      } finally {
+        chmodSync(path, original);
+      }
+    };
+    const head1 = release("1\n", ["docs/a.md", "docs/gone.md", "docs/z.md"]);
     mkdirSync(dest);
     assert.equal(runAt(dest).status, 0);
-    write(src, "docs/a.md", "2\n");
-    commit("2");
-    // コピー先の直下にだけ書けない（docs/ の下には書ける）
-    chmodSync(dest, 0o555);
-    try {
-      const r = runAt(dest, "--update");
-      assert.equal(r.status, 1, r.stdout);
-      assert.match(r.stderr, /\.kit-version を書けない/);
-      assert.equal(readFileSync(join(dest, "docs/a.md"), "utf8"), "1\n");
-    } finally {
-      chmodSync(dest, 0o755);
+    const first = destText(".kit-version");
+    rmSync(join(src, "docs/gone.md"));
+    const head2 = release("2\n", ["docs/a.md", "docs/z.md"]);
+
+    // .kit-version を書けなければ（コピー先の直下にだけ書けない）、何も変えずに止まる
+    if (canDeny) {
+      denied(dest, 0o555, () => {
+        const r = runAt(dest, "--update");
+        assert.equal(r.status, 1, r.stdout);
+        assert.match(r.stderr, /\.kit-version を書けない/);
+      });
+      assert.equal(destText("docs/a.md"), "1\n");
+      assert.equal(destText(".kit-version"), first);
+    }
+
+    // a を書いた後、z を読めずに落ちた。書き始める前に、どのファイルも前の版のままかもしれないと記録してある
+    const interrupted = `${head2}\npresets:\n${["a", "gone", "z"].map((f) => `unwritten: ${head1} docs/${f}.md\n`).join("")}`;
+    if (canDeny) {
+      denied(join(dest, "docs/z.md"), 0o000, () => assert.notEqual(runAt(dest, "--update").status, 0));
+      assert.equal(destText(".kit-version"), interrupted);
+      assert.equal(destText("docs/a.md"), "2\n");
+    } else {
+      write(dest, ".kit-version", interrupted);
+      write(dest, "docs/a.md", "2\n");
+    }
+
+    const head3 = release("3\n", ["docs/a.md", "docs/z.md"]);
+    const resumed = runAt(dest, "--update");
+    assert.equal(resumed.status, 0, resumed.stdout + resumed.stderr);
+    assert.equal(destText("docs/a.md"), "3\n", "止まる前に書いたファイル");
+    assert.equal(destText("docs/z.md"), "3\n", "まだ書いていなかったファイル");
+    assert.match(resumed.stdout, /無くなった[^\n]*\n\s+docs\/gone\.md\n/);
+    assert.equal(destText(".kit-version"), `${head3}\npresets:\n`);
+
+    // 途中で止まった（a は書いた後、z はまだ）後に、置き換えられない（docs/ に書けない）--update が続いても、それぞれの中身の
+    // 版を記録し、次の版で写し直す
+    if (canDeny) {
+      const head4 = release("4\n", ["docs/a.md", "docs/z.md"]);
+      denied(join(dest, "docs/z.md"), 0o000, () => assert.notEqual(runAt(dest, "--update").status, 0));
+      const head5 = release("5\n", ["docs/a.md", "docs/z.md"]);
+      denied(join(dest, "docs"), 0o555, () => {
+        const r = runAt(dest, "--update");
+        assert.equal(r.status, 1, r.stdout);
+        assert.match(r.stdout, /書けなかったファイル:\n\s+docs\/a\.md\n\s+docs\/z\.md\n/);
+      });
+      assert.equal(
+        destText(".kit-version"),
+        `${head5}\npresets:\nunwritten: ${head4} docs/a.md\nunwritten: ${head3} docs/z.md\n`,
+      );
+      release("6\n", ["docs/a.md", "docs/z.md"]);
+      const last = runAt(dest, "--update");
+      assert.equal(last.status, 0, last.stdout);
+      assert.deepEqual([destText("docs/a.md"), destText("docs/z.md")], ["6\n", "6\n"]);
     }
   });
 });
@@ -612,23 +666,19 @@ test("コピー先の .claude/settings.json がシンボリックリンクなら
       /\.claude\/settings\.json はシンボリックリンク[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)\n/,
     );
     assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
-  });
-});
 
-// Windows では、ファイルへのリンクを作るのに管理者の権限が要るので、ほかの OS で確かめる
-test("コピー先の .claude/settings.json がシンボリックリンクでも、リンクの先に規則が揃っていれば、--update は 0 で終える", {
-  skip: platform() === "win32",
-}, () => {
-  withTemp((dir) => {
-    const dest = join(dir, "dest");
-    mkdirSync(dest);
-    exportTo(dest);
-    const path = join(dest, ".claude/settings.json");
-    renameSync(path, join(dir, "shared.json"));
-    symlinkSync(join(dir, "shared.json"), path);
-    const r = exportTo(dest, "--update");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.doesNotMatch(r.stdout, /規則を足していません/);
+    // リンクの先に規則が揃っていれば、足すものは無いので 0 で終える（Windows では、ファイルへのリンクを作るのに管理者の権限が
+    // 要るので、ほかの OS で確かめる）
+    if (platform() !== "win32") {
+      const path = join(dest, ".claude/settings.json");
+      rmSync(path);
+      assert.equal(exportTo(dest, "--update").status, 0, "無ければ書く");
+      renameSync(path, join(dir, "shared.json"));
+      symlinkSync(join(dir, "shared.json"), path);
+      const complete = exportTo(dest, "--update");
+      assert.equal(complete.status, 0, complete.stdout + complete.stderr);
+      assert.doesNotMatch(complete.stdout, /規則を足していません/);
+    }
   });
 });
 
@@ -898,9 +948,9 @@ test(".kit-version は、写した元のコミット（-dirty を含む）・選
   assert.equal(formatKitVersion(sha, ["node"], unwritten), text);
   assert.deepEqual(parseKitVersion(text), { ...plain, presets: ["node"], unwritten });
   assert.deepEqual(
-    parseKitVersion(`${sha}\npresets:\nunwritten: main docs/a.md\nunwritten: ${sha}\n`),
+    parseKitVersion(`${sha}\npresets:\nunwritten: main docs/a.md\nunwritten: ${sha}\n# unwritten: ${sha} docs/a.md\n`),
     { ...plain, presets: [] },
-    "コミットの形でないものと、パスの無いものは読まない",
+    "コミットの形でないもの、パスの無いもの、行の途中にあるものは読まない",
   );
   // Windows のエディタで保存した（改行が CRLF の）ものも読む
   assert.deepEqual(parseKitVersion(text.replaceAll("\n", "\r\n")), { ...plain, presets: ["node"], unwritten });

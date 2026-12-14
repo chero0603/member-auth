@@ -12,9 +12,10 @@
 // - --update は、.kit-version に記録したプリセットを使う（--preset・--no-preset を付けて記録と違えば止まる。記録の無い古い形の
 //   .kit-version では、どちらかを付けないと止まる）。.kit-version の版のときのまま（手元で変えていない）のファイルを今の版で
 //   上書きし、今の版で増えたファイルを写し、.kit-version を今のコミットにする。書けなかったファイルは、コピー先の中身の版と
-//   いっしょに .kit-version に残し（次の --update で、その版と比べて写し直す）、1 で終える。手元で変えたファイルは上書きせず、
-//   .kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなったファイルは消さずに一覧を出す。
-//   .claude/settings.json がシンボリックリンクなどで、足りない規則を足せなければ、その規則を出して 1 で終える
+//   いっしょに .kit-version に残し（途中で止まったときも。次の --update で、その版と比べて写し直す）、1 で終える。手元で
+//   変えたファイルは上書きせず、.kit-version の版からの違いと今の版との違いを出して 1 で終える。今の版で無くなったファイルは
+//   消さずに一覧を出す。.claude/settings.json がシンボリックリンクなどで、足りない規則を足せなければ、その規則を出して 1 で
+//   終える
 // - 秘密の値を書くことのあるファイル（.npmrc）は、--diff でも --update でも、違いの行を出さずに、違うことだけを知らせる
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 import { execFileSync, spawnSync } from "node:child_process";
@@ -222,32 +223,41 @@ const exportedAt = (commit) => {
   return new Set(exportedFiles(then, presets, tree));
 };
 /**
- * --update のときの、コピー先の .kit-version の版。ファイルごとに、コピー先の中身を書いた版のコミット（commitOf。前の
- * --update で書けなかったファイルは、記録したその前の版）と、その版で書き出した中身（content。書き出していなければ null）
+ * --update のときの、コピー先の .kit-version の版。filesAt は、書いてあるコミットごとの、その版で書き出したファイル、files は、
+ * コピー先に書き出してあるはずのファイル
  */
 const base = (() => {
   if (!update || !kitVersion) return null;
   // 書き出した元に未コミットの変更があったときは -dirty が付く（そのファイルは、手元で変えたものとして扱われることがある）
   const { version: text, commit, unwritten } = kitVersion;
   const filesAt = new Map([...new Set([commit, ...unwritten.values()])].map((at) => [at, exportedAt(at)]));
-  const commitOf = (file) => unwritten.get(file) ?? commit;
-  const content = (file) => (filesAt.get(commitOf(file)).has(file) ? show(commitOf(file), file) : null);
-  return { text, files: filesAt.get(commit), commitOf, content };
+  return { text, commit, unwritten, filesAt, files: new Set([...filesAt.get(commit), ...unwritten.keys()]) };
 })();
+/** file を commit の版で書き出したときの中身（その版で書き出していなければ null） */
+const contentAt = (commit, file) => (base.filesAt.get(commit).has(file) ? show(commit, file) : null);
 /** Issue のテンプレートの projects の行が、書き出しが書く形（無いか、Project を 1 つだけ入れたもの）か */
 const generatedProjects = (text) => {
   const line = /^projects:.*$/m.exec(text.toString("utf8"))?.[0];
   return line === undefined || /^projects: \["[A-Za-z0-9-]+\/[1-9][0-9]*"\]$/.test(line);
 };
 /**
- * file のコピー先の中身 actual が、.kit-version の版で書き出したときのままか。Issue のテンプレートの projects の行は、
+ * file のコピー先の中身 actual が、commit の版で書き出したときのままか。Issue のテンプレートの projects の行は、
  * コピー先の kit.config.json の Project から作る（書き出した後で埋めたり変えたりする）ので、書き出しが書く形なら比べるときに
  * 外す（Project を足したなど、その形でなければ手元の変更）
  */
-const unchangedSinceBase = (file, actual) => {
-  const old = base.content(file);
+const unchangedSince = (commit, file, actual) => {
+  const old = contentAt(commit, file);
   if (old === null || (isIssueTemplate(file) && !generatedProjects(actual))) return false;
   return exported(file, old, null).equals(exported(file, actual, null));
+};
+/**
+ * file のコピー先の中身の元の版（コミット）。前の --update で書けなかったと記録したファイルは、記録した版。ただし、その
+ * --update が途中で止まり、file を書いた後だったら（記録は書き始める前にする）、中身のとおり .kit-version の 1 行目の版
+ */
+const baseOf = (file) => {
+  const recorded = base.unwritten.get(file);
+  if (recorded === undefined || !found(file)?.isFile()) return recorded ?? base.commit;
+  return unchangedSince(base.commit, file, readFileSync(target(file))) ? base.commit : recorded;
 };
 
 const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
@@ -326,9 +336,12 @@ const replace = (file, data, mode) => {
   }
 };
 
-// .kit-version を書けないと、ファイルだけが今の版になり、次の --update で手元で変えたものに見える。何も変えないうちに、今の
-// 中身のまま置き換えて確かめる
-if (update && !replace(".kit-version", readFileSync(target(".kit-version")), 0))
+/** .kit-version の中身。写した元のコミットと選んだプリセット、今の版を書けていないファイル（unwritten）とその中身の元の版 */
+const record = (unwritten) =>
+  formatKitVersion(version, [...new Set(presets)], new Map(unwritten.map((file) => [file, baseOf(file)])));
+// --update は、書き始める前に、どのファイルもまだ書けていないと記録し、終わりに、書けなかったものだけにする。途中で止まっても
+// （ディスクの空きが無いなど）、次の --update が、ファイルごとに元の版と比べられる。記録できなければ、何も変えずに止まる
+if (update && !replace(".kit-version", Buffer.from(record([...new Set([...base.files, ...files])])), 0))
   stop("コピー先の .kit-version を書けないので、何も変えずに止まります。書けるようにしてから実行してください。");
 
 for (const file of files) {
@@ -339,7 +352,7 @@ for (const file of files) {
   if (!at) create(file, data, mode);
   else if (actual?.equals(data)) continue;
   else if (!update) kept.push(file);
-  else if (actual && unchangedSinceBase(file, actual)) {
+  else if (actual && unchangedSince(baseOf(file), file, actual)) {
     if (replace(file, data, mode)) updated.push(file);
   } else changed.push(file);
 }
@@ -373,19 +386,15 @@ else {
 }
 
 const removed = update ? [...base.files].filter((file) => !files.includes(file) && found(file)) : [];
-// .kit-version に、写した元のコミットと選んだプリセットを書く。--update で書けなかったファイルは、コピー先の中身を書いた版と
-// いっしょに記録する（ほかのファイルは今の版になったので、次の --update で、それぞれの版と比べられるように）
-const unwritten = update ? [...kept, ...outside].filter((file) => files.includes(file)) : [];
-const record = formatKitVersion(
-  version,
-  [...new Set(presets)],
-  new Map(unwritten.map((file) => [file, base.commitOf(file)])),
-);
-if (update) replace(".kit-version", Buffer.from(record), 0);
-const versionAt = found(".kit-version");
-if (!update && !versionAt) create(".kit-version", Buffer.from(record), 0);
-else if (!update && !(versionAt.isFile() && readFileSync(target(".kit-version"), "utf8") === record)) {
-  kept.push(".kit-version");
+if (update) {
+  const unwritten = [...kept, ...outside].filter((file) => files.includes(file));
+  replace(".kit-version", Buffer.from(record(unwritten)), 0);
+} else {
+  const versionAt = found(".kit-version");
+  if (!versionAt) create(".kit-version", Buffer.from(record([])), 0);
+  else if (!versionAt.isFile() || readFileSync(target(".kit-version"), "utf8") !== record([])) {
+    kept.push(".kit-version");
+  }
 }
 
 /** 見出しと、1 行ずつ字下げした一覧を出す（一覧が空なら出さない） */
@@ -415,7 +424,7 @@ for (const file of changed) {
     console.log("  ファイルではない（シンボリックリンクなど）ので、比べていません。");
     continue;
   }
-  const old = base.content(file);
+  const old = contentAt(baseOf(file), file);
   if (old) {
     console.log(`${file}: .kit-version の版からの手元の違い（-: その版にだけある行、+: コピー先にだけある行）`);
     printDiff(exported(file, old).toString("utf8"), actual);
