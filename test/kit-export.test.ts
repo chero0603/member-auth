@@ -235,6 +235,20 @@ test("計測・振り返り・定期の起動は、中核だけの書き出し�
   });
 });
 
+test("人向けの解説のスキルは、explain を選んだときだけ書き出す（出力先の Artifacts が無い環境があるため）", () => {
+  const skill = ".claude/skills/explain-changes/SKILL.md";
+  withTemp((dest) => {
+    assert.equal(exportTo(dest).status, 0);
+    assert.ok(!existsSync(join(dest, skill)), "中核だけなら写さない");
+  });
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "explain");
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(dest, skill)), "選べば写す");
+    assert.deepEqual(hits(dest, FORBIDDEN), []);
+  });
+});
+
 /** 権限の規則（Bash(…)。* は何文字でも）が、コマンドに当たるか */
 const matchesRule = (rule: string, command: string) => {
   const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
@@ -817,8 +831,8 @@ test("--diff は、秘密の値を含みうるファイル（.npmrc）の違い�
   });
 });
 
-test("書き出した先（git のリポジトリ）で、文書の検査（kit/check-docs.mjs）が通る（中核だけでも、upkeep を足しても）", () => {
-  for (const args of [[], ["--preset", "upkeep"]])
+test("書き出した先（git のリポジトリ）で、文書の検査（kit/check-docs.mjs）が通る（中核だけでも、upkeep・explain を足しても）", () => {
+  for (const args of [[], ["--preset", "upkeep"], ["--preset", "explain"]])
     withTemp((dest) => {
       execFileSync("git", ["init", "-q"], { cwd: dest });
       const r = exportTo(dest, ...args);

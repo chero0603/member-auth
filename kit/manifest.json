@@ -59,6 +59,10 @@
         "kit/weekly.ts"
       ],
       "settings": "kit/upkeep.settings.json"
+    },
+    "explain": {
+      "description": "マージした変更の、人向けの解説（Claude の Artifacts に公開できる環境だけ）",
+      "files": [".claude/skills/explain-changes/"]
     }
   }
 }

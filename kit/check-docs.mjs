@@ -20,8 +20,8 @@ const config = loadConfig();
 // #126 で振り返りのスキル（今の /process-review）、#121 で /issue-loop（どちらも人が打ったときだけ読まれる）を足すために、
 // /issue-run と /pr-merge の説明の重なりを削り（#126）、範囲外の問題の起票の手順を docs/dev-process.md に移した（#121）後の量
 // （14,261）に合わせて上げた。#170 で、組み込みの /security-review に任せていた観点を審査役（security-reviewer。審査のときだけ
-// 読まれる）として持つ分（約 950）を上げた
-const TOTAL_LIMIT = 15500;
+// 読まれる）として持つ分（約 950）を上げた。#185 で、人向けの解説のスキル（流れの最後にだけ読まれる）の分（約 700）を上げた
+const TOTAL_LIMIT = 16200;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;

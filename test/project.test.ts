@@ -342,14 +342,17 @@ test("--review-due は許可の確認なしで動き（allow に当たる）、�
   assert.deepEqual(allowedBy("node kit/project.mjs --status-update status.md"), []);
 });
 
-test("/issue-run の最後で、振り返りのスキルのファイルを読み、時期（--review-due が 0）のときだけ行う。/issue-loop もそれを行う", () => {
+test("/issue-run の最後で、解説と振り返りのスキルのファイルを読み、振り返りは時期（--review-due が 0）のときだけ行う。/issue-loop もそれを行う", () => {
   const skill = (name: string) =>
     readFileSync(new URL(`../.claude/skills/${name}/SKILL.md`, import.meta.url), "utf8").split("\n");
   // 人だけが始めるスキル（disable-model-invocation）は Claude Code の一覧に出ないので、スキルの有無ではなくファイルの有無で決める
   const last = skill("issue-run")
     .filter((line) => /^\d+\. /.test(line))
     .at(-1);
-  assert.equal(last, "9. `.claude/skills/` に process-review/SKILL.md があれば、読んで行う");
+  assert.equal(
+    last,
+    "9. `.claude/skills/` に explain-changes/SKILL.md、process-review/SKILL.md があれば、この順に読んで行う",
+  );
   assert.ok(skill("issue-loop").some((line) => line.includes("`/issue-run` の 9 を行う")));
   const review = skill("process-review");
   const condition = review.indexOf(
