@@ -34,7 +34,7 @@
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
   "mutation": {
-    "paths": ["src/domain/", "src/usecases/", "kit/"],
+    "paths": ["src/domain/", "src/usecases/", "src/infra/", "kit/"],
     "extensions": [".ts"],
     "command": "node kit/node/mutate.mjs"
   },
