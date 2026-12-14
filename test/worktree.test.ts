@@ -392,7 +392,7 @@ test("審査の入力: worktree の PR の差分を、元の作業ツリーが m
   assert.equal(git(main, "branch", "--show-current").trim(), "main");
   const r = withGh(base, worktree, pr(head), INPUT, "9");
   assert.equal(r.status, 0, r.stderr);
-  assert.match(r.stderr, /^セキュリティの審査: 要る（kit\.config\.json）$/m);
+  assert.match(r.stderr, /^セキュリティの審査: 要る（差分は 1 ファイル。kit\.config\.json）$/m);
   const diff = r.stdout.split("\n").find((p) => p.endsWith("pr-9.diff"));
   assert.match(readFileSync(diff ?? "", "utf8"), /^\+\+\+ b\/kit\.config\.json$/m);
 });

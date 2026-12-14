@@ -180,10 +180,12 @@ const mainPaths = (() => {
     return [];
   }
 })();
+// 審査役が返した、読んだ差分のファイルの数と比べる（/pr-merge）。数え方を同じにするため、書き出した差分の見出しを数える
+const files = diff.match(/^diff --git /gm)?.length ?? 0;
 const sensitive = securityReviewFiles(changed, [...new Set([...mainPaths, ...config.securityReviewPaths])]);
 console.error(
   sensitive.length
-    ? `セキュリティの審査: 要る（${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
+    ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
     : "セキュリティの審査: 要らない",
 );
 console.log(paths.join("\n"));
