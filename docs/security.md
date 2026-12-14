@@ -48,7 +48,7 @@
 | `GET` `/signup/verify` | なし | コードの画面（宛先は伏せる。会員の有無で変わらない） | なし | なし | なし |
 | `POST` `/signup/resend` | なし | コードの画面と再送の案内 | ログインコードかお知らせ | なし | なし |
 | `POST` `/signup/verify` | 確認コード | 完了なら `/mypage?done=registered`、確かめるあいだに同じアドレスの会員ができたら `/?error=signup_registered` | 電話番号の登録の通知 | なし | セッション・端末を置き、`signup` を消す |
-| `POST` `/signup/cancel` | なし | `/?done=signup_cancelled` | なし | なし | `signup` を消す |
+| `POST` `/signup/cancel` | なし | `/?done=signup_cancelled`。登録を完了する処理が進んでいれば `/?error=signup_busy` | なし | なし | `signup` を消す |
 | `GET` `POST` `/onboarding` | すでにいる会員で足りない項目 | 入力の画面。済めば `/mypage?done=registered`、メールアドレスを登録するなら `/onboarding/verify` | 電話番号の登録の通知、メールアドレスの確認コード | なし | `onboard`（暗号化・10 分） |
 | `GET` `/onboarding/verify` | なし | コードの画面（宛先は伏せる） | なし | なし | なし |
 | `POST` `/onboarding/resend` | なし | コードの画面と再送の案内 | 確認コード | なし | `onboard` |

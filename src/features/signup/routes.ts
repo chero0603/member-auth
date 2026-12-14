@@ -28,7 +28,7 @@ import { sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
-import { endSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
+import { cancelSignUp, finishSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
@@ -57,7 +57,7 @@ async function activeSignUp(c: C): Promise<Active | Response> {
   if (await getSession(c)) return c.redirect("/mypage");
   const s = await readSignUp(c);
   if (s.kind === "active") return s;
-  return c.redirect(s.kind === "expired" ? "/?error=signup_expired" : "/");
+  return c.redirect(s.kind === "none" ? "/" : `/?error=signup_${s.kind}`);
 }
 
 /** 登録を始めた方法（お知らせのメールに書く） */
@@ -114,13 +114,27 @@ function memberFields(values: SignUpValues): MemberFields | null {
     : null;
 }
 
-/** 会員・ログイン方法・ログイン状態を作る。ほかの会員と重なったときは、作らずに知らせる */
+/**
+ * 会員・ログイン方法・ログイン状態を作る。ほかの会員と重なったときは、作らずに知らせる。作る前に途中の情報を受け取り、
+ * 「登録をやめる」や期限切れ、ほかの画面からの完了が先なら作らない（先に受け付けた方だけを有効にする）
+ */
 async function complete(c: C, s: Active, email: string, fields: MemberFields) {
-  const res = await c.get("auth").api.completeSignUp({
-    body: { email, ...fields, ...(s.data.account ? { account: s.data.account } : {}) },
-    headers: authHeaders(c),
-    asResponse: true,
-  });
+  const { signUps } = c.var.store;
+  const taken = await signUps.claim(s.tokenHash, new Date());
+  if (taken !== "done") return c.redirect(`/?error=signup_${taken === "busy" ? "busy" : "expired"}`);
+  /** 作れなかったときに、送り直せるよう途中の情報を戻す */
+  const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date());
+  const res = await c
+    .get("auth")
+    .api.completeSignUp({
+      body: { email, ...fields, ...(s.data.account ? { account: s.data.account } : {}) },
+      headers: authHeaders(c),
+      asResponse: true,
+    })
+    .catch(async (e: unknown) => {
+      await release(s.data);
+      throw e;
+    });
   if (!res.ok) {
     const { code } = await apiError(res);
     // 確かめたあとに、ほかの会員が同じ番号を登録した。確かめたメールアドレスは残し（コードは使い切っているため）、
@@ -128,17 +142,18 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     if (code === SIGNUP_PHONE_TAKEN) {
       const { entered: _entered, ...rest } = s.data;
       const data = { ...rest, email };
-      await saveSignUp(c, s.tokenHash, data);
+      await release(data);
       return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, phoneTakenError(c.env.config));
     }
     // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
     if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {
-      await endSignUp(c, s.tokenHash);
+      await finishSignUp(c, s.tokenHash);
       return c.redirect(`/?error=${code === SIGNUP_EMAIL_TAKEN ? "signup_registered" : "signup_account_registered"}`);
     }
+    await release(s.data);
     throw new Error(`新規登録を完了できませんでした（${res.status}）`);
   }
-  await endSignUp(c, s.tokenHash);
+  await finishSignUp(c, s.tokenHash);
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
@@ -263,16 +278,17 @@ signup.post("/signup/verify", async (c) => {
   const verdict = await verifyCode(c, s.entered, otp);
   if (verdict.kind === "error") return verifyPage(c, s.entered, { errors: errorOn("otp", verdict.message), otp });
   if (verdict.kind === "registered") {
-    await endSignUp(c, s.tokenHash);
+    await cancelSignUp(c, s.tokenHash);
     return c.redirect("/?error=signup_registered");
   }
   const { email, sentAt: _sentAt, notified: _notified, ...fields } = s.entered;
   return complete(c, s, email, fields);
 });
 
-// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）
+// 登録をやめる。登録の途中の情報を消し、ログイン画面に戻る（会員はまだ作られていない）。登録を完了する処理が先に
+// 受け付けていれば、やめられなかったことを知らせる
 signup.post("/signup/cancel", async (c) => {
   const s = await readSignUp(c);
-  if (s.kind === "active") await endSignUp(c, s.tokenHash);
-  return c.redirect("/?done=signup_cancelled");
+  const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash) : s.kind !== "busy";
+  return c.redirect(cancelled ? "/?done=signup_cancelled" : "/?error=signup_busy");
 });

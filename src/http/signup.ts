@@ -18,9 +18,13 @@ export async function startSignUp(c: C, data: SignUpData) {
 
 /**
  * 登録の途中の情報。none は Cookie が無い。expired は Cookie があっても、情報が無いか期限が過ぎている（完了・取り消しの
- * あとの Cookie を含む。そのときは情報と Cookie を消す）
+ * あとの Cookie を含む。そのときは情報と Cookie を消す）。busy は、ほかの画面（送り直しを含む）で登録を完了する処理が進んでいる
  */
-export type SignUp = { kind: "none" } | { kind: "expired" } | { kind: "active"; data: SignUpData; tokenHash: string };
+export type SignUp =
+  | { kind: "none" }
+  | { kind: "expired" }
+  | { kind: "busy" }
+  | { kind: "active"; data: SignUpData; tokenHash: string };
 
 export async function readSignUp(c: C): Promise<SignUp> {
   const token = getCookie(c, signUpCookieName(c.env.config));
@@ -28,16 +32,24 @@ export async function readSignUp(c: C): Promise<SignUp> {
   const tokenHash = await sha256(token);
   const found = await c.var.store.signUps.find(tokenHash);
   if (found && found.expiresAt.getTime() > Date.now()) return { kind: "active", data: found.data, tokenHash };
-  await endSignUp(c, tokenHash);
-  return { kind: "expired" };
+  return { kind: (await cancelSignUp(c, tokenHash)) ? "expired" : "busy" };
 }
 
 /** 登録の途中の情報を書き換える（期限はそのまま） */
 export const saveSignUp = (c: C, tokenHash: string, data: SignUpData) =>
   c.var.store.signUps.save(tokenHash, data, new Date());
 
-/** 登録の途中の情報と Cookie を消す（完了・取り消し・期限切れ） */
-export async function endSignUp(c: C, tokenHash: string) {
-  await c.var.store.signUps.remove(tokenHash);
-  deleteCookie(c, signUpCookieName(c.env.config), cookieOptions(c.env.config));
+const forgetCookie = (c: C) => deleteCookie(c, signUpCookieName(c.env.config), cookieOptions(c.env.config));
+
+/** 登録の途中の情報と Cookie を消す（取り消し・期限切れ）。登録を完了する処理が先に受け付けていれば、どちらも残して false */
+export async function cancelSignUp(c: C, tokenHash: string): Promise<boolean> {
+  if ((await c.var.store.signUps.cancel(tokenHash)) === "busy") return false;
+  forgetCookie(c);
+  return true;
+}
+
+/** 受け取った（claim）登録の途中の情報と Cookie を消す（完了。ほかで登録が済んでいて続けられないときも） */
+export async function finishSignUp(c: C, tokenHash: string) {
+  await c.var.store.signUps.finish(tokenHash);
+  forgetCookie(c);
 }
