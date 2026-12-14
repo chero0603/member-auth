@@ -1,5 +1,5 @@
 // npm run verify（kit/verify.mjs）を始めてよいかの判定（kit/gate.ts）と、npm の依存の判定（kit/npm.ts）と、
-// /security-review が要るかの判定（kit/gate.ts。kit/review-input.mjs が使う）
+// セキュリティの審査が要るかの判定（kit/gate.ts。kit/review-input.mjs が使う）
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
@@ -60,7 +60,7 @@ test("npm ci（lockfile のとおりの入れ直し）は、入れてある依�
   );
 });
 
-test("変えたファイルが securityReviewPaths（/ で終わるものはディレクトリ）に当たれば、/security-review が要る", () => {
+test("変えたファイルが securityReviewPaths（/ で終わるものはディレクトリ）に当たれば、セキュリティの審査が要る", () => {
   const paths = ["src/", "wrangler.jsonc", ".claude/"];
   assert.deepEqual(
     securityReviewFiles(["src/app.ts", "README.md", "wrangler.jsonc", ".claude/settings.json", "docs/rules.md"], paths),

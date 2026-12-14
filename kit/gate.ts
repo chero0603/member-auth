@@ -152,8 +152,8 @@ export function closesBlocker(
 }
 
 /**
- * 変えたファイル（changed）のうち、/security-review も行うパス（kit.config.json の securityReviewPaths。/ で終わるものは
- * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge が /security-review を行う。kit.config.json（この一覧そのもの）は、
+ * 変えたファイル（changed）のうち、セキュリティの審査も行うパス（kit.config.json の securityReviewPaths。/ で終わるものは
+ * ディレクトリ）に当たるもの。1 つでもあれば /pr-merge がセキュリティの審査を行う。kit.config.json（この一覧そのもの）は、
  * 一覧に書いてなくても当たる（一覧からパスを消す変更を見逃さないように）
  */
 export const securityReviewFiles = (changed: string[], paths: string[]) =>

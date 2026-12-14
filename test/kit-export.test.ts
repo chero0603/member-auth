@@ -921,7 +921,7 @@ test("Node のプリセットで書き出した先でも、依存を入れる手
   });
 });
 
-test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で /security-review も行う", () => {
+test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で セキュリティの審査も行う", () => {
   /** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
   const reviewPaths = (text: string): string[] => {
     const config: unknown = JSON.parse(text);
