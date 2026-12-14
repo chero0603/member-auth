@@ -10,6 +10,7 @@ import {
   ghApiBlocker,
   localTestBlocker,
   localTestDescription,
+  mergeGap,
 } from "../kit/gate.ts";
 
 const MAIN = "c".repeat(40);
@@ -35,6 +36,18 @@ test("local-test の記録が無い・合格でない・確かめた後に main 
 test("記録の説明には、確かめたときの main の SHA を入れ、GitHub の上限（140 文字）に収める", () => {
   assert.ok(localTestDescription(MAIN).includes(MAIN));
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
+});
+
+test("マージの後: 確かめた main と、マージされた直前の main が同じなら、確かめ直さない", () => {
+  assert.equal(mergeGap(passed, MAIN), null);
+});
+
+test("マージの後: main が違う・記録が無い・合格でない・直前の main を調べられないときは、確かめ直す理由を返す", () => {
+  assert.match(mergeGap(passed, "d".repeat(40)) ?? "", /別の変更が main に入っています（確かめた main と違う）/);
+  assert.match(mergeGap({ state: "success", description: "" }, MAIN) ?? "", /別の変更が main に入っています/);
+  assert.match(mergeGap(undefined, MAIN) ?? "", /手元の確かめ（local-test）の合格を読めません/);
+  assert.match(mergeGap({ ...passed, state: "failure" }, MAIN) ?? "", /手元の確かめ（local-test）の合格を読めません/);
+  assert.match(mergeGap(passed, null) ?? "", /マージされた直前の main を調べられません/);
 });
 
 /** 差分の指紋（kit/review-fingerprint.mjs が返す SHA-256 の 16 進） */

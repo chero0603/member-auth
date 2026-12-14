@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { localTestDescription } from "../kit/gate.ts";
 import { copyPlan, includeEntries, mainWorktree } from "../kit/worktree.ts";
 
 const SETUP = fileURLToPath(new URL("../kit/worktree-setup.mjs", import.meta.url));
@@ -98,8 +99,10 @@ function repoWithWorktree() {
   const commands = config.commands;
   assert.ok(typeof commands === "object" && commands !== null);
   const install = `node -e "require('fs').writeFileSync('installed.txt', 'ok')"`;
-  writeFileSync(join(main, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, install } }));
-  writeFileSync(join(main, ".gitignore"), "local.json\nnot-here.json\ninstalled.txt\nlocaldir/\n");
+  // 通しの確かめは、流したことと、依存を入れた後かを残す。broken.txt が入った main では落ちる
+  const test = `node -e "const fs = require('fs'); fs.writeFileSync('tested.txt', String(fs.existsSync('installed.txt'))); process.exit(fs.existsSync('broken.txt') ? 1 : 0)"`;
+  writeFileSync(join(main, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, install, test } }));
+  writeFileSync(join(main, ".gitignore"), "local.json\nnot-here.json\ninstalled.txt\ntested.txt\nlocaldir/\n");
   writeFileSync(join(main, ".worktreeinclude"), "local.json\nnot-here.json\ntracked.txt\nlocaldir\n*.local\n");
   writeFileSync(join(main, "tracked.txt"), "git が管理する中身\n");
   writeFileSync(join(main, "sub", "keep.txt"), "サブディレクトリ\n");
@@ -258,6 +261,10 @@ cp.execFileSync = (command, args, options) => {
   if (command !== "gh") return real(command, args, options);
   if (args[0] === "pr" && args[1] === "view") return fs.readFileSync(file, "utf8");
   if (args[0] === "issue" && args[1] === "view") return "Issue の本文";
+  if (args[0] === "api") {
+    const { headRefOid, statuses } = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (args[1] === "repos/{owner}/{repo}/commits/" + headRefOid + "/status" && statuses) return JSON.stringify({ statuses });
+  }
   throw new Error("偽の gh が知らない呼び出し");
 };
 syncBuiltinESMExports();
@@ -271,13 +278,28 @@ function withGh(base: string, dir: string, pr: object, script: string, ...args: 
   return spawnSync("node", ["--require", join(fake, "gh.cjs"), script, ...args], { cwd: dir, encoding: "utf8" });
 }
 
-/** dir で kit/finish-branch.mjs を実行する（gh pr view の答えは pr） */
-const finish = (base: string, dir: string, pr: { state: string; headRefName: string; headRefOid: string }) =>
-  withGh(base, dir, pr, FINISH, "7");
+/**
+ * dir で kit/finish-branch.mjs を実行する（gh pr view の答えは pr）。マージのコミットは origin の main の先頭。verified は、
+ * local-test に記録した main（省けば、マージされた直前の main。null なら記録が無い）
+ */
+function finish(
+  base: string,
+  dir: string,
+  pr: { state: string; headRefName: string; headRefOid: string },
+  verified?: string | null,
+) {
+  const origin = join(base, "origin.git");
+  const main = verified === undefined ? git(origin, "rev-parse", "main^").trim() : verified;
+  const statuses = main
+    ? [{ context: "local-test", state: "success", description: localTestDescription(main) }]
+    : undefined;
+  const mergeCommit = { oid: git(origin, "rev-parse", "main").trim() };
+  return withGh(base, dir, { ...pr, mergeCommit, statuses }, FINISH, "7");
+}
 
 /** dir のブランチに作業をコミットして送り、GitHub が squash マージしてブランチを消したのと同じ状態にする。PR の先頭を返す */
 function landWork(base: string, origin: string, dir: string, branch: string) {
-  writeFileSync(join(dir, "work.txt"), "作業\n");
+  writeFileSync(join(dir, "work.txt"), `${branch} の作業\n`);
   git(dir, "add", "work.txt");
   git(dir, "commit", "-q", "-m", "work");
   publish(dir, branch);
@@ -322,6 +344,42 @@ test("マージの後始末: 元の作業ツリーでは main に切り替えて
   assert.equal(git(main, "branch", "--show-current").trim(), "main");
   assert.equal(git(main, "rev-parse", "HEAD").trim(), git(main, "rev-parse", "origin/main").trim());
   assert.ok(git(main, "branch", "--list", "chore/8-done").trim(), "マージに入っていないコミットのあるブランチは残す");
+});
+
+test("マージの後始末: 確かめたときと違う main に入ったか、調べられなければ、main で全テストを流し、落ちたら次の作業より先に直すと伝えて失敗する", (t) => {
+  const { base, origin, main, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  git(main, "checkout", "-q", "--", "tracked.txt");
+  const tested = join(main, "tested.txt");
+  const installed = join(main, "installed.txt");
+  const land = (name: string, verified?: string | null) => {
+    rmSync(tested, { force: true });
+    rmSync(installed, { force: true });
+    git(main, "switch", "-q", "-c", name);
+    const head = landWork(base, origin, main, name);
+    return finish(base, main, { state: "MERGED", headRefName: name, headRefOid: head }, verified);
+  };
+  const before = git(main, "rev-parse", "HEAD").trim();
+  const same = land("chore/1-same");
+  assert.equal(same.status, 0, same.stderr);
+  assert.ok(!existsSync(tested), "確かめた main に入ったので、流さない");
+
+  const moved = land("chore/2-moved", before);
+  assert.equal(moved.status, 0, moved.stderr);
+  assert.match(moved.stdout, /別の変更が main に入っています/);
+  assert.equal(readFileSync(tested, "utf8"), "true", "依存を入れてから流す");
+  assert.equal(git(main, "branch", "--show-current").trim(), "main");
+
+  const unknown = land("chore/3-unknown", null);
+  assert.equal(unknown.status, 0, unknown.stderr);
+  assert.ok(existsSync(tested), "調べられなければ流す");
+
+  commitFile(main, "broken.txt", "別の PR の変更\n");
+  publish(main, "main");
+  const broken = land("chore/4-broken", before);
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /次の作業より先に/);
+  assert.ok(!git(main, "branch", "--list", "chore/4-broken").trim(), "片付けは済ませる");
 });
 
 /** dir のブランチにファイルを 1 つ足してコミットし、その SHA を返す */

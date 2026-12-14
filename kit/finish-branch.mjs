@@ -2,8 +2,12 @@
 // PR がマージ済みなら、origin を取ってきて（GitHub が消したブランチは手元の追跡からも消す）、
 // - 元の作業ツリーでは main に切り替えて origin/main まで進め、
 // - worktree の中では origin/main に切り離して合わせ（main はほかの作業ツリーが使っているので触れない）、
-// マージしたブランチを手元から消す（手元の先頭が PR の先頭と同じときだけ。違えば、マージに入っていないコミットがあるので残す）
+// マージしたブランチを手元から消す（手元の先頭が PR の先頭と同じときだけ。違えば、マージに入っていないコミットがあるので残す）。
+// 最後に、手元で確かめたときと違う main に入っていたら（関門とマージのあいだの一瞬に別の PR が入った）、その main で
+// commands.test を流す。落ちたら 0 以外で終わる
 import { execFileSync, spawnSync } from "node:child_process";
+import { mergeGap } from "./gate.ts";
+import { loadConfig } from "./load-config.mjs";
 
 const git = (...args) => spawnSync("git", args, { encoding: "utf8" });
 const out = (...args) => git(...args).stdout.trim();
@@ -17,7 +21,9 @@ if (!/^\d+$/.test(number)) stop("使い方: node kit/finish-branch.mjs <PR 番�
 let pr;
 try {
   pr = JSON.parse(
-    execFileSync("gh", ["pr", "view", number, "--json", "state,headRefName,headRefOid"], { encoding: "utf8" }),
+    execFileSync("gh", ["pr", "view", number, "--json", "state,headRefName,headRefOid,mergeCommit"], {
+      encoding: "utf8",
+    }),
   );
 } catch {
   stop(`PR #${number} を読めませんでした。`);
@@ -49,4 +55,27 @@ if (local.status !== 0) {
   stop(`${branch} を消せませんでした（ほかの作業ツリーが使っていないか確かめてください）。`);
 } else {
   console.log(`マージした ${branch} を手元から消しました。`);
+}
+
+/** PR の先頭の local-test の記録。読めなければ undefined */
+function localTest() {
+  try {
+    const path = `repos/{owner}/{repo}/commits/${pr.headRefOid}/status`;
+    const { statuses } = JSON.parse(execFileSync("gh", ["api", path], { encoding: "utf8" }));
+    return statuses.find((s) => s.context === "local-test");
+  } catch {
+    return undefined;
+  }
+}
+const parent = git("rev-parse", "--verify", "-q", `${pr.mergeCommit?.oid}^`);
+const gap = mergeGap(localTest(), parent.status === 0 ? parent.stdout.trim() : null);
+if (gap) {
+  const { commands } = loadConfig();
+  console.log(`${gap}。今の main で、通しの確かめ（${commands.test}）を流します。`);
+  for (const command of [commands.install, commands.test]) {
+    if (spawnSync(command, { stdio: "inherit", shell: true }).status !== 0) {
+      stop(`main で ${command} が失敗しました。次の作業より先に、原因を調べて main を直してください。`);
+    }
+  }
+  console.log("今の main で、通しの確かめに合格しました。");
 }
