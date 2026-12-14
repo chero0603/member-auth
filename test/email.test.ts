@@ -7,6 +7,7 @@ test("メールアドレスの形を確かめる（254 文字まで）", () => {
   assert.equal(isEmail("taro@example.jp"), true);
   assert.equal(isEmail("taro@example"), false);
   assert.equal(isEmail("taro example@example.jp"), false);
+  assert.equal(isEmail("taro@example.jp 様"), false);
   assert.equal(isEmail("@example.jp"), false);
   assert.equal(isEmail(`${"a".repeat(243)}@example.jp`), true);
   assert.equal(isEmail(`${"a".repeat(244)}@example.jp`), false);
@@ -15,6 +16,7 @@ test("メールアドレスの形を確かめる（254 文字まで）", () => {
 test("画面に出すときは、先頭の 2 文字とドメインだけを残して伏せる", () => {
   assert.equal(maskEmail("taro@example.jp"), "ta**@example.jp");
   assert.equal(maskEmail("abc@example.jp"), "ab*@example.jp");
+  assert.equal(maskEmail("taro"), "ta**@", "@ が無い値も伏せる");
 });
 
 test("@ より前が短いアドレスも、丸ごとは見せない（1 文字は全部伏せ、2 文字は先頭 1 文字だけ残す）", () => {
