@@ -301,9 +301,12 @@ test("回数制限をまとめて確かめる: 1 つでもかかれば、どれ�
     ["address", 1],
     ["ip", 2],
   ]);
+  // 記録は鍵ごとに見る（後ろの制限だけが上限のとき）
+  const loose = { ...address, limit: { windowSec: 3600, max: 9 } };
+  const full = { ...ip, limit: { windowSec: 60, max: 2 } };
+  assert.deepEqual(await throttle.take([loose, full], T0 + 1000), { ok: false, reason: "max", retryAfterSec: 59 });
   // 窓の長さは制限ごとに見る（ip は 60 秒で数え直し、address はまだ数え続ける）
-  const long = { ...address, limit: { windowSec: 3600, max: 9 } };
-  assert.deepEqual(await throttle.take([long, ip], T0 + 60_000), { ok: true });
+  assert.deepEqual(await throttle.take([loose, ip], T0 + 60_000), { ok: true });
   assert.deepEqual(counts(), [
     ["address", 2],
     ["ip", 1],

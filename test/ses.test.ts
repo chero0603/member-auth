@@ -96,6 +96,12 @@ test("SES の成功: 宛先・件名・本文を SES API v2 の形で送る", as
   const req = sent.mock.calls[0]?.arguments[0];
   assert.ok(req instanceof Request);
   assert.equal(req.url, "https://email.ap-northeast-1.amazonaws.com/v2/email/outbound-emails");
+  assert.equal(req.method, "POST");
+  assert.equal(req.headers.get("content-type"), "application/json");
+  assert.match(
+    req.headers.get("authorization") ?? "",
+    /^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\/\d{8}\/ap-northeast-1\/ses\/aws4_request, /,
+  );
   const body: unknown = await req.json();
   assert.deepEqual(body, {
     FromEmailAddress: "no-reply@example.jp",
@@ -106,5 +112,49 @@ test("SES の成功: 宛先・件名・本文を SES API v2 の形で送る", as
         Body: { Text: { Data: "本文", Charset: "UTF-8" } },
       },
     },
+  });
+});
+
+test("SES の失敗: エラーの種類は、前後の空白を除く。英数字だけの形でなければ（宛先などが入りうる）、種類は不明とする", async () => {
+  for (const [type, shown] of [
+    ["MessageRejected , BadRequestException", "MessageRejected"],
+    ["Message Rejected", "種類は不明"],
+    ["MessageRejected!", "種類は不明"],
+    ["<taro@example.jp", "種類は不明"],
+  ] as const) {
+    const message = await failureOf(new Response("{}", { status: 400, headers: { "x-amzn-errortype": type } }));
+    assert.equal(message, `SES の送信に失敗しました（400 ${shown}）`);
+  }
+  assert.equal(await failureOf(new Response("{}", { status: 400 })), "SES の送信に失敗しました（400 種類は不明）");
+});
+
+test("メールを送れない設定（送信方法が off、SMTP のユーザーとパスワードが無い）なら、送らずに失敗にする", async () => {
+  const log = mock.method(console, "log", () => {});
+  const smtp = { transport: "smtp", host: "h", port: 465, security: "tls", from: "a@example.jp" } as const;
+  for (const settings of [{ transport: "off" } as const, smtp]) {
+    await assert.rejects(sendMail(appConfig({ mail: settings }), secrets, mail, unusedConnect), {
+      message: "メール送信が設定されていません",
+    });
+  }
+  assert.equal(log.mock.callCount(), 0);
+});
+
+test("Mailpit（ローカル開発）: 差出人・宛先・件名・本文を送信 API に渡し、失敗なら応答を誤りの文に入れる", async () => {
+  const mailpit = appConfig({ mail: { transport: "mailpit", url: "http://localhost:8025", from: "a@example.jp" } });
+  const sent = mock.method(globalThis, "fetch", async () => new Response("{}"));
+  await sendMail(mailpit, secrets, mail, unusedConnect);
+  const [url, init] = sent.mock.calls[0]?.arguments ?? [];
+  assert.equal(url, "http://localhost:8025/api/v1/send");
+  assert.deepEqual([init?.method, init?.headers], ["POST", { "content-type": "application/json" }]);
+  assert.ok(typeof init?.body === "string");
+  assert.deepEqual(JSON.parse(init.body), {
+    From: { Name: "テスト会員", Email: "a@example.jp" },
+    To: [{ Email: "taro@example.jp" }],
+    Subject: "件名",
+    Text: "本文",
+  });
+  mock.method(globalThis, "fetch", async () => new Response("理由", { status: 400 }));
+  await assert.rejects(sendMail(mailpit, secrets, mail, unusedConnect), {
+    message: "Mailpit への送信に失敗しました（400）: 理由",
   });
 });

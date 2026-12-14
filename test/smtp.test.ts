@@ -5,7 +5,7 @@ import { afterEach, mock, test } from "node:test";
 import type { AppConfig, Secrets } from "../src/config.ts";
 import { newDeviceMail, otpMail } from "../src/domain/mail.ts";
 import { sendCodeMail, sendMail } from "../src/infra/mail.ts";
-import type { Connect } from "../src/infra/smtp.ts";
+import { type Connect, sendSmtp } from "../src/infra/smtp.ts";
 import { appConfig } from "./helpers.ts";
 
 const PASSWORD = "smtp-secret-value";
@@ -43,6 +43,12 @@ type Behavior = {
   brokenTls?: boolean;
   /** QUIT に応答しない */
   silentQuit?: boolean;
+  /** 最初の応答（既定は 220 …）。届く単位ごとに区切る。文字列でないものは、そのまま流す */
+  greeting?: unknown[];
+  /** 最初の応答の後に、サーバーから接続を切る */
+  hangUp?: boolean;
+  /** 接続が終わらない */
+  stuckOpen?: boolean;
 };
 
 type Session = {
@@ -76,7 +82,7 @@ function smtpServer(behavior: Behavior = {}): { connect: Connect; sessions: Sess
 }
 
 function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: boolean): Socket {
-  const toClient = new TransformStream<Uint8Array, Uint8Array>();
+  const toClient = new TransformStream<unknown, unknown>();
   const out = toClient.writable.getWriter();
   const send = (text: string) => void out.write(encoder.encode(text)).catch(() => {});
   const decoder = new TextDecoder();
@@ -139,13 +145,23 @@ function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: b
       }
     },
   });
-  if (first && !behavior.silent && !behavior.refuse) send("220 sv1234.example-server.jp ESMTP\r\n");
+  if (first && !behavior.silent && !behavior.refuse) {
+    for (const part of behavior.greeting ?? ["220 sv1234.example-server.jp ESMTP\r\n"]) {
+      if (typeof part === "string") send(part);
+      else void out.write(part).catch(() => {});
+    }
+    if (behavior.hangUp) void out.close().catch(() => {});
+  }
+  const opened = () => {
+    if (behavior.stuckOpen) return new Promise<SocketInfo>(() => {});
+    return behavior.refuse ? Promise.reject(new Error("connection refused")) : Promise.resolve({});
+  };
 
   return {
     readable: toClient.readable,
     writable,
     closed: Promise.resolve(),
-    opened: behavior.refuse ? Promise.reject(new Error("connection refused")) : Promise.resolve({}),
+    opened: opened(),
     upgraded: !first,
     secureTransport: tls ? "on" : "starttls",
     protocol: "tcp",
@@ -156,6 +172,8 @@ function fakeSocket(session: Session, behavior: Behavior, tls: boolean, first: b
       return out.abort().catch(() => {});
     },
     startTls: (options) => {
+      // 実際のソケットと同じく、読み書きの途中では切り替えられない
+      assert.deepEqual([toClient.readable.locked, writable.locked], [false, false], "読み書きを手放していない");
       session.tlsHostname = options?.expectedServerHostname;
       const upgraded = fakeSocket(session, behavior, true, false);
       if (!behavior.brokenTls) return upgraded;
@@ -201,7 +219,7 @@ test("465 番: 最初から TLS でつなぎ、認証してから送信元・宛
   const [s] = sessions;
   assert.equal(sessions.length, 1);
   assert.deepEqual(s?.address, { hostname: "sv1234.example-server.jp", port: 465 });
-  assert.equal(s?.options.secureTransport, "on");
+  assert.deepEqual(s?.options, { secureTransport: "on", allowHalfOpen: false });
   assert.deepEqual(
     s?.commands.map((c) => c.line.replace(/^AUTH PLAIN .*/, "AUTH PLAIN …")),
     ["EHLO example.jp", "AUTH PLAIN …", `MAIL FROM:<no-reply@example.jp>`, `RCPT TO:<${TO}>`, "DATA", "QUIT"],
@@ -235,7 +253,9 @@ test("587 番: STARTTLS に切り替えてから、もう一度 EHLO して認�
 
 test("587 番で STARTTLS に対応していないサーバーには、パスワードを送らずに失敗にする", async () => {
   const { connect, sessions } = smtpServer({ starttls: false });
-  await assert.rejects(sendCodeMail(STARTTLS, secrets, mail, connect), /SMTP の送信に失敗しました（STARTTLS/);
+  await assert.rejects(sendCodeMail(STARTTLS, secrets, mail, connect), {
+    message: "SMTP の送信に失敗しました（STARTTLS に対応していません）",
+  });
   const [s] = sessions;
   assert.deepEqual(commandsOf(s), ["EHLO"]);
   assert.doesNotMatch(s?.written ?? "", /AUTH/);
@@ -263,7 +283,7 @@ test("件名・本文・差出人の表示名の日本語を UTF-8 で送り、�
   assert.equal(headers.get("mime-version"), "1.0");
   assert.equal(headers.get("content-type"), "text/plain; charset=UTF-8");
   assert.equal(headers.get("content-transfer-encoding"), "base64");
-  assert.ok(!Number.isNaN(Date.parse(headers.get("date") ?? "")), `Date: ${headers.get("date")}`);
+  assert.match(headers.get("date") ?? "", /^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} \+0000$/);
   assert.match(headers.get("message-id") ?? "", /^<[^<>@\s]+@example\.jp>$/);
   for (const line of rawHeaders) assert.ok(line.length <= 78, `見出しの 1 行が長い: ${line}`);
   for (const word of (headers.get("subject") ?? "").match(/=\?[^?]+\?B\?[^?]*\?=/g) ?? []) {
@@ -274,7 +294,8 @@ test("件名・本文・差出人の表示名の日本語を UTF-8 で送り、�
 test("宛先に改行や <> が入っていれば、つながずに失敗にする（コマンドを足させない）", async () => {
   for (const to of [`${TO}\r\nRCPT TO:<evil@example.com>`, `${TO}>\r\nRCPT TO:<evil@example.com`, "taro@exa mple.jp"]) {
     const { connect, sessions } = smtpServer();
-    await assert.rejects(sendCodeMail(TLS, secrets, { ...mail, to }, connect), /SMTP の送信に失敗しました/, to);
+    const message = "SMTP の送信に失敗しました（アドレスの形が正しくありません）";
+    await assert.rejects(sendCodeMail(TLS, secrets, { ...mail, to }, connect), { message }, to);
     assert.equal(sessions.length, 0, to);
   }
 });
@@ -319,7 +340,11 @@ test("4xx（送信数の上限など）でも送り直さない。通知メー�
 
 test("つながらなければ、接続の段階で失敗にする", async () => {
   const { connect } = smtpServer({ refuse: true });
-  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), /SMTP の送信に失敗しました（接続/);
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, connect), (e: unknown) => {
+    assert.ok(e instanceof Error && e.cause instanceof Error);
+    assert.deepEqual([e.message, e.cause.message], ["SMTP の送信に失敗しました（接続）", "connection refused"]);
+    return true;
+  });
 });
 
 test("接続を閉じる処理が終わらなくても、送信は終わる（閉じるのを待たない）", { timeout: 2000 }, async () => {
@@ -394,4 +419,115 @@ test("メールを受け付けられたら、QUIT に応答が無くても、送
   await sendCodeMail(TLS, secrets, mail, connect);
   assert.equal(commandsOf(sessions[0]).at(-1), "QUIT");
   assert.ok(sessions[0]?.closed);
+});
+
+/** 送って、失敗の文を返す。送れたら null */
+async function failureWith(behavior: Behavior, config = TLS): Promise<string | null> {
+  return sendCodeMail(config, secrets, mail, smtpServer(behavior).connect).then(
+    () => null,
+    (e: unknown) => (e instanceof Error ? e.message : String(e)),
+  );
+}
+const failed = (detail: string) => `SMTP の送信に失敗しました（${detail}）`;
+
+test("応答は、途中で区切れて届いても 1 行にそろえて読む。コードだけの応答も読む", async () => {
+  assert.equal(await failureWith({ greeting: ["2", "20 sv", "1234\r", "\n"] }), null);
+  assert.equal(await failureWith({ greeting: ["220-一行目\r\n220 二行目\r\n"] }), null);
+  assert.equal(await failureWith({ replies: { MAIL: "250" } }), null);
+});
+
+test("応答の形が正しくなければ、失敗にする", { timeout: 2000 }, async () => {
+  for (const line of ["x220 ready", "920 ready", "ready", "", "220 a\nb"]) {
+    const message = await failureWith({ greeting: [`${line}\r\n`] });
+    assert.equal(message, failed("接続: 応答の形が正しくありません"), line);
+  }
+  assert.equal(await failureWith({ greeting: [{}] }), failed("接続: 応答を読めません"));
+});
+
+test("応答が終わらないサーバーでは、1 行 4096 文字・100 行で打ち切る", { timeout: 2000 }, async () => {
+  const line = "220 ".padEnd(4096, "x");
+  assert.equal(await failureWith({ greeting: [line, "\r\n"] }), null);
+  assert.equal(await failureWith({ greeting: [`${line}x`, "\r\n"] }), failed("接続: 応答が長すぎます"));
+  const lines = (n: number) => `${"220-x\r\n".repeat(n - 1)}220 x\r\n`;
+  assert.equal(await failureWith({ greeting: [lines(100)] }), null);
+  assert.equal(await failureWith({ greeting: [lines(101)] }), failed("接続: 応答の形が正しくありません"));
+});
+
+test("サーバーが接続を切ったら、失敗にする", { timeout: 2000 }, async () => {
+  assert.equal(await failureWith({ greeting: ["220 re"], hangUp: true }), failed("接続: 接続が切れました"));
+});
+
+test("つながるのを待つあいだの時間切れも、接続の段階の失敗にする", { timeout: 2000 }, async () => {
+  shortenTimeouts();
+  await assert.rejects(sendCodeMail(TLS, secrets, mail, smtpServer({ stuckOpen: true }).connect), timedOutAt("接続"));
+});
+
+test("始める前に時間の上限が切れていれば、つながない", async () => {
+  const { connect, sessions } = smtpServer();
+  assert.ok(TLS.mail.transport === "smtp" && secrets.smtp);
+  const reason = new Error("もう時間切れ");
+  await assert.rejects(sendSmtp(TLS, TLS.mail, secrets.smtp, mail, connect, AbortSignal.abort(reason)), reason);
+  assert.equal(sessions.length, 0);
+});
+
+test("AUTH PLAIN に対応していると答えたサーバーにだけ、パスワードを送る", async () => {
+  const ehlo = (...lines: string[]) => ["250-sv1234", ...lines.map((l) => `250-${l}`), "250 8BITMIME"].join("\r\n");
+  for (const line of ["AUTH PLAIN", "AUTH=LOGIN PLAIN", "AUTH=PLAIN", "auth login plain"]) {
+    assert.equal(await failureWith({ replies: { EHLO: ehlo(line) } }), null, line);
+  }
+  for (const reply of [
+    ehlo(),
+    ehlo("AUTH LOGIN"),
+    ehlo("XAUTH PLAIN"),
+    ehlo("SIZE PLAIN"),
+    ehlo("AUTH PLAINTEXT"),
+    "250-AUTH PLAIN\r\n250 8BITMIME",
+  ]) {
+    const { connect, sessions } = smtpServer({ replies: { EHLO: reply } });
+    await assert.rejects(
+      sendCodeMail(TLS, secrets, mail, connect),
+      { message: failed("認証: PLAIN に対応していません") },
+      reply,
+    );
+    assert.deepEqual(commandsOf(sessions[0]), ["EHLO"]);
+  }
+});
+
+test("断られた段階と応答コードを、誤りの文に入れる。拡張ステータスコードは、応答の文の先頭にあるときだけ", async () => {
+  for (const [replies, detail] of [
+    [{ EHLO: "502 5.5.1 x" }, "EHLO 502 5.5.1"],
+    [{ DATA: "451 4.3.0 x" }, "本文 451 4.3.0"],
+    [{ RCPT: "550 5.100.200 x" }, "宛先 550 5.100.200"],
+    [{ RCPT: "550 5.1.1" }, "宛先 550 5.1.1"],
+    [{ RCPT: "550 5.1.1x" }, "宛先 550"],
+    [{ RCPT: `550 ${TO} 5.1.1 x` }, "宛先 550"],
+  ] as const) {
+    assert.equal(await failureWith({ replies }), failed(detail));
+  }
+  assert.equal(await failureWith({ replies: { STARTTLS: "454 4.7.0 x" } }, STARTTLS), failed("STARTTLS 454 4.7.0"));
+});
+
+test("本文は 76 文字ごとに折り返し、最後に余分な改行を付けない。件名は、42 バイトまでは 1 語にし、空なら空のまま", async () => {
+  const send = async (over: object) => {
+    const { connect, sessions } = smtpServer();
+    await sendCodeMail(TLS, secrets, { ...mail, ...over }, connect);
+    const data = sessions[0]?.data ?? "";
+    const at = data.indexOf("\r\n\r\n");
+    return { header: data.slice(0, at), body: data.slice(at + 4).split("\r\n") };
+  };
+  // 57 バイトで、ちょうど 76 文字になる
+  for (const [bytes, lengths] of [
+    [57, [76]],
+    [114, [76, 76]],
+    [115, [76, 76, 4]],
+  ] as const) {
+    assert.deepEqual(
+      (await send({ text: "a".repeat(bytes) })).body.map((l) => l.length),
+      lengths,
+    );
+  }
+  const words = async (subject: string) => (await send({ subject })).header.match(/^Subject: (.*(?:\r\n .*)*)$/m)?.[1];
+  assert.equal(await words("あ".repeat(14)), `=?UTF-8?B?${toBase64("あ".repeat(14))}?=`);
+  assert.equal((await words("あ".repeat(15)))?.split("\r\n ").length, 2);
+  assert.equal(await words(""), "");
 });
