@@ -251,14 +251,6 @@
     "file": "kit/export.ts",
     "code": "const [, owner, number] = /^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/.exec(line) ?? [];",
     "nth": "1/1",
-    "at": 27,
-    "change": "/^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/ → /projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/",
-    "reason": "line は前の行の正規表現で取り出した、projects: で始まる 1 行なので、^ が無くても同じところに当たる"
-  },
-  {
-    "file": "kit/export.ts",
-    "code": "const [, owner, number] = /^projects: \\[\"([A-Za-z0-9-]+)\\/([1-9][0-9]*)\"\\]\\s*$/.exec(line) ?? [];",
-    "nth": "1/1",
     "at": 95,
     "change": "[] → [\"Stryker was here\"]",
     "reason": "形が違うときの既定値。使うのは 2 番目からの要素で、要素が 1 つでも owner は undefined のまま"

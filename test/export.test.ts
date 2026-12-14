@@ -58,7 +58,12 @@ test("Issue のテンプレートの projects は、行の頭のものだけを�
 test("コピー先のテンプレートの Project: 書き出しが書く形なら読み、ほかの形なら書き換えたものとみなす", () => {
   assert.deepEqual(exportedProject('name: a\nprojects: ["me/25"]\n'), { owner: "me", number: 25 });
   assert.deepEqual(exportedProject('projects: ["me/2"]  \n'), { owner: "me", number: 2 }, "行末の空白");
-  for (const line of ['projects: ["me/2"] # 手で足した', 'projects: ["me/2", "you/3"]', "projects: []"]) {
+  for (const line of [
+    'projects: ["me/2"] # 手で足した',
+    'projects: ["me/2", "you/3"]',
+    "projects: []",
+    'projects: [] # projects: ["me/2"]',
+  ]) {
     assert.equal(exportedProject(`${line}\n`), "edited", line);
   }
 });
