@@ -17,7 +17,7 @@
 
 - `/issue-new <やりたいこと>`: Claude Code が Issue の下書きを作り、人が会話で承認すると Todo にして、そのまま着手します。承認したことは Issue のコメントに残ります。
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。
-- `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います（週 1 回は、人が起動しなくても始まります。下の「週 1 回の定期の起動」）。
+- `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
 
 審査は 3 つです。レビュアーエージェント（`.claude/agents/reviewer.md`。読み取り専用で、PR の説明を受け取らず、Issue の完了条件と業務ルールに照らす）、正しさの審査、組み込みの `/security-review`（`kit.config.json` の `securityReviewPaths`（アプリのコードとガードのファイル。下の「ガードの目的」）を変えた PR だけ）です。正しさの審査は、`kit.config.json` の `codeReview` にコマンドを書けば、それで行います（後ろに審査の入力のパスを付けて実行し、標準出力が審査の結果）。別のモデルなど、OS やログインが要り、どの環境にもあるとは限らない審査を、無い環境でも開発を止めずに使うためです。書かないときと、コマンドが使えないこと（道具が無い、上限に当たった、モデルが使えないなど）を終了コード 3 で知らせたときは、組み込みの `/code-review` で行い、戻した理由を審査の結果のコメントに書きます。使えないときにほかのモデルへ替えて続けることはしません（2026-12-13 に決定、#156）。マージを止めるのは、レビュアーエージェントの止める指摘（書いた側は絞り込まない）と、正しさとセキュリティの審査の指摘のうち PR が持ち込んだ実際の不具合・脆弱性・秘密や個人情報の漏れ・業務ルール違反・完了条件の未達（確かめるテストが無いことを含む）だけで、それ以外の指摘は扱いません。`kit.config.json` の `mutation` に書いた対象のファイルを変えた PR では、審査の前に `kit/review-input.mjs` が変えた行だけに変異を当て（ミューテーションテスト）、生き残った変異（テストが見逃した変更）をレビュアーエージェントに渡します。生き残りは、テストを足して消すか、レビュアーエージェントが 1 つずつ許容する理由を書いて PR のコメントに残すかのどちらかで、どちらも無いものが 1 つでもあれば `kit/review-record.mjs` が合格を記録せず、マージできません（テストケースの設計もエージェントが行うので、その品質を機械で確かめるため。2026-12-14 に決定、#176）。言語ごとに用意するのは、変えた行の範囲を引数で受け取り、生き残った変異を標準出力に 1 行に 1 つ出すコマンドだけです。変異を当てるあいだは作業ツリーのファイルを書き換えることがあるので、手元の確かめと審査はその後に始めます（2026-12-13 に決定、#150）。直したあとの 2 回目は、前の回から変えたところだけをレビュアーエージェントで確かめ、それでも直らなければ人に判断を求めます（往復を増やさないため。#74）。
 
@@ -25,72 +25,7 @@ Claude Code がマージするときは、マージの関門（`.claude/hooks/me
 
 Dependabot が毎週（月曜の朝）作る依存の更新の PR（設定は .github/dependabot.yml。Node のプリセットにある）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md` と、このリポジトリに固有の観点 `kit.config.json` の `docs.dependencyReview`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
-Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。開発の仕組みの振り返り（`/process-review`）では、Claude Code が直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します。結果の要約は、リポジトリではなく Project の状態更新に、`## 振り返り` で始まる本文で残します（#126）。振り返りは、前回から 30 日たっていれば（`node kit/project.mjs --review-due` が 0）、人がふだん使う `/issue-run` と `/issue-loop` の最後に Claude Code が自動で行います。そのときは人がそばにいて案を選べるので、新しい定期の起動は作りません（2026-12-13 に決定、#139）。`/issue-loop` では作業者は行わず、起動役が最後のまとめの後に 1 回だけ行います。人が `/process-review` を打っても始まります。
-
-### 週 1 回の定期の起動
-
-人が起動しなくても Claude Code が始めてよいのは、依存の更新（Dependabot の PR）と `main` の CI の赤だけです（2026-12-13 に決定、#122）。毎週月曜の 9:00（Dependabot が PR を作る 6:00 の後）に、どの方法でも `node kit/weekly.mjs` を動かします。
-
-- `node kit/attention.mjs` が、開いている Dependabot の PR と `main` の CI の最新を調べ、どちらかがあれば 0、どちらも無ければ 1、調べられなければ（`gh` が失敗した）2 で終わります。`kit/weekly.mjs` は 0 のときだけ Claude Code を起動するので、何も無い週は起動しません。
-- `kit/weekly.mjs` は、`origin/main` から一時の場所に新しい worktree を作って準備し（`/pr-merge` がブランチを切り替えるので、人の作業ツリーに触れないため）、`claude -p --permission-mode auto` に決まった指示の文（正本は `kit/weekly.ts`）を渡して、終わったら worktree を消します。Claude Code の出力は画面に出さず、git の共通のディレクトリ（`git rev-parse --git-common-dir`）の `kit-weekly/` に実行ごとのファイルで残し、終了コードとその場所だけを出します（出力は PR の本文を引用しうるので、weekly.mjs を動かした側に渡さないため）。`main` の CI が赤なら `/issue-run` の手順 1 のとおりに起票して終え、そうでなければ Dependabot の PR を 1 つずつ `/pr-merge` の手順で審査・マージします。人の承認が要る PR は、今までどおり PR コメントを残して止め、次の PR に進みます。見ている人がいないので、人には質問しません。
-- 許可の確認には、auto mode の判定で答えます。Dependabot の PR の本文やリリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませません（2026-12-13 の人の決定）。
-
-登録はリポジトリの外の設定なので、作り直せるようにコマンドをここに書きます。どれも元の作業ツリーで実行します。定期の起動はログインのシェルの環境を読まないので、次の 2 つを登録に含めます。
-
-- `node`: nvm を使う PC では `NODE_VERSION=default "$HOME/.nvm/nvm-exec" node …` で呼びます（nvm の既定の版を使うので、Node の版を変えても登録を直さなくてよい。`. "$HOME/.nvm/nvm.sh"` は dash の `sh` では読み込めない）。nvm を使わない PC では `node …` だけにして、`node` のディレクトリを PATH に足します。
-- `gh` のアカウント: `.claude/settings.local.json` に `env.GH_CONFIG_DIR` があれば、同じ値を `GH_CONFIG_DIR` に入れます（無ければ付けない）。このリポジトリを読めないアカウントでは、`kit/attention.mjs` が 2 で終わり、Claude Code は起動しません。
-
-Orca があれば、Orca の automation にします。precheck（`kit/attention.mjs`。PR の本文は読まない）は、予定の時刻の実行の前に、元の作業ツリーの今のブランチで動きます（`orca automations run` での実行では動かない）。0 なら、Orca が新しい worktree を作って repo の準備（Orca のリポジトリの設定の Setup。`node kit/worktree-setup.mjs` にしておく）を行い、Claude Code に `node kit/weekly.mjs` を動かすことだけを指示します。Orca の Claude Code は、Orca の設定の Claude の既定の引数で動きます（この PC ではすべてを許す。`--extra-agent-args` では許可の動かし方を変えられない）。そのため PR は読ませず、PR を読む審査とマージは、`kit/weekly.mjs` が起動する auto mode の Claude Code が行います（その出力も、ログのファイルの場所しか受け取らない）。Orca は、実行ごとの worktree と Claude Code の会話を、終わっても残します（消すのは Orca の画面か、`orca terminal close --worktree path:<場所> --all` のあとの `orca worktree rm --worktree path:<場所> --delete-branch`）。
-
-```sh
-orca automations create --name "依存の更新と main の CI" --trigger weekly --day 1 --time 09:00 --timezone Asia/Tokyo \
-  --provider claude --repo path:"$PWD" --setup run \
-  --precheck "GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/attention.mjs" \
-  --prompt "node kit/weekly.mjs を実行し、終わったら終了コードと出力をそのまま伝える。審査とマージで数十分かかることがあるので、時間切れの無い形（Bash の run_in_background）で実行して、終わるのを待つ。出力に出るログのファイルは開かず、ほかのことはしない。"
-orca automations list               # 確かめる。消すときは orca automations remove --id <id>
-orca automations runs --id <id>     # 実行の履歴。何も無い週は skipped_precheck
-```
-
-Orca が無ければ、OS の定期実行にします。
-
-```sh
-# 登録の名前は、元の作業ツリーのディレクトリの名前（下の <名前>）を付けて <名前>-weekly にする
-NAME=$(basename "$PWD")
-
-# Linux（cron）: 出た行を crontab -e で足す（消すときはその行を消す）
-echo "0 9 * * 1 cd '$PWD' && PATH='$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin' GH_CONFIG_DIR='<上の値>' NODE_VERSION=default \"\$HOME/.nvm/nvm-exec\" node kit/weekly.mjs >> \"\$HOME/$NAME-weekly.log\" 2>&1"
-
-# Mac（launchd）: GH_CONFIG_DIR が要らなければ、その key と string を消す。消すときは
-# launchctl bootout gui/$(id -u)/<名前>-weekly のあと、plist のファイルを消す
-cat > ~/Library/LaunchAgents/$NAME-weekly.plist <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>
-  <key>Label</key><string>$NAME-weekly</string>
-  <key>WorkingDirectory</key><string>$PWD</string>
-  <key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string>
-    <string>NODE_VERSION=default "$HOME/.nvm/nvm-exec" node kit/weekly.mjs</string></array>
-  <key>EnvironmentVariables</key><dict>
-    <key>PATH</key><string>$(dirname "$(command -v claude)"):$(dirname "$(command -v gh)"):/usr/bin:/bin</string>
-    <key>GH_CONFIG_DIR</key><string>上の値</string></dict>
-  <key>StartCalendarInterval</key><dict><key>Weekday</key><integer>1</integer><key>Hour</key><integer>9</integer><key>Minute</key><integer>0</integer></dict>
-  <key>StandardOutPath</key><string>$HOME/$NAME-weekly.log</string>
-  <key>StandardErrorPath</key><string>$HOME/$NAME-weekly.log</string>
-</dict></plist>
-PLIST
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$NAME-weekly.plist
-```
-
-```powershell
-# Windows（タスク スケジューラ。PowerShell）: 消すときは Unregister-ScheduledTask -TaskName "<名前>-weekly"
-$name = Split-Path -Leaf (Get-Location)
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -WorkingDirectory (Get-Location).Path `
-  -Argument "/c node kit\weekly.mjs >> `"%USERPROFILE%\$name-weekly.log`" 2>&1"
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 9am
-Register-ScheduledTask -TaskName "$name-weekly" -Action $action -Trigger $trigger
-```
-
-Windows のタスク スケジューラは、ユーザーの環境変数（PATH など）で動きます（nvm-windows も、PATH に入る場所は版を変えても同じ）。`GH_CONFIG_DIR` が要るときは、ユーザーの環境変数に入れます。
+Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
 
 ### `main` を守っているものと、その限界
 
@@ -162,10 +97,10 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 
 ### ほかのプロジェクトへ書き出す
 
-この開発の仕組みは、言語を問わず、ほかのプロジェクトへ写せます（#127）。持ち出すファイルは `kit/manifest.json` に書きます。中核は `kit/`、`.claude/` のスキル・エージェント・フック、`.githooks/`、Issue と PR のテンプレート、この文書と、権限とフックの中核 `kit/settings.core.json` です。言語ごとの設定はプリセットに分けます（今は Node.js と TypeScript の `node`。依存の入れ方、整形・lint・型の設定の基本、Dependabot、main の CI、ミューテーションテスト）。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れません。どのコマンドも、元のリポジトリで実行します。
+この開発の仕組みは、言語を問わず、ほかのプロジェクトへ写せます（#127）。持ち出すファイルは `kit/manifest.json` に書きます。中核は `kit/`、`.claude/` のスキル・エージェント・フック、`.githooks/`、Issue と PR のテンプレート、この文書と、権限とフックの中核 `kit/settings.core.json` です。言語ごとの設定はプリセットに分けます（今は Node.js と TypeScript の `node`。依存の入れ方、整形・lint・型の設定の基本、Dependabot、main の CI、ミューテーションテスト）。流れに必須でないものもプリセットに分け（計測と振り返り、週 1 回の定期の起動の `upkeep`）、要るプロジェクトだけが選びます（中核を薄く保つため。2026-12-14 に決定、#178）。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れません。どのコマンドも、元のリポジトリで実行します。
 
 ```sh
-node kit/export.mjs <コピー先> [--preset node]            # 書き出す（新しいプロジェクト、既存の開発環境）
+node kit/export.mjs <コピー先> [--preset node]            # 書き出す（新しいプロジェクト、既存の開発環境。--preset は並べて書ける）
 node kit/export.mjs <コピー先> --update                   # 書き出した先を、今の版に上げる
 node kit/export.mjs <コピー先> [--preset node] --diff     # 違いを見る
 ```

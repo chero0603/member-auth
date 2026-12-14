@@ -3,11 +3,11 @@
 //                                                         （/process-review が振り返りの要約を残す。リポジトリのファイルには残さない）
 //         node kit/project.mjs --review-due               … 状態更新のうち「## 振り返り」で始まるものの最新が 30 日以上前か、
 //                                                         1 つも無ければ 0、30 日より新しければ 1、調べられなければ 2 で終わる
-//                                                         （判定は kit/project.ts。/issue-run と /issue-loop の最後に読む）
+//                                                         （判定は kit/review-due.ts。/process-review が読む）
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { loadConfig } from "./load-config.mjs";
-import { reviewDue } from "./project.ts";
+import { reviewDue } from "./review-due.ts";
 
 const USAGE = "使い方: node kit/project.mjs --status-update <ファイル> / node kit/project.mjs --review-due";
 const args = process.argv.slice(2);

@@ -165,9 +165,12 @@ test("Node のプリセットで書き出した先では、Node の組み込み�
 
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
-  // このリポジトリは Node のプリセットを使うので、その規則（依存の追加・更新の承認）も含む
+  // このリポジトリは node と upkeep のプリセットを使うので、その規則も含む
   assert.deepEqual(
-    missingSettings([core, json("kit/node/settings.json")].reduce(addSettings, {}), json(".claude/settings.json")),
+    missingSettings(
+      [core, json("kit/node/settings.json"), json("kit/upkeep.settings.json")].reduce(addSettings, {}),
+      json(".claude/settings.json"),
+    ),
     [],
   );
   withTemp((dest) => {
@@ -187,12 +190,45 @@ test("Node のプリセットを選ぶと、.claude/settings.json に依存の�
   });
 });
 
-test("書き出した .claude/settings.json は、振り返りの時期の確かめ（--review-due）を許可の確認なしで動かす", () => {
+/** 手入れのプリセット（計測、振り返り、定期の起動）のファイル */
+const UPKEEP = [
+  ".claude/skills/process-review/SKILL.md",
+  "docs/upkeep.md",
+  ...["attention", "metrics", "weekly"].flatMap((name) => [`kit/${name}.mjs`, `kit/${name}.ts`]),
+  "kit/project.mjs",
+  "kit/review-due.ts",
+];
+
+test("計測・振り返り・定期の起動は、中核だけの書き出しでは写さず、中核のどのファイルも触れない。upkeep を選べば規則も入る", () => {
+  const commands = ["node kit/project.mjs --review-due", "node kit/metrics.mjs"];
+  const allowed = (dest: string) =>
+    commands.filter((command) => permissionsOf(dest, "allow").some((rule) => matchesRule(rule, command)));
   withTemp((dest) => {
-    exportTo(dest);
-    const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
-    const rule = { permissions: { allow: ["Bash(node kit/project.mjs --review-due)"] } };
-    assert.deepEqual(missingSettings(rule, settings), []);
+    assert.equal(exportTo(dest).status, 0);
+    assert.deepEqual(
+      UPKEEP.filter((file) => existsSync(join(dest, file))),
+      [],
+    );
+    const left = hits(dest, ["metrics.", "weekly", "attention.", "project.mjs", "review-due", "upkeep.md"]);
+    // 写すものの一覧（kit/manifest.json）には、プリセットのファイルの名前がある
+    assert.deepEqual(
+      left.filter((hit) => !hit.startsWith("kit/manifest.json:")),
+      [],
+    );
+    assert.deepEqual(allowed(dest), []);
+  });
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "upkeep");
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(
+      UPKEEP.filter((file) => !existsSync(join(dest, file))),
+      [],
+    );
+    assert.deepEqual(allowed(dest), commands);
+    assert.ok(
+      !permissionsOf(dest, "allow").some((rule) => matchesRule(rule, "node kit/project.mjs --status-update a")),
+    );
+    assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
 });
 
@@ -222,7 +258,6 @@ test("書き出した .claude/settings.json は、Issue からマージまでの
     "gh pr list --state merged --limit 30",
     "gh issue list",
     "node kit/deploy-pending.mjs",
-    "node kit/metrics.mjs",
   ];
   const node = ["npm run check", "npm run format", "node --test test/a.test.ts"];
   withTemp((dest) => {
@@ -745,36 +780,37 @@ test("--diff は、秘密の値を含みうるファイル（.npmrc）の違い�
   });
 });
 
-test("書き出した先（git のリポジトリ）で、文書の検査（kit/check-docs.mjs）が通る", () => {
-  withTemp((dest) => {
-    execFileSync("git", ["init", "-q"], { cwd: dest });
-    const r = exportTo(dest);
-    assert.equal(r.status, 0, r.stderr);
-    const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
-    assert.ok(typeof config === "object" && config !== null);
-    writeFileSync(
-      join(dest, "kit.config.json"),
-      JSON.stringify({
-        ...config,
-        project: { owner: "o", number: 1 },
-        commands: { install: "true", check: "true", test: "true", secrets: "true", format: "true" },
-        formatExtensions: [".md"],
-        dependencyFiles: ["deps.txt"],
-        docs: { rules: "docs/rules.md", devProcess: "docs/dev-process.md", shared: ["docs"] },
-        bypass: { extensions: [".txt"], patterns: [{ pattern: "skip-this", why: "例" }] },
-      }),
-    );
-    writeFileSync(join(dest, "CLAUDE.md"), "# 例\n");
-    writeFileSync(join(dest, "docs/rules.md"), "# 業務ルール\n");
-    writeFileSync(join(dest, ".gitignore"), ".claude/settings.local.json\n");
-    const checkDocs = () => spawnSync("node", ["kit/check-docs.mjs"], { cwd: dest, encoding: "utf8" });
-    // git がまだ何も管理していないとき（書き出した直後）と、書き出したファイルを git に足したとき
-    const fresh = checkDocs();
-    assert.equal(fresh.status, 0, fresh.stderr);
-    execFileSync("git", ["add", "-A"], { cwd: dest });
-    const added = checkDocs();
-    assert.equal(added.status, 0, added.stderr);
-  });
+test("書き出した先（git のリポジトリ）で、文書の検査（kit/check-docs.mjs）が通る（中核だけでも、upkeep を足しても）", () => {
+  for (const args of [[], ["--preset", "upkeep"]])
+    withTemp((dest) => {
+      execFileSync("git", ["init", "-q"], { cwd: dest });
+      const r = exportTo(dest, ...args);
+      assert.equal(r.status, 0, r.stderr);
+      const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+      assert.ok(typeof config === "object" && config !== null);
+      writeFileSync(
+        join(dest, "kit.config.json"),
+        JSON.stringify({
+          ...config,
+          project: { owner: "o", number: 1 },
+          commands: { install: "true", check: "true", test: "true", secrets: "true", format: "true" },
+          formatExtensions: [".md"],
+          dependencyFiles: ["deps.txt"],
+          docs: { rules: "docs/rules.md", devProcess: "docs/dev-process.md", shared: ["docs"] },
+          bypass: { extensions: [".txt"], patterns: [{ pattern: "skip-this", why: "例" }] },
+        }),
+      );
+      writeFileSync(join(dest, "CLAUDE.md"), "# 例\n");
+      writeFileSync(join(dest, "docs/rules.md"), "# 業務ルール\n");
+      writeFileSync(join(dest, ".gitignore"), ".claude/settings.local.json\n");
+      const checkDocs = () => spawnSync("node", ["kit/check-docs.mjs"], { cwd: dest, encoding: "utf8" });
+      // git がまだ何も管理していないとき（書き出した直後）と、書き出したファイルを git に足したとき
+      const fresh = checkDocs();
+      assert.equal(fresh.status, 0, fresh.stderr);
+      execFileSync("git", ["add", "-A"], { cwd: dest });
+      const added = checkDocs();
+      assert.equal(added.status, 0, added.stderr);
+    });
 });
 
 test("持ち出すファイルは、中核の一覧からプリセットに書いたものを除き、選んだプリセットのものを足す", () => {

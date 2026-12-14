@@ -42,6 +42,23 @@
         "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },
         ".oxlintrc.json": "kit/node/oxlintrc.template.json"
       }
+    },
+    "upkeep": {
+      "description": "開発の仕組みの手入れ（直近 30 日の計測と振り返り、依存の更新と main の CI の赤を見る週 1 回の定期の起動）",
+      "files": [
+        ".claude/skills/process-review/",
+        "docs/upkeep.md",
+        "kit/attention.mjs",
+        "kit/attention.ts",
+        "kit/metrics.mjs",
+        "kit/metrics.ts",
+        "kit/project.mjs",
+        "kit/review-due.ts",
+        "kit/upkeep.settings.json",
+        "kit/weekly.mjs",
+        "kit/weekly.ts"
+      ],
+      "settings": "kit/upkeep.settings.json"
     }
   }
 }

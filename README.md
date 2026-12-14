@@ -35,6 +35,7 @@
 | `docs/security.md` | 画面と URL、登録・認証の守り（ルートごとの値・メール・ログ・Cookie、`/api/auth` で開いている API、観点ごとの守りとテスト、残る危険） |
 | `docs/production.md` | 本番環境に出す手順（人だけが行う）と運用メモ（お問い合わせを受けたときの手順） |
 | `docs/dev-process.md` | 開発の進め方（人と Claude Code の分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度、ほかのプロジェクトへの書き出し方）。ほかのプロジェクトへも写す |
+| `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/dependency-review.md` | 依存の更新の PR を審査するときの、このリポジトリに固有の観点 |
 | `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.claude/skills/`）、レビュアー（`.claude/agents/reviewer.md`） |
 
