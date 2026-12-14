@@ -60,8 +60,9 @@ export function mutationLines(
   run: (mutation: NonNullable<KitConfig["mutation"]>, ranges: string[]) => string,
   seconds: () => number,
 ): string[] {
-  const ranges = mutation ? wholeRanges(files, mutation, read) : [];
-  if (!mutation || !ranges.length) return [];
+  if (!mutation) return [];
+  const ranges = wholeRanges(files, mutation, read);
+  if (!ranges.length) return [];
   const started = seconds();
   const left = run(mutation, ranges)
     .split("\n")
