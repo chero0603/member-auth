@@ -38,6 +38,13 @@
     "extensions": [".ts"],
     "command": "node kit/node/mutate.mjs"
   },
+  "regressionTests": [
+    {
+      "paths": ["test/"],
+      "extensions": [".test.ts"],
+      "command": "node --test"
+    }
+  ],
   "bypass": {
     "extensions": [".ts", ".js", ".mjs", ".cjs"],
     "patterns": [

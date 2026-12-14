@@ -38,6 +38,10 @@
     "extensions": [".ts"],
     "command": "node kit/node/mutate.mjs"
   },
+  "regressionTests": [
+    { "paths": ["test/"], "extensions": [".test.ts"], "command": "node --test" },
+    { "paths": ["e2e/"], "extensions": [".mjs"], "command": "node --no-warnings scripts/e2e.mjs" }
+  ],
   "codeReview": "node scripts/codex-review.mjs",
   "docs": {
     "rules": "docs/rules.md",

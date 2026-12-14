@@ -199,6 +199,7 @@ function repo(t: { after: (fn: () => void) => void }, mutation: object | null = 
   assert.ok(isRecord(config));
   const kitConfig: Record<string, unknown> = { ...config };
   delete kitConfig["mutation"];
+  delete kitConfig["regressionTests"];
   if (mutation) kitConfig["mutation"] = { ...mutation, command: "node fake-mutation.mjs" };
   commit(dir, {
     "kit.config.json": JSON.stringify(kitConfig),
@@ -251,6 +252,34 @@ test("審査の入力: 対象のファイルを変えた PR では、変えた�
   assert.match(r.mutants, /^M-[0-9a-f]{8} MARKER true$/m, "当てているあいだは目印を置く（Stop フックが検査しない）");
   assert.ok(!existsSync(join(dir, ".git", "kit-mutation.pid")), "終わったら目印を消す");
   assert.equal(git(dir, "status", "--porcelain"), "", "作業ツリーは clean のまま");
+});
+
+test("審査の入力: バグ修正（fix/）の PR では、再現テストが修正前のコードで落ちた出力を審査役に渡し、落ちなければ何も渡さずに止まる", (t) => {
+  const { base, dir } = repo(t);
+  const config: unknown = JSON.parse(readFileSync(join(dir, "kit.config.json"), "utf8"));
+  assert.ok(isRecord(config));
+  const regressionTests = [{ paths: ["test/"], extensions: [".mjs"], command: "node" }];
+  const reproduces = (text: string) => `import { readFileSync } from "node:fs";
+if (!readFileSync("kit/gate.ts", "utf8").includes(${JSON.stringify(text)})) {
+  console.log("バグの症状");
+  process.exit(1);
+}
+`;
+  commit(dir, {
+    "kit.config.json": JSON.stringify({ ...config, regressionTests }),
+    "kit/gate.ts": "export const a = 10;\nexport const b = 2;\nexport const c = 3;\n",
+    "test/a.mjs": reproduces("a = 10"),
+  });
+  const r = reviewInput(base, dir, ["9"]);
+  assert.equal(r.status, 0, r.stderr);
+  const output = r.paths.find((p) => p.endsWith("pr-9-regression.txt"));
+  assert.ok(output, r.stdout);
+  assert.match(readFileSync(output, "utf8"), /^\$ node test\/a\.mjs（修正前のコード。終了コード 1）\nバグの症状\n/);
+
+  commit(dir, { "test/a.mjs": reproduces("b = 2") });
+  const passed = reviewInput(base, dir, ["9"]);
+  assert.deepEqual([passed.status, passed.stdout], [1, ""]);
+  assert.match(passed.stderr, /修正前のコードでも通りました/);
 });
 
 test("審査の入力: 対象のファイルを変えていない PR・Dependabot の PR・mutation を書いていないプロジェクトでは、コマンドを動かさない", (t) => {

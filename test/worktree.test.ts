@@ -335,10 +335,10 @@ function commitFile(dir: string, name: string, text: string) {
 test("審査の入力: worktree の 2 回目は、作業ツリーの外（scratchpad など）に書いた前の回の指摘のファイルを、ほかの入力と同じ git の管理場所に写して渡す（作業者は worktree の外の git の管理場所に書かなくてよい）", (t) => {
   const { base, worktree, cleanup } = repoWithWorktree();
   t.after(cleanup);
-  git(worktree, "switch", "-q", "-c", "fix/9-sample");
+  git(worktree, "switch", "-q", "-c", "chore/9-sample");
   const reviewed = commitFile(worktree, "first.txt", "1 回目に審査した変更\n");
   const head = commitFile(worktree, "fix.txt", "指摘を直した変更\n");
-  const pr = { headRefName: "fix/9-sample", headRefOid: head, author: { login: "someone" }, body: "Closes #9" };
+  const pr = { headRefName: "chore/9-sample", headRefOid: head, author: { login: "someone" }, body: "Closes #9" };
   const gitDir = realpathSync(git(worktree, "rev-parse", "--absolute-git-dir").trim());
   assert.ok(relative(realpathSync(worktree), gitDir).startsWith(".."), "worktree の git の管理場所は作業ツリーの外");
   // 作業者が Write で書ける、作業ツリーの外の一時の場所（Claude Code の scratchpad の代わり）
@@ -375,9 +375,9 @@ test("審査の入力: worktree の 2 回目は、作業ツリーの外（scratc
 test("審査の入力: worktree の PR の差分を、元の作業ツリーが main のままでも書き出す。PR の差分が空なら、審査する中身が無いので渡さずに止まる", (t) => {
   const { base, main, worktree, cleanup } = repoWithWorktree();
   t.after(cleanup);
-  git(worktree, "switch", "-q", "-c", "fix/9-sample");
+  git(worktree, "switch", "-q", "-c", "chore/9-sample");
   const pr = (headRefOid: string) => ({
-    headRefName: "fix/9-sample",
+    headRefName: "chore/9-sample",
     headRefOid,
     author: { login: "someone" },
     body: "Closes #9",

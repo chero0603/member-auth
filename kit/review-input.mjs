@@ -9,6 +9,8 @@
 // 前の回に止めた指摘は、/pr-merge が作業ツリーの外の一時の場所に書いたものを、ほかの入力と同じ出力先（git の管理場所の
 // agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。受け付けるのは名前が
 // pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
+// 再現テスト（kit.config.json の regressionTests。判定は kit/regression.ts）: バグ修正（fix/）の PR では、はじめに、足した・
+// 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
 // ミューテーションテスト（kit.config.json の mutation。判定は kit/mutation.ts）: 対象のファイルを変えた PR では、ほかの入力を
 // 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
 // 変異を当てる。結果（確かめたコミットと、番号を付けた生き残りの一覧）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が
@@ -24,6 +26,7 @@ import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
 import { mutantsFile, mutantsText, mutationRanges, survivors } from "./mutation.ts";
 import { runMutation } from "./run-mutation.mjs";
+import { runRegression } from "./run-regression.mjs";
 
 const fail = (message) => {
   console.error(message);
@@ -73,6 +76,16 @@ run("git", ["fetch", "--quiet", "origin", "main"]);
 const diff = run("git", ["diff", "origin/main...HEAD"]);
 if (!diff.trim()) fail("PR の差分が空です（main との違いがありません）。審査する中身が無いので、合格にはできません。");
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
+
+/** 再現テストを修正前のコードで流した出力。行わないときは null */
+const regression = (() => {
+  try {
+    return runRegression(branch, config.regressionTests);
+  } catch (e) {
+    return fail(e.message);
+  }
+})();
+if (regression !== null) console.error("再現テスト: 修正前のコードで落ちました");
 
 /** 変異を当て、コマンドの標準出力（生き残りを 1 行に 1 つ）を返す。当てないときは理由を出して空 */
 function mutate() {
@@ -128,6 +141,7 @@ if (since) {
 }
 write(mutantsFile(number), mutants);
 if (!survivors(mutants).length) paths.pop(); // 審査役が見るものが無い
+if (regression !== null) write(`pr-${number}-regression.txt`, regression);
 
 if (pr.author.login === "app/dependabot") {
   write(`pr-${number}-body.md`, pr.body);

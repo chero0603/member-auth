@@ -40,6 +40,12 @@ export type KitConfig = {
    */
   mutation?: { paths: string[]; extensions: string[]; command: string };
   /**
+   * バグ修正（fix/）の PR で、足した・変えたテストが修正前のコードで落ちるかを、審査の前に確かめるときの、テストの場所
+   * （kit/review-input.mjs が行う。書かなければ行わない）。paths・extensions に当たるファイルを command（空白で区切ったコマンド。
+   * シェルを通さない）の後ろに付けて実行し、0 以外の終了コードを落ちたと読む。paths にあるものは、実行のあいだも PR のまま残す
+   */
+  regressionTests?: { paths: string[]; extensions: string[]; command: string }[];
+  /**
    * 正しさの審査（/pr-merge の「2. 審査」）を、組み込みの /code-review の代わりに行うコマンド。後ろに kit/review-input.mjs が
    * 出したパスを付けて実行する。0 で終われば標準出力が審査の結果、3 で終われば使えない（標準出力が理由）ので /code-review に
    * 戻す。書かなければ /code-review で審査する（ほかのモデルなど、どの環境にもあるとは限らない審査を、無くても進められる形で使う）
@@ -98,6 +104,17 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const mutationPaths = mutation && need("mutation.paths", mutation["paths"], isTexts, "文字列の配列");
   const mutationExtensions = mutation && need("mutation.extensions", mutation["extensions"], isTexts, "文字列の配列");
   const mutationCommand = mutation && need("mutation.command", mutation["command"], isText, "文字列");
+  const regression = root["regressionTests"];
+  const regressionTests =
+    regression === undefined
+      ? undefined
+      : need("regressionTests", regression, isList, "1 つ以上の配列")?.map((t: unknown, i) => {
+          const entry = isRecord(t) ? t : {};
+          const paths = need(`regressionTests[${i}].paths`, entry["paths"], isTexts, "文字列の配列");
+          const extensions = need(`regressionTests[${i}].extensions`, entry["extensions"], isTexts, "文字列の配列");
+          const line = need(`regressionTests[${i}].command`, entry["command"], isText, "文字列");
+          return paths && extensions && line ? { paths, extensions, command: line } : undefined;
+        });
   const codeReview = root["codeReview"];
   if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
   const config = {
@@ -159,6 +176,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
             },
           }
         : {}),
+      ...(regressionTests ? { regressionTests: regressionTests.map(checked) } : {}),
       ...(isText(codeReview) ? { codeReview } : {}),
     },
   };

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { parseKitConfig } from "../kit/config.ts";
+import { isRecord, parseKitConfig } from "../kit/config.ts";
 
 const real: unknown = JSON.parse(readFileSync(new URL("../kit.config.json", import.meta.url), "utf8"));
 
@@ -130,4 +130,28 @@ test("kit.config.json の形でなければ止める", () => {
     const parsed = parseKitConfig(value);
     assert.ok("problems" in parsed && parsed.problems.length > 0, JSON.stringify(value));
   }
+});
+
+test("再現テスト（regressionTests）は、書くならパスと拡張子の配列とコマンドの組の配列。書かなければ config に無い（行わない）", () => {
+  assert.ok(isRecord(real));
+  const entry = { paths: ["test/"], extensions: [".test.ts"], command: "node --test" };
+  const other = { paths: ["e2e/"], extensions: [".mjs"], command: "node e2e.mjs" };
+  const right = parseKitConfig({ ...real, regressionTests: [entry, other] });
+  assert.ok("config" in right, JSON.stringify(right));
+  assert.deepEqual(right.config.regressionTests, [entry, other]);
+  const wrongs: [string, unknown][] = [
+    ["regressionTests（1 つ以上の配列）", []],
+    ["regressionTests（1 つ以上の配列）", entry],
+    ["regressionTests[0].command（文字列）", ["test/"]],
+    ["regressionTests[1].paths（文字列の配列）", [entry, { ...entry, paths: [] }]],
+    ["regressionTests[1].extensions（文字列の配列）", [entry, { ...entry, extensions: ".ts" }]],
+    ["regressionTests[1].command（文字列）", [entry, { ...entry, command: "" }]],
+  ];
+  for (const [problem, wrong] of wrongs) {
+    const parsed = parseKitConfig({ ...real, regressionTests: wrong });
+    assert.ok("problems" in parsed && parsed.problems.includes(problem), `${problem}: ${JSON.stringify(parsed)}`);
+  }
+  const { regressionTests: _, ...none } = real;
+  const parsed = parseKitConfig(none);
+  assert.ok("config" in parsed && !("regressionTests" in parsed.config), JSON.stringify(parsed));
 });
