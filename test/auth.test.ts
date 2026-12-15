@@ -746,3 +746,34 @@ test("確認コードと通知のメールは、応答の後も送り終わる�
   await app.settle();
   assert.match(arrived[1] ?? "", /新しい端末/);
 });
+
+test("LINE の新規登録で、ほかの会員のメールアドレスを入れたら、コードの代わりにお知らせを送り、画面はコードを送ったときと同じにする", async (t) => {
+  const app = startApp(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  answerAs(t, { sub: "U-1", name: "はなこ" });
+  await signInWith(tab, "line");
+  assert.equal((await tab.post("/signup", { ...FORM, email: TARO })).location, "/signup/verify");
+  const mail = app.mails().at(-1);
+  assert.deepEqual([mail?.to, mail?.subject], [TARO, "【テスト会員】会員登録についてのお知らせ"]);
+  assert.match(mail?.text ?? "", /マイページで LINE を追加してください/);
+  const res = await tab.post("/signup/verify", { otp: "123456" });
+  assert.equal(res.status, 400);
+  assert.match(res.text, /コードが違います。もう一度入力してください。/);
+  assert.deepEqual(rows(app, "user", "id"), [["1"]]);
+});
+
+test("新規登録のお知らせを送れなければ、画面で知らせ、ログに出す", async (t) => {
+  const app = startApp(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  answerAs(t, { sub: "U-1", name: "はなこ" });
+  await signInWith(tab, "line");
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {
+    throw new Error("送信の障害");
+  });
+  const res = await tab.post("/signup", { ...FORM, email: TARO });
+  assert.equal(res.status, 400);
+  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "会員登録のお知らせの送信に失敗しました"));
+});

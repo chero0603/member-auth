@@ -37,7 +37,14 @@ test("BASE_URL がローカル開発用か: http(s) の localhost か 127.x.x.x 
   for (const url of ["http://localhost", "https://localhost:1", "http://127.0.0.1:8787", "http://127.255.10.123"]) {
     assert.equal(isLocalBaseUrl(url), true, url);
   }
-  for (const url of ["", "localhost", "ftp://localhost", "http://x127.0.0.1", "http://127.0.0.1.example.jp"]) {
+  for (const url of [
+    "",
+    "localhost",
+    "ftp://localhost",
+    "xhttp://localhost",
+    "http://x127.0.0.1",
+    "http://127.0.0.1.example.jp",
+  ]) {
     assert.equal(isLocalBaseUrl(url), false, url);
   }
 });

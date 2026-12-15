@@ -94,6 +94,9 @@ test("SES は、送信元・リージョン・鍵の 2 つがそろったとき�
   for (const key of ["MAIL_FROM", "SES_REGION", "SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"] as const) {
     assert.equal(load({ ...SES, [key]: "" }).config.mail.transport, "off", `${key} が空`);
   }
+  for (const key of ["SES_ACCESS_KEY_ID", "SES_SECRET_ACCESS_KEY"] as const) {
+    assert.equal(load({ ...SES, [key]: "" }).secrets.ses, undefined, `${key} が空なら、鍵を秘密の側にも置かない`);
+  }
   assert.equal(load({ ...SES, MAIL_TRANSPORT: "sendgrid" }).config.mail.transport, "off", "知らない送信方法");
 });
 
@@ -120,6 +123,9 @@ test("SMTP は、送信元・ホスト・ポート・ユーザー・パスワー
 
   for (const key of ["MAIL_FROM", "SMTP_HOST", "SMTP_PORT", "SMTP_USER", "SMTP_PASSWORD"] as const) {
     assert.equal(load({ ...SMTP, [key]: "" }).config.mail.transport, "off", `${key} が空`);
+  }
+  for (const key of ["SMTP_USER", "SMTP_PASSWORD"] as const) {
+    assert.equal(load({ ...SMTP, [key]: "" }).secrets.smtp, undefined, `${key} が空なら、秘密の側にも置かない`);
   }
 });
 
@@ -295,6 +301,12 @@ test("Mailpit は、URL の末尾の / を除く。URL と送信元を省けば�
     url: "http://mailpit:1080/api",
     from: "a@example.jp",
   });
+  // 空の値は、省いたときと同じ
+  assert.deepEqual(load({ MAIL_TRANSPORT: "mailpit", MAILPIT_URL: "", MAIL_FROM: "" }).config.mail, {
+    transport: "mailpit",
+    url: "http://localhost:8025",
+    from: "no-reply@localhost",
+  });
 });
 
 test("任意の項目の値が文字列でなければ、設定なしとして扱う", () => {
@@ -304,6 +316,15 @@ test("任意の項目の値が文字列でなければ、設定なしとして�
   const r = loadBindings(new Request(`${PROD}/`), broken);
   assert.ok(r.ok);
   assert.deepEqual([r.bindings.config.termsUrl, r.bindings.config.mail], [undefined, { transport: "off" }]);
+  const mailpit: Env = { ...REQUIRED, MAIL_TRANSPORT: "mailpit" };
+  Reflect.set(mailpit, "MAIL_FROM", 1);
+  const m = loadBindings(new Request(`${PROD}/`), mailpit);
+  assert.ok(m.ok);
+  assert.deepEqual(m.bindings.config.mail, {
+    transport: "mailpit",
+    url: "http://localhost:8025",
+    from: "no-reply@localhost",
+  });
 });
 
 test("URL の項目は、値の全体の形を見る", () => {
@@ -329,7 +350,8 @@ test("URL の項目は、値の全体の形を見る", () => {
 });
 
 test("BASE_URL は http か https だけ。http の本番のアドレスなら Secure にしない", () => {
-  for (const BASE_URL of ["httpss://example.jp", "xhttp://example.jp"]) {
+  // 末尾の / があっても（http・https でないスキームは、/ が無いとパスが空になる）
+  for (const BASE_URL of ["httpss://example.jp", "xhttp://example.jp", "httpss://example.jp/", "xhttp://example.jp/"]) {
     const r = loadBindings(new Request(`${PROD}/`), { ...REQUIRED, BASE_URL });
     assert.equal(r.ok ? "" : r.error, "環境変数の設定に誤りがあります: BASE_URL", BASE_URL);
   }

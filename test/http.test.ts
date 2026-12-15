@@ -536,3 +536,93 @@ test("入力の確かめ: 誤りのある欄だけを、欄の順に返す。欄
   assert.deepEqual([errorOn("otp", "誤り"), errorOn("otp", null)], [[{ field: "otp", message: "誤り" }], []]);
   assert.deepEqual([pageError("誤り"), pageError(null)], [[{ field: null, message: "誤り" }], []]);
 });
+
+test("フォームの送信は、BASE_URL の Origin からだけ受け付ける（開いたアドレスと同じ Origin でも、BASE_URL と違えば 403）", async (t) => {
+  const app = startApp(t);
+  assert.equal((await app.browser("http://127.0.0.1:8787").post("/login/email", { email: TARO })).status, 403);
+  assert.equal((await app.browser().post("/login/email", { email: TARO })).location, "/login/email/code");
+});
+
+test("Turnstile には、Cloudflare が付けた送り元の IP アドレスを添えて問い合わせる", async (t) => {
+  const sent: FormData[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    sent.push(z.instanceof(FormData).parse(init?.body));
+    return Response.json({ success: true });
+  });
+  const app = startApp(t, { config: { turnstileSiteKey: "site-key" }, secrets: { turnstileSecretKey: "secret-key" } });
+  const res = await app.browser().post("/login/email", { email: TARO, "cf-turnstile-response": "token" });
+  assert.equal(res.location, "/login/email/code");
+  assert.deepEqual(
+    sent.map((body) => [body.get("secret"), body.get("response"), body.get("remoteip")]),
+    [["secret-key", "token", "192.0.2.1"]],
+  );
+});
+
+test("新しい端末の知らせ: 要求に地域が無ければ、地域を入れない", async (t) => {
+  const { app } = await signedIn(t);
+  t.mock.timers.setTime(T0 + 2 * MINUTE);
+  await signIn(app, app.browser());
+  await app.settle();
+  const text = app.mails().at(-1)?.text ?? "";
+  assert.match(text, /端末：/);
+  assert.doesNotMatch(text, /地域/);
+});
+
+test("確認コードの画面の再送ボタンは、次に送れるまで（最初は 30 秒）押せない", async (t) => {
+  const tab = startApp(t).browser();
+  await tab.post("/login/email", { email: TARO });
+  assert.match((await tab.get("/login/email/code")).text, /data-wait="30">コードを再送する</);
+});
+
+test("続きの操作の Cookie は、本人確認へ回してから 10 分まで使える", async (t) => {
+  const { tab } = await askedAgain(t, "/profile");
+  t.mock.timers.setTime(T0 + 20 * MINUTE);
+  assert.equal((await tab.get("/reauth")).status, 200);
+  t.mock.timers.setTime(T0 + 20 * MINUTE + 1);
+  assert.equal((await tab.get("/reauth")).location, "/mypage");
+});
+
+test("電話番号の変更: 番号を変え、本人に伏せた番号で知らせる。知らせを送れなくても変更は済ませ、失敗をログに出す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const phone = () => app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"];
+  assert.equal((await tab.post("/phone/change", { phone: "090-3333-4444" })).location, "/mypage?done=phone");
+  assert.equal(phone(), "09033334444");
+  await app.settle();
+  const mail = app.mails().at(-1);
+  assert.deepEqual([mail?.to, mail?.subject], [TARO, "【テスト会員】電話番号を変更しました"]);
+  assert.match(mail?.text ?? "", /電話番号：090\*\*\*\*4444/);
+
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {
+    throw new Error("送信の障害");
+  });
+  assert.equal((await tab.post("/phone/change", { phone: "09055556666" })).location, "/mypage?done=phone");
+  assert.equal(phone(), "09055556666");
+  await app.settle();
+  assert.deepEqual(
+    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
+    [["電話番号の変更通知の送信に失敗しました", "Error: 送信の障害"]],
+  );
+});
+
+test("電話番号の変更: ほかの会員のものかを確かめるのは、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
+  const { app, tab } = await signedIn(t);
+  for (let i = 1; i <= 30; i++) {
+    const phone = `0903333${String(i).padStart(4, "0")}`;
+    assert.equal((await tab.post("/phone/change", { phone })).location, "/mypage?done=phone", phone);
+  }
+  const res = await tab.post("/phone/change", { phone: "09044445555" });
+  assert.equal(res.status, 400);
+  assert.equal(app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"], "09033330030");
+});
+
+test("メールアドレスの変更: コードを送れなければ、画面で知らせ、ログに出す", async (t) => {
+  const { tab } = await signedIn(t);
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {
+    throw new Error("送信の障害");
+  });
+  const res = await tab.post("/email/change", { email: "new@example.jp" });
+  assert.equal(res.status, 400);
+  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "確認コードの送信に失敗しました"));
+});

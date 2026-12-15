@@ -71,7 +71,9 @@ export function startApp(t: TestContext, over: { config?: Partial<AppConfig>; se
     settle: async () => {
       await Promise.all(background.splice(0));
     },
-    browser: () => browser(new URL(bindings.config.baseUrl).origin, (req) => handle(req, bindings, context)),
+    /** ブラウザ。origin は開いたアドレス（既定は BASE_URL） */
+    browser: (origin = new URL(bindings.config.baseUrl).origin) =>
+      browser(origin, (req) => handle(req, bindings, context)),
   };
 }
 
