@@ -2,11 +2,9 @@
 //   1. 入力: 足りない項目だけを1画面で入力（Google のお名前は下書きとして入れておく）
 //   2. 確認: メールアドレスを登録するときだけ、メールに届いたコードを入力
 import { html } from "hono/html";
+import { codeField, type FieldError, FIELDS } from "../../http/fields.ts";
 import {
-  codeField,
   errorSummary,
-  type FieldError,
-  FIELDS,
   kanaFields,
   type KanaValues,
   nameFields,

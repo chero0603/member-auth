@@ -34,8 +34,9 @@
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
   "mutation": {
-    "paths": ["src/domain/", "src/usecases/", "src/infra/", "kit/"],
+    "paths": ["src/", "kit/"],
     "extensions": [".ts"],
+    "exclude": ["src/http/views/", "src/features/"],
     "command": "node kit/node/mutate.mjs"
   },
   "regressionTests": [

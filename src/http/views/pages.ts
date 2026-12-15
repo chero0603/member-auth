@@ -1,6 +1,7 @@
 // 複数の機能で使う画面（メールアドレスの入力、確認コードの入力、確認、お知らせ）
 import { html } from "hono/html";
-import { codeField, errorSummary, type FieldError, FIELDS, textField } from "./fields.ts";
+import { codeField, type FieldError, FIELDS } from "../fields.ts";
+import { errorSummary, textField } from "./fields.ts";
 import { alert, mailHelp, postButton, resendButton, type Html } from "./layout.ts";
 
 export function emailEntryBody(v: {

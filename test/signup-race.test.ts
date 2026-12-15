@@ -429,3 +429,50 @@ test("LINE の登録でコードを確かめた後に電話番号が重なって
   assert.deepEqual({ ...created[0] }, { email: EMAIL, phoneNumber: "07020000002" });
   assert.equal(app.db.prepare('SELECT 1 FROM "account" WHERE "accountId" = ?').all("U-1").length, 1);
 });
+
+test("登録の途中の情報は、期限の時刻になったら使えず、開くと期限切れを知らせて、情報と Cookie を消す", async (t) => {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const { app, tab } = await signingUp(t);
+  const expiresAt = new Date(now + 60 * 60_000);
+  app.db
+    .prepare('UPDATE "verification" SET "expiresAt" = ? WHERE "identifier" LIKE ?')
+    .run(expiresAt.toISOString(), "signup:%");
+  t.mock.timers.setTime(expiresAt.getTime() - 1);
+  assert.equal((await tab.get("/signup")).status, 200);
+  t.mock.timers.setTime(expiresAt.getTime());
+  assert.equal((await tab.get("/signup")).location, "/?error=signup_expired");
+  assert.deepEqual([pending(app), tab.cookies.has("signup")], [0, false]);
+});
+
+test("Cookie の指す途中の情報がもう無ければ、期限切れを知らせて Cookie を消す", async (t) => {
+  const { app, tab } = await signingUp(t);
+  app.db.prepare('DELETE FROM "verification" WHERE "identifier" LIKE ?').run("signup:%");
+  assert.equal((await tab.get("/signup")).location, "/?error=signup_expired");
+  assert.equal(tab.cookies.has("signup"), false);
+});
+
+test("期限の直前に登録が受け付けられたら、期限をまたいで開いた画面にも、処理が進んでいると伝える", async (t) => {
+  const { app, tab } = await signingUp(t);
+  let done: string | null = null;
+  interrupt(app, /^BEGIN$/, async () => {
+    app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(Date.now() + 60_000).toISOString());
+    done = (await tab.post("/signup", FORM)).location;
+  });
+  app.db.prepare('UPDATE "verification" SET "expiresAt" = ?').run(new Date(Date.now() - 1).toISOString());
+  assert.equal((await tab.get("/signup")).location, "/?error=signup_busy");
+  assert.equal(done, "/mypage?done=registered");
+});
+
+test("登録の完了の前に、同じメールアドレスの会員がほかで先にできていたら、会員を作らずに知らせ、途中の情報と Cookie を消す", async (t) => {
+  const { app, tab } = await signingUp(t);
+  app.db
+    .prepare(
+      'INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+    )
+    .run("other", "", EMAIL, "d", "d");
+  assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_registered");
+  assert.equal(count(app, "user"), 1);
+  assert.deepEqual(app.db.prepare('SELECT 1 FROM "verification" WHERE "identifier" LIKE ?').all("signup%"), []);
+  assert.equal(tab.cookies.has("signup"), false);
+});

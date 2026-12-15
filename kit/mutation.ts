@@ -11,11 +11,13 @@ import { isRecord } from "./config.ts";
  */
 export const MUTATION_MARKER = "kit-mutation.pid";
 
-/** 対象のファイル。paths（/ で終わるものはディレクトリ）にあり、extensions のどれかで終わるもの */
-export type Target = { paths: string[]; extensions: string[] };
+/** 対象のファイル。paths（/ で終わるものはディレクトリ）にあり、extensions のどれかで終わり、exclude（書き方は paths と同じ）に無いもの */
+export type Target = { paths: string[]; extensions: string[]; exclude?: string[] };
 
-export const isTarget = (file: string, { paths, extensions }: Target) =>
-  extensions.some((e) => file.endsWith(e)) && paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
+const isIn = (file: string, paths: string[]) => paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p));
+
+export const isTarget = (file: string, { paths, extensions, exclude = [] }: Target) =>
+  extensions.some((e) => file.endsWith(e)) && isIn(file, paths) && !isIn(file, exclude);
 
 /** 区切りの行（@@ -<前の行>[,<数>] +<後の行>[,<数>] @@）の、前の行の数と、後の始めの行と行の数 */
 const HUNK = /^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;

@@ -7,8 +7,8 @@ import type { C } from "./context.ts";
  * Better Auth の応答の Set-Cookie を引き継いでリダイレクトする。
  * 別の Response を返すと、c に設定した Cookie と置き換わってしまうため c を通す。
  */
-export function redirectWithCookies(c: C, location: string, from?: Headers) {
-  for (const cookie of from?.getSetCookie() ?? []) c.header("set-cookie", cookie, { append: true });
+export function redirectWithCookies(c: C, location: string, from: Headers) {
+  for (const cookie of from.getSetCookie()) c.header("set-cookie", cookie, { append: true });
   return c.redirect(location);
 }
 

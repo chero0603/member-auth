@@ -7,7 +7,7 @@ import type { AppEnv } from "../../http/context.ts";
 import { kanaForm, nameForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { requireFresh } from "../../http/session.ts";
-import { checkFields, FIELDS } from "../../http/views/fields.ts";
+import { checkFields, FIELDS } from "../../http/fields.ts";
 import { profileBody } from "./views.ts";
 
 export const profile = new Hono<AppEnv>();

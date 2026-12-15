@@ -8,7 +8,7 @@ import { phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { requireFresh } from "../../http/session.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
+import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { phoneChangeBody } from "./views.ts";
 
 export const phoneChange = new Hono<AppEnv>();

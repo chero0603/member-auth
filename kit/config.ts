@@ -34,11 +34,12 @@ export type KitConfig = {
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
   /**
    * ミューテーションテスト（/pr-merge の審査の前に kit/review-input.mjs が行う。書かなければ行わない）。PR が paths（/ で
-   * 終わるものはディレクトリ）にある extensions の拡張子のファイルを変えたときだけ、command（空白で区切ったコマンド。シェルを
+   * 終わるものはディレクトリ）にある extensions の拡張子のファイル（exclude に書いたファイルとディレクトリは除く。画面の見た目だけの
+   * ファイルなど）を変えたときだけ、command（空白で区切ったコマンド。シェルを
    * 通さない）の後ろに、変えた行の範囲（「ファイル:始めの行-終わりの行」）を 1 つずつ引数に付けて実行し、標準出力を
    * 生き残った変異（1 行に 1 つ、「ファイル:行:桁 変異」。無ければ何も出さない）として読む。失敗は 0 以外の終了コードで知らせる。command は作業ツリーのファイルを書き換えてよいが、終わるまでに元に戻す
    */
-  mutation?: { paths: string[]; extensions: string[]; command: string };
+  mutation?: { paths: string[]; extensions: string[]; exclude?: string[]; command: string };
   /**
    * バグ修正（fix/）の PR で、足した・変えたテストが修正前のコードで落ちるかを、審査の前に確かめるときの、テストの場所
    * （kit/review-input.mjs が行う。書かなければ行わない）。paths・extensions に当たるファイルを command（空白で区切ったコマンド。
@@ -104,6 +105,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const mutation = root["mutation"] === undefined ? undefined : section("mutation");
   const mutationPaths = mutation && need("mutation.paths", mutation["paths"], isTexts, "文字列の配列");
   const mutationExtensions = mutation && need("mutation.extensions", mutation["extensions"], isTexts, "文字列の配列");
+  const mutationExclude = mutation?.["exclude"];
+  if (mutationExclude !== undefined) need("mutation.exclude", mutationExclude, isTexts, "文字列の配列");
   const mutationCommand = mutation && need("mutation.command", mutation["command"], isText, "文字列");
   const regression = root["regressionTests"];
   const regressionTests =
@@ -177,6 +180,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
             mutation: {
               paths: checked(mutationPaths),
               extensions: checked(mutationExtensions),
+              ...(isTexts(mutationExclude) ? { exclude: mutationExclude } : {}),
               command: checked(mutationCommand),
             },
           }

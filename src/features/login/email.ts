@@ -11,7 +11,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { startSignUp } from "../../http/signup.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/views/fields.ts";
+import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { turnstileToken } from "./forms.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";

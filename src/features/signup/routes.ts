@@ -30,7 +30,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { cancelSignUp, discardSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/views/fields.ts";
+import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { signUpBody, type SignUpView, signUpVerifyBody } from "./views.ts";

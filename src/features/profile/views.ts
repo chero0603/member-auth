@@ -1,12 +1,6 @@
 import { html } from "hono/html";
-import {
-  errorSummary,
-  type FieldError,
-  kanaFields,
-  type KanaValues,
-  nameFields,
-  type NameValues,
-} from "../../http/views/fields.ts";
+import { type FieldError } from "../../http/fields.ts";
+import { errorSummary, kanaFields, type KanaValues, nameFields, type NameValues } from "../../http/views/fields.ts";
 import type { Html } from "../../http/views/layout.ts";
 
 export function profileBody(v: { values: NameValues & KanaValues; errors?: FieldError[]; backHref: string }): Html {

@@ -2,108 +2,10 @@
 // 欄ごとに ラベル・「必須」・ヒント・誤りの文・入力 の順に並べ、ヒントと誤りの文は aria-describedby で欄に結ぶ。
 // 画面では /assets/form.js が欄を離れたときに同じ規則で整形して確かめる（src/domain/fields.ts、src/client/field-rules.client.js）
 import { html } from "hono/html";
-import { type FieldRule, fieldError } from "../../domain/fields.ts";
+import { type ErrorHelp, type FieldError, FIELDS, type FieldSpec } from "../fields.ts";
 import type { Html } from "./layout.ts";
 
-/** 送ったときの誤り。field は誤りのある欄の id（欄に結び付かない誤りは null） */
-/** 誤りに添える案内のリンク（お問い合わせ先など）。text のあとに、label のリンクを続ける */
-type ErrorHelp = { text: string; href: string; label: string };
-
-export type FieldError = { field: string | null; message: string; help?: ErrorHelp | undefined };
-
 const helpLink = (help: ErrorHelp) => html`${help.text}<a href="${help.href}">${help.label}</a>`;
-
-export type FieldSpec = {
-  id: string;
-  label: string;
-  rule: FieldRule;
-  hint: string;
-  type?: "text" | "email" | "tel";
-  autocomplete?: string;
-  inputmode?: "text" | "email" | "tel" | "numeric";
-  maxlength?: number;
-  /** 確認コードの欄（文字を広げて見やすくする） */
-  code?: boolean;
-};
-
-const KANA_HINT = "ひらがなで入力しても、カタカナに直します";
-
-/** 画面で使う欄の決まり（ラベル・ヒント・自動入力）。どのフォームでも同じ欄は同じ見た目にする */
-export const FIELDS = {
-  familyName: {
-    id: "familyName",
-    label: "姓",
-    rule: "name",
-    hint: "例：山田",
-    autocomplete: "family-name",
-    maxlength: 30,
-  },
-  givenName: {
-    id: "givenName",
-    label: "名",
-    rule: "name",
-    hint: "例：太郎",
-    autocomplete: "given-name",
-    maxlength: 30,
-  },
-  familyNameKana: {
-    id: "familyNameKana",
-    label: "セイ",
-    rule: "kana",
-    hint: `例：ヤマダ。${KANA_HINT}`,
-    maxlength: 30,
-  },
-  givenNameKana: {
-    id: "givenNameKana",
-    label: "メイ",
-    rule: "kana",
-    hint: `例：タロウ。${KANA_HINT}`,
-    maxlength: 30,
-  },
-  email: {
-    id: "email",
-    label: "メールアドレス",
-    rule: "email",
-    hint: "例：taro@example.com",
-    type: "email",
-    autocomplete: "email",
-    inputmode: "email",
-  },
-  phone: {
-    id: "phone",
-    label: "携帯電話番号",
-    rule: "phone",
-    hint: "例：09012345678（ハイフンなしの11桁。入れても取り除きます）",
-    type: "tel",
-    autocomplete: "tel-national",
-    inputmode: "tel",
-  },
-} satisfies Record<string, FieldSpec>;
-
-/** 確認コードの欄（id は otp か emailOtp） */
-export const codeField = (id: string, label = "確認コード"): FieldSpec => ({
-  id,
-  label,
-  rule: "code",
-  hint: "メールに届いた6桁の数字",
-  autocomplete: "one-time-code",
-  inputmode: "numeric",
-  maxlength: 12,
-  code: true,
-});
-
-/** 欄に結び付く誤り（message が null なら誤りなし） */
-export const errorOn = (field: string, message: string | null): FieldError[] => (message ? [{ field, message }] : []);
-
-/** 欄に結び付かない誤り（送信の失敗など。message が null なら誤りなし） */
-export const pageError = (message: string | null): FieldError[] => (message ? [{ field: null, message }] : []);
-
-/** 送られた値を、欄の決まりで確かめる。誤りのある欄だけを返す */
-export const checkFields = (specs: FieldSpec[], values: Record<string, string>): FieldError[] =>
-  specs.flatMap((s) => {
-    const message = fieldError(s.rule, s.label, values[s.id]);
-    return message ? [{ field: s.id, message }] : [];
-  });
 
 /** 欄の決まりによって付ける入力の属性（自動入力・キーボードの種類・長さ・確認コードの見た目） */
 const inputOptions = (spec: FieldSpec) =>

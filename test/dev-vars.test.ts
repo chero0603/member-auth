@@ -15,6 +15,8 @@ test("リポジトリの直下に残った、秘密の値が入りうるファ�
       ".envrc",
       ".editorconfig",
       "dev.vars",
+      "site.env",
+      "x.dev.vars",
       ".dev.varsx",
       "README.md",
     ]),
@@ -28,6 +30,7 @@ test("wrangler が --env-file の値を変えて渡す設定（$NAME・${NAME} �
     changedByExpand({
       NAME_ONLY: "abc$def",
       BRACED: "abc${X}",
+      BRACED_LONG: "abc${XY}",
       UNDERSCORE: "x$_y",
       ESCAPED: "abc\\$def",
       DIGIT: "abc$1",
@@ -35,7 +38,7 @@ test("wrangler が --env-file の値を変えて渡す設定（$NAME・${NAME} �
       PLAIN: "GOCSPX-abc",
       EMPTY: "",
     }),
-    ["NAME_ONLY", "BRACED", "UNDERSCORE", "ESCAPED"],
+    ["NAME_ONLY", "BRACED", "BRACED_LONG", "UNDERSCORE", "ESCAPED"],
   );
 });
 
