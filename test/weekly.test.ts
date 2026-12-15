@@ -21,6 +21,7 @@ test("指示の文は、審査とマージの手順（/pr-merge）と、main の
   assert.match(WEEKLY_PROMPT, /`\.claude\/skills\/issue-run\/SKILL\.md` の手順 1/);
   assert.match(WEEKLY_PROMPT, /Dependabot の PR/);
   assert.match(WEEKLY_PROMPT, /main の CI/);
+  assert.match(WEEKLY_PROMPT, /週次の変異テスト/);
   assert.match(WEEKLY_PROMPT, /人の承認が要る PR/);
   assert.match(WEEKLY_PROMPT, /PR コメント/);
 });
