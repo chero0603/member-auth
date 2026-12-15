@@ -1,5 +1,5 @@
-// Stop フック（.claude/hooks/stop-check.mjs）が、変更が残っているときに kit.config.json の commands.check を動かし、
-// 設定を読めないときも止めるか。変異を当てている途中は検査しないか。一時的な git リポジトリを CLAUDE_PROJECT_DIR にして、
+// Stop フック（.claude/hooks/stop-check.mjs）が、変更が残っているときに kit.config.json の commands.fast を動かし、
+// 設定を読めないときも止めるか。再現テストの途中は検査しないか。一時的な git リポジトリを CLAUDE_PROJECT_DIR にして、
 // フックを実行する
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 const HOOK = fileURLToPath(new URL("../.claude/hooks/stop-check.mjs", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 
-/** このリポジトリの kit.config.json の commands.check を check に替えて置いた、変更が残っている git リポジトリ */
+/** このリポジトリの kit.config.json の commands.fast を check に替えて置いた、変更が残っている git リポジトリ */
 function repo(check: string | null): string {
   const dir = mkdtempSync(join(tmpdir(), "stop-check-"));
   execFileSync("git", ["init", "-q"], { cwd: dir });
@@ -21,7 +21,8 @@ function repo(check: string | null): string {
   const commands = config.commands;
   assert.ok(typeof commands === "object" && commands !== null);
   if (check === null) writeFileSync(join(dir, "kit.config.json"), "{ 壊れた JSON");
-  else writeFileSync(join(dir, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, check } }));
+  else
+    writeFileSync(join(dir, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, fast: check } }));
   writeFileSync(join(dir, "changed.txt"), "まだコミットしていない変更\n");
   return dir;
 }
@@ -74,7 +75,7 @@ test("kit.config.json を読めないときも、検査を動かさずに終わ�
   assert.match(r.stderr, /kit\.config\.json から読めない/);
 });
 
-test("変異を当てている途中（目印のプロセスが動いている）は、作業ツリーを検査せずに止めない。目印のプロセスが終わっていれば検査する", (t) => {
+test("再現テストの途中（目印のプロセスが動いている）は、作業ツリーを検査せずに止めない。目印のプロセスが終わっていれば検査する", (t) => {
   const dir = repo(`node -e "console.log('検査の出力'); process.exit(1)"`);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   // kit/review-input.mjs が変異を当てるあいだ、git の管理場所の kit-mutation.pid に、自分のプロセスの番号を書く
@@ -84,7 +85,7 @@ test("変異を当てている途中（目印のプロセスが動いている�
   writeFileSync(marker, String(running.pid));
   const during = stop(dir);
   assert.equal(during.status, 0, during.stderr);
-  assert.match(during.stdout, /変異を当てている途中なので、検査を飛ばしました/);
+  assert.match(during.stdout, /再現テストの途中なので、検査を飛ばしました/);
 
   const ended = spawnSync("node", ["-e", ""]);
   writeFileSync(marker, String(ended.pid));

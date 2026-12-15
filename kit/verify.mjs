@@ -18,7 +18,12 @@ const capture = (cmd, args) => {
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
 /** kit.config.json に書いたコマンドを実行し、出力をそのまま画面に出す（リポジトリに書いた値なのでシェルを通す） */
-const run = (command) => spawnSync(command, { stdio: "inherit", shell: true }).status === 0;
+const run = (command) => {
+  const start = performance.now();
+  const { status } = spawnSync(command, { stdio: "inherit", shell: true });
+  console.error(`${command}（${((performance.now() - start) / 1000).toFixed(1)} 秒）`);
+  return status === 0;
+};
 const stop = (message) => {
   console.error(`\n${message}`);
   process.exit(1);

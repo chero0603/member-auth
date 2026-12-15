@@ -129,7 +129,7 @@ npm test
 
 最初に `npm run check`（下の表）を行い、そのあと別ポート（OS が選ぶ空いているポート）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`e2e/` の項目を番号の順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
 
-`npm run check` は次の順に確かめ、1 つでも失敗したら止まります。コミットの前（`.githooks/pre-commit`）と CI でも同じものが動きます。
+`npm run check` は次の順に確かめ、1 つでも失敗したら止まります。CI でも同じものが動きます。コミット前と Stop フックでは `npm run check:fast` で 1〜3 と秘密情報の検査を行います。
 
 | 順 | 確かめること | ツール・設定 |
 | --- | --- | --- |

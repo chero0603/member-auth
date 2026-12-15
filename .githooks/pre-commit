@@ -1,7 +1,6 @@
 #!/bin/sh
-# コミットの前に、検査（kit.config.json の commands.check。整形・lint・型・迂回・単体テストなど）と、秘密の値の混入の検査
-# （commands.secrets）を行う
+# 軽量検査（秘密情報を含む）。fast 未設定のプロジェクトでは check と secrets を実行する。
 set -e
 # git がフックに渡す環境変数（GIT_DIR・GIT_INDEX_FILE など）を、確かめの中で動く git に引き継がない。
 # 引き継ぐと、テストが作る一時的なリポジトリの git が、このリポジトリに当たる
-(unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; node kit/run.mjs check secrets)
+(unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES; node kit/run.mjs fast)

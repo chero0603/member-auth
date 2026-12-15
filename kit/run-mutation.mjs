@@ -1,8 +1,7 @@
-// kit.config.json の mutation.command で変異を当て、生き残った変異（標準出力。1 行に 1 つ）を受け取る（kit/review-input.mjs は
-// 変えた行に当てる。対象の全体に当てるときも使う）。コマンドは作業ツリーのファイルを書き換えることがあるので、前後で
-// 作業ツリーが clean かを確かめ、当てているあいだは目印（kit/mutation.ts の MUTATION_MARKER）を置く
+// 再現テストは元の作業ツリーを一時的に書き換える。変異の計測は独立したコピーで行う。
 import { execFileSync, spawnSync } from "node:child_process";
-import { rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MUTATION_MARKER } from "./mutation.ts";
 
@@ -40,19 +39,29 @@ export function rewriting(what, work) {
 }
 
 /** ranges（「ファイル:始めの行-終わりの行」）に変異を当て、コマンドの標準出力を返す。当てられなければ理由を投げる */
-export function runMutation({ command: line }, ranges) {
+export function runMutation({ command: line }, ranges, snapshot) {
   const [command = "", ...args] = line.split(/\s+/).filter(Boolean);
-  const r = rewriting("変異を当て", () =>
-    spawnSync(command, [...args, ...ranges], {
+  if (dirtyFiles()) throw new Error("変異を当てる前に、作業ツリーに未コミットの変更があります。");
+  const dir = mkdtempSync(join(tmpdir(), "kit-analysis-"));
+  try {
+    const head = snapshot ?? git("rev-parse", "HEAD");
+    git("clone", "--quiet", "--no-hardlinks", "--no-checkout", process.cwd(), dir);
+    git("-C", dir, "checkout", "--quiet", "--detach", head);
+    const modules = join(process.cwd(), "node_modules");
+    if (existsSync(modules)) symlinkSync(modules, join(dir, "node_modules"), "junction");
+    const r = spawnSync(command, [...args, ...ranges], {
+      cwd: dir,
       encoding: "utf8",
       maxBuffer: 64 * 1024 * 1024,
       stdio: ["ignore", "pipe", "inherit"],
-    }),
-  );
-  if (r.status !== 0) {
-    throw new Error(
-      `変異を当てるコマンド（${line}）が失敗しました。出力を確かめてください。\n${r.stdout ?? ""}${r.error ?? ""}`,
-    );
+    });
+    if (r.status !== 0)
+      throw new Error(`変異の計測が未完了です（${line}）
+${r.stdout ?? ""}${r.error ?? r.signal ?? ""}`);
+    if (!snapshot && (git("rev-parse", "HEAD") !== head || dirtyFiles()))
+      throw new Error("計測中に作業ツリーが変わりました。結果は使えません。");
+    return r.stdout;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  return r.stdout;
 }

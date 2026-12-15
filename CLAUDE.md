@@ -4,7 +4,7 @@
 
 ## 確かめるコマンド
 
-- `npm run check`: 整形・lint（型情報つき）・型・迂回の検査・未使用・文書の検査・単体テスト（数秒）。作業を終える前に通す
+- 開発中は `npm run check:fast`、全単体テストとカバレッジは `npm run check`
 - `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `e2e/` の `step`
 - `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門はこれを見る
 - 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
