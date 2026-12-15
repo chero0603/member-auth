@@ -242,7 +242,7 @@ test("振り返りが複数あれば、並びによらず最新のもので決�
 
 test("数字を出すコマンドは、全体に変異を当てた振り返りが 90 日以内に無ければ --mutation つき。1 度も無いときも付ける", () => {
   /** 本物の計測の行（数はどちらも 2 桁以上） */
-  const [line = ""] = mutationLines(
+  const { lines } = mutationLines(
     ["--mutation"],
     { paths: ["src/"], extensions: [".ts"], command: "mutate" },
     [],
@@ -251,6 +251,7 @@ test("数字を出すコマンドは、全体に変異を当てた振り返り�
     () => "src/1.ts:1:1 a → b\n".repeat(271),
     () => 0,
   );
+  const [line = ""] = lines;
   const measured = (ms: number) => ({ createdAt: before(ms), body: `## 振り返り\n\n${line}` });
   const plain = review(before(30 * DAY));
   const whole = /node kit\/metrics\.mjs --mutation で出す（.*裏で/;
