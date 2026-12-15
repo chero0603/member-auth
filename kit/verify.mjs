@@ -3,13 +3,14 @@
 // コマンドは kit.config.json の commands から読む（言語やパッケージマネージャーに依らない）。
 //
 // 1. Node のメジャー版が nodeVersionFile と同じこと（書いてあるとき。CI と同じ版で確かめる）、未コミットの変更が無いこと、
-//    HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる
+//    HEAD が PR の最新のコミットと同じこと、HEAD に最新の origin/main が入っていることを確かめる。HEAD が今の origin/main の
+//    上で合格済み（local-test）なら、ここで終える（--force なら続ける）
 // 2. 依存を入れる（commands.install。Node のプリセットでは kit/npm-install.mjs）
 // 3. 通しの確かめ（commands.test）と秘密の値の検査（commands.secrets）を行う
 // 4. すべて通ったら、HEAD に local-test の合格を記録する（説明に、確かめたときの origin/main の SHA を入れる）
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { localTestDescription, nodeVersionBlocker, verifyBlockers } from "./gate.ts";
+import { localTestBlocker, localTestDescription, nodeVersionBlocker, verifyBlockers } from "./gate.ts";
 import { loadConfig, repoName } from "./load-config.mjs";
 
 /** git・gh を実行し、出力を受け取る。シェルを通さない（引数の空白で分かれないように） */
@@ -52,8 +53,29 @@ const blockers = verifyBlockers({
 });
 if (blockers.length) stop(`node kit/verify.mjs を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
 
-// 再実行で失敗・中断しても、同じ SHA の前回の合格でマージできないようにする。
 const repo = repoName();
+
+// 同じコミットを同じ origin/main の上で確かめて合格済みなら、やり直さない（関門が見るのと同じ判定）。--force なら必ず行う
+if (!process.argv.slice(2).includes("--force")) {
+  /** HEAD の local-test の記録。読めなければ undefined（全部を行う） */
+  const readStatus = () => {
+    const recorded = capture("gh", ["api", `repos/${repo}/commits/${head}/status`]);
+    if (!recorded.ok) return undefined;
+    try {
+      return JSON.parse(recorded.out).statuses?.find((s) => s.context === "local-test");
+    } catch {
+      return undefined;
+    }
+  };
+  if (localTestBlocker(readStatus(), main) === null) {
+    console.log(
+      `#${prInfo.number} の ${head.slice(0, 7)} は、同じ main（${main.slice(0, 7)}）の上で local-test が合格済みなので、確かめを省きました。やり直すときは --force を付けてください。`,
+    );
+    process.exit(0);
+  }
+}
+
+// 再実行で失敗・中断しても、同じ SHA の前回の合格でマージできないようにする。
 function record(state, description) {
   const posted = capture("gh", [
     "api",

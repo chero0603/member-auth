@@ -167,16 +167,13 @@ test("PR・main の検査と両エージェントのフックを登録する", (
   for (const cmd of ["npm ci", "npm run check", "npm run check:secrets"]) assert.ok(ci.includes(`run: ${cmd}\n`));
 });
 
-test("verify は依存導入前に前回の合格を pending に戻し、全検査の成功後だけ success にする", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "verify-test-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const stub = join(dir, "verify.cjs");
-  writeFileSync(
-    stub,
-    `
+// kit/verify.mjs の git・gh と、kit.config.json の commands の実行を差し替える。失敗させる段（fail）と、HEAD の
+// local-test の記録（recorded。read-error なら gh が失敗し、broken なら JSON でない）は args.json で渡す。
+// 書いた記録の状態と、実行したコマンドを順に出力する
+const verifyStub = `
 const cp = require("node:child_process");
 const result = (stdout="",status=0)=>({stdout,status,stderr:""});
-const fail = process.argv[2];
+const { fail, recorded } = JSON.parse(require("node:fs").readFileSync(__dirname + "/args.json", "utf8"));
 cp.spawnSync = (command,args)=>{
   if(command==="git"){
     if(args[0]==="rev-parse") return result(args[1]==="HEAD"?"${head}":"${base}");
@@ -185,6 +182,11 @@ cp.spawnSync = (command,args)=>{
   if(command==="gh"){
     if(args[0]==="repo") return result("o/r");
     if(args[0]==="pr") return result(JSON.stringify({number:9,headRefOid:"${head}"}));
+    if(args[0]==="api" && args[1]==="repos/o/r/commits/${head}/status" && args.length===2){
+      if(recorded==="read-error") return result("",1);
+      if(recorded==="broken") return result("<html>");
+      return result(JSON.stringify({statuses:recorded==="none"?[]:[{context:"agent-review",state:"success",description:"x"},JSON.parse(recorded)]}));
+    }
     if(args[1]==="repos/o/r/statuses/${head}" && args.includes("context=local-test")){
       const state=args.find(a=>a.startsWith("state=")).slice(6);
       console.log(state);
@@ -198,22 +200,66 @@ cp.spawnSync = (command,args)=>{
   throw Error(command);
 };
 require("node:module").syncBuiltinESMExports();
-`,
-  );
+`;
+
+function setupVerify(t: { after: (fn: () => void) => void }) {
+  const dir = mkdtempSync(join(tmpdir(), "verify-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stub = join(dir, "verify.cjs");
+  writeFileSync(stub, verifyStub);
   // 動かすのは kit.config.json の commands のとおり（CI と同じ scripts を呼ぶことは test/check-definition.test.ts）
   const parsed = parseKitConfig(JSON.parse(readFileSync(join(root, "kit.config.json"), "utf8")));
   assert.ok("config" in parsed);
   const { install, test: all, secrets } = parsed.config.commands;
-  const steps = ["pending", install, all, secrets, "success"];
-  for (const fail of ["pending", install, all, secrets, ""]) {
-    const r = spawnSync("node", ["--require", stub, join(root, "kit/verify.mjs"), fail], {
+  const run = ({ fail = "", recorded = "none" }: { fail?: string; recorded?: string }, args: string[] = []) => {
+    writeFileSync(join(dir, "args.json"), JSON.stringify({ fail, recorded }));
+    const r = spawnSync("node", ["--require", stub, join(root, "kit/verify.mjs"), ...args], {
       cwd: root,
       encoding: "utf8",
     });
+    return { ...r, lines: r.stdout.trim().split(/\r?\n/).filter(Boolean) };
+  };
+  return { run, steps: ["pending", install, all, secrets, "success"] };
+}
+
+test("verify は依存導入前に前回の合格を pending に戻し、全検査の成功後だけ success にする", (t) => {
+  const { run, steps } = setupVerify(t);
+  for (const fail of steps.slice(0, -1).concat("")) {
+    const r = run({ fail });
     assert.equal(r.status, fail ? 1 : 0, r.stderr);
-    assert.deepEqual(
-      r.stdout.trim().split(/\r?\n/).filter(Boolean).slice(0, steps.length),
-      fail ? steps.slice(0, steps.indexOf(fail) + 1) : steps,
-    );
+    assert.deepEqual(r.lines.slice(0, steps.length), fail ? steps.slice(0, steps.indexOf(fail) + 1) : steps);
   }
+});
+
+test("verify は HEAD が同じ main の上で合格済みなら省き、そうでなければ・--force なら全部を行う", (t) => {
+  const { run, steps } = setupVerify(t);
+  const status = (state: string, main = base) =>
+    JSON.stringify({
+      context: "local-test",
+      state,
+      description: localTestDescription(main),
+    });
+
+  const skipped = run({ recorded: status("success") });
+  assert.equal(skipped.status, 0, skipped.stderr);
+  assert.ok(!steps.some((s) => skipped.lines.includes(s)), skipped.stdout);
+  assert.match(skipped.stdout, /合格済み[^]*--force/);
+
+  for (const recorded of [
+    "none",
+    "read-error",
+    "broken",
+    status("failure"),
+    status("pending"),
+    status("error"),
+    status("success", merged),
+  ]) {
+    const r = run({ recorded });
+    assert.equal(r.status, 0, recorded + r.stderr);
+    assert.deepEqual(r.lines.slice(0, steps.length), steps, recorded);
+  }
+
+  const forced = run({ recorded: status("success") }, ["--force"]);
+  assert.equal(forced.status, 0, forced.stderr);
+  assert.deepEqual(forced.lines.slice(0, steps.length), steps);
 });

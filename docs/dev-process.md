@@ -36,7 +36,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 | pre-push フック（`.githooks/pre-push`） | `main` への直接の push を拒否する。git の `core.hooksPath` を `.githooks` にすると有効になる（どこで設定するかは、プロジェクトの準備の手順に書く） |
 | permissions の拒否（`.claude/settings.json` の `deny`） | Claude Code が、pre-push フックやコミットのフックを外すオプション・設定（`core.hooksPath`）を使うコマンドと、force push を実行することを拒否する |
 | マージの関門（`kit/merge.mjs`。判定は `kit/gate.ts`） | PRのCIと、手元の確かめ（`local-test`）と審査（`agent-review`）に合格した中身のときだけ通す。マージで入る中身と、確かめ・審査した中身を同じにするため。API からのマージと、合格の記録への直接の書き込みも止める |
-| 手元の確かめ（`node kit/verify.mjs`） | PR のブランチで、依存を入れて、通しの確かめ（e2e を含む）と秘密の値の検査を行い、合格を `local-test` として記録する。e2e を含む検査のため |
+| 手元の確かめ（`node kit/verify.mjs`） | PR のブランチで、依存を入れて、通しの確かめ（e2e を含む）と秘密の値の検査を行い、合格を `local-test` として記録する。e2e を含む検査のため。同じコミットが今の `main` の上で合格済みなら、やり直さずに終える（やり直すときは `--force`。#232） |
 | CI（GitHub Actions のワークフロー `ci`） | PR・`main` への push・手動で、きれいな環境で依存の入れ直し・検査（`commands.check`）・秘密の値の検査を行う。e2e は手元で行う。main 更新時には各コミットと合格記録も照合する（#220） |
 | デプロイの前の確かめ（`kit/deploy-check.mjs`。人が打つデプロイのコマンドの最初） | 人がデプロイするコミットが最新の `main` で、その `main` の ci・audit が成功しているときだけ、本番の DB の変更とデプロイに進む。検査と審査を通っていない中身を本番に出さないため（#225） |
 
