@@ -21,6 +21,9 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     }).status;
   for (const cmd of [
     "gh pr merge 9 --squash --match-head-commit " + head,
+    "gh pr -R o/r merge 9",
+    "gh pr --repo=o/r merge 9",
+    "gh -R o/r pr merge 9",
     "gh api repos/o/r/statuses/" + head,
     "git push origin HEAD:main",
     "git commit --no-verify",
@@ -30,6 +33,8 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
   assert.equal(hook("", "mcp__github__merge_pull_request"), 2);
   assert.equal(hook("node kit/merge.mjs 9 " + head), 0);
   assert.equal(hook("git status"), 0);
+  assert.equal(hook("gh pr view 9 --json mergeable,mergeCommit"), 0);
+  assert.equal(hook("gh pr list --search merge"), 0);
 });
 
 // git・gh の呼び出しをすべて差し替え、マージまで到達した場合だけ引数を出力する。
@@ -144,4 +149,51 @@ test("PR・main の検査と両エージェントのフックを登録する", (
   assert.match(ci, /push:\s+branches: \[main\]/);
   assert.match(ci, /node kit\/merge\.mjs --audit/);
   for (const cmd of ["npm ci", "npm run check", "npm run check:secrets"]) assert.ok(ci.includes(`run: ${cmd}\n`));
+});
+
+test("verify は依存導入前に前回の合格を pending に戻し、全検査の成功後だけ success にする", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "verify-test-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const stub = join(dir, "verify.cjs");
+  writeFileSync(
+    stub,
+    `
+const cp = require("node:child_process");
+const result = (stdout="",status=0)=>({stdout,status,stderr:""});
+const fail = process.argv[2];
+cp.spawnSync = (command,args)=>{
+  if(command==="git"){
+    if(args[0]==="rev-parse") return result(args[1]==="HEAD"?"${head}":"${base}");
+    if(["status","fetch","merge-base"].includes(args[0])) return result();
+  }
+  if(command==="gh"){
+    if(args[0]==="repo") return result("o/r");
+    if(args[0]==="pr") return result(JSON.stringify({number:9,headRefOid:"${head}"}));
+    if(args[1]==="repos/o/r/statuses/${head}" && args.includes("context=local-test")){
+      const state=args.find(a=>a.startsWith("state=")).slice(6);
+      console.log(state);
+      return result("",state===fail?1:0);
+    }
+  }
+  if(args.shell) {
+    console.log(command);
+    return result("",command===fail?1:0);
+  }
+  throw Error(command);
+};
+require("node:module").syncBuiltinESMExports();
+`,
+  );
+  const steps = ["pending", "node kit/npm-install.mjs", "npm test", "npm run -s check:secrets", "success"];
+  for (const fail of ["pending", "node kit/npm-install.mjs", "npm test", "npm run -s check:secrets", ""]) {
+    const r = spawnSync("node", ["--require", stub, join(root, "kit/verify.mjs"), fail], {
+      cwd: root,
+      encoding: "utf8",
+    });
+    assert.equal(r.status, fail ? 1 : 0, r.stderr);
+    assert.deepEqual(
+      r.stdout.trim().split(/\r?\n/).filter(Boolean).slice(0, steps.length),
+      fail ? steps.slice(0, steps.indexOf(fail) + 1) : steps,
+    );
+  }
 });

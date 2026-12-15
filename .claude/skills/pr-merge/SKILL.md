@@ -36,7 +36,8 @@ argument-hint: <PR 番号>
 1. `gh pr view <PR> --json headRefOid` が審査した SHA と同じことを確かめる（違えば 3 へ）
 2. `node kit/review-record.mjs <PR>`
 3. PR の ci が通ったら `node kit/merge.mjs <PR> <SHA>` でマージする。main が進んでいたら、取り込んで push し、`node kit/review-record.mjs <PR> --carry <前の SHA>` と `node kit/verify.mjs` だけをやり直す（引き継げなければ 3 へ）
-4. `node kit/finish-branch.mjs <PR>` を裏で実行し（失敗したら指示に従う）、`node kit/project-status.mjs <Issue 番号>` で Done と main の ci・audit の成功を確かめる
+4. `node kit/finish-branch.mjs <PR>` を裏で実行し（失敗したら指示に従う）、`node kit/project-status.mjs <Issue 番号>` で Done を確かめる
+5. `gh pr view <PR> --json mergeCommit --jq .mergeCommit.oid` のコミットについて、`gh run list --workflow ci --event push --commit <そのコミット> --json status,conclusion` を、run が出て `status` が `completed` になるまで間をおいて繰り返し、`conclusion` が `success` であることを確かめる（ci と audit は同じ run のジョブなので、run の成功で両方を確かめる）。失敗なら完了にせず、CLAUDE.md の手順で Priority high で起票する
 
 ## Dependabot の PR
 

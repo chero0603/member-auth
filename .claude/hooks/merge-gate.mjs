@@ -14,7 +14,8 @@ if (/^mcp__.*github/i.test(tool)) {
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
 const plain = command.replace(/["'\\]/g, "");
-if (/\bpr\s+merge\b/.test(plain)) block(guide);
+// gh pr -R o/r merge のように、pr と merge のあいだにフラグがある書き方も止める
+if (/\bpr(?:\s+-[^\s;&|]*(?:\s+[^-\s;&|][^\s;&|]*)?)*\s+merge\b/.test(plain)) block(guide);
 if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
   const { ghApiBlocker } = await import("../../kit/gate.ts");
   const reason = ghApiBlocker(command);
