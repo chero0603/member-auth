@@ -578,10 +578,10 @@ function fakeStryker(dir: string) {
     join(dir, "fake.mjs"),
     `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 export class Stryker {
-  constructor({ mutate, commandRunner, concurrency, timeoutMS }) {
+  constructor(options) {
     const calls = existsSync("calls.jsonl") ? readFileSync("calls.jsonl", "utf8").split("\\n").filter(Boolean).length : 0;
     this.n = calls;
-    appendFileSync("calls.jsonl", JSON.stringify({ mutate, command: commandRunner.command, concurrency, timeoutMS }) + "\\n");
+    appendFileSync("calls.jsonl", JSON.stringify(options) + "\\n");
   }
   async runMutationTest() {
     return JSON.parse(readFileSync("results-" + this.n + ".json", "utf8"));
@@ -641,10 +641,19 @@ test("Node のコマンド: 生き残った変異（テストが当たらない�
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "a.ts:1:11 1 < 2 → 1 <= 2\na.ts:2:8 { b(); } → { }\n");
   assert.equal(r.stderr, "");
+  assert.equal(r.calls.length, 1, "時間切れが無ければ、当て直さない");
+  const [call] = r.calls;
+  assert.ok(isRecord(call));
   assert.deepEqual(
-    r.calls.map((c) => isRecord(c) && c["mutate"]),
-    [["a.ts:1-4"]],
-    "時間切れが無ければ、当て直さない",
+    [call["mutate"], call["plugins"], call["testRunner"], call["coverageAnalysis"], call["inPlace"]],
+    [
+      ["a.ts:1-4"],
+      [fileURLToPath(new URL("../kit/node/stryker-runner.mjs", import.meta.url))],
+      "kit-node",
+      "perTest",
+      true,
+    ],
+    "テストは kit-node で流し、変異ごとに、それを通ったテストだけを選ばせる",
   );
   const none = run(["a.ts:1-4"], [[killed]]);
   assert.deepEqual([none.status, none.stdout, none.stderr], [0, "", ""]);
@@ -675,38 +684,11 @@ test("Node のコマンド: 時間切れの変異だけを、ほかと並べず�
   assert.equal(r.stderr, "時間切れ（当て直しても終わらないので、気づいたと数えた）: a.ts:1:11 1 < 2 → false\n");
   const workers = Math.max(1, Math.floor(availableParallelism() / 2));
   assert.deepEqual(
-    r.calls.map((c) => isRecord(c) && [c["mutate"], c["concurrency"], c["timeoutMS"]]),
+    r.calls.map((c) => isRecord(c) && [c["mutate"], c["concurrency"], c["timeoutMS"], c["timeoutFactor"]]),
     [
-      [["a.ts:1-4"], workers, 40000],
-      [["a.ts:1:10-1:15"], 1, 300000],
+      [["a.ts:1-4"], workers, 40000, 1.5],
+      [["a.ts:1:10-1:15"], 1, 60000, 5],
     ],
     "同時に当てる変異は CPU の数の半分。当て直しは 1 つずつ、上限を長くする（同じ範囲は 1 度だけ）",
-  );
-});
-
-test("Node のコマンド: ファイルごとに、そのファイルにたどり着くテストだけを小さいものから 1 つずつ流し、落ちたテストはもう 1 度流す。たどり着くテストが無ければ、テストを流さない", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "mutate-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const files = {
-    "src/a.ts": "export const a = 1;",
-    "src/b.ts": "export const b = 1;",
-    "src/c.ts": 'import { a } from "./a.ts";\nexport const c = a;',
-    "test/a.test.ts": 'import { a } from "../src/a.ts"; // ほかより大きい',
-    "test/c.test.ts": 'import { c } from "../src/c.ts";',
-    "test/other.test.ts": 'import { a } from "../other/src/a.ts";',
-  };
-  for (const [name, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(dir, name)), { recursive: true });
-    writeFileSync(join(dir, name), text);
-  }
-  const r = fakeStryker(dir)(["src/a.ts:1-2", "src/b.ts:3-3", "src/a.ts:5-5"], [[], []]);
-  assert.equal(r.status, 0, r.stderr);
-  const twice = (tests: string) => `(node --test "${tests}" || node --test "${tests}")`;
-  assert.deepEqual(
-    r.calls.map((c) => isRecord(c) && [c["mutate"], c["command"]]),
-    [
-      [["src/a.ts:1-2", "src/a.ts:5-5"], `${twice("test/c.test.ts")} && ${twice("test/a.test.ts")}`],
-      [["src/b.ts:3-3"], "node -e 0"],
-    ],
   );
 });

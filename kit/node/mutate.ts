@@ -1,72 +1,65 @@
-// Node のプリセットの、ミューテーションテスト（kit/node/mutate.mjs）の判定。変異ごとに流すテストの選び方と、時間切れの当て直し。
-// ファイルの読み書きと Stryker の実行は mutate.mjs が行う
+// Node のプリセットの、ミューテーションテスト（kit/node/mutate.mjs）の判定。テストのファイルごとに通った変異の数え方、変異ごとの
+// テストの流し方、時間切れの当て直し。Stryker とテストの実行は、mutate.mjs と kit/node/stryker-runner.mjs が行う
 
 /**
- * ファイルの中で、リポジトリのファイルを指す文字（import の指定、子プロセスで動かすスクリプト、設定に挙げたファイルなど）。
- * 名前に使う文字の続き（語の途中、glob の一部）からは始めず、拡張子で終わるものだけを見る
+ * 同時に当てる変異の数と、最初の実行で同時に流すテストの数（cpus は CPU の数）。CPU の数の半分（1 つの変異では、テストのファイルを
+ * 1 つずつ流すので、同時に動くテストもこの数。残りは、テストが子プロセスで動かす git や node に回す）。CPU が詰まると、変異が
+ * 時間切れになる（#124・#218）
  */
-const REFERENCE = /(?<![\w./@*-])(?:\.{1,2}\/)*[\w@-][\w@.-]*(?:\/[\w@.-]+)*\.(?:jsonc?|[cm]?[jt]s)(?![\w.])/g;
+export const workers = (cpus: number) => Math.max(1, Math.floor(cpus / 2));
 
-/** dir（リポジトリの直下からの道筋。直下は ""）から rel をたどった道筋。リポジトリの外に出れば null */
-function joinPath(dir: string, rel: string): string | null {
-  const parts = dir ? dir.split("/") : [];
-  for (const part of rel.split("/")) {
-    if (part === "..") {
-      if (!parts.length) return null;
-      parts.pop();
-    } else if (part !== "." && part !== "") parts.push(part);
-  }
-  return parts.join("/");
-}
-
-/** from の中の文字 ref が指しうる道筋。./ と ../ で始まれば from から、ほかはリポジトリの直下と from の両方から解く */
-function candidates(from: string, ref: string): string[] {
-  const dir = from.slice(0, Math.max(0, from.lastIndexOf("/")));
-  const paths =
-    ref.startsWith("./") || ref.startsWith("../") ? [joinPath(dir, ref)] : [joinPath("", ref), joinPath(dir, ref)];
-  return [...new Set(paths)].filter(
-    (path): path is string => path !== null && !path.split("/").includes("node_modules"),
-  );
-}
+/** 変異の id ごとの、通った回数 */
+export type Hits = Record<string, number>;
 
 /**
- * 変異を当てたファイルを受け取り、流すテストを返す関数。テスト（tests）から、中に書かれたリポジトリのファイルを指す文字を、
- * たどれる先まで追い、そのファイルにたどり着くテストだけを、tests の並びで返す。たどり着かないテストは、そのファイルを動かさない
- * ので、変異に気づけない。read はファイルの中身を返す（ファイルが無ければ null）。各ファイルは 1 度だけ読む。
- * 道筋を組み立てて読むなど、文字に表れないつながりは、たどれない。そのときは気づけるテストを流さないので、見逃しが多めに出る
- * （見逃しを隠す方には倒れない）
+ * プロセスごとに書き出した、通った変異の回数（kit/node/mutant-hits.mjs）を足し合わせる。形の合わない値は数えない（数え漏れは、
+ * その変異に流すテストが減って、見逃しが多めに出る方に倒れる）
  */
-export function testsReaching(tests: string[], read: (path: string) => string | null): (file: string) => string[] {
-  const texts = new Map<string, string | null>();
-  const text = (path: string) => {
-    if (!texts.has(path)) texts.set(path, read(path));
-    return texts.get(path) ?? null;
-  };
-  const reached = new Map<string, Set<string>>();
-  const reach = (start: string) => {
-    const known = reached.get(start);
-    if (known) return known;
-    const seen = new Set([start]);
-    for (const path of seen) {
-      for (const [ref] of (text(path) ?? "").matchAll(REFERENCE)) {
-        for (const next of candidates(path, ref)) if (text(next) !== null) seen.add(next);
-      }
+export function addHits(dumps: unknown[]): Hits {
+  const total: Hits = {};
+  for (const dump of dumps) {
+    if (typeof dump !== "object" || dump === null) continue;
+    for (const [id, n] of Object.entries(dump)) {
+      if (typeof n === "number" && n > 0) total[id] = (total[id] ?? 0) + n;
     }
-    reached.set(start, seen);
-    return seen;
+  }
+  return total;
+}
+
+/** テストのファイルを 1 つ流した結果 */
+export type TestRun = { ok: boolean; output: string; ms: number };
+
+/**
+ * 最初の実行（Stryker の dryRun）の結果を、Stryker に返す形にする。テストのファイルを 1 つのテストとし、そのプロセスと子プロセスが
+ * 通った変異を、そのテストの分（perTest）にする。Stryker は、変異ごとに、それを通ったテストだけを流し、時間の上限をそのテストの
+ * 時間から決め、どのテストも通らない変異を NoCoverage（見逃し）にする。変異は、テストのプロセスを始めるときから有効にするので、
+ * テストの外で通った分（static）は無い。テストは速い順に並べる（Stryker は、変異ごとのテストを、この並びで渡す。気づくテストが早く
+ * 見つかりやすい。並びが変わっても、遅くなるだけ）。TestStatus は、0 が成功、1 が失敗
+ */
+export function dryRunResult(runs: (TestRun & { test: string; hits: Hits })[]) {
+  const sorted = [...runs].sort((a, b) => a.ms - b.ms);
+  return {
+    status: "complete",
+    tests: sorted.map(({ test, ok, output, ms }) =>
+      ok
+        ? { id: test, name: test, status: 0, timeSpentMs: ms }
+        : { id: test, name: test, status: 1, timeSpentMs: ms, failureMessage: output },
+    ),
+    mutantCoverage: { static: {}, perTest: Object.fromEntries(sorted.map(({ test, hits }) => [test, hits])) },
   };
-  return (file) => tests.filter((test) => reach(test).has(file));
 }
 
 /**
- * 変異ごとに流すコマンド。テストを並びのとおり 1 つずつ流し、落ちたらそこで止める（変異に気づいた）。落ちたテストはもう 1 度
- * 流し、2 回とも落ちたときだけ気づいたと数える（負荷でまれに落ちるテストで、見逃しを隠さないため。#201）。1 度に流すテストの
- * ファイルは 1 つなので、同時に動くテストの数は、同時に当てる変異の数と同じ。テストが無ければ、何も流さず通す（どの変異も見逃しに
- * なる）
+ * 変異を有効にしたまま、tests を並びのとおり 1 つずつ流し（run）、気づいたら止める。落ちたテストはもう 1 度流し、2 回とも落ちた
+ * ときだけ気づいたと数える（負荷でまれに落ちるテストで、見逃しを隠さないため。#201）
  */
-export function testCommand(tests: string[]): string {
-  if (!tests.length) return "node -e 0";
-  return tests.map((test) => `(node --test "${test}" || node --test "${test}")`).join(" && ");
+export async function runMutant(tests: string[], run: (test: string) => Promise<TestRun>) {
+  for (const [i, test] of tests.entries()) {
+    if ((await run(test)).ok) continue;
+    const again = await run(test);
+    if (!again.ok) return { status: "killed", killedBy: [test], failureMessage: again.output, nrOfTests: i + 1 };
+  }
+  return { status: "survived", nrOfTests: tests.length };
 }
 
 type Position = { line: number; column: number };
