@@ -4,18 +4,23 @@
 // 一時コピーで実行し、計測中に元の作業ツリーが変わると結果は使わない。未コミットの変更があれば、何も数えずに止まる
 // （kit/run-mutation.mjs）。理由を記録していない生き残りがあれば、人に聞かずに Issue を作って Backlog に置く（同じ題名の開いている
 // Issue があれば、コメントで足す）。動かすときの目安は docs/upkeep.md
-// 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方）は kit/metrics.ts、文書の一覧は kit/docs.mjs
+// 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方・CI の工程ごとの所要時間）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
-import { fileSurvivors, median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
+import { ciStepLines, fileSurvivors, median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
 import { runMutation } from "./run-mutation.mjs";
 
 const DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
 // main の CI のワークフロー（/issue-run が着手の前に確かめるものと同じ）
 const CI_WORKFLOW = "ci";
+// その中の、検査を行うジョブ（.github/workflows/ci.yml）と、通常の検査の所要時間の目標（#220）。工程ごとの時間は直近の成功の
+// 実行から数える（1 回ごとに gh を呼ぶので、数を限る）
+const CI_JOB = "ci";
+const CHECK_TARGET = 2 * 60 * 1000;
+const STEP_RUNS = 10;
 
 const config = loadConfig();
 const now = Date.now();
@@ -87,9 +92,14 @@ const runs = gh([
   "--limit",
   "1000",
   "--json",
-  "conclusion,createdAt",
+  "databaseId,conclusion,createdAt",
 ]).filter((run) => Date.parse(run.createdAt) >= since);
 const failures = runs.filter((run) => run.conclusion === "failure").length;
+const stepRuns = runs
+  .filter((run) => run.conclusion === "success")
+  .toSorted((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
+  .slice(0, STEP_RUNS)
+  .map((run) => gh(["run", "view", String(run.databaseId), "--json", "jobs"]).jobs);
 
 const dependabot = gh(["pr", "list", "--state", "open", "--author", "app/dependabot", "--json", "number,createdAt"]);
 const oldest = dependabot.toSorted((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
@@ -125,6 +135,7 @@ console.log(
     `- PR の作成からマージまでの時間（中央値）: ${duration(toMerge)}`,
     `- 2 回目の審査に入った PR: ${reviewedTwice} / ${merged.length}（${percent(ratio(reviewedTwice, merged.length))}）`,
     `- main の CI（${CI_WORKFLOW}）の失敗: ${failures} / ${runs.length} 回`,
+    ...ciStepLines(stepRuns, CI_JOB, CHECK_TARGET),
     `- 開いている Dependabot の PR の最も古いもの: ${oldest ? `${Math.floor((now - Date.parse(oldest.createdAt)) / DAY)} 日（#${oldest.number}）` : "なし"}`,
     `- Claude Code 向けの文書: ${number(sum(claude))} 字（${claude.length} ファイル）`,
     `- 人と Claude Code の両方が読む文書（${config.docs.shared.join("・")}）: ${number(sum(shared))} 字（${shared.length} ファイル）`,
