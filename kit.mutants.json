@@ -790,5 +790,13 @@
     "at": 5,
     "change": "found → true",
     "reason": "find は途中の情報と受け取った印を 1 つの文で読む。どちらも無ければ、同じ Cookie の行はこの後できない（start は新しい乱数、claim・release は既にある行を書き換えるだけ）。消しに行っても何も消えず gone になり、Cookie を消して expired を返すので同じ"
+  },
+  {
+    "file": "kit/mutation.ts",
+    "code": "export const isTarget = (file: string, { paths, extensions, exclude = [] }: Target) =>",
+    "nth": "1/1",
+    "at": 71,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "exclude を書かないときの既定の値。空でない配列に変わると、その要素とちょうど同じパスのファイルだけが除かれる。変異の値（Stryker was here）は、拡張子（kit.config.json の extensions の .ts）で終わらないので、対象のファイルのパスと同じにならない"
   }
 ]
