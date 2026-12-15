@@ -1,6 +1,6 @@
 // マージの関門の仕様を総当たりで確かめる（#186 の試行）。push・手元の確かめ・審査の記録・引き継ぎ・main が進む・マージが
 // どの順で起きても、「マージが通るなら、その差分は審査済みで、今の main で確かめ済み」が成り立つか。判定は本物
-// （kit/gate.ts と kit/mutation.ts）を呼び、git・GitHub と、kit/*.mjs が判定を呼ぶ順番だけをモデルにする。
+// （kit/gate.ts）を呼び、git・GitHub と、kit/*.mjs が判定を呼ぶ順番だけをモデルにする。
 //
 // モデルに入れないもの: 確かめや審査の失敗（記録しないだけ）、審査せずに合格を記録すること（手順に頼っている。
 // docs/dev-process.md「main を守っているものと、その限界」）、GitHub の画面からのマージ
@@ -13,7 +13,6 @@ import {
   localTestDescription,
   verifyBlockers,
 } from "../kit/gate.ts";
-import { mutantsText, mutationBlocker } from "../kit/mutation.ts";
 import { type Event, explore } from "./model.ts";
 
 /** main の版。other は PR が触らないファイル、same は PR も変えるファイルの、変わった回数 */
@@ -28,8 +27,8 @@ type State = {
   pushed: Commit;
   /** 走っている手元の確かめ（始めたときの HEAD と main） */
   verifying: { head: Commit; main: Main } | null;
-  /** 最後に審査の入力を作ったコミット（pr-<番号>-mutants.txt の 1 行目） */
-  mutants: string | null;
+  /** 最後に審査の入力を作ったコミット（pr-<番号>-head.txt） */
+  reviewHead: string | null;
   /** 記録の説明（コミットごと） */
   localTest: Record<string, string>;
   agentReview: Record<string, string>;
@@ -60,7 +59,7 @@ const initial: State = {
   local: first,
   pushed: first,
   verifying: null,
-  mutants: null,
+  reviewHead: null,
   localTest: {},
   agentReview: {},
   verified: [],
@@ -115,13 +114,12 @@ const work = (gate: Gate): Event<State>[] => [
   },
   {
     name: "審査する",
-    next: (s) => (clean(s) ? { ...s, mutants: id(s.local), reviewed: add(s.reviewed, fingerprint(s.local)) } : null),
+    next: (s) => (clean(s) ? { ...s, reviewHead: id(s.local), reviewed: add(s.reviewed, fingerprint(s.local)) } : null),
   },
   {
     name: "審査の合格を記録する",
     next: (s) => {
-      const text = s.mutants === null ? null : mutantsText(s.mutants, []);
-      if (!clean(s) || mutationBlocker(text, id(s.local))) return null;
+      if (!clean(s) || s.reviewHead !== id(s.local)) return null;
       const description = agentReviewDescription(fingerprint(s.local));
       return { ...s, agentReview: put(s.agentReview, id(s.local), description) };
     },

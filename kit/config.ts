@@ -11,7 +11,7 @@ export type KitConfig = {
    * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
    * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
    */
-  commands: { install: string; check: string; test: string; secrets: string; format: string };
+  commands: { install: string; fast?: string; check: string; test: string; secrets: string; format: string };
   /** 編集したときに commands.format で整形するファイルの拡張子 */
   formatExtensions: string[];
   /** 依存を決めるファイル（変えると依存の承認が要り、node kit/verify.mjs が入れ直す） */
@@ -33,7 +33,7 @@ export type KitConfig = {
   /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
   /**
-   * ミューテーションテスト（/pr-merge の審査の前に kit/review-input.mjs が行う。書かなければ行わない）。PR が paths（/ で
+   * ミューテーションテスト（kit/analyze-mutation.mjs が行う。書かなければ行わない）。PR が paths（/ で
    * 終わるものはディレクトリ）にある extensions の拡張子のファイル（exclude に書いたファイルとディレクトリは除く。画面の見た目だけの
    * ファイルなど）を変えたときだけ、command（空白で区切ったコマンド。シェルを
    * 通さない）の後ろに、変えた行の範囲（「ファイル:始めの行-終わりの行」）を 1 つずつ引数に付けて実行し、標準出力を
@@ -133,6 +133,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
     commands: {
       install: command("install"),
       check: command("check"),
+      fast: commands["fast"] === undefined ? undefined : command("fast"),
       test: command("test"),
       secrets: command("secrets"),
       format: command("format"),
@@ -159,6 +160,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       commands: {
         install: checked(config.commands.install),
         check: checked(config.commands.check),
+        ...(config.commands.fast ? { fast: config.commands.fast } : {}),
         test: checked(config.commands.test),
         secrets: checked(config.commands.secrets),
         format: checked(config.commands.format),

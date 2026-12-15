@@ -17,14 +17,17 @@
 
 ## ふだん使うコマンド
 
-ふだん使うコマンドは次の3つです。
-
 | いつ | コマンド | すること |
 | --- | --- | --- |
 | 最初に1回（`package.json` が変わったときも） | `npm install` | 使うパッケージを入れる。`package.json` の `allowScripts` に載っていないパッケージがインストール時のスクリプトを持つと、どれも動かさずに止まる（人が許すか断るかを決めて書いてから入れ直す。`docs/setup.md` の「インストール時のスクリプトで止まったとき」） |
 | 開発するとき | `npm run dev` | アプリとメール受信箱（Mailpit）を起動する |
+| 開発中・コミット前 | `npm run check:fast` | 整形・lint・型・秘密情報を確認する。Stop フックでも実行する |
+| 単体テストを個別に実行するとき | `npm run test:unit -- test/mutation.test.ts` | 指定したファイルを実行する |
+| 全単体テストを実行するとき | `npm run check` | 静的検査・単体テスト・カバレッジを確認する |
 | 変更を確かめるとき | `npm test` | 整形・lint・型・単体テストと通しの確認（`docs/setup.md` の「確認」） |
 | PR をマージする前 | `npm run verify` | PR のブランチで `npm test` と secretlint を行い、合格を最新のコミットに `local-test` として記録する（`docs/dev-process.md` の「`main` を守っているものと、その限界」） |
+
+変異テストはコミット後に `npm run mutation` で変更行だけを調べます。GitHub Actions の mutation は日曜 3:17（日本時間）に過去 8 日分（`npm run mutation -- --recent`）を最長 30 分実行します。全体を調べるには手動実行で full を選ぶか、`npm run mutation -- --all` を使います。
 
 ## 文書
 

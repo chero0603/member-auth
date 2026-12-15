@@ -1,6 +1,6 @@
 // 審査役（.claude/agents/reviewer.md）に渡すファイルを書き出し、そのパスを 1 行ずつ出す（/pr-merge が使う）。
 // セキュリティの審査（.claude/agents/security-reviewer.md。同じ差分のパスを渡す）が要るか（PR が kit.config.json の
-// securityReviewPaths を変えたか）と、変異を当てたか（下）は、標準エラー出力に出す。PR の差分が空なら、何も渡さずに止まる。
+// securityReviewPaths を変えたか）は、標準エラー出力に出す。PR の差分が空なら、何も渡さずに止まる。
 // 使い方: node kit/review-input.mjs <PR 番号>                                  … 1 回目: PR の差分と要件
 //         node kit/review-input.mjs <PR 番号> <前の SHA> <前の回に止めた指摘のファイル>
 //                                                           … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
@@ -11,27 +11,12 @@
 // pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
 // 再現テスト（kit.config.json の regressionTests。判定は kit/regression.ts）: バグ修正（fix/）の PR では、はじめに、足した・
 // 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
-// ミューテーションテスト（kit.config.json の mutation。判定は kit/mutation.ts）: 対象のファイルを変えた PR では、ほかの入力を
-// 書き出す前に、PR の全体（main と分かれたところから。2 回目も、前の回に生き残った変異が消えたかを見るため）の変えた行だけに
-// 変異を当てる。残してよいものの記録（kit.mutants.json）に無い生き残りがあれば、一覧と次にすることを出して止まる。結果
-// （確かめたコミットと、その生き残り）は pr-<番号>-mutants.txt に書き、kit/review-record.mjs が合否に使う（審査役には渡さない。
-// 足した理由が妥当かは、記録のファイルの差分で見る）。Dependabot の PR では、新しい依存のコードを審査と承認の前に手元で動かさないよう当てない。作業ツリーのファイルを書き換えることがあるので（kit/run-mutation.mjs）、
-// /pr-merge は、ほかの確かめと審査をこの後に始める
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
-import { loadAllowed, loadConfig } from "./load-config.mjs";
-import {
-  allowedTemplate,
-  checkSurvivors,
-  mutantsFile,
-  mutantsText,
-  mutationRanges,
-  survivorsMessage,
-} from "./mutation.ts";
-import { runMutation } from "./run-mutation.mjs";
+import { loadConfig } from "./load-config.mjs";
 import { runRegression } from "./run-regression.mjs";
 
 const fail = (message) => {
@@ -76,6 +61,7 @@ if (head !== pr.headRefOid) {
   );
 }
 
+if (run("git", ["status", "--porcelain"]).trim()) fail("作業ツリーに未コミットの変更があります。");
 const config = loadConfig();
 // 差分は main と分かれたところから。main を手元に取り込んだときは、今の main との差分になる（gh pr diff と同じ範囲）
 run("git", ["fetch", "--quiet", "origin", "main"]);
@@ -93,49 +79,8 @@ const regression = (() => {
 })();
 if (regression !== null) console.error("再現テスト: 修正前のコードで落ちました");
 
-/** 変異を当て、コマンドの標準出力（生き残りを 1 行に 1 つ）を返す。当てないときは理由を出して空 */
-function mutate() {
-  const skip = (why) => {
-    console.error(`変異: 当てません（${why}）`);
-    return "";
-  };
-  const { mutation } = config;
-  if (!mutation) return skip("kit.config.json に mutation が無い");
-  if (pr.author.login === "app/dependabot") return skip("Dependabot の PR");
-  // 行の範囲を読むので、利用者の git の設定（色・外部の差分の道具・パスの書き方）に依らない形で出す
-  const lines = run("git", [
-    "-c",
-    "core.quotePath=false",
-    "diff",
-    "--unified=0",
-    "--no-prefix",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-renames",
-    "origin/main...HEAD",
-  ]);
-  const ranges = mutationRanges(lines, mutation);
-  if (!ranges.length) return skip("対象のファイルを変えていない");
-  const started = Date.now();
-  let output = "";
-  try {
-    output = runMutation(mutation, ranges);
-  } catch (e) {
-    fail(e.message);
-  }
-  const files = [...new Set(ranges.map((range) => range.slice(0, range.lastIndexOf(":"))))];
-  const seconds = Math.round((Date.now() - started) / 1000);
-  console.error(`変異: ${files.join("、")} の ${ranges.length} か所に当てました（${seconds} 秒）`);
-  return output;
-}
 const dir = join(gitDir, "agent-review");
 mkdirSync(dir, { recursive: true });
-const read = (file) => readFileSync(file, "utf8");
-const { left, kept } = checkSurvivors(mutate(), loadAllowed(), read);
-writeFileSync(join(dir, mutantsFile(number)), mutantsText(head, left));
-if (kept) console.error(`変異: 理由を記録して残したもの ${kept} 件`);
-if (left.length) fail(`${survivorsMessage(left)}\n\n記録の形（reason に理由を書く）:\n${allowedTemplate(left, read)}`);
-
 const paths = [];
 const write = (name, text) => {
   const path = join(dir, name);
@@ -188,4 +133,5 @@ console.error(
     ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
     : "セキュリティの審査: 要らない",
 );
+writeFileSync(join(dir, `pr-${number}-head.txt`), head);
 console.log(paths.join("\n"));

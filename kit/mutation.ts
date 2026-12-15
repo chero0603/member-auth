@@ -1,14 +1,7 @@
-// PR の審査の前に、変えた行だけに変異を当てる（ミューテーションテスト）ときの判定（kit/review-input.mjs が使う）と、
-// 生き残った変異（テストが見逃した変更）を、残してよいものの記録（kit.mutants.json）と突き合わせる判定と、その合否
-// （kit/review-record.mjs が使う）。
-// 対象（kit.config.json の mutation）のファイルを選び、git diff の出力から変えた行の範囲を出す。対象の全体に当てるとき
-// の範囲も出す
+// 変異の対象行の選択と、残してよいものの記録との照合。
 import { isRecord } from "./config.ts";
 
-/**
- * 変異を当てているあいだの目印（git の管理場所に置く、kit/run-mutation.mjs を使うプロセスの番号を書いたファイル）。そのあいだの
- * 作業ツリーは変異を埋め込んだ中身なので、Stop フック（.claude/hooks/stop-check.mjs）は、このプロセスが動いていれば検査しない
- */
+/** 再現テスト中に Stop フックの検査を避けるためのプロセス番号の置き場所 */
 export const MUTATION_MARKER = "kit-mutation.pid";
 
 /** 対象のファイル。paths（/ で終わるものはディレクトリ）にあり、extensions のどれかで終わり、exclude（書き方は paths と同じ）に無いもの */
@@ -143,24 +136,6 @@ export const allowedTemplate = (left: string[], read: (file: string) => string) 
     .filter((m) => m !== null)
     .map((m) => JSON.stringify({ ...m, reason: "" }))
     .join(",\n");
-
-/** 変異を確かめた結果のファイルの名前（git の管理場所の agent-review/ に置く） */
-export const mutantsFile = (pr: string) => `pr-${pr}-mutants.txt`;
-
-/** 変異を確かめた結果のファイルの中身。1 行目は確かめたコミット、後ろは、記録に無い生き残り（1 行に 1 つ） */
-export const mutantsText = (head: string, left: string[]) => [`確かめたコミット: ${head}`, ...left, ""].join("\n");
-
-/**
- * 審査の合格を記録してはいけない理由。記録してよければ null。text は結果のファイルの中身（無ければ null）。head の変異を
- * 確かめていないか、記録に無い生き残りがあれば止める
- */
-export function mutationBlocker(text: string | null, head: string): string | null {
-  if (!text?.startsWith(`確かめたコミット: ${head}\n`)) {
-    return "今のコミットの変異を確かめていません。node kit/review-input.mjs から審査をやり直してください";
-  }
-  const left = text.split("\n").slice(1).filter(Boolean);
-  return left.length ? survivorsMessage(left) : null;
-}
 
 /** 記録に無い生き残りがあるときの、次にすること */
 export const survivorsMessage = (left: string[]) =>

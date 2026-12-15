@@ -17,8 +17,8 @@ import {
   workers,
 } from "../kit/node/mutate.ts";
 
-test("並べる数: CPU の数の半分（切り捨て）。1 つの CPU でも 1 つは流す", () => {
-  assert.deepEqual([20, 3, 2, 1].map(workers), [10, 1, 1, 1]);
+test("並べる数: CPU の数の半分、最大 4（切り捨て）。1 つの CPU でも 1 つは流す", () => {
+  assert.deepEqual([20, 3, 2, 1].map(workers), [4, 1, 1, 1]);
 });
 
 test("通った変異: プロセスごとに書き出した回数を、変異ごとに足し合わせる。形の合わない値と、0 回は数えない", () => {
@@ -72,7 +72,7 @@ test("変異ごとのテスト: 並びのとおり 1 つずつ流し、2 回と�
   assert.deepEqual(await runMutant([], fake({}).run), { status: "survived", nrOfTests: 0 });
 });
 
-test("Stryker で: 変異ごとに、それを通ったテストだけを流し（子プロセスで通った分も数える）、どのテストも通らない変異を見逃しとして出す。作業ツリーは元に戻す", (t) => {
+test("Stryker で: 変異ごとに、それを通ったテストだけを流し（間接に import した先と、子プロセスで通った分も数える）、どのテストも通らない変異を見逃しとして出す。作業ツリーは元に戻す", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stryker-runner-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const files: Record<string, string> = {
@@ -80,6 +80,7 @@ test("Stryker で: 変異ごとに、それを通ったテストだけを流し�
     "src/a.ts":
       "export function add(x: number, y: number) {\n  return x + y;\n}\nexport function sub(x: number, y: number) {\n  return x - y;\n}\n",
     "src/b.ts": "export const twice = (x: number) => x * 2;\n",
+    "src/calc.ts": 'export { add } from "./a.ts";\n',
     "scripts/run.ts": 'import { sub } from "../src/a.ts";\nconsole.log(sub(5, 3));\n',
     // 流したテストを、有効にした変異（最初の実行では -）と組にして記録する
     "test/log.ts": [
@@ -89,7 +90,7 @@ test("Stryker で: 変異ごとに、それを通ったテストだけを流し�
     "test/add.test.ts": [
       'import assert from "node:assert/strict";',
       'import { test } from "node:test";',
-      'import { add } from "../src/a.ts";',
+      'import { add } from "../src/calc.ts";',
       'import { log } from "./log.ts";',
       'test("add", () => { log("add"); assert.equal(add(1, 2), 3); });',
     ].join("\n"),
@@ -128,7 +129,7 @@ test("Stryker で: 変異ごとに、それを通ったテストだけを流し�
   assert.deepEqual(
     [...byMutant.values()].map((lines) => [...new Set(lines.map((line) => line.split(" ")[1]))].join()).toSorted(),
     ["add", "add", "spawn", "spawn"],
-    "add の変異には add のテストだけ、子プロセスでだけ通る sub の変異には spawn のテストだけを流す",
+    "間接に import する add の変異には add のテストだけ、子プロセスでだけ通る sub の変異には spawn のテストだけを流す",
   );
   for (const name of ["src/a.ts", "src/b.ts"]) assert.equal(readFileSync(join(dir, name), "utf8"), files[name], name);
 });

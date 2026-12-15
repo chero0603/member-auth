@@ -2,6 +2,7 @@
   "project": { "owner": "chero0603", "number": 2 },
   "commands": {
     "install": "node kit/npm-install.mjs",
+    "fast": "npm run -s check:fast",
     "check": "npm run -s check",
     "test": "npm test",
     "secrets": "npm run -s check:secrets",

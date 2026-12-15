@@ -2,11 +2,11 @@
 // テストの流し方、時間切れの当て直し。Stryker とテストの実行は、mutate.mjs と kit/node/stryker-runner.mjs が行う
 
 /**
- * 同時に当てる変異の数と、最初の実行で同時に流すテストの数（cpus は CPU の数）。CPU の数の半分（1 つの変異では、テストのファイルを
+ * 同時に当てる変異の数と、最初の実行で同時に流すテストの数（cpus は CPU の数）。CPU の数の半分、最大 4（1 つの変異では、テストのファイルを
  * 1 つずつ流すので、同時に動くテストもこの数。残りは、テストが子プロセスで動かす git や node に回す）。CPU が詰まると、変異が
  * 時間切れになる（#124・#218）
  */
-export const workers = (cpus: number) => Math.max(1, Math.floor(cpus / 2));
+export const workers = (cpus: number) => Math.max(1, Math.min(4, Math.floor(cpus / 2)));
 
 /** 変異の id ごとの、通った回数 */
 export type Hits = Record<string, number>;
