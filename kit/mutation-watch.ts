@@ -17,7 +17,8 @@ const isRun = (value: unknown): value is Run =>
 
 /**
  * gh run list --workflow mutation.yml --branch main --json conclusion,status,createdAt,url の出力（新しい順。gh が失敗したら
- * null）と今の時刻から、起票が要るか。main での最新の実行（定期・手動）が終わっていて成功でない、または 8 日を超えて成功していなければ 0。
+ * null）と今の時刻から、起票が要るか。main での最新の実行（定期・手動）が終わっていて成功でない、または 8 日を超えて成功していなければ 0
+ * （成功がまだ無ければ、読んだ実行のうち最も古いものの作成から数える）。
  * まだ 1 度も終わっていなければ（ワークフローを足した直後）1
  */
 export function mutationWatch(runsJson: string | null, now: Date): MutationWatch {
@@ -41,7 +42,9 @@ export function mutationWatch(runsJson: string | null, now: Date): MutationWatch
     };
   }
   const success = completed.find((run) => run.conclusion === "success");
-  if (!success || now.getTime() - Date.parse(success.createdAt) > MAX_DAYS * 86_400_000) {
+  // まだ 1 度も成功していなければ、読んだ実行のうち最も古いもの（最初の実行）から数える
+  const since = success ? Date.parse(success.createdAt) : Math.min(...runs.map((run) => Date.parse(run.createdAt)));
+  if (now.getTime() - since > MAX_DAYS * 86_400_000) {
     return {
       code: 0,
       reason: `週次の変異テストが ${MAX_DAYS} 日を超えて成功していない（最後の成功: ${success?.createdAt ?? "無し"}）`,
