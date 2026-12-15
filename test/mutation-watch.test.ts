@@ -35,6 +35,16 @@ test("8 日を超えて成功していなければ、起票が要る（定期の
   assert.equal(watch(run("", 0, "in_progress"), run("success", 10)).code, 0, "実行中でも、前の成功が古ければ知らせる");
 });
 
+test("まだ 1 度も成功していなければ、読んだ実行のうち最も古いものの作成から 8 日を超えたときだけ「8 日を超えて」とする", () => {
+  // 時間切れのあと、流し直しが動いている（最初の実行から 8 日たっていない）: その結果を待つ
+  assert.equal(watch(run("", 0, "in_progress"), run("cancelled", 0)).code, 1);
+  assert.equal(watch(run("", 0, "queued"), run("failure", 3), run("cancelled", 8)).code, 1);
+  // 最初の実行から 8 日を超えても成功が無い: 新しい実行が動いていても知らせる
+  const result = watch(run("", 0, "in_progress"), run("failure", 3), run("cancelled", 9));
+  assert.equal(result.code, 0);
+  assert.match(result.reason, /8 日を超えて成功していない（最後の成功: 無し）/);
+});
+
 test("main でまだ 1 度も実行が終わっていなければ、起票しない（ワークフローを足した直後。最初の実行の途中も）", () => {
   assert.deepEqual(watch(), { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行が終わっていない" });
   assert.equal(watch(run("", 0, "in_progress")).code, 1);
