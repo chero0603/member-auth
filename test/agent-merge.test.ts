@@ -81,8 +81,10 @@ cp.execFileSync=(cmd,args)=>{
       ].filter(s=>s.context!==mode)});
       if(url.includes("/workflows/ci.yml/runs?")){
         if(mode==="offline") throw Error("offline");
-        return encode({workflow_runs:mode==="absent"?[]:[{...ok,id:42,run_attempt:2,event:"pull_request",
-          conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:[pr]}]});
+        // マージ後は GitHub が pull_requests を空にする（merged）
+        return encode({workflow_runs:mode==="absent"?[]:[{...ok,id:42,run_attempt:2,
+          event:mode==="dispatch"?"workflow_dispatch":"pull_request",
+          conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:mode==="merged"?[]:[pr]}]});
       }
       if(url.endsWith("/42/attempts/2/jobs"))return encode({jobs:[{name:"ci",...ok,
         steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({...ok,name,conclusion:mode==="skip"?"skipped":"success"}))}]});
@@ -116,9 +118,11 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
       { cwd: dir, encoding: "utf8" },
     );
   };
-  const pass = invoke("pass");
-  assert.equal(pass.status, 0, pass.stderr);
-  assert.equal(pass.stdout.trim(), `MERGE pr merge 9 --repo o/r --squash --match-head-commit ${head}`);
+  for (const mode of ["pass", "merged"]) {
+    const r = invoke(mode);
+    assert.equal(r.status, 0, mode + r.stderr);
+    assert.equal(r.stdout.trim(), `MERGE pr merge 9 --repo o/r --squash --match-head-commit ${head}`);
+  }
   for (const mode of [
     "dirty",
     "body",
@@ -130,6 +134,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "absent",
     "red",
     "old",
+    "dispatch",
     "skip",
     "offline",
     "race",
@@ -138,9 +143,9 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     assert.equal(r.status, 1, mode);
     assert.doesNotMatch(r.stdout, /MERGE/, mode);
   }
-  for (const mode of ["pass", "direct", "local-test", "diff", "skip"]) {
+  for (const mode of ["pass", "merged", "direct", "local-test", "diff", "old", "dispatch", "skip"]) {
     const r = invoke(mode, true);
-    assert.equal(r.status, mode === "pass" ? 0 : 1, mode + r.stderr);
+    assert.equal(r.status, ["pass", "merged"].includes(mode) ? 0 : 1, mode + r.stderr);
     assert.doesNotMatch(r.stdout, /MERGE/);
   }
 });

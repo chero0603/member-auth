@@ -21,13 +21,12 @@ function evidence(repo, number, head, base, tree) {
   check(!review, review);
 
   // 別のワークフローや手動実行、以前の成功、ジョブのスキップを合格として扱わない。
+  // run の pull_requests はマージ後に空になるので見ない。ci.yml の pull_request は main 向けの PR だけで動くため、
+  // event と、PR の最新コミット（head）の head_sha で、この PR の CI と分かる（#223）
   const [latest] = api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=1`).workflow_runs;
   const success = (item) => item?.status === "completed" && item.conclusion === "success";
   check(
-    success(latest) &&
-      latest.head_sha === head &&
-      latest.event === "pull_request" &&
-      latest.pull_requests.some((pr) => pr.number === number && pr.head.sha === head && pr.base.ref === "main"),
+    success(latest) && latest.head_sha === head && latest.event === "pull_request",
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
   const { jobs } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
