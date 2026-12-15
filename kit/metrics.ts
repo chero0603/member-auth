@@ -156,6 +156,6 @@ export function fileSurvivors(
     ["issue", "create", "--type", "Task", "--title", SURVIVORS_TITLE, "--body-file", "-"],
     body,
   ).trim();
-  run("node", ["kit/project-status.mjs", url.split("/").at(-1) ?? "", "Backlog"]);
+  run("node", ["kit/project-status.mjs", url.slice(url.lastIndexOf("/") + 1), "Backlog"]);
   return `- 見逃しの Issue を作って Backlog に置いた: ${url}`;
 }

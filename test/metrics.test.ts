@@ -201,11 +201,34 @@ test("見逃しの起票: 理由を記録していない見逃しがあれば、
     calls.map((c) => c.command),
     [LIST, `gh issue create --type Task --title ${TITLE} --body-file -`, "node kit/project-status.mjs 12 Backlog"],
   );
-  const body = calls[1]?.input ?? "";
-  assert.ok(body.includes(`理由を記録していない見逃し 2 件:\n\n\`\`\`\`\n${LEFT.join("\n")}\n\`\`\`\`\n`), body);
-  const headings = [...body.matchAll(/^### (.*)$/gm)].map((m) => m[1]);
-  assert.deepEqual(headings, ["背景", "完了条件", "範囲外", "確認方法"], "Issue のテンプレートの見出し");
-  assert.match(body, /\n- \[ \] 上の 1 件ずつについて、.*`kit\.mutants\.json` に記録する\n/);
+  // Issue のテンプレート（Task）の見出しで、背景に一覧、完了条件にテストか記録、範囲外と確認方法も書く
+  const body = [
+    "### 背景",
+    "",
+    "対象の全体に変異を当てたところ（`node kit/metrics.mjs --mutation`）、テストが気づかない変更があった。人に聞かずに自動で起票した。着手するかは人が決める。",
+    "",
+    "理由を記録していない見逃し 2 件:",
+    "",
+    "````",
+    "src/a.ts:2:1 c() → d()",
+    "src/b.ts:10:3 true → false",
+    "````",
+    "",
+    "### 完了条件",
+    "",
+    "- [ ] 上の 1 件ずつについて、テストを足すか、振る舞いが変わらない理由を `kit.mutants.json` に記録する",
+    "  - 確かめ: `node kit/metrics.mjs --mutation` で、生き残った変異が 0",
+    "- [ ] 本物の不具合が見つかったら、この Issue では直さず起票する",
+    "",
+    "### 範囲外",
+    "",
+    "- 変異の対象を広げること",
+    "",
+    "### 確認方法",
+    "",
+    "- 上の計測の出力",
+  ].join("\n");
+  assert.equal(calls[1]?.input, body);
 });
 
 test("見逃しの起票: 見逃しが無ければ、何も呼ばず、作らない", () => {
