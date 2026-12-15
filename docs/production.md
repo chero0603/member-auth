@@ -25,7 +25,7 @@ npm run deploy
 | 未コミットの変更がある（未追跡のファイルも含む） | 本番に出す変更は PR にしてマージする。要らない変更は `git stash -u` などで片付ける |
 | 手元が最新の `origin/main` と違う | `git switch main && git pull --ff-only` で最新にする |
 | `main` の ci がまだ終わっていない | マージの直後の 2 分ほどは止まる。終わってから打ち直す |
-| `main` の ci（ci か audit）が失敗した・無い | 打ち直しでは直らない。出力の URL で原因を確かめ、Claude Code に直してもらう（`main` を直す PR をマージし、その ci の成功を待つ）。GitHub の画面から直接マージ・コミットしたときは audit が失敗する |
+| `main` の ci（ci か audit）が失敗した・無い | 打ち直しでは直らない。出力の URL で原因を確かめ、Claude Code に直してもらう（`main` を直す PR をマージし、その ci の成功を待つ）。検査や審査の記録が無い PR を GitHub の画面でマージしたときと、画面で `main` に直接コミットしたときは、audit が失敗する |
 | GitHub・origin を読めない | ネットワークと `gh auth status` を確かめる |
 
 `npm run deploy` は、成功すると git の `deployed` タグを今のコミットに動かして origin に送り、Claude Code はこのタグから `origin/main` までの差分で、デプロイが要るかを伝えます（`node kit/deploy-pending.mjs`。本番に出るファイルは `kit.config.json` の `deployPaths`）。
