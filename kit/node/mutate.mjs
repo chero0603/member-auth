@@ -13,7 +13,7 @@
 //   検査せずに読むので要らず、その場で書き換えるファイルを、変異を当てるファイルだけにする
 import { readFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
-import { relative } from "node:path";
+import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Stryker } from "@stryker-mutator/core";
 import { retryRange, settle, workers } from "./mutate.ts";
@@ -44,10 +44,11 @@ const run = (ranges, { concurrency, timeoutMS, timeoutFactor }) =>
     logLevel: "error",
   }).runMutationTest();
 
+const sourcePath = (file) => relative(process.cwd(), file).split(sep).join("/");
 const first = await run(mutate, FIRST);
 const timedOut = first.filter((r) => r.status === "Timeout");
 const retried = timedOut.length
-  ? await run([...new Set(timedOut.map((r) => retryRange(relative(process.cwd(), r.fileName), r.location)))], RETRY)
+  ? await run([...new Set(timedOut.map((r) => retryRange(sourcePath(r.fileName), r.location)))], RETRY)
   : [];
 for (const { fileName, location, replacement, status } of settle(first, retried)) {
   if (status !== "Survived" && status !== "NoCoverage" && status !== "Timeout") continue;
@@ -58,7 +59,7 @@ for (const { fileName, location, replacement, status } of settle(first, retried)
   lines.push((lines.pop() ?? "").slice(0, end.column - 1));
   const original = lines.join("\n").slice(start.column - 1);
   const change = `${original} → ${replacement}`.replace(/\s+/g, " ");
-  const line = `${relative(process.cwd(), fileName)}:${start.line}:${start.column} ${change}`;
+  const line = `${sourcePath(fileName)}:${start.line}:${start.column} ${change}`;
   if (status === "Timeout") {
     process.exitCode = 1;
     console.error(`時間切れ（未完了）: ${line}`);

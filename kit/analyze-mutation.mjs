@@ -22,10 +22,11 @@ if (git("status", "--porcelain"))
 const allowed = loadAllowed();
 const base =
   mode === "--recent"
-    ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim()
+    ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim() ||
+      git("rev-list", "--first-parent", "--max-parents=0", head).trim()
     : `origin/main...${head}`;
 const ranges =
-  mode === "--all" || !base
+  mode === "--all"
     ? wholeRanges(git("ls-tree", "-r", "--name-only", "-z", head).split("\0").filter(Boolean), mutation, read)
     : mutationRanges(
         git(

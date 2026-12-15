@@ -33,7 +33,7 @@ class KitNodeRunner {
     return new Promise((resolve) => {
       const start = performance.now();
       const child = spawn(process.execPath, ["--test", test], {
-        env: { ...process.env, NODE_TEST_CONTEXT: undefined, ...env },
+        env: { ...process.env, NODE_TEST_CONTEXT: undefined, __STRYKER_ACTIVE_MUTANT__: undefined, ...env },
         detached: true,
         stdio: ["ignore", "pipe", "pipe"],
       });

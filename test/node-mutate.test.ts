@@ -109,7 +109,17 @@ test("Stryker で: 変異ごとに、それを通ったテストだけを流し�
     writeFileSync(join(dir, name), text);
   }
   const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
-  const r = spawnSync("node", [script, "src/a.ts:1-6", "src/b.ts:1-1"], { cwd: dir, encoding: "utf8" });
+  const r = spawnSync(
+    "node",
+    [
+      "--import",
+      "data:text/javascript,process.env.__STRYKER_ACTIVE_MUTANT__='0'",
+      script,
+      "src/a.ts:1-6",
+      "src/b.ts:1-1",
+    ],
+    { cwd: dir, encoding: "utf8" },
+  );
   assert.equal(r.status, 0, r.stderr);
   assert.equal(
     r.stdout,
@@ -120,7 +130,7 @@ test("Stryker で: 変異ごとに、それを通ったテストだけを流し�
   assert.deepEqual(
     runs.filter((line) => line.startsWith("- ")).toSorted(),
     ["- add", "- none", "- spawn"],
-    "最初に、すべてのテストを 1 回ずつ流す",
+    "最初は外側の変異を引き継がず、すべてのテストを 1 回ずつ流す",
   );
   const byMutant = Map.groupBy(
     runs.filter((line) => !line.startsWith("- ")),

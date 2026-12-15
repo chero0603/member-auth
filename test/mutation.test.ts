@@ -6,6 +6,7 @@ import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { z } from "zod";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
 import { allowedTemplate, checkSurvivors, mutationRanges, parseAllowed, wholeRanges } from "../kit/mutation.ts";
 
@@ -323,6 +324,26 @@ test("未コミットの変更がある場合は審査と変異の計測を止�
   }
 });
 
+test("週次の変異計測は9日前の変更を除き、7日前に変更した行だけを渡す", (t) => {
+  const { dir } = repo(t);
+  const { env } = z
+    .object({ env: z.custom<Record<string, string | undefined>>((v) => typeof v === "object" && v !== null) })
+    .parse(globalThis.process);
+  const change = (days: number, b: number) => {
+    const date = new Date(Date.now() - days * 86400000).toISOString();
+    writeFileSync(join(dir, "kit/gate.ts"), `export const a = 10;\nexport const b = ${b};\nexport const c = 3;\n`);
+    execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-qam", "change"], {
+      cwd: dir,
+      env: { ...env, GIT_AUTHOR_DATE: date, GIT_COMMITTER_DATE: date },
+    });
+  };
+  change(9, 2);
+  change(7, 20);
+  const result = analyze(dir, "none", "--recent");
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^\["kit\/gate\.ts:2-2"\]$/m);
+});
+
 test("変異の計測は記録済みの生き残りを除き、空の理由は拒否する", (t) => {
   const { dir } = repo(t);
   const entry = {
@@ -337,6 +358,7 @@ test("変異の計測は記録済みの生き残りを除き、空の理由は�
   commit(dir, { "kit/gate.ts": gate, "kit.mutants.json": JSON.stringify([entry]) });
   const r = analyze(dir, "one", "--recent");
   assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stderr, /^\["kit\/gate\.ts:2-2"\]$/m, "8日分の履歴がなくても初回コミットからの差分だけを渡す");
   assert.match(r.stdout, /理由を記録して残したもの 1 件/);
   commit(dir, { "kit.mutants.json": JSON.stringify([{ ...entry, reason: " " }]) });
   const empty = analyze(dir, "one");
