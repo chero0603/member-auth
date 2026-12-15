@@ -31,7 +31,7 @@
 
 ## AI からのマージ
 
-Claude Code と Codex は `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` を使います。手順は `AGENTS.md` を参照してください。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末で働きます。共通コマンドの確認はフックの状態に依存しません。
+Claude Code と Codex は `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` を使います。手順は `AGENTS.md` を参照してください。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末だけで働きます。GitHub の画面などからの操作で守れる範囲と限界は、`docs/dev-process.md` の「`main` を守っているものと、その限界」に書いています。
 
 ## 文書
 
