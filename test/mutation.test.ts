@@ -8,7 +8,14 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
-import { allowedTemplate, checkSurvivors, mutationRanges, parseAllowed, wholeRanges } from "../kit/mutation.ts";
+import {
+  allowedTemplate,
+  checkSurvivors,
+  mutationRanges,
+  parseAllowed,
+  survivorsMessage,
+  wholeRanges,
+} from "../kit/mutation.ts";
 
 const INPUT = fileURLToPath(new URL("../kit/review-input.mjs", import.meta.url));
 const RECORD = fileURLToPath(new URL("../kit/review-record.mjs", import.meta.url));
@@ -685,4 +692,10 @@ test("Node のコマンド: 時間切れの変異だけを、ほかと並べず�
     ],
     "同時に当てる変異は CPU の数の半分。当て直しは 1 つずつ、上限を長くする（同じ範囲は 1 度だけ）",
   );
+});
+
+test("記録に無い生き残りの知らせ: 次にすることの後に、生き残りを 1 行に 1 つ並べる", () => {
+  const lines = survivorsMessage(["src/a.ts:1:1 a → b", "src/b.ts:2:3 c → d"]).split("\n");
+  assert.match(lines[0] ?? "", /テストを足して消してください。.*kit\.mutants\.json/);
+  assert.deepEqual(lines.slice(1), ["src/a.ts:1:1 a → b", "src/b.ts:2:3 c → d"]);
 });

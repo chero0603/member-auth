@@ -22,8 +22,13 @@ const mailpit = appConfig({ mail: { transport: "mailpit", url: "http://localhost
 afterEach(() => mock.restoreAll());
 
 for (const status of [429, 503]) {
-  test(`SES が ${status} を返し続けても、時間の上限より前に、送れなかったことにする`, async () => {
-    mock.method(globalThis, "fetch", async () => new Response("{}", { status }));
+  test(`SES が ${status} を返し続けても、送り直しは 2 回までにして、時間の上限より前に、送れなかったことにする`, async () => {
+    let calls = 0;
+    mock.method(globalThis, "fetch", async () => {
+      // 3 回より多く送ったら、送り直しの待ち（本物の時間）を重ねる前に失敗にする
+      if (++calls > 3) throw new Error(`送り直しが 2 回を超えた（${calls} 回目）`);
+      return new Response("{}", { status });
+    });
     const start = performance.now();
     await assert.rejects(
       sendCodeMail(appConfig(), secrets, mail, unusedConnect),
@@ -31,6 +36,7 @@ for (const status of [429, 503]) {
     );
     const elapsed = performance.now() - start;
     assert.ok(elapsed < LIMIT_MS, `${Math.round(elapsed)} ミリ秒かかった`);
+    assert.equal(calls, 3);
   });
 }
 

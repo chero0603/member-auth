@@ -106,9 +106,6 @@ export function ciStepLines(runs: unknown[], job: string, target: number): strin
   ];
 }
 
-/** 対象の全体に変異を当てた結果の行（下の mutationLines が出す形）。振り返りの記録にこの行があれば、全体を数えた（kit/review-due.ts） */
-export const MUTATION_LINE = /^- 対象の全体（\d+ ファイル）で生き残った変異: \d+（/m;
-
 /**
  * 対象の全体で生き残った変異のうち、残してよいものの記録（allowed）に無いものの数（と、多いファイル 3 つまで）と、どの生き残りにも
  * 当たらない古い記録の行。コマンドの引数 args に --mutation が無いか、kit.config.json に

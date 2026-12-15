@@ -14,7 +14,12 @@ const run = (conclusion: string, days: number, status = "completed") => ({
 const watch = (...runs: object[]) => mutationWatch(JSON.stringify(runs), now);
 
 test("main での最新の実行が成功で、8 日以内なら、起票は要らない（1）", () => {
-  assert.equal(watch(run("success", 1), run("failure", 8)).code, 1);
+  assert.deepEqual(watch(run("success", 1), run("failure", 8)), {
+    code: 1,
+    reason: "週次の変異テストは成功しているか、実行中",
+  });
+  // 日数は最後の成功から数える（それより古い失敗からではない）
+  assert.equal(watch(run("success", 1), run("failure", 30)).code, 1);
   // 実行中の run は、終わるまで判定に使わない
   assert.equal(watch(run("", 0, "in_progress"), run("success", 7)).code, 1);
 });
@@ -31,7 +36,7 @@ test("main での最新の実行が失敗・取り消し・時間切れなら、
 test("8 日を超えて成功していなければ、起票が要る（定期の実行が止まった・動かない）", () => {
   const result = watch(run("success", 9));
   assert.equal(result.code, 0);
-  assert.match(result.reason, /8 日/);
+  assert.equal(result.reason, `週次の変異テストが 8 日を超えて成功していない（最後の成功: ${daysAgo(9)}）`);
   assert.equal(watch(run("", 0, "in_progress"), run("success", 10)).code, 0, "実行中でも、前の成功が古ければ知らせる");
 });
 
@@ -63,9 +68,14 @@ test("失敗を知らせる理由には、直した後に main で流し直す�
 });
 
 test("gh が失敗したか、出力の形が違えば、無いと言い切れない（2）", () => {
-  assert.equal(mutationWatch(null, now).code, 2);
+  assert.deepEqual(mutationWatch(null, now), { code: 2, reason: "週次の変異テストの実行を調べられなかった" });
   assert.equal(mutationWatch("{", now).code, 2);
   assert.equal(mutationWatch(JSON.stringify([{ conclusion: 1 }]), now).code, 2);
+  // 作成の時刻が読めても、ほかの項目のどれか 1 つでも文字列でなければ、形が違う
+  for (const key of ["conclusion", "status", "createdAt", "url"]) {
+    const broken = { ...run("failure", 1), [key]: key === "createdAt" ? Date.parse(daysAgo(1)) : 1 };
+    assert.equal(watch(broken).code, 2, key);
+  }
 });
 
 test("ワークフローがあれば、main での実行（定期・手動）を新しい順に読んで判定する。無いプロジェクトでは gh を呼ばずに見張らない", () => {
@@ -74,9 +84,25 @@ test("ワークフローがあれば、main での実行（定期・手動）を
     calls.push(args);
     return JSON.stringify([run("failure", 1)]);
   };
-  assert.equal(mutationWatchStatus(false, gh, now).code, 1);
+  assert.deepEqual(mutationWatchStatus(false, gh, now), {
+    code: 1,
+    reason: "週次の変異テストのワークフローが無いので見張らない",
+  });
   assert.equal(calls.length, 0);
   assert.equal(mutationWatchStatus(true, gh, now).code, 0);
-  assert.deepEqual(calls[0]?.slice(0, 6), ["run", "list", "--workflow", "mutation.yml", "--branch", "main"]);
+  assert.deepEqual(calls, [
+    [
+      "run",
+      "list",
+      "--workflow",
+      "mutation.yml",
+      "--branch",
+      "main",
+      "--limit",
+      "20",
+      "--json",
+      "conclusion,status,createdAt,url",
+    ],
+  ]);
   assert.equal(mutationWatchStatus(true, () => null, now).code, 2);
 });

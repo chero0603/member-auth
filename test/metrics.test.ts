@@ -6,7 +6,6 @@ import {
   ciStepLines,
   fileSurvivors,
   median,
-  MUTATION_LINE,
   mutationLines,
   ratio,
   secondReview,
@@ -136,7 +135,7 @@ test("生き残った変異: 多いファイルは、多い順に 3 つまで添
   );
 });
 
-test("生き残った変異: 理由を記録したものを除いて数え、もう当たらない古い記録を知らせる。振り返りの記録は、この行で全体を数えたと分かる", () => {
+test("生き残った変異: 理由を記録したものを除いて数え、もう当たらない古い記録を知らせる", () => {
   const entry = { file: "src/a.ts", code: "a();", nth: "1/1", at: 1, change: "a() → b()", reason: "同じ" };
   const gone = { ...entry, code: "old();", change: "old() → b()" };
   const { lines, left } = mutationLines(
@@ -152,7 +151,6 @@ test("生き残った変異: 理由を記録したものを除いて数え、も
     "- 対象の全体（1 ファイル）で生き残った変異: 1（多いのは src/a.ts 1。ほかに、理由を記録して残したもの 1。0 分）",
     "- もう当たらない記録（kit.mutants.json から消す）: src/a.ts の「old();」の old() → b()",
   ]);
-  assert.match(lines.join("\n"), MUTATION_LINE);
   assert.deepEqual(left, ["src/a.ts:2:1 c() → d()"], "起票するのは、記録に無いものだけ");
   // 対象のファイルがすべて無くなったときも、残った記録を知らせる
   const { lines: none } = mutationLines(
@@ -357,6 +355,27 @@ test("CI の工程: 飛ばした工程と時刻の無い工程は数えず、そ
     TARGET,
   );
   assert.deepEqual(lines.slice(4), ["  - Retry: 7 秒"]);
+  // 名前の無い工程は数えない
+  const unnamed = { ...step("", 84, 9), name: undefined };
+  assert.deepEqual(ciStepLines([run([20, 60, 4], [unnamed])], "ci", TARGET).slice(4), []);
+});
+
+test("CI の工程: 成功しなかった実行と、始まりと終わりの時刻（文字列）がそろわない実行は、ジョブの中央値にも工程にも数えない", () => {
+  const [audit, ci] = run([20, 60, 4]);
+  const others = [
+    [audit, { ...ci, conclusion: "failure" }],
+    [audit, { ...ci, startedAt: undefined }],
+    // 文字列でない時刻（数）は、Date.parse が読めても数えない
+    [audit, { ...ci, startedAt: 0 }],
+    [audit, { ...ci, completedAt: 84_000 }],
+  ];
+  for (const other of others) {
+    assert.deepEqual(
+      ciStepLines([run([20, 95, 5]), other], "ci", TARGET),
+      ciStepLines([run([20, 95, 5])], "ci", TARGET),
+      JSON.stringify(other[1]),
+    );
+  }
 });
 
 test("CI の工程: 成功した実行が無いか、ジョブが見つからなければ、無いと 1 行で出す", () => {

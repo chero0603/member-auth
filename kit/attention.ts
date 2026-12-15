@@ -48,11 +48,7 @@ const latestConclusion = (json: string | null): string | null => {
  * PR は作成者で Dependabot に絞る（gh pr list --author は検索の API で、リポジトリを読めないアカウントでも空の一覧で成功するため）。
  * gh が失敗したときは null を渡す。どれかに処理するものがあれば 0。どれも無いと分かれば 1、どれかを読めなければ 2
  */
-export function attention(
-  openPrs: string | null,
-  latestCiRun: string | null,
-  mutation: MutationWatch = { code: 1, reason: "" },
-): Attention {
+export function attention(openPrs: string | null, latestCiRun: string | null, mutation: MutationWatch): Attention {
   const numbers = dependabotNumbers(openPrs);
   const conclusion = latestConclusion(latestCiRun);
   const found = [
