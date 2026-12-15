@@ -315,14 +315,23 @@ test("ほかの会員のメールアドレスを入力したとき: お知らせ
 });
 
 test("入力のあとに、同じメールアドレスの会員ができたとき: ログインさせず、登録済みと伝える", async (t) => {
-  const { app, tab } = await signingUp(t, LINE);
-  await toCode(tab);
-  addMember(app, { email: NEW });
-  const res = await tab.post("/signup/verify", { otp: lastCode(app) });
-  assert.equal(res.location, "/?error=signup_registered");
-  assert.deepEqual([rows(app, "session", "id"), rows(app, "account", "id")], [[], []]);
-  assert.deepEqual([tab.cookies.has("signup"), draft(app)], [false, null]);
-  assert.equal(tab.cookies.has("better-auth.session_token"), false);
+  for (const sameAccount of [false, true]) {
+    t.mock.timers.reset();
+    const { app, tab } = await signingUp(t, LINE);
+    await toCode(tab);
+    // ほかの端末で、同じアドレスの登録が先に済んだ（同じ LINE のアカウントで済んだときも、メールアドレスの登録済みとして伝える）
+    addMember(app, { email: NEW });
+    if (sameAccount) {
+      addAccount(app, "line");
+      app.db.prepare('UPDATE "account" SET "accountId" = ?').run("U-1");
+    }
+    const res = await tab.post("/signup/verify", { otp: lastCode(app) });
+    assert.equal(res.location, "/?error=signup_registered", `同じアカウント: ${sameAccount}`);
+    assert.deepEqual(rows(app, "session", "id"), []);
+    assert.deepEqual(rows(app, "account", "id").length, sameAccount ? 1 : 0);
+    assert.deepEqual([tab.cookies.has("signup"), draft(app)], [false, null]);
+    assert.equal(tab.cookies.has("better-auth.session_token"), false);
+  }
 });
 
 test("会員を作るところで、同じメールアドレスかアカウントの登録が先に済んでいたとき: 知らせて、途中の情報を消す", async (t) => {

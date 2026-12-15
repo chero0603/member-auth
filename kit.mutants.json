@@ -1265,22 +1265,6 @@
   },
   {
     "file": "src/features/signup/routes.ts",
-    "code": "return { kind: \"registered\" };",
-    "nth": "1/1",
-    "at": 8,
-    "change": "{ kind: \"registered\" } → {}",
-    "reason": "確かめるあいだに同じアドレスの会員ができたときは、この分岐が無くても complete が会員を作れずに SIGNUP_EMAIL_TAKEN を受け、登録の途中の情報と Cookie を消して同じ /?error=signup_registered へ回す（ログイン状態は verifyCode が先に消している）"
-  },
-  {
-    "file": "src/features/signup/routes.ts",
-    "code": "return { kind: \"registered\" };",
-    "nth": "1/1",
-    "at": 16,
-    "change": "\"registered\" → \"\"",
-    "reason": "確かめるあいだに同じアドレスの会員ができたときは、この分岐が無くても complete が会員を作れずに SIGNUP_EMAIL_TAKEN を受け、登録の途中の情報と Cookie を消して同じ /?error=signup_registered へ回す（ログイン状態は verifyCode が先に消している）"
-  },
-  {
-    "file": "src/features/signup/routes.ts",
     "code": "return code === SIGNUP_REQUIRED ? { kind: \"verified\" } : { kind: \"error\", message: otpError(code) };",
     "nth": "1/1",
     "at": 35,
@@ -1294,29 +1278,5 @@
     "at": 43,
     "change": "\"verified\" → \"\"",
     "reason": "verified は verifyCode の最後の結果で、画面の処理は error と registered だけを分け、それ以外を verified として会員を作るので、kind が無くても同じ"
-  },
-  {
-    "file": "src/features/signup/routes.ts",
-    "code": "if (verdict.kind === \"registered\") {",
-    "nth": "1/1",
-    "at": 36,
-    "change": "{ await cancelSignUp(c, s.tokenHash); return c.redirect(\"/?error=signup_registered\"); } → {}",
-    "reason": "確かめるあいだに同じアドレスの会員ができたときは、この分岐が無くても complete が会員を作れずに SIGNUP_EMAIL_TAKEN を受け、登録の途中の情報と Cookie を消して同じ /?error=signup_registered へ回す（ログイン状態は verifyCode が先に消している）"
-  },
-  {
-    "file": "src/features/signup/routes.ts",
-    "code": "if (verdict.kind === \"registered\") {",
-    "nth": "1/1",
-    "at": 5,
-    "change": "verdict.kind === \"registered\" → false",
-    "reason": "確かめるあいだに同じアドレスの会員ができたときは、この分岐が無くても complete が会員を作れずに SIGNUP_EMAIL_TAKEN を受け、登録の途中の情報と Cookie を消して同じ /?error=signup_registered へ回す（ログイン状態は verifyCode が先に消している）"
-  },
-  {
-    "file": "src/features/signup/routes.ts",
-    "code": "if (verdict.kind === \"registered\") {",
-    "nth": "1/1",
-    "at": 22,
-    "change": "\"registered\" → \"\"",
-    "reason": "確かめるあいだに同じアドレスの会員ができたときは、この分岐が無くても complete が会員を作れずに SIGNUP_EMAIL_TAKEN を受け、登録の途中の情報と Cookie を消して同じ /?error=signup_registered へ回す（ログイン状態は verifyCode が先に消している）"
   }
 ]
