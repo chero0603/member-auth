@@ -18,6 +18,8 @@ npx wrangler login
 npm run deploy
 ```
 
+`npm run deploy` は、最初に `node kit/deploy-check.mjs` で、手元に未コミットの変更が無く、最新の `origin/main` と同じで、そのコミットの `main` の ci（検査の ci ジョブと、各マージの検査・審査の記録を照合する audit ジョブ）が成功していることを確かめます。どれかが欠ければ、D1 のマイグレーションもデプロイも行わずに止まり、理由と直し方を出します（#225）。`main` の ci が終わる前（マージの直後の 2 分ほど）も止まるので、終わってから打ち直します。
+
 `npm run deploy` は、成功すると git の `deployed` タグを今のコミットに動かして origin に送り、Claude Code はこのタグから `origin/main` までの差分で、デプロイが要るかを伝えます（`node kit/deploy-pending.mjs`。本番に出るファイルは `kit.config.json` の `deployPaths`）。
 
 ### 1. Cloudflare にログインし、D1 を作る

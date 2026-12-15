@@ -1,0 +1,94 @@
+// デプロイの前の確かめ（kit/deploy-check.mjs）。git・gh の呼び出しを差し替え、どの欠けでも 0 以外で止まることを確かめる。
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { z } from "zod";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const head = "a".repeat(40);
+const other = "b".repeat(40);
+
+// mode ごとに 1 か所だけ欠けさせる。pass はすべてそろっている
+const mock = `
+const cp=require("node:child_process");
+const mode=require("node:fs").readFileSync(__dirname+"/mode","utf8");
+const ok={status:"completed",conclusion:"success"};
+const out=(stdout,status=0)=>({status,stdout,stderr:status?"失敗":""});
+cp.spawnSync=(cmd,args)=>{
+  if(cmd==="gh" && args[0]==="repo") return out("o/r");
+  if(cmd==="git"){
+    if(args[0]==="status") return out(mode==="dirty"?" M src/app.ts\\n":"");
+    if(args[0]==="fetch") return out("",mode==="offline"?1:0);
+    if(args[0]==="rev-parse") return out(args[1]==="HEAD"?"${head}":mode==="behind"?"${other}":"${head}");
+  }
+  if(cmd==="gh" && args[0]==="api"){
+    const url=args[1];
+    if(url.includes("/workflows/ci.yml/runs?")){
+      if(mode==="gh") return out("",1);
+      if(!url.includes("event=push") || !url.includes("branch=main") || !url.includes("head_sha=${head}")) return out("",1);
+      if(mode==="absent") return out(JSON.stringify({workflow_runs:[]}));
+      const run={id:7,run_attempt:1,head_sha:"${head}",event:"push",head_branch:"main",...ok};
+      if(mode==="running") Object.assign(run,{status:"in_progress",conclusion:null});
+      if(mode==="red") run.conclusion="failure";
+      if(mode==="cancelled") run.conclusion="cancelled";
+      if(mode==="manual") run.event="workflow_dispatch";
+      return out(JSON.stringify({workflow_runs:[run]}));
+    }
+    if(url.endsWith("/runs/7/attempts/1/jobs")){
+      const jobs=[{name:"ci",...ok},{name:"audit",...ok}];
+      if(mode==="audit-skipped") jobs[1].conclusion="skipped";
+      if(mode==="audit-missing") jobs.pop();
+      return out(JSON.stringify({jobs}));
+    }
+  }
+  throw Error(cmd+" "+args.join(" "));
+};
+require("node:module").syncBuiltinESMExports();
+`;
+
+test("デプロイの前に、手元が最新の main と同じで、その main の ci・audit が成功しているときだけ通す", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "deploy-check-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "mock.cjs"), mock);
+  const run = (mode: string) => {
+    writeFileSync(join(dir, "mode"), mode);
+    return spawnSync("node", ["--require", join(dir, "mock.cjs"), join(root, "kit/deploy-check.mjs")], {
+      cwd: root,
+      encoding: "utf8",
+    });
+  };
+  const pass = run("pass");
+  assert.equal(pass.status, 0, pass.stderr);
+  assert.match(pass.stdout, /aaaaaaa/);
+  for (const mode of [
+    "dirty",
+    "offline",
+    "behind",
+    "gh",
+    "absent",
+    "running",
+    "red",
+    "cancelled",
+    "manual",
+    "audit-skipped",
+    "audit-missing",
+  ]) {
+    const r = run(mode);
+    assert.equal(r.status, 1, mode);
+    assert.match(r.stderr, /デプロイを止めました/, mode);
+  }
+});
+
+test("npm run deploy は、DB の変更より前に確かめを行い、失敗したら先へ進まない", () => {
+  const { deploy } = z
+    .object({ scripts: z.object({ deploy: z.string() }) })
+    .parse(JSON.parse(readFileSync(join(root, "package.json"), "utf8"))).scripts;
+  const steps = deploy.split(" && ");
+  assert.equal(steps[0], "node kit/deploy-check.mjs");
+  assert.ok(steps.length > 1 && steps.slice(1).every((step) => !step.includes("deploy-check")));
+  assert.ok(!/[;|]/.test(deploy), "&& 以外でつなぐと、確かめが失敗しても先へ進む");
+});

@@ -14,7 +14,7 @@
     "migration:generate": "node --no-warnings scripts/generate-migration.mjs",
     "check:secrets": "secretlint \"**/*\"",
     "prepare": "git config core.hooksPath .githooks",
-    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy && git tag -f deployed && git push --force origin refs/tags/deployed",
+    "deploy": "node kit/deploy-check.mjs && wrangler d1 migrations apply DB --remote && wrangler deploy && git tag -f deployed && git push --force origin refs/tags/deployed",
     "check:static": "biome ci . && oxlint && tsc --noEmit && tsc --noEmit -p test",
     "check:fast": "npm run -s check:static && npm run -s check:secrets",
     "test:unit": "node --test",
