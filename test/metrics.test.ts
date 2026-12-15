@@ -269,6 +269,21 @@ test("見逃しの起票: 1 件が長ければ 250 字までにし、200 件で�
   assert.ok(body.length < 65_536);
 });
 
+test("見逃しの起票: Issue を作った後に Backlog に置けなければ、作った Issue と置き直すコマンドを添えて失敗にする", () => {
+  const run = (_command: string, args: string[]) => {
+    if (args[1] === "list") return "[]";
+    if (args[1] === "create") return "https://github.com/o/r/issues/12\n";
+    throw new Error("Project に届かない");
+  };
+  assert.throws(
+    () => fileSurvivors(LEFT, run),
+    (e: unknown) =>
+      e instanceof Error &&
+      e.message ===
+        "https://github.com/o/r/issues/12 は作ったが、Backlog に置けなかった（node kit/project-status.mjs 12 Backlog で置く）: Project に届かない",
+  );
+});
+
 test("見逃しの起票: gh が失敗したら、例外にする（呼び出し側が一覧を出す）", () => {
   const fail = () => {
     throw new Error("gh の失敗");

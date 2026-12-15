@@ -45,6 +45,18 @@ const { lines: mutants, left } = mutationLines(
   () => performance.now() / 1000,
 );
 
+// ---------- 見逃しの起票（計測の直後に行う。後の GitHub の数字が取れなくても、起票と見逃しの一覧は残る） ----------
+
+try {
+  const filed = fileSurvivors(left, (command, args, input) => execFileSync(command, args, { encoding: "utf8", input }));
+  if (filed) console.log(filed);
+} catch (e) {
+  console.error(
+    `見逃しの起票を終えられませんでした: ${e.message}\n同じ題名の開いている Issue が無ければ、次の一覧で起票する:\n${left.join("\n")}`,
+  );
+  process.exitCode = 1;
+}
+
 // ---------- GitHub ----------
 
 // 検索は日付の単位なので、30 日の境目は時刻で絞り直す
@@ -122,13 +134,3 @@ console.log(
     ...mutants,
   ].join("\n"),
 );
-
-// ---------- 見逃しの起票（数字を出した後に行う。起票できなくても、数字と見逃しの一覧は残る） ----------
-
-try {
-  const filed = fileSurvivors(left, (command, args, input) => execFileSync(command, args, { encoding: "utf8", input }));
-  if (filed) console.log(filed);
-} catch (e) {
-  console.error(`見逃しを Issue にできませんでした。次の一覧で起票する: ${e.message}\n${left.join("\n")}`);
-  process.exitCode = 1;
-}

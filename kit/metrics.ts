@@ -134,7 +134,8 @@ function survivorsReport(left: string[]): { body: string; comment: string } {
 
 /**
  * 見逃し（left）があれば、人に聞かずに Issue を作って Backlog に置くか、同じ題名の開いている Issue にコメントで足し、出力に添える行を
- * 返す。無ければ、何も呼ばずに null。run はコマンドを実行して標準出力を返す（input は標準入力に渡す。失敗は例外）
+ * 返す。無ければ、何も呼ばずに null。run はコマンドを実行して標準出力を返す（input は標準入力に渡す。失敗は例外）。Issue を
+ * 作った後に Backlog に置けなければ、作った Issue の URL を添えた例外にする
  */
 export function fileSurvivors(
   left: string[],
@@ -156,6 +157,15 @@ export function fileSurvivors(
     ["issue", "create", "--type", "Task", "--title", SURVIVORS_TITLE, "--body-file", "-"],
     body,
   ).trim();
-  run("node", ["kit/project-status.mjs", url.slice(url.lastIndexOf("/") + 1), "Backlog"]);
+  const number = url.slice(url.lastIndexOf("/") + 1);
+  try {
+    run("node", ["kit/project-status.mjs", number, "Backlog"]);
+  } catch (e) {
+    // 作った Issue を伝える（やり直すと、同じ題名の Issue にコメントするだけになり、Backlog に置かれないため）
+    const reason = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `${url} は作ったが、Backlog に置けなかった（node kit/project-status.mjs ${number} Backlog で置く）: ${reason}`,
+    );
+  }
   return `- 見逃しの Issue を作って Backlog に置いた: ${url}`;
 }
