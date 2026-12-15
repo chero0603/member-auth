@@ -2,9 +2,15 @@
 
 開発の仕組みの振り返りと、週 1 回の定期の起動です。Issue からマージまでの流れ（`docs/dev-process.md`）には必須ではないので、書き出しの中核には入れず、プリセット `upkeep` に分けています（2026-12-14 に決定、#178）。
 
-変異テストはコミット後に一時コピーで実行します。`node kit/analyze-mutation.mjs` は origin/main との分岐点からの変更行、`--recent` は過去 8 日分（履歴が短い場合は最初のコミットからの差分）、`--all` は全対象です。
+変異テストはコミット後に一時コピーで実行します。`node kit/analyze-mutation.mjs` は origin/main との分岐点からの変更行、`--recent` は過去 8 日分（履歴が短い場合は最初のコミットからの差分）、`--since <SHA>` はそのコミットから後（履歴に無ければ 8 日分）、`--all` は全対象です。GitHub Actions の週次の実行（ワークフロー `mutation`）は、`main` で前回成功した実行（定期・手動）のコミットを `--since` に渡します。
 
 未記録の生き残りや時間切れは失敗です。ログで対象範囲を確認し、完了表示がなければ再計測します。生き残りにはテストを追加し、振る舞いが変わらない場合だけ `kit.mutants.json` に理由を記録します。全体を調べて未記録の生き残りを Issue に起票するときだけ `node kit/metrics.mjs --mutation` を手動実行します。
+
+`main` の検査の失敗の直し方（見つけるのは `/issue-run` の手順 1 と `kit/attention.mjs`。週次の変異テストは `kit/mutation-watch.mjs` が、`main` での最新の実行の失敗・取り消し・時間切れと、8 日を超えて成功が無いことを見る。#226）:
+
+- ci ジョブ: ログで原因を確かめ、直す PR をマージする。一時的な失敗（ネットワーク、外部の障害）なら `gh run rerun <run の番号> --failed` で流し直す
+- audit ジョブ: 出力の理由で、どのマージのどの記録が欠けたかを確かめる。その PR の差分を `/pr-merge` の審査で見直し、結果を Issue に残す（直す変更は PR にする）。照合の誤りなら kit を直す PR にする。audit は push ごとの新しいコミットだけを照合するので、次のマージで `main` の ci は成功に戻る
+- 変異テスト: 生き残りは上のとおり直し、その PR をマージしたら流し直す。時間切れ・取り消し・起動の失敗・前回の成功を読めない失敗も、`gh workflow run mutation --ref main` で流し直す（全体は `-f full=true`）。見張りは、流し直して成功するまで同じ失敗を知らせ続け、実行中はその結果を待つ。成功すれば、次の週はそのコミットから測る
 
 ## 振り返り
 
@@ -12,10 +18,10 @@
 
 ## 週 1 回の定期の起動
 
-人が起動しなくても Claude Code が始めてよいのは、依存の更新（Dependabot の PR）と `main` の CI の赤だけです（2026-12-13 に決定、#122）。毎週月曜の 9:00（Dependabot が PR を作る 6:00 の後）に、どの方法でも `node kit/weekly.mjs` を動かします。
+人が起動しなくても Claude Code が始めてよいのは、依存の更新（Dependabot の PR）と `main` の CI の赤（2026-12-13 に決定、#122）、週次の変異テストの起票（#226）だけです。毎週月曜の 9:00（Dependabot が PR を作る 6:00 の後）に、どの方法でも `node kit/weekly.mjs` を動かします。
 
-- `node kit/attention.mjs` が、開いている Dependabot の PR と `main` の CI の最新を調べ、どちらかがあれば 0、どちらも無ければ 1、調べられなければ（`gh` が失敗した）2 で終わります。`kit/weekly.mjs` は 0 のときだけ Claude Code を起動するので、何も無い週は起動しません。
-- `kit/weekly.mjs` は、`origin/main` から一時の場所に新しい worktree を作って準備し（`/pr-merge` がブランチを切り替えるので、人の作業ツリーに触れないため）、`claude -p --permission-mode auto` に決まった指示の文（正本は `kit/weekly.ts`）を渡して、終わったら worktree を消します。Claude Code の出力は画面に出さず、git の共通のディレクトリ（`git rev-parse --git-common-dir`）の `kit-weekly/` に実行ごとのファイルで残し、終了コードとその場所だけを出します（出力は PR の本文を引用しうるので、weekly.mjs を動かした側に渡さないため）。`main` の CI が赤なら `/issue-run` の手順 1 のとおりに起票して終え、そうでなければ Dependabot の PR を 1 つずつ `/pr-merge` の手順で審査・マージします。人の承認が要る PR は、今までどおり PR コメントを残して止め、次の PR に進みます。見ている人がいないので、人には質問しません。
+- `node kit/attention.mjs` が、開いている Dependabot の PR と `main` の CI の最新、週次の変異テスト（`kit/mutation-watch.ts`）を調べ、どれかがあれば 0、どれも無ければ 1、調べられなければ（`gh` が失敗した）2 で終わります。`kit/weekly.mjs` は 0 のときだけ Claude Code を起動するので、何も無い週は起動しません。
+- `kit/weekly.mjs` は、`origin/main` から一時の場所に新しい worktree を作って準備し（`/pr-merge` がブランチを切り替えるので、人の作業ツリーに触れないため）、`claude -p --permission-mode auto` に決まった指示の文（正本は `kit/weekly.ts`）を渡して、終わったら worktree を消します。Claude Code の出力は画面に出さず、git の共通のディレクトリ（`git rev-parse --git-common-dir`）の `kit-weekly/` に実行ごとのファイルで残し、終了コードとその場所だけを出します（出力は PR の本文を引用しうるので、weekly.mjs を動かした側に渡さないため）。`main` の CI の赤と週次の変異テストの理由は `/issue-run` の手順 1 のとおりに起票し、CI が赤ならそこで終え、そうでなければ Dependabot の PR を 1 つずつ `/pr-merge` の手順で審査・マージします。人の承認が要る PR は、今までどおり PR コメントを残して止め、次の PR に進みます。見ている人がいないので、人には質問しません。
 - 許可の確認には、auto mode の判定で答えます。Dependabot の PR の本文やリリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませません（2026-12-13 の人の決定）。
 
 登録はリポジトリの外の設定なので、作り直せるようにコマンドをここに書きます。どれも元の作業ツリーで実行します。定期の起動はログインのシェルの環境を読まないので、次の 2 つを登録に含めます。

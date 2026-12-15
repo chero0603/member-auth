@@ -1,0 +1,72 @@
+// 週次の変異テストの見張り（kit/mutation-watch.ts）。gh run list の出力（失敗なら null）と今の時刻から、起票が要るかを決める。
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mutationWatch, mutationWatchStatus } from "../kit/mutation-watch.ts";
+
+const now = new Date("2026-12-20T00:00:00Z");
+const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
+const run = (conclusion: string, days: number, status = "completed") => ({
+  conclusion,
+  status,
+  createdAt: daysAgo(days),
+  url: `https://example.test/runs/${days}`,
+});
+const watch = (...runs: object[]) => mutationWatch(JSON.stringify(runs), now);
+
+test("main での最新の実行が成功で、8 日以内なら、起票は要らない（1）", () => {
+  assert.equal(watch(run("success", 1), run("failure", 8)).code, 1);
+  // 実行中の run は、終わるまで判定に使わない
+  assert.equal(watch(run("", 0, "in_progress"), run("success", 7)).code, 1);
+});
+
+test("main での最新の実行が失敗・取り消し・時間切れなら、起票が要る（0）。理由に結果と run の URL を出す", () => {
+  for (const conclusion of ["failure", "cancelled", "timed_out", "startup_failure"]) {
+    const result = watch(run(conclusion, 1), run("success", 8));
+    assert.equal(result.code, 0, conclusion);
+    assert.match(result.reason, new RegExp(conclusion));
+    assert.match(result.reason, /example\.test\/runs\/1/);
+  }
+});
+
+test("8 日を超えて成功していなければ、起票が要る（定期の実行が止まった・動かない）", () => {
+  const result = watch(run("success", 9));
+  assert.equal(result.code, 0);
+  assert.match(result.reason, /8 日/);
+  assert.equal(watch(run("", 0, "in_progress"), run("success", 10)).code, 0, "実行中でも、前の成功が古ければ知らせる");
+});
+
+test("main でまだ 1 度も実行が終わっていなければ、起票しない（ワークフローを足した直後。最初の実行の途中も）", () => {
+  assert.deepEqual(watch(), { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行が終わっていない" });
+  assert.equal(watch(run("", 0, "in_progress")).code, 1);
+  assert.equal(watch(run("", 0, "queued")).code, 1);
+});
+
+test("失敗の後に、より新しい実行が動いている・待っているなら、その結果を待つ（流し直し・同じ group での取り消し）", () => {
+  assert.equal(watch(run("", 0, "in_progress"), run("failure", 1), run("success", 7)).code, 1);
+  assert.equal(watch(run("", 0, "queued"), run("cancelled", 0), run("success", 7)).code, 1);
+  // ただし、前の成功が 8 日より古ければ知らせる
+  assert.equal(watch(run("", 0, "in_progress"), run("failure", 1), run("success", 9)).code, 0);
+});
+
+test("失敗を知らせる理由には、直した後に main で流し直すことを書く（流し直すまで、同じ失敗を知らせ続けるため）", () => {
+  assert.match(watch(run("failure", 1)).reason, /gh workflow run mutation --ref main/);
+});
+
+test("gh が失敗したか、出力の形が違えば、無いと言い切れない（2）", () => {
+  assert.equal(mutationWatch(null, now).code, 2);
+  assert.equal(mutationWatch("{", now).code, 2);
+  assert.equal(mutationWatch(JSON.stringify([{ conclusion: 1 }]), now).code, 2);
+});
+
+test("ワークフローがあれば、main での実行（定期・手動）を新しい順に読んで判定する。無いプロジェクトでは gh を呼ばずに見張らない", () => {
+  const calls: string[][] = [];
+  const gh = (args: string[]) => {
+    calls.push(args);
+    return JSON.stringify([run("failure", 1)]);
+  };
+  assert.equal(mutationWatchStatus(false, gh, now).code, 1);
+  assert.equal(calls.length, 0);
+  assert.equal(mutationWatchStatus(true, gh, now).code, 0);
+  assert.deepEqual(calls[0]?.slice(0, 6), ["run", "list", "--workflow", "mutation.yml", "--branch", "main"]);
+  assert.equal(mutationWatchStatus(true, () => null, now).code, 2);
+});

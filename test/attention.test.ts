@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { attention } from "../kit/attention.ts";
+import type { MutationWatch } from "../kit/mutation-watch.ts";
 
 const none = "[]";
 const dependabot = { login: "app/dependabot", is_bot: true };
@@ -73,5 +74,18 @@ test("理由には、何を調べられなかったか、何も無かったこ�
     "開いている Dependabot の PR を調べられなかった",
     "main の CI の最新を調べられなかった",
   ]);
-  assert.deepEqual(attention(none, none).reasons, ["開いている Dependabot の PR も、main の CI の失敗も無い"]);
+  assert.deepEqual(attention(none, none).reasons, [
+    "開いている Dependabot の PR も、main の CI の失敗も、週次の変異テストの起票も無い",
+  ]);
+});
+
+test("週次の変異テストに起票が要れば 0、調べられなければ（ほかに何も無いとき）2。見張らない結果（1）は判定を変えない", () => {
+  const alert: MutationWatch = { code: 0, reason: "週次の変異テストの main での最新の実行が failure" };
+  const result = attention(none, latest("success"), alert);
+  assert.equal(result.code, 0);
+  assert.deepEqual(result.reasons, [alert.reason]);
+  const unknown: MutationWatch = { code: 2, reason: "週次の変異テストの実行を調べられなかった" };
+  assert.equal(attention(none, latest("success"), unknown).code, 2);
+  assert.equal(attention(prs(3), latest("success"), unknown).code, 0);
+  assert.equal(attention(none, latest("success"), { code: 1, reason: "成功している" }).code, 1);
 });
