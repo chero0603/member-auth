@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { parseKitConfig } from "../kit/config.ts";
 import { agentReviewDescription, localTestDescription } from "../kit/gate.ts";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -199,8 +200,12 @@ cp.spawnSync = (command,args)=>{
 require("node:module").syncBuiltinESMExports();
 `,
   );
-  const steps = ["pending", "node kit/npm-install.mjs", "npm test", "npm run -s check:secrets", "success"];
-  for (const fail of ["pending", "node kit/npm-install.mjs", "npm test", "npm run -s check:secrets", ""]) {
+  // 動かすのは kit.config.json の commands のとおり（CI と同じ scripts を呼ぶことは test/check-definition.test.ts）
+  const parsed = parseKitConfig(JSON.parse(readFileSync(join(root, "kit.config.json"), "utf8")));
+  assert.ok("config" in parsed);
+  const { install, test: all, secrets } = parsed.config.commands;
+  const steps = ["pending", install, all, secrets, "success"];
+  for (const fail of ["pending", install, all, secrets, ""]) {
     const r = spawnSync("node", ["--require", stub, join(root, "kit/verify.mjs"), fail], {
       cwd: root,
       encoding: "utf8",
