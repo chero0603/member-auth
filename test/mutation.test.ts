@@ -168,8 +168,18 @@ function analyze(dir: string, mode: string, ...args: string[]) {
   });
 }
 
-const FAKE_MUTATION = `import { writeFileSync } from "node:fs";
+// origin のモードは、テストが origin の URL から固有名を読む（test/kit-export.test.ts）ことを真似て、計測するコピーの origin が
+// 元のリポジトリの origin（origin.git）でなければ、最初のテスト実行が落ちたものとして失敗する
+const FAKE_MUTATION = `import { execFileSync } from "node:child_process";
+import { writeFileSync } from "node:fs";
 console.error(JSON.stringify(process.argv.slice(2)));
+if (process.env.FAKE_MODE === "origin") {
+  const url = execFileSync("git", ["remote", "get-url", "origin"], { encoding: "utf8" }).trim();
+  if (!url.endsWith("origin.git")) {
+    console.log("There were failed tests in the initial test run. origin: " + url);
+    process.exit(1);
+  }
+}
 writeFileSync("kit/gate.ts", "// interrupted");
 if (process.env.FAKE_MODE === "fail") process.exit(2);
 if (process.env.FAKE_MODE === "stop") process.kill(process.pid, "SIGTERM");
@@ -258,6 +268,17 @@ test("変異の計測は変更行だけ。失敗や中断でも元の作業ツ�
   const all = analyze(dir, "none", "--all");
   assert.equal(all.status, 0, all.stderr);
   assert.match(all.stderr, /kit\/gate\.ts:1-5/);
+});
+
+test("worktree の中から実行しても、計測するコピーの origin は元のリポジトリの origin のままで、計測が完走して生き残りが出る", (t) => {
+  const { base, dir } = repo(t);
+  const tree = join(base, "worktrees", "feature");
+  git(dir, "worktree", "add", "-q", "-b", "feat/1-sample", tree, "main");
+  commit(tree, { "kit/gate.ts": "export const a = 1;\nexport const b = 20;\nexport const c = 3;\n" });
+  const r = analyze(tree, "origin");
+  assert.match(r.stdout, /計測完了/, `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /生き残った変異[^]*kit\/gate\.ts:2:1 a → b/);
+  assert.equal(git(tree, "status", "--porcelain"), "");
 });
 
 test("審査の入力: バグ修正（fix/）の PR では、再現テストが修正前のコードで落ちた出力を審査役に渡し、落ちなければ何も渡さずに止まる", (t) => {

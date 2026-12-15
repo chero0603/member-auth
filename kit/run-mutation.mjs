@@ -47,6 +47,10 @@ export function runMutation({ command: line }, ranges, snapshot) {
     const head = snapshot ?? git("rev-parse", "HEAD");
     git("clone", "--quiet", "--no-hardlinks", "--no-checkout", process.cwd(), dir);
     git("-C", dir, "checkout", "--quiet", "--detach", head);
+    // clone した origin は元の作業ツリーのパス（worktree なら .claude/worktrees/<名前>）になる。テストは origin の URL から
+    // リポジトリの固有名を読むので、元のリポジトリの origin に戻す
+    if (git("remote").split("\n").includes("origin"))
+      git("-C", dir, "remote", "set-url", "origin", git("remote", "get-url", "origin"));
     const modules = join(process.cwd(), "node_modules");
     if (existsSync(modules)) symlinkSync(modules, join(dir, "node_modules"), "junction");
     const r = spawnSync(command, [...args, ...ranges], {
