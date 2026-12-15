@@ -2,7 +2,15 @@
 // permissions の規則とフックの数え方、生き残った変異の行
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { median, MUTATION_LINE, mutationLines, ratio, secondReview, settingsCounts } from "../kit/metrics.ts";
+import {
+  fileSurvivors,
+  median,
+  MUTATION_LINE,
+  mutationLines,
+  ratio,
+  secondReview,
+  settingsCounts,
+} from "../kit/metrics.ts";
 
 test("中央値: 数が奇数なら真ん中の値、偶数なら真ん中の 2 つの平均。並んでいない値でもよく、渡した配列は並べ替えない", () => {
   const values = [30, 10, 20];
@@ -79,7 +87,7 @@ const mutation = { paths: ["src/"], extensions: [".ts"], command: "mutate" };
 
 test("生き残った変異: 対象の全体に当てた出力の行を数え、ファイルの数とかかった時間を添える", () => {
   const times = [100, 100 + 25 * 60 + 10];
-  const lines = mutationLines(
+  const { lines } = mutationLines(
     ["--mutation"],
     mutation,
     [],
@@ -95,7 +103,7 @@ test("生き残った変異: 対象の全体に当てた出力の行を数え、
   assert.deepEqual(lines, [
     "- 対象の全体（2 ファイル）で生き残った変異: 3（多いのは src/b.ts 2・src/a.ts 1。ほかに、理由を記録して残したもの 0。25 分）",
   ]);
-  const none = mutationLines(
+  const { lines: none } = mutationLines(
     ["--mutation"],
     mutation,
     [],
@@ -112,7 +120,7 @@ test("生き残った変異: 多いファイルは、多い順に 3 つまで添
   const output = Object.entries(left).flatMap(([file, count]) =>
     Array.from({ length: count }, () => `${file}:1:1 x → y`),
   );
-  const lines = mutationLines(
+  const { lines } = mutationLines(
     ["--mutation"],
     mutation,
     [],
@@ -130,7 +138,7 @@ test("生き残った変異: 多いファイルは、多い順に 3 つまで添
 test("生き残った変異: 理由を記録したものを除いて数え、もう当たらない古い記録を知らせる。振り返りの記録は、この行で全体を数えたと分かる", () => {
   const entry = { file: "src/a.ts", code: "a();", nth: "1/1", at: 1, change: "a() → b()", reason: "同じ" };
   const gone = { ...entry, code: "old();", change: "old() → b()" };
-  const lines = mutationLines(
+  const { lines, left } = mutationLines(
     ["--mutation"],
     mutation,
     [entry, gone],
@@ -144,8 +152,9 @@ test("生き残った変異: 理由を記録したものを除いて数え、も
     "- もう当たらない記録（kit.mutants.json から消す）: src/a.ts の「old();」の old() → b()",
   ]);
   assert.match(lines.join("\n"), MUTATION_LINE);
+  assert.deepEqual(left, ["src/a.ts:2:1 c() → d()"], "起票するのは、記録に無いものだけ");
   // 対象のファイルがすべて無くなったときも、残った記録を知らせる
-  const none = mutationLines(
+  const { lines: none } = mutationLines(
     ["--mutation"],
     mutation,
     [gone],
@@ -159,12 +168,87 @@ test("生き残った変異: 理由を記録したものを除いて数え、も
 
 test("生き残った変異: --mutation を付けないとき、mutation を書いていないプロジェクト、対象のファイルが無いときは、変異を当てず、行も出さない", () => {
   const never = () => assert.fail("当てない");
-  assert.deepEqual(mutationLines([], mutation, [], ["src/a.ts"], never, never, never), []);
-  assert.deepEqual(mutationLines(["--mutation"], undefined, [], ["src/a.ts"], never, never, never), []);
-  assert.deepEqual(mutationLines(["--mutation"], mutation, [], ["docs/a.md"], never, never, never), []);
+  const nothing = { lines: [], left: [] };
+  assert.deepEqual(mutationLines([], mutation, [], ["src/a.ts"], never, never, never), nothing);
+  assert.deepEqual(mutationLines(["--mutation"], undefined, [], ["src/a.ts"], never, never, never), nothing);
+  assert.deepEqual(mutationLines(["--mutation"], mutation, [], ["docs/a.md"], never, never, never), nothing);
 });
 
 test("2 回目の審査: 2 桁の回も、空白の無い書き方も読む", () => {
   assert.equal(secondReview(["## 審査の結果（10 回目）"]), true);
   assert.equal(secondReview(["## 審査の結果（2回目）"]), true);
+});
+
+const LEFT = ["src/a.ts:2:1 c() → d()", "src/b.ts:10:3 true → false"];
+const TITLE = "全体の計測で見つけた、テストが見逃す変更を片づける";
+
+/** 見逃し left を起票し、返した行と、呼んだコマンド（引数と標準入力）を返す。open は開いている Issue */
+function file(left: string[], open: { number: number; title: string }[]) {
+  const calls: { command: string; input: string | undefined }[] = [];
+  const line = fileSurvivors(left, (command, args, input) => {
+    calls.push({ command: [command, ...args].join(" "), input });
+    if (args[1] === "list") return JSON.stringify(open);
+    return args[1] === "create" ? "https://github.com/o/r/issues/12\n" : "";
+  });
+  return { line, calls };
+}
+const LIST = "gh issue list --state open --limit 1000 --json number,title";
+
+test("見逃しの起票: 理由を記録していない見逃しがあれば、場所の一覧を入れた Issue を作り、Backlog に置く", () => {
+  const { line, calls } = file(LEFT, [{ number: 1, title: `${TITLE}（前の回）` }]);
+  assert.equal(line, "- 見逃しの Issue を作って Backlog に置いた: https://github.com/o/r/issues/12");
+  assert.deepEqual(
+    calls.map((c) => c.command),
+    [LIST, `gh issue create --type Task --title ${TITLE} --body-file -`, "node kit/project-status.mjs 12 Backlog"],
+  );
+  const body = calls[1]?.input ?? "";
+  assert.ok(body.includes(`理由を記録していない見逃し 2 件:\n\n\`\`\`\`\n${LEFT.join("\n")}\n\`\`\`\`\n`), body);
+  const headings = [...body.matchAll(/^### (.*)$/gm)].map((m) => m[1]);
+  assert.deepEqual(headings, ["背景", "完了条件", "範囲外", "確認方法"], "Issue のテンプレートの見出し");
+  assert.match(body, /\n- \[ \] 上の 1 件ずつについて、.*`kit\.mutants\.json` に記録する\n/);
+});
+
+test("見逃しの起票: 見逃しが無ければ、何も呼ばず、作らない", () => {
+  assert.deepEqual(file([], [{ number: 7, title: TITLE }]), { line: null, calls: [] });
+});
+
+test("見逃しの起票: 同じ題名の開いている Issue があれば、新しく作らず、一覧をコメントで足す", () => {
+  const { line, calls } = file(LEFT, [
+    { number: 3, title: "別の Issue" },
+    { number: 7, title: TITLE },
+  ]);
+  assert.equal(line, "- 見逃しを、開いている Issue に足した: #7");
+  assert.deepEqual(
+    calls.map((c) => c.command),
+    [LIST, "gh issue comment 7 --body-file -"],
+  );
+  assert.equal(
+    calls[1]?.input,
+    `全体の計測で、また見つかった。\n\n理由を記録していない見逃し 2 件:\n\n\`\`\`\`\n${LEFT.join("\n")}\n\`\`\`\``,
+  );
+});
+
+test("見逃しの起票: 200 件を超えた分は、数だけを書く", () => {
+  const body = (n: number) =>
+    file(
+      Array.from({ length: n }, (_, i) => `src/a.ts:${i + 1}:1 a → b`),
+      [],
+    ).calls[1]?.input ?? "";
+  assert.ok(body(200).includes("src/a.ts:200:1 a → b\n````"));
+  assert.ok(body(201).includes("見逃し 201 件:") && body(201).includes("src/a.ts:200:1 a → b\nほか 1 件（"));
+  assert.ok(!body(201).includes("src/a.ts:201:1"));
+});
+
+test("見逃しの起票: 1 件が長ければ 250 字までにし、200 件でも GitHub の本文の上限に収める", () => {
+  const long = "x".repeat(300);
+  const body = file(Array<string>(200).fill(long), []).calls[1]?.input ?? "";
+  assert.ok(body.includes(`\n${"x".repeat(250)}\n`) && !body.includes("x".repeat(251)));
+  assert.ok(body.length < 65_536);
+});
+
+test("見逃しの起票: gh が失敗したら、例外にする（呼び出し側が一覧を出す）", () => {
+  const fail = () => {
+    throw new Error("gh の失敗");
+  };
+  assert.throws(() => fileSurvivors(LEFT, fail), /gh の失敗/);
 });

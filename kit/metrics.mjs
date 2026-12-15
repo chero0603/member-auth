@@ -2,13 +2,14 @@
 // 使い方: node kit/metrics.mjs [--mutation]
 // --mutation を付けると、kit.config.json の mutation の対象の全体に変異を当て、生き残りの数も出す。1 時間以上かかることがあり、
 // そのあいだは作業ツリーのファイルを書き換えるので、終わるまでほかの作業をしない。未コミットの変更があれば、何も数えずに止まる
-// （kit/run-mutation.mjs）。動かすときの目安は docs/upkeep.md
+// （kit/run-mutation.mjs）。理由を記録していない生き残りがあれば、人に聞かずに Issue を作って Backlog に置く（同じ題名の開いている
+// Issue があれば、コメントで足す）。動かすときの目安は docs/upkeep.md
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
-import { median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
+import { fileSurvivors, median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
 import { runMutation } from "./run-mutation.mjs";
 
 const DAYS = 30;
@@ -34,7 +35,7 @@ const duration = (ms) => {
 
 const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
 const read = (file) => readFileSync(file, "utf8");
-const mutants = mutationLines(
+const { lines: mutants, left } = mutationLines(
   process.argv.slice(2),
   config.mutation,
   loadAllowed(),
@@ -121,3 +122,13 @@ console.log(
     ...mutants,
   ].join("\n"),
 );
+
+// ---------- 見逃しの起票（数字を出した後に行う。起票できなくても、数字と見逃しの一覧は残る） ----------
+
+try {
+  const filed = fileSurvivors(left, (command, args, input) => execFileSync(command, args, { encoding: "utf8", input }));
+  if (filed) console.log(filed);
+} catch (e) {
+  console.error(`見逃しを Issue にできませんでした。次の一覧で起票する: ${e.message}\n${left.join("\n")}`);
+  process.exitCode = 1;
+}
