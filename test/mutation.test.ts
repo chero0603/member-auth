@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -569,19 +569,22 @@ test("合格の記録: mutation を書いていないプロジェクトでは、
   assert.ok(r.posted);
 });
 
-test("Node のコマンド: 生き残った変異（テストが当たらないものを含む）だけを 1 行に 1 つ出し、無ければ何も出さず、道具が失敗したら失敗する", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "mutate-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  writeFileSync(join(dir, "a.ts"), "const a = 1 < 2;\nif (a) {\n  b();\n}\n");
-  // ミューテーションテストの道具だけを、決まった結果を返す偽物に替える
+/**
+ * 偽の Stryker（node --require で先に読み込む）を dir に置く。呼ばれるたびに、受け取った設定を calls.jsonl に 1 行で足し、
+ * n 回目（0 から）の結果として results-<n>.json を返す（無ければ失敗する）
+ */
+function fakeStryker(dir: string) {
   writeFileSync(
     join(dir, "fake.mjs"),
-    `import { readFileSync } from "node:fs";
+    `import { appendFileSync, existsSync, readFileSync } from "node:fs";
 export class Stryker {
-  constructor({ mutate }) { this.mutate = mutate; }
+  constructor({ mutate, commandRunner, concurrency, timeoutMS }) {
+    const calls = existsSync("calls.jsonl") ? readFileSync("calls.jsonl", "utf8").split("\\n").filter(Boolean).length : 0;
+    this.n = calls;
+    appendFileSync("calls.jsonl", JSON.stringify({ mutate, command: commandRunner.command, concurrency, timeoutMS }) + "\\n");
+  }
   async runMutationTest() {
-    if (this.mutate.join() !== "a.ts:1-4") throw new Error("範囲が違う");
-    return JSON.parse(readFileSync("results.json", "utf8"));
+    return JSON.parse(readFileSync("results-" + this.n + ".json", "utf8"));
   }
 }`,
   );
@@ -593,66 +596,117 @@ require("node:module").registerHooks({
     name.startsWith("@stryker") ? { url: pathToFileURL(__dirname + "/fake.mjs").href, shortCircuit: true } : next(name, context),
 });`,
   );
+  const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
+  /** ranges に変異を当てた出力と、偽の Stryker が受け取った設定。results は呼ばれた順の結果 */
+  return (ranges: string[], results: object[][]) => {
+    rmSync(join(dir, "calls.jsonl"), { force: true });
+    results.forEach((r, n) => writeFileSync(join(dir, `results-${n}.json`), JSON.stringify(r)));
+    for (let n = results.length; existsSync(join(dir, `results-${n}.json`)); n++)
+      rmSync(join(dir, `results-${n}.json`));
+    const r = spawnSync("node", ["--require", join(dir, "hook.cjs"), script, ...ranges], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    const calls = existsSync(join(dir, "calls.jsonl"))
+      ? readFileSync(join(dir, "calls.jsonl"), "utf8")
+          .split("\n")
+          .filter(Boolean)
+          .map((line): unknown => JSON.parse(line))
+      : [];
+    return { ...r, calls };
+  };
+}
+
+test("Node のコマンド: 生き残った変異（テストが当たらないものを含む）だけを 1 行に 1 つ出し、無ければ何も出さず、道具が失敗したら失敗する", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "mutate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "a.ts"), "const a = 1 < 2;\nif (a) {\n  b();\n}\n");
+  const run = fakeStryker(dir);
   const at = (line: number, column: number, endLine: number, endColumn: number) => ({
     fileName: join(realpathSync(dir), "a.ts"),
     location: { start: { line, column }, end: { line: endLine, column: endColumn } },
+    mutatorName: "M",
   });
-  const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
-  const run = (results: object[], range = "a.ts:1-4") => {
-    writeFileSync(join(dir, "results.json"), JSON.stringify(results));
-    return spawnSync("node", ["--require", join(dir, "hook.cjs"), script, range], { cwd: dir, encoding: "utf8" });
-  };
-  const caught = ["Killed", "Timeout"].map((status) => ({ ...at(1, 11, 1, 16), replacement: "true", status }));
-  const r = run([
-    ...caught,
-    { ...at(1, 11, 1, 16), replacement: "1 <= 2", status: "Survived" },
-    { ...at(2, 8, 4, 2), replacement: "{\n}", status: "NoCoverage" },
-  ]);
+  const killed = { ...at(1, 11, 1, 16), replacement: "true", status: "Killed" };
+  const r = run(
+    ["a.ts:1-4"],
+    [
+      [
+        killed,
+        { ...at(1, 11, 1, 16), replacement: "1 <= 2", status: "Survived" },
+        { ...at(2, 8, 4, 2), replacement: "{\n}", status: "NoCoverage" },
+      ],
+    ],
+  );
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, "a.ts:1:11 1 < 2 → 1 <= 2\na.ts:2:8 { b(); } → { }\n");
-  assert.equal(
-    r.stderr,
-    "時間切れ（気づいたと数えた）: a.ts:1:11 1 < 2 → true\n",
-    "時間切れは、確かめられるように挙げる",
+  assert.equal(r.stderr, "");
+  assert.deepEqual(
+    r.calls.map((c) => isRecord(c) && c["mutate"]),
+    [["a.ts:1-4"]],
+    "時間切れが無ければ、当て直さない",
   );
-  const none = run(caught);
-  assert.deepEqual([none.status, none.stdout], [0, ""], none.stderr);
-  assert.notEqual(run([], "b.ts:1-1").status, 0);
+  const none = run(["a.ts:1-4"], [[killed]]);
+  assert.deepEqual([none.status, none.stdout, none.stderr], [0, "", ""]);
+  assert.notEqual(run(["a.ts:1-4"], []).status, 0, "道具が失敗したら失敗する");
 });
 
-test("Node のコマンド: ファイルごとに、それを直接 import しているテストを小さいものから 1 つずつ先に流し、どれも通ったときだけ単体テストをすべて流す。落ちたテストはもう 1 度流す（まれに落ちるテストで、見逃しを隠さない）", (t) => {
+test("Node のコマンド: 時間切れの変異だけを、ほかと並べずに長い上限で当て直し、当て直した結果で数える。当て直しても終わらないものは、気づいたと数えて標準エラー出力に挙げる", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "mutate-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  writeFileSync(join(dir, "a.ts"), "const a = 1 < 2;\nif (a) {\n  b();\n}\n");
+  const run = fakeStryker(dir);
+  const mutant = (replacement: string, status: string) => ({
+    fileName: join(realpathSync(dir), "a.ts"),
+    location: { start: { line: 1, column: 11 }, end: { line: 1, column: 16 } },
+    mutatorName: "M",
+    replacement,
+    status,
+  });
+  const r = run(
+    ["a.ts:1-4"],
+    [
+      [mutant("true", "Timeout"), mutant("false", "Timeout"), mutant("1 >= 2", "Killed")],
+      [mutant("true", "Survived"), mutant("false", "Timeout"), mutant("1 >= 2", "Survived")],
+    ],
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stdout, "a.ts:1:11 1 < 2 → true\n", "負荷で遅れただけの変異は、当て直した結果（見逃し）で数える");
+  assert.equal(r.stderr, "時間切れ（当て直しても終わらないので、気づいたと数えた）: a.ts:1:11 1 < 2 → false\n");
+  const workers = Math.max(1, Math.floor(availableParallelism() / 2));
+  assert.deepEqual(
+    r.calls.map((c) => isRecord(c) && [c["mutate"], c["concurrency"], c["timeoutMS"]]),
+    [
+      [["a.ts:1-4"], workers, 40000],
+      [["a.ts:1:10-1:15"], 1, 300000],
+    ],
+    "同時に当てる変異は CPU の数の半分。当て直しは 1 つずつ、上限を長くする（同じ範囲は 1 度だけ）",
+  );
+});
+
+test("Node のコマンド: ファイルごとに、そのファイルにたどり着くテストだけを小さいものから 1 つずつ流し、落ちたテストはもう 1 度流す。たどり着くテストが無ければ、テストを流さない", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "mutate-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const files = {
+    "src/a.ts": "export const a = 1;",
+    "src/b.ts": "export const b = 1;",
+    "src/c.ts": 'import { a } from "./a.ts";\nexport const c = a;',
     "test/a.test.ts": 'import { a } from "../src/a.ts"; // ほかより大きい',
-    "test/b.test.ts": 'import { a } from "../src/a.ts";',
+    "test/c.test.ts": 'import { c } from "../src/c.ts";',
     "test/other.test.ts": 'import { a } from "../other/src/a.ts";',
-    "fake.mjs": `export class Stryker {
-  constructor({ mutate, commandRunner }) { console.log(mutate.join(), commandRunner.command); }
-  async runMutationTest() { return []; }
-}`,
-    "hook.cjs": `const { pathToFileURL } = require("node:url");
-require("node:module").registerHooks({
-  resolve: (name, context, next) =>
-    name.startsWith("@stryker") ? { url: pathToFileURL(__dirname + "/fake.mjs").href, shortCircuit: true } : next(name, context),
-});`,
   };
   for (const [name, text] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
     writeFileSync(join(dir, name), text);
   }
-  const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
-  const args = ["--require", join(dir, "hook.cjs"), script, "src/a.ts:1-2", "src/b.ts:3-3", "src/a.ts:5-5"];
-  const r = spawnSync("node", args, { cwd: dir, encoding: "utf8" });
+  const r = fakeStryker(dir)(["src/a.ts:1-2", "src/b.ts:3-3", "src/a.ts:5-5"], [[], []]);
+  assert.equal(r.status, 0, r.stderr);
   const twice = (tests: string) => `(node --test "${tests}" || node --test "${tests}")`;
-  const all = twice("test/**/*.test.ts");
-  assert.equal(
-    r.stdout,
+  assert.deepEqual(
+    r.calls.map((c) => isRecord(c) && [c["mutate"], c["command"]]),
     [
-      `src/a.ts:1-2,src/a.ts:5-5 ${twice("test/b.test.ts")} && ${twice("test/a.test.ts")} && ${all}`,
-      `src/b.ts:3-3 ${all}`,
-      "",
-    ].join("\n"),
-    r.stderr,
+      [["src/a.ts:1-2", "src/a.ts:5-5"], `${twice("test/c.test.ts")} && ${twice("test/a.test.ts")}`],
+      [["src/b.ts:3-3"], "node -e 0"],
+    ],
   );
 });
