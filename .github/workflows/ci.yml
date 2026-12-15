@@ -1,10 +1,10 @@
 name: ci
 
-# GitHub Actions を節約するため、PR では動かさず、main へのマージ（push）と手動のときだけ軽く流す。
-# マージの前の確かめ（e2e を含む）は手元の npm run verify が行い、マージの関門はその記録（local-test）で判定する。
-# ここでは、きれいな環境での入れ直しと、整形・lint・型・単体テスト・secretlint を確かめる（docs/dev-process.md「main を守っているものと、その限界」）
-# Mac・Windows（ネイティブ）での確かめは、別のワークフロー（cross-platform.yml）で行う
+# PR と main の検査は kit/merge.mjs で照合する。必須ステップ名を変更するときは判定とテストも変更する。
 on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
   push:
     branches: [main]
   workflow_dispatch:
@@ -13,8 +13,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   ci:
@@ -25,12 +25,38 @@ jobs:
         with:
           # 当て済みのマイグレーションの検査が origin/main と比べるので、main の履歴も取ってくる（ブランチを手動で流すときに要る）
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # 手元と同じ版（docs/setup.md「ローカルで動かす」）
           node-version-file: .nvmrc
           cache: npm
-      - run: npm ci
+      - name: Install dependencies
+        run: npm ci
       # 整形・lint・型・迂回・文書・未使用・単体テスト
-      - run: npm run check
-      - run: npm run check:secrets
+      - name: Check code and tests
+        run: npm run check
+      - name: Check secrets
+        run: npm run check:secrets
+  audit:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      statuses: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+      - name: Verify merge evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+        run: node kit/merge.mjs --audit "$BEFORE" "$GITHUB_SHA"

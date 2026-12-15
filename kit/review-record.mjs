@@ -1,5 +1,5 @@
 // 審査（/pr-merge）の合格を、PR の最新のコミットに agent-review として記録する。説明に、審査した PR の差分の指紋
-// （kit/review-fingerprint.mjs）を入れ、マージの関門（.claude/hooks/merge-gate.mjs）が今の差分の指紋と比べる。
+// （kit/review-fingerprint.mjs）を入れ、マージの関門（kit/merge.mjs）が今の差分の指紋と比べる。
 // 使い方: node kit/review-record.mjs <PR 番号>                     … 審査に合格した、今の PR の差分を記録する
 //         node kit/review-record.mjs <PR 番号> --carry <前の SHA>  … main を取り込んだあと、前のコミットの合格を
 //                                                                   引き継ぐ（PR の差分の指紋が同じときだけ）
@@ -29,9 +29,9 @@ const usage =
   !/^\d+$/.test(number ?? "") || (flag !== undefined && (flag !== "--carry" || !/^[0-9a-f]{40}$/.test(since ?? "")));
 if (usage) stop("使い方: node kit/review-record.mjs <PR 番号> [--carry <前に審査した 40 文字の SHA>]");
 
-const pr = capture("gh", ["pr", "view", number, "--json", "headRefName,headRefOid"]);
+const pr = capture("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,comments"]);
 if (!pr.ok) stop(`PR を読めませんでした（${pr.err}）。`);
-const { headRefName, headRefOid } = JSON.parse(pr.out);
+const { headRefName, headRefOid, comments } = JSON.parse(pr.out);
 // 記録するコミットと、指紋を計算する中身を、PR の最新のコミットにそろえる
 const head = capture("git", ["rev-parse", "HEAD"]).out;
 if (capture("git", ["branch", "--show-current"]).out !== headRefName || head !== headRefOid) {
@@ -55,8 +55,15 @@ if (flag === "--carry") {
   if (reason) stop(`前のコミット（${since.slice(0, 7)}）の合格を引き継げません: ${reason}`);
 } else {
   const file = join(capture("git", ["rev-parse", "--git-dir"]).out, "agent-review", `pr-${number}-head.txt`);
-  if (!existsSync(file) || readFileSync(file, "utf8") !== head)
+  const verdict = existsSync(file) ? readFileSync(file, "utf8") : "";
+  if (!verdict.startsWith(`判定 ${head} `))
     stop("今のコミットの審査入力がありません。node kit/review-input.mjs からやり直してください。");
+  const me = capture("gh", ["api", "user", "--jq", ".login"]);
+  const latest = comments?.findLast((c) => c.author?.login === me.out && c.body.startsWith("## 審査の結果（"));
+  if (!me.ok || !me.out || latest?.body.trimEnd().split("\n").at(-1) !== verdict)
+    stop(
+      "今のコミットの審査結果コメントを確認できません。合格した場合だけ、審査入力で示した判定行を末尾に付けてください。",
+    );
 }
 
 const posted = capture("gh", [

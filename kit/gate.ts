@@ -1,4 +1,4 @@
-// 手元の確かめ（kit/verify.mjs）と、マージの関門（.claude/hooks/merge-gate.mjs）と、審査の合格の記録
+// 手元の確かめ（kit/verify.mjs）と、マージの関門（kit/merge.mjs）と、審査の合格の記録
 // （kit/review-record.mjs）が使う判定。マージの前の確かめ（e2e を含む）は手元で行い、合格を最新のコミットに local-test
 // として記録する。関門はその記録と、確かめたときの main が今の main と同じことと、審査した差分の指紋を見る
 // （マージで入る中身と、確かめた中身を同じにするため）。CI は main へのマージのあとに軽く流すだけ（docs/dev-process.md）
@@ -99,7 +99,7 @@ export function agentReviewBlocker(
 
 /**
  * gh api（と api.github.com を呼ぶコマンド）のうち、止めるものの理由を返す。通すなら null。
- * マージは gh pr merge だけで行い（関門が確かめる）、合格の記録（statuses）は node kit/verify.mjs と
+ * マージは kit/merge.mjs だけで行い、合格の記録（statuses）は node kit/verify.mjs と
  * kit/review-record.mjs の子プロセスだけが書く（このフックを通らない）
  */
 export function ghApiBlocker(command: string): string | null {

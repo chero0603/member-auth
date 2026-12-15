@@ -1,5 +1,5 @@
 // 手元の確かめ（node kit/verify.mjs）: PR のブランチを手元で厚く確かめ、合格を最新のコミットに local-test として記録する。
-// マージの関門（.claude/hooks/merge-gate.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は kit/gate.ts。
+// マージの関門（kit/merge.mjs）は、この記録と agent-review の合格を見てマージを通す。判定は kit/gate.ts。
 // コマンドは kit.config.json の commands から読む（言語やパッケージマネージャーに依らない）。
 //
 // 1. Node のメジャー版が nodeVersionFile と同じこと（書いてあるとき。CI と同じ版で確かめる）、未コミットの変更が無いこと、
@@ -52,6 +52,22 @@ const blockers = verifyBlockers({
 });
 if (blockers.length) stop(`node kit/verify.mjs を始められません。\n${blockers.map((b) => `- ${b}`).join("\n")}`);
 
+// 再実行で失敗・中断しても、同じ SHA の前回の合格でマージできないようにする。
+const repo = repoName();
+function record(state, description) {
+  const posted = capture("gh", [
+    "api",
+    `repos/${repo}/statuses/${head}`,
+    "-f",
+    `state=${state}`,
+    "-f",
+    "context=local-test",
+    "-f",
+    `description=${description}`,
+  ]);
+  if (!posted.ok) stop(`local-test を記録できませんでした（${posted.err}）。`);
+}
+record("pending", "検証中または未完了");
 if (!run(config.commands.install))
   stop(`依存を入れられませんでした（${config.commands.install}）。出力を確かめてください。`);
 if (!run(config.commands.test)) {
@@ -69,17 +85,7 @@ if (!run(config.commands.secrets)) {
 if (capture("git", ["rev-parse", "HEAD"]).out !== head || dirty()) {
   stop("確かめているあいだに HEAD か作業ツリーが変わりました。コミット・push してから、もう一度実行してください。");
 }
-const posted = capture("gh", [
-  "api",
-  `repos/${repoName()}/statuses/${head}`,
-  "-f",
-  "state=success",
-  "-f",
-  "context=local-test",
-  "-f",
-  `description=${localTestDescription(main)}`,
-]);
-if (!posted.ok) stop(`local-test を記録できませんでした（${posted.err}）。`);
+record("success", localTestDescription(main));
 console.log(
   `\n#${prInfo.number} の ${head.slice(0, 7)} に local-test の合格を記録しました（main ${main.slice(0, 7)}）。`,
 );

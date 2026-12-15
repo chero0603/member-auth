@@ -133,5 +133,7 @@ console.error(
     ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
     : "セキュリティの審査: 要らない",
 );
-writeFileSync(join(dir, `pr-${number}-head.txt`), head);
+const verdict = `判定 ${head} 要件合格 正しさ合格 セキュリティ${sensitive.length ? "合格" : "対象外"}`;
+writeFileSync(join(dir, `pr-${number}-head.txt`), verdict);
+console.error(`全審査に合格した場合だけ、審査結果コメントの末尾に次の行を付けてください。\n${verdict}`);
 console.log(paths.join("\n"));

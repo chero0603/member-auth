@@ -445,6 +445,7 @@ cp.spawnSync = (command, args, options) => {
   const ok = (stdout) => ({ status: 0, stdout, stderr: "" });
   if (args[0] === "pr") return ok(fs.readFileSync(path.join(__dirname, "pr.json"), "utf8"));
   if (args[0] === "repo") return ok("o/r");
+  if (args[1] === "user") return ok("reviewer");
   if (args[1].includes("/commits/")) {
     const description = fs.readFileSync(path.join(__dirname, "posted.txt"), "utf8");
     return ok(JSON.stringify({ statuses: [{ context: "agent-review", state: "success", description }] }));
@@ -456,12 +457,20 @@ syncBuiltinESMExports();
 `;
 
 /** dir で kit/review-record.mjs を実行する。posted は、合格を記録したか */
-function record(base: string, dir: string, args: string[] = []) {
+function record(base: string, dir: string, args: string[] = [], verdict = true) {
   const posted = join(base, "posted.txt");
   if (!args.length) rmSync(posted, { force: true });
   writeFileSync(join(base, "record-gh.cjs"), FAKE_RECORD_GH);
   const headRefOid = git(dir, "rev-parse", "HEAD").trim();
-  writeFileSync(join(base, "pr.json"), JSON.stringify({ headRefName: "fix/9-sample", headRefOid }));
+  const comments = verdict
+    ? [
+        {
+          author: { login: "reviewer" },
+          body: `## 審査の結果（1 回目）\n判定 ${headRefOid} 要件合格 正しさ合格 セキュリティ合格`,
+        },
+      ]
+    : [];
+  writeFileSync(join(base, "pr.json"), JSON.stringify({ headRefName: "fix/9-sample", headRefOid, comments }));
   const r = spawnSync("node", ["--require", join(base, "record-gh.cjs"), RECORD, "9", ...args], {
     cwd: dir,
     encoding: "utf8",
@@ -481,6 +490,9 @@ test("合格の記録は変異の結果によらず審査入力のコミット�
   assert.equal(input.status, 0, input.stderr);
   assert.doesNotMatch(input.stderr, /kit\/gate\.ts:2-2/);
   assert.ok(!existsSync(join(dir, ".git", "agent-review", "pr-9-mutants.txt")));
+  const missing = record(base, dir, [], false);
+  assert.match(missing.stderr, /審査結果コメント/);
+  assert.ok(!missing.posted);
   const excused = record(base, dir);
   assert.equal(excused.status, 0, excused.stderr);
   assert.ok(excused.posted);

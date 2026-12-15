@@ -1,4 +1,4 @@
-// PR の差分の指紋。審査の合格の記録（kit/review-record.mjs）と、マージの関門（.claude/hooks/merge-gate.mjs）が使う。
+// PR の差分の指紋。審査の合格の記録（kit/review-record.mjs）と、マージの関門（kit/merge.mjs）が使う。
 // 変えたファイルごとの、変更前後の blob の SHA とモード（git diff --raw）から作る。blob の SHA は中身そのものから
 // 決まるので、空白だけ・バイナリの中身・モードの変更も指紋に表れる（git patch-id は空白を取り除くので使わない）。
 // main を取り込んでも、PR が変えていないファイルは差分に出ないので、PR の差分が同じなら指紋は同じ
