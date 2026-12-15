@@ -11,7 +11,10 @@ import { fileURLToPath } from "node:url";
 import { passkey } from "@better-auth/passkey";
 import { betterAuth } from "better-auth";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { Hono } from "hono";
 import { z } from "zod";
+// *.client.js を文字列として読み込めるようにする
+import "./app.ts";
 import { DISABLED_PATHS } from "../src/infra/disabled-paths.ts";
 import { appTables } from "../src/infra/schema.ts";
 import { signUpCompletion } from "../src/infra/signup-completion.ts";
@@ -19,18 +22,13 @@ import { signUpCompletion } from "../src/infra/signup-completion.ts";
 // fileURLToPath で取る（.pathname は Windows で /D:/… の形になり、つなぐと壊れる）
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-/** src/features の .ts から、ルートを「メソッド パス」の形で集める（.get・.post など・.on(メソッド, パス) で、パスを文字列で書いたもの） */
-function codeRoutes(): string[] {
-  const dir = join(root, "src/features");
-  const files = readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".ts"));
+/** src/features の routes.ts が公開する Hono の経路を、「メソッド パス」の形で集める */
+async function codeRoutes(): Promise<string[]> {
   const routes: string[] = [];
-  for (const file of files) {
-    const text = readFileSync(join(dir, file), "utf8");
-    for (const m of text.matchAll(
-      /\.(get|post|put|patch|delete|all|on)\(\s*(?:(\[[^\]]*\]|"[A-Z]+")\s*,\s*)?"(\/[^"]*)"/g,
-    )) {
-      const methods = m[1] === "on" ? [...(m[2] ?? "").matchAll(/"([A-Z]+)"/g)].map((x) => x[1] ?? "") : [m[1] ?? ""];
-      for (const method of methods) routes.push(`${method.toUpperCase()} ${m[3] ?? ""}`);
+  for (const name of readdirSync(join(root, "src/features"))) {
+    const feature: unknown = await import(`../src/features/${name}/routes.ts`);
+    for (const value of Object.values(z.record(z.string(), z.unknown()).parse({ ...Object(feature) }))) {
+      if (value instanceof Hono) routes.push(...value.routes.map((r) => `${r.method} ${r.path}`));
     }
   }
   return [...new Set(routes)].sort();
@@ -88,8 +86,8 @@ function openAuthRoutes(): string[] {
   return [...new Set(routes)].sort();
 }
 
-test("docs/security.md「登録・認証の守り」のルートの表は、アプリのルートとちょうど一致する", () => {
-  const code = codeRoutes();
+test("docs/security.md「登録・認証の守り」のルートの表は、アプリのルートとちょうど一致する", async () => {
+  const code = await codeRoutes();
   assert.ok(code.includes("POST /signup") && code.length > 40, `ルートを読めていない: ${code.join(", ")}`);
   const doc = docRoutes("ルートごとの値・メール・ログ・Cookie");
   assert.deepEqual(

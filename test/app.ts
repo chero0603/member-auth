@@ -102,7 +102,9 @@ function browser(origin: string, send: (req: Request) => Response | Promise<Resp
       if (attrs.some((a) => /^\s*max-age=0$/i.test(a))) cookies.delete(pair.slice(0, at));
       else cookies.set(pair.slice(0, at), pair.slice(at + 1));
     }
-    const location = res.headers.get("location")?.replace(origin, "") ?? null;
+    // ブラウザが移るのは転送（3xx）のときだけ。ほかの応答に Location が付いていても、画面はそのまま出る
+    const moved = res.status >= 300 && res.status < 400;
+    const location = moved ? (res.headers.get("location")?.replace(origin, "") ?? null) : null;
     return { status: res.status, location, headers: res.headers, text: await res.text() };
   };
   return {

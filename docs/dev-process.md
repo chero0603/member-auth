@@ -51,7 +51,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 - 合格の記録（`local-test`・`agent-review`）は手元で書くので、GitHub Actions が記録していた以前の `ci` と違い、記録の API を呼べば偽れます。Claude Code が `gh api` で直接書き込むコマンドは関門が止めます（文字列の照合なので、書き方によっては抜けられます。以前は statuses の API を permissions で許可していて、その `*` がパスの `..` で refs など別の API にも当たったので、2026-12-13 に許可ごと外しました。#38・#118）。`agent-review` は、`/pr-merge` の手順で Claude Code 自身が記録します（permissions で許可しています）。記録時には自分の最新の審査コメントの末尾で、審査入力と同じ SHA と各審査の合格を確認します。審査の内容の正しさまでは保証できません。
 - 手元の環境だけで通る失敗（入れ直していない依存など）は、マージの後の `main` の CI で見つけます。`main` の CI が赤になったら、次の作業より先に直します（`/issue-run` の最初に確かめ、Priority high で起票する）。
 - Claude Code は、マージの関門と手元の確かめ（上の表のファイル）や permissions の設定（`.claude/settings.json`）を、人の承認なしに変えられます（2026-12-13 に、依存のファイルのほかは編集の承認を外すと決定、#98）。関門を緩める変更は、PR の審査（ガードのファイルを変えた PR ではセキュリティの審査も。「ガードの目的」）で見つけるしかありません。`.claude/settings.json` の拒否を自分で消すことや、許可しているコマンドの中身（`kit.config.json` の `commands` が呼ぶスクリプトなど）を書き換えることもできますが、意図的なすり抜けとして追いません（「ガードの目的」。同じユーザーで動くテストなどのコードは、もともと秘密のファイルを読めるので、守りの強さは変わりません）。
-- テストの質を機械で確かめるのは、`kit.config.json` の `mutation` の対象だけです。画面（このリポジトリでは `src/features/` と `src/http/views/`）のテストの質は、e2e と審査に頼ります（#188）。
+- テストの質を機械で確かめるのは、`kit.config.json` の `mutation` の対象だけです。除くのは HTML の組み立てだけのファイル（このリポジトリでは `src/http/views/` と `src/features/` の各 `views.ts`）で、その見た目は e2e と審査に頼ります。認証などの処理（`src/features/` の `routes.ts` など）は対象で、除いたファイルが処理を持たないことを `test/mutation-scope.test.ts` で確かめます（#188・#204）。
 - pre-push フックは、`git push --no-verify` や `core.hooksPath` の変更で外せます。Claude Code には permissions でこれらを含むコマンドを拒否していますが、文字列の照合なので書き方によっては抜けられます（git の設定名は大文字小文字を区別しないので、`core.hookspath` と書けば当たりません）。人の操作は止めません。
 
 ### 秘密の値とガードの設定を守っているものと、その限界
