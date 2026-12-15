@@ -31,6 +31,13 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
   ])
     assert.equal(hook(cmd), 2, cmd);
   assert.equal(hook("", "mcp__github__merge_pull_request"), 2);
+  const raw = (payload: object) =>
+    spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
+      input: JSON.stringify(payload),
+      encoding: "utf8",
+    }).status;
+  assert.equal(raw({ tool_name: "TaskStop", tool_input: { task_id: "b1" } }), 0);
+  assert.equal(raw({ tool_name: "Bash", tool_input: {} }), 2);
   assert.equal(hook("node kit/merge.mjs 9 " + head), 0);
   assert.equal(hook("git status"), 0);
   assert.equal(hook("gh pr view 9 --json mergeable,mergeCommit"), 0);

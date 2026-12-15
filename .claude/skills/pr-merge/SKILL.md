@@ -14,7 +14,7 @@ argument-hint: <PR 番号>
 
 ## 2. 審査
 
-1. `node kit/review-input.mjs <PR>` を、時間切れの無い形（run_in_background）で実行し、終わるまでほかを動かさない
+1. `node kit/review-input.mjs <PR>` を run_in_background で実行し、終わるまでほかを動かさない
 2. `node kit/verify.mjs` を裏で実行し、下の審査と並べる（Dependabot の PR は審査の後。下）。1 か 2 が止まったら出た指示に従う
 3. 1 で出たパスだけを `reviewer` サブエージェントに渡す。自分の説明や PR の本文は渡さない
 4. `kit.config.json` の `codeReview` があれば、そのコマンドに 1 のパスを付けて裏で実行する。無いか 3 で終わったら（理由を 8 に書く）`/code-review medium <PR>`（深さは省かない）
@@ -36,7 +36,7 @@ argument-hint: <PR 番号>
 1. `node kit/review-record.mjs <PR>`
 2. PR の ci が通ったら `node kit/merge.mjs <PR> <SHA>` でマージする。main が進んでいたら、取り込んで push し、`node kit/review-record.mjs <PR> --carry <前の SHA>` と `node kit/verify.mjs` だけをやり直す（引き継げなければ 3 へ）
 3. `node kit/finish-branch.mjs <PR>` を裏で実行し（失敗したら指示に従う）、`node kit/project-status.mjs <Issue 番号>` で Done を確かめる
-4. `gh run list --workflow ci --commit <マージコミット> --json status,conclusion` の完了を待ち `success` を確かめる（ci・audit。失敗は未完了）
+4. `gh run list --workflow ci --event push --commit <マージコミット> --json conclusion` が出るまで待ち、`success` か確かめる（ci・audit。失敗は未完了）
 
 ## Dependabot の PR
 

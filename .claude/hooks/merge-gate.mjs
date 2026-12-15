@@ -11,6 +11,8 @@ if (/^mcp__.*github/i.test(tool)) {
   if (/merge|create_commit_status|update_ref/i.test(tool)) block(guide);
   process.exit(0);
 }
+// matcher の外から届いたほかのツール（TaskStop など）は見ない。シェルのツールでコマンドが読めなければ止める
+if (tool && tool !== "Bash") process.exit(0);
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
 const plain = command.replace(/["'\\]/g, "");
