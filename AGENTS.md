@@ -5,4 +5,4 @@
 - マージは .claude/skills/pr-merge/SKILL.md の順で行う。審査入力を作成して別のレビュアーに依頼し、正しさと必要なセキュリティ審査も行う。自己承認しない。合格時だけ審査入力で示された判定行を審査結果の PR コメント末尾に付ける。審査を実施できない場合は止める。
 - `npm run verify`、審査合格後の `node kit/review-record.mjs <PR>`、PR の ci を同じコミットで通す。変更後は再検証・再審査する。
 - マージにはフックの有無を問わず `node kit/merge.mjs <PR> <審査した40桁のSHA>` だけを使う。直接の gh・API・MCP マージは禁止。失敗した場合は原因を直し、別経路で進めない。
-- マージ後は pr-merge の「4. マージ」の 4・5 の順で、`node kit/finish-branch.mjs <PR>` とマージのコミットの ci・audit の成功まで確認する。失敗時は完了扱いにしない。
+- マージ後は pr-merge の「4. マージ」の 3・4 の順で、`node kit/finish-branch.mjs <PR>` とマージのコミットの ci・audit の成功まで確認する。失敗時は完了扱いにしない。
