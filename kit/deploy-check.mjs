@@ -16,8 +16,14 @@ const run = (cmd, args) => {
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
 
-if (run("git", ["status", "--porcelain"]).out) {
-  stop("未コミットの変更があります。", "変更を片付けてから（git stash など）、もう一度実行してください。");
+// 未追跡のファイル（新しいマイグレーションなど）を出さない設定でも見つけるよう、--untracked-files=all を付ける
+const status = run("git", ["status", "--porcelain", "--untracked-files=all"]);
+if (!status.ok) stop(`手元の変更を調べられませんでした（${status.err}）。`, "git のリポジトリの中で実行してください。");
+if (status.out) {
+  stop(
+    "未コミットの変更があります。",
+    "本番に出す変更は PR でマージしてください。要らない変更は片付けてから（git stash -u など）、もう一度実行してください。",
+  );
 }
 if (!run("git", ["fetch", "-q", "origin", "main"]).ok) {
   stop("origin の main を取得できませんでした。", "ネットワークと gh・git のログインを確かめてください。");

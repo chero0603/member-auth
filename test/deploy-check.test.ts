@@ -21,7 +21,12 @@ const out=(stdout,status=0)=>({status,stdout,stderr:status?"失敗":""});
 cp.spawnSync=(cmd,args)=>{
   if(cmd==="gh" && args[0]==="repo") return out("o/r");
   if(cmd==="git"){
-    if(args[0]==="status") return out(mode==="dirty"?" M src/app.ts\\n":"");
+    if(args[0]==="status"){
+      if(mode==="status-error") return out("",128);
+      // 未追跡のファイルを出さない設定（status.showUntrackedFiles=no）でも、--untracked-files=all なら出る
+      const all=args.includes("--untracked-files=all");
+      return out(mode==="dirty"?" M src/app.ts\\n":mode==="untracked"&&all?"?? migrations/0009_new.sql\\n":"");
+    }
     if(args[0]==="fetch") return out("",mode==="offline"?1:0);
     if(args[0]==="rev-parse") return out(args[1]==="HEAD"?"${head}":mode==="behind"?"${other}":"${head}");
   }
@@ -42,6 +47,8 @@ cp.spawnSync=(cmd,args)=>{
       const jobs=[{name:"ci",...ok},{name:"audit",...ok}];
       if(mode==="audit-skipped") jobs[1].conclusion="skipped";
       if(mode==="audit-missing") jobs.pop();
+      if(mode==="ci-skipped") jobs[0].conclusion="skipped";
+      if(mode==="ci-missing") jobs.shift();
       return out(JSON.stringify({jobs}));
     }
   }
@@ -76,6 +83,10 @@ test("デプロイの前に、手元が最新の main と同じで、その main
     "manual",
     "audit-skipped",
     "audit-missing",
+    "ci-skipped",
+    "ci-missing",
+    "status-error",
+    "untracked",
   ]) {
     const r = run(mode);
     assert.equal(r.status, 1, mode);
