@@ -1,4 +1,4 @@
-// 通常は main との分岐点から。週次は実行の遅れを考慮して 8 日分、全体は手動のみ。
+// 通常は main との分岐点から。週次は前回成功した計測のコミットから（無ければ実行の遅れを考慮して 8 日分）、全体は手動のみ。
 import { execFileSync } from "node:child_process";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
 import { allowedTemplate, checkSurvivors, mutationRanges, survivorsMessage, wholeRanges } from "./mutation.ts";
@@ -14,17 +14,36 @@ const read = (file) => {
 };
 const { mutation } = loadConfig();
 if (!mutation) throw new Error("kit.config.json に mutation がありません");
-const [mode = "--diff", ...rest] = process.argv.slice(2);
-if (rest.length || !["--diff", "--recent", "--all"].includes(mode))
-  throw new Error("node kit/analyze-mutation.mjs [--diff|--recent|--all]");
+const [given = "--diff", ...rest] = process.argv.slice(2);
+// --since <SHA>: 前回成功した週次の計測のコミットから後（失敗・中断した週の変更も測る）。履歴に無ければ 8 日分
+const since = given === "--since" ? rest.shift() : undefined;
+if (
+  rest.length ||
+  !["--diff", "--recent", "--all", "--since"].includes(given) ||
+  (since && !/^[0-9a-f]{40}$/.test(since))
+)
+  throw new Error("node kit/analyze-mutation.mjs [--diff|--recent|--all|--since <40 文字の SHA>]");
+const known = (sha) => {
+  try {
+    git("merge-base", "--is-ancestor", sha, head);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const lost = since !== undefined && !known(since);
+if (lost) console.log(`${since} は履歴に無いので、8 日分を測ります`);
+const mode = lost ? "--recent" : given;
 if (git("status", "--porcelain"))
   throw new Error("未コミットの変更があります。変異の計測はコミット後に実行してください。");
 const allowed = loadAllowed();
 const base =
-  mode === "--recent"
-    ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim() ||
-      git("rev-list", "--first-parent", "--max-parents=0", head).trim()
-    : `origin/main...${head}`;
+  mode === "--since"
+    ? since
+    : mode === "--recent"
+      ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim() ||
+        git("rev-list", "--first-parent", "--max-parents=0", head).trim()
+      : `origin/main...${head}`;
 const ranges =
   mode === "--all"
     ? wholeRanges(git("ls-tree", "-r", "--name-only", "-z", head).split("\0").filter(Boolean), mutation, read)
@@ -38,7 +57,7 @@ const ranges =
           "--no-color",
           "--no-ext-diff",
           "--no-renames",
-          ...(mode === "--recent" ? [base, head] : [base]),
+          ...(mode === "--diff" ? [base] : [base, head]),
           "--",
         ),
         mutation,

@@ -27,7 +27,17 @@
 | 変更を確かめるとき | `npm test` | 整形・lint・型・単体テストと通しの確認（`docs/setup.md` の「確認」） |
 | PR をマージする前 | `npm run verify` | PR のブランチで `npm test` と secretlint を行い、合格を最新のコミットに `local-test` として記録する（`docs/dev-process.md` の「`main` を守っているものと、その限界」） |
 
-変異テストはコミット後に `npm run mutation` で変更行だけを調べます。GitHub Actions の mutation は日曜 3:17（日本時間）に過去 8 日分（`npm run mutation -- --recent`）を最長 30 分実行します。全体を調べるには手動実行で full を選ぶか、`npm run mutation -- --all` を使います。
+変異テストはコミット後に `npm run mutation` で変更行だけを調べます。GitHub Actions の mutation は日曜 3:17（日本時間）に、`main` で前回成功した実行のコミットから後（見つからなければ過去 8 日分）を最長 30 分実行します。失敗した週の変更も、次に成功するまでに測られます。全体を調べるには手動実行で full を選ぶか、`npm run mutation -- --all` を使います。
+
+## main の検査が失敗したとき
+
+`main` の ci（検査の ci ジョブと、記録を照合する audit ジョブ）や週次の変異テストの失敗には、GitHub からのメールのほか、Claude Code が `/issue-run` の最初と週 1 回の定期の起動で気づいて起票します（#226）。人がすることは、その Issue の Priority を見て Todo に動かし、`/issue-run <番号>` を打つことだけです。`main` の ci が失敗している間は、Claude Code は次の Issue に進まず、デプロイも止まります（`docs/production.md`）。変異テストの失敗は、起票だけされて開発は続きます。
+
+| 失敗したもの | Claude Code が行う直し方 |
+| --- | --- |
+| ci ジョブ | 原因を直す PR をマージする。ネットワークなどの一時的な失敗なら流し直す |
+| audit ジョブ | 照合で止まったマージの差分を審査し直し、直す変更があれば PR にする。次のマージの audit が成功すれば、`main` は戻る |
+| 変異テスト | 生き残りにテストを足す。時間切れ・取り消しは手動実行で流し直す |
 
 ## AI からのマージ
 
