@@ -358,7 +358,7 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
     assert.match(r.stdout, /足しました[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)/);
     assert.match(
       r.stdout,
-      /hooks\.PreToolUse（Bash）: node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/merge-gate\.mjs"/,
+      /hooks\.PreToolUse（Bash\|mcp__\.\*github\.\*）: node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/merge-gate\.mjs"/,
     );
   });
 });

@@ -1,4 +1,4 @@
-// マージの関門（.claude/hooks/merge-gate.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
+// マージの関門（kit/merge.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
 // gh api のコマンドを見て止めるかの判定（kit/gate.ts）
 import assert from "node:assert/strict";
 import { test } from "node:test";

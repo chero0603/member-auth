@@ -29,6 +29,10 @@
 
 変異テストはコミット後に `npm run mutation` で変更行だけを調べます。GitHub Actions の mutation は日曜 3:17（日本時間）に過去 8 日分（`npm run mutation -- --recent`）を最長 30 分実行します。全体を調べるには手動実行で full を選ぶか、`npm run mutation -- --all` を使います。
 
+## AI からのマージ
+
+Claude Code と Codex は `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` を使います。手順は `AGENTS.md` を参照してください。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末で働きます。共通コマンドの確認はフックの状態に依存しません。
+
 ## 文書
 
 | 文書 | 内容 |
