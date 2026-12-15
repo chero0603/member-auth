@@ -630,5 +630,165 @@
     "at": 64,
     "change": "() => null → () => undefined",
     "reason": "JSON でない本文を null と undefined のどちらにしても、次の safeParse が失敗して、同じに扱う"
+  },
+  {
+    "file": "src/app.ts",
+    "code": "site.route(\"/\", feature);",
+    "nth": "1/1",
+    "at": 12,
+    "change": "\"/\" → \"\"",
+    "reason": "Hono の route は mergePath で根のパスに足す。根 / に / を足しても \"\" を足しても / になるので、同じパスに登録される"
+  },
+  {
+    "file": "src/app.ts",
+    "code": "app.route(\"/\", site);",
+    "nth": "1/1",
+    "at": 11,
+    "change": "\"/\" → \"\"",
+    "reason": "Hono の route は mergePath で根のパスに足す。根 / に / を足しても \"\" を足しても / になるので、同じパスに登録される"
+  },
+  {
+    "file": "src/app.ts",
+    "code": "if (/^(text\\/html|application\\/json)/.test(c.res.headers.get(\"content-type\") ?? \"\"))",
+    "nth": "1/1",
+    "at": 5,
+    "change": "/^(text\\/html|application\\/json)/ → /(text\\/html|application\\/json)/",
+    "reason": "このアプリの画面・配信するファイル（text/css・text/javascript）と Better Auth の応答（application/json）の Content-Type は、どれも text/html・application/json を途中に含まないので、先頭に限っても限らなくても同じ応答に no-store を付ける"
+  },
+  {
+    "file": "src/app.ts",
+    "code": "if (/^(text\\/html|application\\/json)/.test(c.res.headers.get(\"content-type\") ?? \"\"))",
+    "nth": "1/1",
+    "at": 81,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "Content-Type が無いときに比べる文字列で、空でも Stryker was here! でも、text/html・application/json で始まらないので、どちらも no-store を付けない"
+  },
+  {
+    "file": "src/app.ts",
+    "code": "site.route(\"/\", assets);",
+    "nth": "1/1",
+    "at": 12,
+    "change": "\"/\" → \"\"",
+    "reason": "Hono の route は mergePath で根のパスに足す。根 / に / を足しても \"\" を足しても / になるので、同じパスに登録される"
+  },
+  {
+    "file": "src/config.ts",
+    "code": "s && (/^https:\\/\\/[^\\s/]+\\S*$/.test(s) || /^mailto:[^\\s@]+@[^\\s@]+$/.test(s)) ? s : undefined;",
+    "nth": "1/1",
+    "at": 7,
+    "change": "/^https:\\/\\/[^\\s/]+\\S*$/ → /^https:\\/\\/[^\\s/]\\S*$/",
+    "reason": "[^\\s/]+\\S* と [^\\s/]\\S* は、どちらも「空白でも / でもない 1 文字と、続く空白でない文字の並び」で、受け付ける文字列が同じ"
+  },
+  {
+    "file": "src/config.ts",
+    "code": "const port = /^[0-9]{1,5}$/.test(portText ?? \"\") ? Number(portText) : 0;",
+    "nth": "1/1",
+    "at": 46,
+    "change": "\"\" → \"Stryker was here!\"",
+    "reason": "SMTP_PORT が無いときに数字の形かを見る文字列で、空でも Stryker was here! でも数字の形でないので、どちらもポート 0（使わない）になる"
+  },
+  {
+    "file": "src/config.ts",
+    "code": "const keys = [...new Set(parsed.error.issues.map((i) => i.path.join(\".\")))].join(\", \");",
+    "nth": "1/1",
+    "at": 69,
+    "change": "\".\" → \"\"",
+    "reason": "環境変数の検査は入れ子の無い 1 段の object なので、誤りの path は項目名の 1 要素だけで、つなぐ文字は出てこない"
+  },
+  {
+    "file": "src/dev-origin.ts",
+    "code": "const isLoopbackHost = (hostname: string) => hostname === \"localhost\" || /^127(\\.\\d{1,3}){3}$/.test(hostname);",
+    "nth": "1/1",
+    "at": 74,
+    "change": "/^127(\\.\\d{1,3}){3}$/ → /127(\\.\\d{1,3}){3}$/",
+    "reason": "URL を通したホスト名なので、数字で終わるものは IPv4 として 0〜255 の 4 つの数に直される（直せなければ URL が例外）。末尾が 127.x.x.x になるのは先頭の数が 127 のときだけで、^ が無くても同じものに当たる"
+  },
+  {
+    "file": "src/dev-origin.ts",
+    "code": "const m = hostname.match(/^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$/);",
+    "nth": "1/1",
+    "at": 26,
+    "change": "/^(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$/ → /(\\d{1,3})\\.(\\d{1,3})\\.\\d{1,3}\\.\\d{1,3}$/",
+    "reason": "URL を通したホスト名なので、数字で終わるものは 4 つの数の a.b.c.d に直される。正規表現は左から最初に当たる位置を取るので、^ が無くても先頭から当たり、同じ a・b を取り出す"
+  },
+  {
+    "file": "src/dev-origin.ts",
+    "code": "return /^https?:$/.test(u.protocol) && isLoopbackHost(u.hostname);",
+    "nth": "1/1",
+    "at": 8,
+    "change": "/^https?:$/ → /^https?:/",
+    "reason": "URL の protocol は末尾の : を 1 つだけ含むので、http: か https: で始まるものは、それで終わる"
+  },
+  {
+    "file": "src/http/auth-response.ts",
+    "code": "const parsed = schema.safeParse(await res.json().catch(() => null));",
+    "nth": "1/1",
+    "at": 56,
+    "change": "() => null → () => undefined",
+    "reason": "JSON として読めないときの値で、null でも undefined でも、スキーマ（object）の検査に通らないので、どちらも null を返す"
+  },
+  {
+    "file": "src/http/code-cookies.ts",
+    "code": "return value !== null && isEmail(value) ? value : null;",
+    "nth": "1/1",
+    "at": 8,
+    "change": "value !== null → true",
+    "reason": "Cookie が無いときの null を isEmail に渡しても、正規表現が \"null\" として調べ、@ が無いので false になり、同じく null を返す"
+  },
+  {
+    "file": "src/http/member.ts",
+    "code": "const raw = c.req.header(\"cookie\")?.match(new RegExp(`(?:^|;\\\\s*)${deviceCookieName(c.env.config)}=([^;]+)`))?.[1];",
+    "nth": "1/1",
+    "at": 13,
+    "change": "c.req.header(\"cookie\")?.match → c.req.header(\"cookie\").match",
+    "reason": "currentDeviceHash はマイページで、ログイン中と分かった後にだけ呼ぶ。ログイン状態は Cookie でしか渡せない（bearer などの方法を入れていない）ので、そこでは Cookie のヘッダーが必ずある"
+  },
+  {
+    "file": "src/http/member.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ return null; } → {}",
+    "reason": "戻せない値のときに null でなく undefined を返しても、呼び出し側は値があるかだけを見て、どちらも null を返す"
+  },
+  {
+    "file": "src/http/send-code.ts",
+    "code": "export const clientIp = (c: C) => limitKeyIp(c.req.header(\"cf-connecting-ip\") ?? \"unknown\");",
+    "nth": "1/1",
+    "at": 82,
+    "change": "\"unknown\" → \"\"",
+    "reason": "cf-connecting-ip は Cloudflare が必ず付ける。無いときの鍵が unknown でも空でも、無い要求どうしは 1 つに数え、IP アドレスの鍵とも重ならない（違うのは、空の値を付けた要求と同じ鍵になるかだけで、その値は届かない）"
+  },
+  {
+    "file": "src/http/session.ts",
+    "code": "if (typeof raw !== \"string\") return null;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "typeof raw !== \"string\" → false",
+    "reason": "Cookie が無いときの null を JSON.parse すると null になり、スキーマの検査に通らないので、同じく null を返す"
+  },
+  {
+    "file": "src/http/session.ts",
+    "code": "if (!parsed.success) return null;",
+    "nth": "1/1",
+    "at": 5,
+    "change": "!parsed.success → false",
+    "reason": "検査に通らないときの data は undefined で、次の intent.exp が TypeError になり、catch で同じく null を返す"
+  },
+  {
+    "file": "src/http/session.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ return null; } → {}",
+    "reason": "読めないときに null でなく undefined を返しても、呼び出し側（本人確認の画面）は !intent で見るので、同じく扱う"
+  },
+  {
+    "file": "src/http/signup.ts",
+    "code": "if (found) return { kind: (await cancelSignUp(c, tokenHash)) ? \"expired\" : \"busy\" };",
+    "nth": "1/1",
+    "at": 5,
+    "change": "found → true",
+    "reason": "find は途中の情報と受け取った印を 1 つの文で読む。どちらも無ければ、同じ Cookie の行はこの後できない（start は新しい乱数、claim・release は既にある行を書き換えるだけ）。消しに行っても何も消えず gone になり、Cookie を消して expired を返すので同じ"
   }
 ]
