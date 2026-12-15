@@ -39,7 +39,18 @@
   "mutation": {
     "paths": ["src/", "kit/"],
     "extensions": [".ts"],
-    "exclude": ["src/http/views/", "src/features/"],
+    "exclude": [
+      "src/http/views/",
+      "src/features/help/views.ts",
+      "src/features/login/views.ts",
+      "src/features/mypage/views.ts",
+      "src/features/onboarding/views.ts",
+      "src/features/passkeys/views.ts",
+      "src/features/phone-change/views.ts",
+      "src/features/profile/views.ts",
+      "src/features/reauth/views.ts",
+      "src/features/signup/views.ts"
+    ],
     "command": "node kit/node/mutate.mjs"
   },
   "regressionTests": [

@@ -1,0 +1,398 @@
+// 新規登録の画面（src/features/signup）。入力の確かめ・確認コード・お知らせ・送り直し・取り消し。
+// 完了と取り消しが重なったときは signup-race.test.ts、LINE・Google から始めるところは auth.test.ts
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import type { SignUpData } from "../src/domain/signup.ts";
+import { sha256 } from "../src/domain/hash.ts";
+import { type App, startApp } from "./app.ts";
+import {
+  addAccount,
+  addMember,
+  addOther,
+  lastCode,
+  MINUTE,
+  rows,
+  screen,
+  signIn,
+  type Tab,
+  TARO,
+  wrongCode,
+} from "./flows.ts";
+
+const NEW = "new@example.jp";
+const FORM = {
+  familyName: " 佐藤 ",
+  givenName: "花子",
+  familyNameKana: "さとう",
+  givenNameKana: "ハナコ",
+  phone: "070-2000-0001",
+};
+const SHOWN = {
+  familyName: "佐藤",
+  givenName: "花子",
+  familyNameKana: "サトウ",
+  givenNameKana: "ハナコ",
+  phone: "07020000001",
+};
+const DONE = "/mypage?done=registered";
+const LINE: SignUpData = { account: { providerId: "line", accountId: "U-1" } };
+const GOOGLE: SignUpData = {
+  account: { providerId: "google", accountId: "G-1" },
+  draft: { familyName: "田中", givenName: "一郎" },
+};
+const PHONE_TAKEN =
+  "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。";
+const TITLE = "会員情報の登録";
+
+/** 時計を今の時刻で止める（登録の期限は DB の時計でも比べるため）。返すのは、ms だけ進める関数 */
+function freeze(t: TestContext) {
+  const now = Date.now();
+  t.mock.timers.enable({ apis: ["Date"], now });
+  return (ms: number) => {
+    t.mock.timers.setTime(now + ms);
+  };
+}
+
+/** 登録の途中の情報 data を持つブラウザ（LINE・Google などで本人を確かめたあと） */
+async function signingUp(t: TestContext, data: SignUpData) {
+  const tick = freeze(t);
+  const app = startApp(t);
+  const tab = app.browser();
+  tab.cookies.set("signup", "signup-token");
+  const now = new Date();
+  app.db
+    .prepare(
+      'INSERT INTO "verification" ("id", "identifier", "value", "expiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      "v1",
+      `signup:${await sha256("signup-token")}`,
+      JSON.stringify(data),
+      new Date(now.getTime() + 60 * MINUTE).toISOString(),
+      now.toISOString(),
+      now.toISOString(),
+    );
+  return { app, tab, tick };
+}
+
+/** 登録の途中の情報の中身 */
+const draft = (app: App): unknown => {
+  const row = app.db.prepare(`SELECT "value" FROM "verification" WHERE "identifier" LIKE 'signup:%'`).get();
+  return row ? JSON.parse(String(row["value"])) : null;
+};
+const toCode = async (tab: Tab, email = NEW) =>
+  assert.equal((await tab.post("/signup", { ...FORM, email })).location, "/signup/verify");
+
+test("入力の画面: メールアドレスを確かめてあれば、それを出して入力を求めない", async (t) => {
+  freeze(t);
+  const app = startApp(t);
+  const tab = app.browser();
+  await signIn(app, tab, NEW);
+  const res = await tab.get("/signup");
+  const page = screen(res);
+  assert.deepEqual([page.status, page.title], [200, TITLE]);
+  assert.deepEqual(page.values, {
+    familyName: "",
+    givenName: "",
+    familyNameKana: "",
+    givenNameKana: "",
+    phone: "",
+  });
+  assert.match(res.text, /メールアドレス：new@example\.jp（確認済み）/);
+  assert.match(res.text, /src="\/assets\/form\.js"/);
+  assert.doesNotMatch(res.text, /Google に登録されたお名前/);
+  assert.equal((await tab.post("/signup", FORM)).location, DONE);
+  assert.deepEqual(
+    rows(
+      app,
+      "user",
+      "email",
+      "emailVerified",
+      "familyName",
+      "givenName",
+      "familyNameKana",
+      "givenNameKana",
+      "phoneNumber",
+    ),
+    [[NEW, 1, "佐藤", "花子", "サトウ", "ハナコ", "07020000001"]],
+  );
+  assert.deepEqual(rows(app, "account", "id"), []);
+  await app.settle();
+  const notice = app.mails().at(-1);
+  assert.deepEqual([notice?.to, notice?.subject], [NEW, "【テスト会員】電話番号を登録しました"]);
+  assert.doesNotMatch(notice?.text ?? "", /07020000001/);
+  assert.equal((await tab.get("/mypage")).status, 200);
+});
+
+test("入力の画面: Google のお名前を下書きとして入れ、入力を送った後は、送った値を出す", async (t) => {
+  const { tab } = await signingUp(t, GOOGLE);
+  const res = await tab.get("/signup");
+  assert.deepEqual(screen(res).values, {
+    familyName: "田中",
+    givenName: "一郎",
+    familyNameKana: "",
+    givenNameKana: "",
+    email: "",
+    phone: "",
+  });
+  assert.match(res.text, /Google に登録されたお名前を入れています/);
+  const bad = await tab.post("/signup", { ...FORM, phone: "" });
+  assert.doesNotMatch(bad.text, /Google に登録されたお名前/, "姓を直したら、下書きとは言わない");
+  const same = await tab.post("/signup", { ...FORM, familyName: "田中", phone: "" });
+  assert.match(same.text, /Google に登録されたお名前/);
+  await toCode(tab);
+  const back = await tab.get("/signup");
+  assert.deepEqual(screen(back).values, { ...SHOWN, email: NEW });
+  assert.doesNotMatch(back.text, /Google に登録されたお名前/);
+  assert.equal((await tab.post("/signup", { ...FORM, familyName: "田中", email: NEW })).location, "/signup/verify");
+  assert.doesNotMatch((await tab.get("/signup")).text, /Google に登録されたお名前/, "入力したお名前として扱う");
+});
+
+test("入力の誤りは、まとめて 1 回で知らせ、整えた値を戻す", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  addOther(app);
+  const empty = screen(await tab.post("/signup"));
+  assert.deepEqual([empty.status, empty.title], [400, TITLE]);
+  assert.deepEqual(Object.keys(empty.errors), [
+    "familyName",
+    "givenName",
+    "familyNameKana",
+    "givenNameKana",
+    "email",
+    "phone",
+  ]);
+  assert.equal(rows(app, "throttle", "key").length, 0, "電話番号の形が違えば、ほかの会員のものかは確かめない");
+  const taken = screen(await tab.post("/signup", { ...FORM, email: "x", phone: "090-3333-4444" }));
+  assert.deepEqual(taken.errors, {
+    email: "メールアドレスは、taro@example.com のような形で入力してください。",
+    phone: PHONE_TAKEN,
+  });
+  assert.deepEqual(taken.values, { ...SHOWN, email: "x", phone: "09033334444" });
+  for (let i = 0; i < 29; i++) await tab.post("/signup", { ...FORM, email: "x" });
+  const limited = screen(await tab.post("/signup", { ...FORM, email: NEW })).errors;
+  assert.match(limited["phone"] ?? "", /^確認の回数の上限に達しました。/);
+  assert.equal(limited["email"], undefined);
+  assert.deepEqual([app.mails(), draft(app)], [[], LINE]);
+});
+
+test("確認コードの画面: 誤りは欄に出し、正しいコードで会員を作る", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  for (const open of [
+    () => tab.get("/signup/verify"),
+    () => tab.post("/signup/resend"),
+    () => tab.post("/signup/verify", { otp: "123456" }),
+  ]) {
+    assert.equal((await open()).location, "/signup", "入力を送る前なら、入力の画面へ");
+  }
+  await toCode(tab);
+  const res = await tab.get("/signup/verify");
+  const page = screen(res);
+  assert.deepEqual([page.status, page.title, page.wait], [200, "確認コードの入力", 30]);
+  assert.match(res.text, /<p>n[^<]*@example\.jp に6桁のコード/);
+  assert.doesNotMatch(res.text, /new@example/);
+  assert.match(res.text, /src="\/assets\/resend\.js"/);
+  assert.match(res.text, /src="\/assets\/form\.js"/);
+  const short = screen(await tab.post("/signup/verify", { otp: "1 2" }));
+  assert.deepEqual([short.status, short.values], [400, { otp: "12" }]);
+  assert.match(short.errors["otp"] ?? "", /6桁/);
+  const wrong = screen(await tab.post("/signup/verify", { otp: wrongCode(app) }));
+  assert.deepEqual(
+    [wrong.status, wrong.errors, wrong.values],
+    [400, { otp: "コードが違います。もう一度入力してください。" }, { otp: wrongCode(app) }],
+  );
+  assert.deepEqual(rows(app, "user", "id"), []);
+  assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, DONE);
+  assert.deepEqual(rows(app, "user", "email", "phoneNumber"), [[NEW, "07020000001"]]);
+  assert.deepEqual(rows(app, "account", "providerId", "accountId"), [["line", "U-1"]]);
+});
+
+test("入力を直して送り直したとき: 同じ送り先なら 4 分以内は送り直さず、直した値で登録する", async (t) => {
+  const { app, tab, tick } = await signingUp(t, LINE);
+  await toCode(tab);
+  tick(3 * MINUTE);
+  assert.equal((await tab.post("/signup", { ...FORM, givenName: "華子", email: NEW })).location, "/signup/verify");
+  assert.equal(app.mails().length, 1);
+  tick(5 * MINUTE);
+  await toCode(tab);
+  assert.equal(app.mails().length, 2, "送った時刻は、送り直さなかったときに延ばさない");
+  await toCode(tab, "other@example.jp");
+  assert.equal(app.mails().length, 3);
+});
+
+test("コードの再送: 送った時刻を覚えておく。早ければ送らない", async (t) => {
+  const { app, tab, tick } = await signingUp(t, LINE);
+  await toCode(tab);
+  const early = screen(await tab.post("/signup/resend"));
+  assert.deepEqual([early.status, early.notices.length, app.mails().length], [200, 1, 1]);
+  assert.match(early.notices[0] ?? "", /^info: 少し前に送ったコード/);
+  const before = draft(app);
+  tick(3 * MINUTE);
+  const again = screen(await tab.post("/signup/resend"));
+  assert.deepEqual([again.status, again.notices, app.mails().length], [200, ["info: コードを再送しました。"], 2]);
+  assert.notDeepEqual(draft(app), before);
+  tick(5 * MINUTE);
+  await toCode(tab);
+  assert.equal(app.mails().length, 2, "再送したコードを使い続ける");
+  assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, DONE);
+});
+
+test("コードを送れなければ、入力の画面と確認コードの画面で知らせる", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { app, tab, tick } = await signingUp(t, LINE);
+  const mail = app.bindings.config.mail;
+  const fail = () => {
+    app.bindings.config.mail = { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" };
+    return t.mock.method(globalThis, "fetch", async () => new Response("", { status: 500 }));
+  };
+  const down = fail();
+  const entry = screen(await tab.post("/signup", { ...FORM, email: "first@example.jp" }));
+  assert.deepEqual(
+    [entry.status, entry.errors, entry.values],
+    [
+      400,
+      { email: "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。" },
+      { ...SHOWN, email: "first@example.jp" },
+    ],
+  );
+  assert.deepEqual(draft(app), LINE);
+  down.mock.restore();
+  app.bindings.config.mail = mail;
+  await toCode(tab);
+  const before = draft(app);
+  tick(MINUTE);
+  fail();
+  const resend = screen(await tab.post("/signup/resend"));
+  assert.deepEqual(
+    [resend.status, resend.errors],
+    [400, { otp: "コードを送れませんでした。時間をおいて、もう一度お試しください。" }],
+  );
+  assert.deepEqual(draft(app), before);
+});
+
+test("ほかの会員のメールアドレスを入力したとき: 画面は同じで、持ち主にお知らせだけを送る。コードが合っても登録もログインもしない", async (t) => {
+  for (const [data, name] of [
+    [LINE, "LINE"],
+    [GOOGLE, "Google"],
+  ] as const) {
+    t.mock.timers.reset();
+    const { app, tab, tick } = await signingUp(t, data);
+    addMember(app);
+    await toCode(tab, TARO);
+    const sent = app.mails();
+    assert.deepEqual(
+      sent.map((m) => [m.to, m.subject]),
+      [[TARO, "【テスト会員】会員登録についてのお知らせ"]],
+    );
+    assert.match(sent[0]?.text ?? "", new RegExp(`マイページで ${name} を追加してください`));
+    const page = screen(await tab.get("/signup/verify"));
+    assert.deepEqual([page.status, page.title, page.wait], [200, "確認コードの入力", 30]);
+    const shown = async (otp: string) => screen(await tab.post("/signup/verify", { otp })).errors["otp"];
+    const wrong = "コードが違います。もう一度入力してください。";
+    for (let i = 0; i < 3; i++) assert.equal(await shown("000000"), wrong);
+    assert.equal(await shown("000000"), "3回間違えたため、このコードは使えなくなりました。コードを再送してください。");
+    tick(MINUTE);
+    assert.deepEqual(screen(await tab.post("/signup/resend")).notices, ["info: コードを再送しました。"]);
+    assert.equal(app.mails().length, 2);
+    assert.equal(rows(app, "user", "id").length, 1);
+    assert.equal(rows(app, "session", "id").length, 0);
+  }
+});
+
+test("入力のあとに、同じメールアドレスの会員ができたとき: ログインさせず、登録済みと伝える", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  await toCode(tab);
+  addMember(app, { email: NEW });
+  const res = await tab.post("/signup/verify", { otp: lastCode(app) });
+  assert.equal(res.location, "/?error=signup_registered");
+  assert.deepEqual([rows(app, "session", "id"), rows(app, "account", "id")], [[], []]);
+  assert.deepEqual([tab.cookies.has("signup"), draft(app)], [false, null]);
+  assert.equal(tab.cookies.has("better-auth.session_token"), false);
+});
+
+test("会員を作るところで、同じメールアドレスかアカウントの登録が先に済んでいたとき: 知らせて、途中の情報を消す", async (t) => {
+  for (const [take, location] of [
+    [(app: App) => addMember(app, { email: NEW }), "/?error=signup_registered"],
+    [
+      (app: App) => {
+        addMember(app);
+        addAccount(app, "line");
+        app.db.prepare('UPDATE "account" SET "accountId" = ?').run("U-1");
+      },
+      "/?error=signup_account_registered",
+    ],
+  ] as const) {
+    t.mock.timers.reset();
+    const { app, tab } = await signingUp(t, { ...LINE, email: NEW });
+    app.hook.before = (sql) => {
+      if (!/FROM "user" WHERE "phoneNumber"/.test(sql)) return;
+      app.hook.before = () => {};
+      take(app);
+    };
+    assert.equal((await tab.post("/signup", FORM)).location, location);
+    assert.deepEqual([tab.cookies.has("signup"), draft(app)], [false, null]);
+    assert.equal(rows(app, "user", "id").length, 1);
+  }
+});
+
+test("会員を作るところで、電話番号がほかの会員と重なったとき: 確かめたメールアドレスを残し、番号だけ直せば登録できる", async (t) => {
+  const { app, tab } = await signingUp(t, GOOGLE);
+  await toCode(tab);
+  const otp = lastCode(app);
+  app.hook.before = (sql) => {
+    if (!/^insert into "user"/i.test(sql)) return;
+    app.hook.before = () => {};
+    addOther(app, { phoneNumber: SHOWN.phone });
+  };
+  const res = await tab.post("/signup/verify", { otp });
+  const page = screen(res);
+  assert.deepEqual([page.status, page.title, page.errors], [400, TITLE, { phone: PHONE_TAKEN }]);
+  assert.deepEqual(page.values, SHOWN);
+  assert.match(res.text, /メールアドレス：new@example\.jp（確認済み）/);
+  assert.deepEqual(draft(app), { ...GOOGLE, email: NEW });
+  assert.equal((await tab.post("/signup", { ...FORM, phone: "08011112222" })).location, DONE);
+  assert.deepEqual(rows(app, "account", "providerId", "accountId"), [["google", "G-1"]]);
+});
+
+test("登録の途中の情報が無いか、期限が切れているときの行き先", async (t) => {
+  const { app, tab, tick } = await signingUp(t, LINE);
+  const guest = app.browser();
+  for (const [browser, location] of [
+    [guest, "/"],
+    [tab, "/?error=signup_expired"],
+  ] as const) {
+    if (browser === tab) tick(60 * MINUTE);
+    const cookie = tab.cookies.get("signup") ?? "";
+    for (const open of [
+      () => browser.get("/signup"),
+      () => browser.post("/signup", FORM),
+      () => browser.get("/signup/verify"),
+      () => browser.post("/signup/resend"),
+      () => browser.post("/signup/verify", { otp: "123456" }),
+    ]) {
+      if (browser === tab) tab.cookies.set("signup", cookie);
+      assert.equal((await open()).location, location);
+    }
+  }
+  assert.equal((await guest.post("/signup/cancel")).location, "/");
+});
+
+test("登録をやめると、途中の情報と Cookie が消える。ログイン中に新規登録の画面を開けば、マイページへ", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  assert.deepEqual(screen(await tab.get("/signup")).actions.at(-1), "/signup/cancel 登録をやめる");
+  assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
+  assert.deepEqual([tab.cookies.has("signup"), draft(app)], [false, null]);
+  addMember(app);
+  await signIn(app, tab);
+  assert.equal((await tab.get("/signup")).location, "/mypage");
+});
+
+test("会員を作れずに失敗したら、エラーにして、理由をログに出す", async (t) => {
+  const { app, tab } = await signingUp(t, { email: NEW });
+  const errors = t.mock.method(console, "error", () => {});
+  app.hook.before = (sql) => {
+    if (/^insert into "user"/i.test(sql)) throw new Error("D1 の障害");
+  };
+  assert.equal((await tab.post("/signup", FORM)).status, 500);
+  assert.ok(errors.mock.calls.length > 0);
+  assert.deepEqual([rows(app, "user", "id"), draft(app)], [[], { email: NEW }]);
+});

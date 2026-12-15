@@ -1,0 +1,383 @@
+// マイページと、そこから開く操作（src/features/mypage・link・passkeys・account・api・help）
+import assert from "node:assert/strict";
+import { test, type TestContext } from "node:test";
+import {
+  addAccount,
+  addMember,
+  addPasskey,
+  answerAs,
+  comeBack,
+  MINUTE,
+  rows,
+  screen,
+  signedIn,
+  signIn,
+  table,
+} from "./flows.ts";
+import { T0 } from "./helpers.ts";
+import { type App, startApp } from "./app.ts";
+
+const DAY = 24 * 60 * MINUTE;
+/** マイページの定義の一覧（お客さま情報） */
+const details = (html: string) =>
+  table([...html.matchAll(/<dt>(.*?)<\/dt><dd>(.*?)<\/dd>/g)].map((m) => [m[1] ?? "", m[2] ?? ""]));
+/** 一覧の行（ログイン方法・ログイン中の端末）の文字 */
+const lines = (html: string) =>
+  [...html.matchAll(/<li><div><strong>(.*?)<\/strong>(.*?)<\/div>/g)].map((m) =>
+    `${m[1]} ${m[2]}`
+      .replace(/<[^>]*>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim(),
+  );
+
+/** 画面が本人確認を確かめた後、Better Auth が確かめる前に、10 分を過ぎるようにする */
+function expireAfterCheck(t: TestContext, app: App) {
+  let reads = 0;
+  app.hook.before = (sql) => {
+    if (/from "session"/i.test(sql) && ++reads === 2) t.mock.timers.setTime(T0 + 10 * MINUTE);
+  };
+}
+
+test("マイページ: 登録の済んだ会員の情報・ログイン方法・この端末を出す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const res = await tab.get("/mypage");
+  assert.deepEqual(details(res.text), {
+    お名前: "山田 太郎",
+    "お名前（カナ）": "ヤマダ タロウ",
+    メールアドレス: "taro@example.jp",
+    電話番号: "09011112222",
+    登録日: "2026年12月11日",
+  });
+  assert.match(res.text, /顔・指紋、LINE、Google のどれかも登録しておくと/);
+  assert.deepEqual(lines(res.text).slice(0, 3), ["LINE 未登録", "Google 未登録", "メールアドレス 登録済み"]);
+  assert.equal(lines(res.text)[3], "不明な端末 この端末 最終利用 2026年12月11日 09:00");
+  assert.deepEqual(screen(res).links, [
+    "/profile お名前を変更",
+    "/phone/change 電話番号を変更",
+    "/link/line 登録する",
+    "/link/google 登録する",
+    "/email/change 変更",
+    "/passkeys/add 顔・指紋でログインできるようにする",
+  ]);
+  assert.deepEqual(screen(res).actions, ["/logout ログアウト"]);
+  assert.doesNotMatch(res.text, /新しい端末からのログイン/);
+  assert.equal((await app.browser().get("/mypage")).location, "/");
+});
+
+test("マイページ: ほかのログイン方法があれば解除でき、勧めは出さない。止めている方法は、登録済みのときだけ出す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addAccount(app, "line");
+  const both = await tab.get("/mypage");
+  assert.deepEqual(lines(both.text).slice(0, 3), ["LINE 登録済み", "Google 未登録", "メールアドレス 登録済み"]);
+  assert.ok(screen(both).links.includes("/unlink/line 解除"));
+  assert.doesNotMatch(both.text, /も登録しておくと/);
+  app.bindings.config.providers = { line: false, google: false };
+  const off = await tab.get("/mypage");
+  assert.deepEqual(lines(off.text).slice(0, 2), ["LINE 登録済み", "メールアドレス 登録済み"]);
+  assert.ok(screen(off).links.includes("/unlink/line 解除"), "メールアドレスが残るので外せる");
+});
+
+test("マイページ: 最後のログイン方法は解除できない。メールを送れない設定なら、メールアドレスの行を出さない", async (t) => {
+  const { app, tab } = await signedIn(
+    t,
+    { email: "line-x@noemail.invalid", emailVerified: 0 },
+    { config: { mail: { transport: "off" } } },
+  );
+  addAccount(app, "line");
+  const res = await tab.get("/mypage");
+  assert.equal(details(res.text)["メールアドレス"], "未登録");
+  assert.deepEqual(lines(res.text).slice(0, 2), ["LINE 登録済み", "Google 未登録"]);
+  assert.equal(
+    lines(res.text).some((l) => l.startsWith("メールアドレス")),
+    false,
+  );
+  assert.equal(
+    screen(res).links.some((l) => l.startsWith("/unlink")),
+    false,
+  );
+  // 画面を通さずに送っても外せない
+  assert.equal((await tab.post("/unlink/line")).location, "/mypage");
+  assert.equal(rows(app, "account", "id").length, 1);
+});
+
+test("マイページ: パスキー・ほかの端末・新しい端末の知らせを出し、ほかの端末をログアウトできる", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addPasskey(app, "p1", { name: "会社のPC", backedUp: 0 });
+  addPasskey(app, "p2", { name: null, createdAt: null });
+  const add = app.db.prepare('INSERT INTO "knownDevice" VALUES (?, ?, ?, ?, ?, ?, ?)');
+  const iso = (ms: number) => new Date(T0 + ms).toISOString();
+  add.run("d1", "u1", "h1", "Windows・Chrome", iso(-DAY), iso(-DAY), iso(-7 * DAY + 1));
+  add.run("d2", "u1", "h2", "古い端末", iso(-DAY), iso(-DAY), iso(-7 * DAY));
+  app.db
+    .prepare(
+      'INSERT INTO "session" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId", "userAgent") VALUES (?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run(
+      "s2",
+      iso(DAY),
+      "other-token",
+      iso(0),
+      iso(0),
+      "u1",
+      "Mozilla/5.0 (Windows NT 10.0) Chrome/140.0 Safari/537.36",
+    );
+  const res = await tab.get("/mypage");
+  const text = lines(res.text).join("\n");
+  assert.match(text, /顔・指紋（パスキー） 会社のPC・2026年12月11日登録・この端末だけに保存\n/);
+  assert.match(text, /顔・指紋（パスキー） パスキー・登録\n/);
+  assert.doesNotMatch(res.text, /も登録しておくと/);
+  assert.deepEqual(
+    [...res.text.matchAll(/<li>([^<]*)　([^<]*)<\/li>/g)].map((m) => m[2]),
+    ["Windows・Chrome"],
+  );
+  assert.match(res.text, /<li>2026年12月4日 09:00　/);
+  assert.equal(res.text.match(/この端末<\/span>/g)?.length, 1);
+  assert.deepEqual(screen(res).actions, [
+    "/sessions/revoke-others ほかの端末をログアウト",
+    "/sessions/revoke-others ほかの端末をログアウト",
+    "/logout ログアウト",
+  ]);
+  assert.equal((await app.browser().post("/sessions/revoke-others")).location, "/");
+  assert.equal(rows(app, "session", "id").length, 2);
+  assert.equal((await tab.post("/sessions/revoke-others")).location, "/mypage?done=revoked");
+  assert.equal(rows(app, "session", "id").length, 1);
+});
+
+test("マイページ: この端末の記録は、新しい端末として出さない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  t.mock.timers.setTime(T0 + 2 * MINUTE);
+  const other = app.browser();
+  await signIn(app, other);
+  await app.settle();
+  app.db.prepare('UPDATE "knownDevice" SET "notifiedAt" = "firstSeenAt"').run();
+  assert.doesNotMatch((await other.get("/mypage")).text, /新しい端末からのログイン/);
+  assert.match((await tab.get("/mypage")).text, /新しい端末からのログイン/);
+});
+
+test("マイページの知らせと誤りの文", async (t) => {
+  const { tab } = await signedIn(t);
+  const shown = async (query: string) => screen(await tab.get(`/mypage?${query}`)).notices;
+  for (const [code, text] of [
+    ["linked", "ログイン方法を追加しました。"],
+    ["unlinked", "ログイン方法を解除しました。"],
+    ["passkey", "顔・指紋でログインできるようにしました。"],
+    ["passkey-deleted", "パスキーを削除しました。"],
+    ["email", "メールアドレスを登録しました。"],
+    ["phone", "電話番号を登録しました。"],
+    ["profile", "お名前を変更しました。"],
+    [
+      "registered",
+      "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
+    ],
+    ["revoked", "ほかの端末をログアウトしました。"],
+  ]) {
+    assert.deepEqual(await shown(`done=${code}`), [`info: ${text}`]);
+  }
+  assert.deepEqual(await shown("done=constructor"), []);
+  assert.deepEqual(await shown("error="), []);
+  assert.deepEqual(await shown("error=unable_to_link_account"), [
+    "error: ログイン方法を追加できませんでした。もう一度お試しください。",
+  ]);
+});
+
+test("ログイン方法の追加: 確かめの画面から LINE・Google の画面へ進み、戻ると追加される", async (t) => {
+  const { app, tab } = await signedIn(t);
+  for (const [provider, name] of [
+    ["line", "LINE"],
+    ["google", "Google"],
+  ] as const) {
+    const page = await tab.get(`/link/${provider}`);
+    assert.deepEqual(
+      { ...screen(page), status: page.status },
+      {
+        ...screen(page),
+        status: 200,
+        title: `${name}を登録する`,
+        heading: `${name}を登録する`,
+        actions: [`/link/${provider} ${name}の画面へ進む`],
+      },
+    );
+    assert.match(page.text, new RegExp(`${name}の画面に移動します。登録すると、次回から${name}でもログインできます。`));
+    answerAs(t, { sub: `${provider}-1`, name: "x", email: "taro@example.jp", email_verified: true });
+    const start = await tab.post(`/link/${provider}`);
+    assert.equal((await comeBack(tab, provider, start.location)).location, "/mypage?done=linked");
+  }
+  assert.deepEqual(rows(app, "account", "providerId", "userId"), [
+    ["line", "u1"],
+    ["google", "u1"],
+  ]);
+});
+
+test("ログイン方法の追加: 止めている方法は始められない。始められなければ知らせ、途中でやめればマイページへ戻る", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const start = await tab.post("/link/line");
+  const state = new URL(start.location ?? "").searchParams.get("state");
+  const back = await tab.get(`/api/auth/callback/line?error=access_denied&state=${state}`);
+  assert.match(back.location ?? "", /^\/mypage\?error=access_denied/);
+  app.bindings.secrets.line = undefined;
+  assert.equal((await tab.post("/link/line")).location, "/mypage?error=unable_to_link_account");
+  app.bindings.config.providers = { line: false, google: false };
+  assert.equal((await tab.get("/link/line")).location, "/mypage");
+  assert.equal((await tab.post("/link/line")).location, "/mypage");
+});
+
+test("ログイン方法の解除: 選んだ方だけを外す。登録していなければ何もしない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addAccount(app, "google");
+  addAccount(app, "line");
+  for (const [provider, name] of [
+    ["line", "LINE"],
+    ["google", "Google"],
+  ] as const) {
+    const page = await tab.get(`/unlink/${provider}`);
+    assert.deepEqual([screen(page).title, screen(page).heading], [`${name}を解除する`, `${name}を解除する`]);
+    assert.deepEqual(screen(page).actions, [`/unlink/${provider} 解除する`]);
+    assert.match(page.text, /class="btn btn-danger"/);
+    assert.match(
+      page.text,
+      new RegExp(`解除すると、${name}ではログインできなくなります。ほかの登録済みの方法でログインしてください。`),
+    );
+  }
+  assert.equal((await tab.post("/unlink/line")).location, "/mypage?done=unlinked");
+  assert.deepEqual(rows(app, "account", "providerId"), [["google"]]);
+  assert.equal((await tab.post("/unlink/line")).location, "/mypage");
+  assert.deepEqual(rows(app, "account", "providerId"), [["google"]]);
+});
+
+test("パスキーの登録の画面: この端末の名前を、パスキーの名前の案にする", async (t) => {
+  const { tab } = await signedIn(t);
+  tab.headers.set("user-agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Version/18.0 Safari/604.1");
+  const res = await tab.get("/passkeys/add");
+  assert.equal(screen(res).title, "顔・指紋でログインできるようにする");
+  assert.match(res.text, /data-name="iPhone[^"]*"/);
+  assert.match(res.text, /src="\/assets\/passkey\.js"/);
+});
+
+test("パスキーの削除: 自分のパスキーだけを、確かめてから消す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addPasskey(app, "p_1-A", { name: "会社のPC" });
+  addPasskey(app, "p2", { name: "" });
+  addMember(app, { id: "u2", email: "jiro@example.jp", phoneNumber: "09033334444" });
+  addPasskey(app, "p3", { userId: "u2" });
+  const page = await tab.get("/passkeys/p_1-A/delete");
+  assert.deepEqual([screen(page).title, screen(page).heading], ["パスキーを削除する", "パスキーを削除する"]);
+  assert.deepEqual(screen(page).actions, ["/passkeys/p_1-A/delete 削除する"]);
+  assert.match(page.text, /class="btn btn-danger"/);
+  assert.match(
+    page.text,
+    /「会社のPC」を削除します。端末側に残ったパスキーも、スマホやパソコンの設定から削除してください。/,
+  );
+  assert.match((await tab.get("/passkeys/p2/delete")).text, /「パスキー」を削除します。/);
+  assert.equal((await tab.get("/passkeys/p3/delete")).location, "/mypage");
+  assert.equal((await tab.get("/passkeys/a.b/delete")).status, 404);
+  assert.equal((await tab.post("/passkeys/a.b/delete")).status, 404);
+  assert.equal((await tab.post("/passkeys/p_1-A/delete")).location, "/mypage?done=passkey-deleted");
+  assert.deepEqual(rows(app, "passkey", "id"), [["p2"], ["p3"]]);
+});
+
+test("退会: 会員の情報をすべて消し、ログインと端末の Cookie も消す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addAccount(app, "line");
+  addPasskey(app, "p1");
+  tab.cookies.set("mdev", "device");
+  const page = await tab.get("/account/delete");
+  assert.deepEqual([screen(page).title, screen(page).heading], ["退会する", "退会する"]);
+  assert.deepEqual(screen(page).actions, ["/account/delete 退会する"]);
+  assert.match(page.text, /class="btn btn-danger"/);
+  assert.match(
+    page.text,
+    /<p>退会すると、会員情報・登録したログイン方法・ログイン中の端末の記録をすべて削除します。<\/p>,?<p>削除した情報は元に戻せません。もう一度使うときは、新しく会員登録が必要です。<\/p>/,
+  );
+  assert.equal((await tab.post("/account/delete")).location, "/?done=deleted");
+  for (const table of ["user", "session", "account", "passkey"]) assert.deepEqual(rows(app, table, "id"), [], table);
+  assert.deepEqual(
+    [...tab.cookies.keys()].filter((k) => k === "mdev" || k.endsWith("session_token")),
+    [],
+  );
+});
+
+test("退会できなければ、会員を残して知らせ、理由をログに出す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const errors = t.mock.method(console, "error", () => {});
+  expireAfterCheck(t, app);
+  assert.equal((await tab.post("/account/delete")).location, "/mypage?error=delete_failed");
+  assert.equal(errors.mock.calls.at(-1)?.arguments[0], "退会に失敗しました");
+  assert.equal(rows(app, "user", "id").length, 1);
+});
+
+test("10 分を過ぎた重要な操作は、開いても送っても本人確認へ回し、理由を伝える", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addAccount(app, "line");
+  addPasskey(app, "p1");
+  t.mock.timers.setTime(T0 + 10 * MINUTE);
+  for (const [path, purpose, posts] of [
+    ["/link/line", "LINEの登録", true],
+    ["/link/google", "Googleの登録", true],
+    ["/unlink/line", "LINEの解除", true],
+    ["/passkeys/add", "顔・指紋でのログインの登録", false],
+    ["/passkeys/p1/delete", "パスキーの削除", true],
+    ["/account/delete", "退会", true],
+    ["/profile", "お名前の変更", true],
+    ["/phone/change", "電話番号の登録・変更", true],
+    ["/email/change", "メールアドレスの登録・変更", true],
+  ] as const) {
+    for (const send of posts ? ([tab.get, tab.post] as const) : [tab.get]) {
+      tab.cookies.delete("reauth_intent");
+      assert.equal((await send(path)).location, "/reauth", path);
+      assert.match((await tab.get("/reauth")).text, new RegExp(`<p>「${purpose}」の前に`), path);
+    }
+  }
+  assert.deepEqual([rows(app, "user", "id").length, rows(app, "account", "id").length], [1, 1]);
+  assert.equal(rows(app, "passkey", "id").length, 1);
+});
+
+test("/api/me: 会員の情報を返す。内部用のメールアドレスは出さず、足りない項目は null にする", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const body = async (): Promise<unknown> => JSON.parse((await tab.get("/api/me")).text);
+  const full = {
+    id: "u1",
+    name: "山田 太郎",
+    familyName: "山田",
+    givenName: "太郎",
+    familyNameKana: "ヤマダ",
+    givenNameKana: "タロウ",
+    email: "taro@example.jp",
+    emailVerified: true,
+    phoneNumber: "09011112222",
+    onboarded: true,
+    createdAt: new Date(T0).toISOString(),
+  };
+  assert.deepEqual(await body(), full);
+  app.db
+    .prepare(
+      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = NULL',
+    )
+    .run("line-x@noemail.invalid");
+  assert.deepEqual(await body(), {
+    ...full,
+    familyName: null,
+    givenName: null,
+    familyNameKana: null,
+    givenNameKana: null,
+    email: null,
+    emailVerified: false,
+    phoneNumber: null,
+    onboarded: false,
+  });
+  const none = await app.browser().get("/api/me");
+  assert.deepEqual([none.status, none.text], [401, '{"error":"unauthorized"}']);
+});
+
+test("メールアドレスが使えなくなった方への案内: 使えるログイン方法と、お問い合わせ先を出す", async (t) => {
+  const on = await startApp(t, { config: { supportUrl: "https://example.jp/support" } })
+    .browser()
+    .get("/help/recovery");
+  const off = await startApp(t, { config: { providers: { line: false, google: false } } })
+    .browser()
+    .get("/help/recovery");
+  assert.equal(screen(on).title, "メールアドレスが使えなくなった方");
+  assert.match(on.text, /LINE/);
+  assert.match(on.text, /Google/);
+  assert.match(on.text, /href="https:\/\/example\.jp\/support"/);
+  assert.doesNotMatch(off.text, /LINE|Google|お問い合わせ/);
+});
