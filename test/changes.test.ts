@@ -100,6 +100,35 @@ test("メールアドレスの変更: コードの誤り・再送・送信の上
   assert.equal(app.mails().length, 5);
 });
 
+test("メールアドレスの変更: コードを送れなければ、入力したアドレスを確かめてもらう", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { app, tab } = await signedIn(t);
+  app.bindings.config.mail = { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" };
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 500 }));
+  const page = screen(await tab.post("/email/change", { email: NEW }));
+  assert.deepEqual(
+    [page.status, page.errors, page.values],
+    [400, { email: "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。" }, { email: NEW }],
+  );
+});
+
+test("メールアドレスの変更: 前のアドレスへの知らせを送れなくても変更は済ませ、失敗をログに出す", async (t) => {
+  const { app, tab } = await signedIn(t);
+  await tab.post("/email/change", { email: NEW });
+  const otp = lastCode(app);
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {
+    throw new Error("送信の障害");
+  });
+  assert.equal((await tab.post("/email/change/verify", { otp })).location, "/mypage?done=email");
+  await app.settle();
+  assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
+  assert.deepEqual(
+    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
+    [["メールアドレスの変更通知の送信に失敗しました", "Error: 送信の障害"]],
+  );
+});
+
 test("メールアドレスの変更: ほかの会員のアドレスには変えられない", async (t) => {
   const { app, tab } = await signedIn(t);
   await tab.post("/email/change", { email: NEW });
@@ -211,6 +240,16 @@ test("お名前の変更: 今の値を出し、書き方をそろえて保存す
   assert.deepEqual(rows(app, "user", "name", "familyName", "givenName", "familyNameKana", "givenNameKana"), [
     ["佐藤 花子", "佐藤", "花子", "サトウ", "ハナコ"],
   ]);
+});
+
+test("お名前の変更: まだ登録していない欄は、空で出す", async (t) => {
+  const { tab } = await signedIn(t, { familyName: null, givenName: null, familyNameKana: null, givenNameKana: null });
+  assert.deepEqual(screen(await tab.get("/profile")).values, {
+    familyName: "",
+    givenName: "",
+    familyNameKana: "",
+    givenNameKana: "",
+  });
 });
 
 test("お名前の変更: 4 つのどれかが誤っていれば、保存せずに欄ごとに知らせ、整えた値を戻す", async (t) => {

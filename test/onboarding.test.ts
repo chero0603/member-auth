@@ -145,7 +145,12 @@ test("すべて足りない会員: 入力とコードの確かめで、すべて
   const back = screen(await tab.get("/onboarding")).values;
   assert.deepEqual([back["email"], back["phone"]], [NEW, "07020000001"]);
 
-  assert.equal((await tab.post("/onboarding/verify", { emailOtp: lastCode(app) })).location, DONE);
+  const verified = await tab.post("/onboarding/verify", { emailOtp: lastCode(app) });
+  assert.equal(verified.location, DONE);
+  assert.ok(
+    verified.headers.getSetCookie().some((c) => c.startsWith("better-auth.session_token=")),
+    "Better Auth が更新したログインの Cookie を、そのままブラウザへ渡す",
+  );
   assert.deepEqual(member(app), ["佐藤", "花子", "サトウ", "ハナコ", NEW, 1, "07020000001"]);
   assert.equal(tab.cookies.has("onboard"), false);
   assert.equal((await tab.get("/mypage")).status, 200, "ログインしたまま");
@@ -233,6 +238,23 @@ test("コードの再送: 送った時刻を覚えておき、入力を直した
   assert.ok(limited.status === 400 || limited.notices.length === 1);
 });
 
+test("コードの再送を送れなかったときは、送った時刻に数えない（入力を直したとき、届いていないコードを使わせない）", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const { app, tab } = await signedIn(t, NONE);
+  await tab.post("/onboarding", FORM);
+  t.mock.timers.setTime(T0 + 3 * MINUTE);
+  app.bindings.config.mail = { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" };
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 500 }));
+  assert.equal(screen(await tab.post("/onboarding/resend")).status, 400);
+  app.bindings.config.mail = { transport: "console" };
+  t.mock.timers.setTime(T0 + 5 * MINUTE);
+  assert.equal((await tab.post("/onboarding", FORM)).location, "/onboarding/verify");
+  assert.deepEqual(
+    app.mails().map((m) => m.to),
+    [NEW, NEW],
+  );
+});
+
 test("コードを送れなければ、入力の画面と再送の画面で知らせる", async (t) => {
   t.mock.method(console, "error", () => {});
   const { app, tab } = await signedIn(t, NONE);
@@ -259,6 +281,8 @@ test("コードを送れなければ、入力の画面と再送の画面で知�
 test("コードの誤りは欄に出し、正しいコードを入れるまで登録しない", async (t) => {
   const { app, tab } = await signedIn(t, NONE);
   await tab.post("/onboarding", FORM);
+  const empty = screen(await tab.post("/onboarding/verify", { emailOtp: "" }));
+  assert.deepEqual([empty.status, empty.errors], [400, { emailOtp: "メールのコードを入力してください。" }]);
   const short = screen(await tab.post("/onboarding/verify", { emailOtp: "1 2" }));
   assert.deepEqual([short.status, short.values], [400, { emailOtp: "12" }]);
   assert.match(short.errors["emailOtp"] ?? "", /6桁/);

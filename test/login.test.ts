@@ -95,6 +95,14 @@ test("LINE・Google でのログイン: 止めている方法は始められず�
   assert.equal((await tab.post("/login/google")).location, "/?error=unknown");
 });
 
+test("LINE・Google でのログイン: 相手の画面でやめれば、ログイン画面へ戻って知らせる", async (t) => {
+  const tab = startApp(t).browser();
+  const start = await tab.post("/login/line");
+  const state = new URL(start.location ?? assert.fail("LINE の画面へ送られない")).searchParams.get("state");
+  const back = await tab.get(`/api/auth/callback/line?error=access_denied&state=${state}`);
+  assert.match(back.location ?? "", /^\/\?error=access_denied/);
+});
+
 test("ログアウトすると、ログイン状態と Cookie が消える", async (t) => {
   const { app, tab } = await signedIn(t);
   assert.equal((await tab.post("/logout")).location, "/");
@@ -152,6 +160,18 @@ test("メールアドレスでのログイン: Turnstile を通らなければ�
     "/login/email/code",
   );
   assert.deepEqual(sent, ["bad", "good"]);
+  assert.match((await tab.get("/login/email")).text, /data-sitekey="site-key"/);
+});
+
+test("メールアドレスでのログイン: コードを送れなければ、入力したアドレスを確かめてもらう", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const app = startApp(t, { config: { mail: { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" } } });
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 500 }));
+  const page = screen(await app.browser().post("/login/email", { email: TARO }));
+  assert.deepEqual(
+    [page.status, page.errors, page.values],
+    [400, { email: "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。" }, { email: TARO }],
+  );
 });
 
 test("ログインコードの画面: 送り先を伏せ字で出し、再送は 30 秒待つ。早ければ前のコードを使ってもらう", async (t) => {

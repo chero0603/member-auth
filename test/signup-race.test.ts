@@ -298,7 +298,11 @@ test("会員ができた後にログイン状態を作れなかったら、会�
     throw new Error("D1 の一時的な失敗");
   });
   assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_registered");
-  assert.ok(errors.mock.callCount() > 0, "失敗を記録する");
+  assert.deepEqual(
+    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
+    [["会員を作った後の処理に失敗しました", "Error: D1 の一時的な失敗"]],
+    "失敗を記録する",
+  );
   assert.equal(count(app, "user"), 1);
   assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_busy");
@@ -320,7 +324,15 @@ test("会員ができた後に、済んだ印へ書き換えられなくても�
     if (!failure) assert.equal((await tab.get("/mypage?done=registered")).status, 200, "ログインしている");
     assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   }
-  assert.ok(errors.mock.callCount() >= 3, "失敗を記録する");
+  assert.deepEqual(
+    errors.mock.calls.map((c) => String(c.arguments[0])),
+    [
+      "登録が済んだ印を付けられませんでした",
+      "会員を作った後の処理に失敗しました",
+      "登録が済んだ印を付けられませんでした",
+    ],
+    "失敗を記録する",
+  );
 });
 
 test("失敗した後に、会員ができたかを調べられなければ、「登録をやめる」に、やめたとは伝えない", async (t) => {

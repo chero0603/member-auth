@@ -1,6 +1,7 @@
 // 新規登録の画面（src/features/signup）。入力の確かめ・確認コード・お知らせ・送り直し・取り消し。
 // 完了と取り消しが重なったときは signup-race.test.ts、LINE・Google から始めるところは auth.test.ts
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import type { SignUpData } from "../src/domain/signup.ts";
 import { sha256 } from "../src/domain/hash.ts";
@@ -298,6 +299,21 @@ test("ほかの会員のメールアドレスを入力したとき: 画面は同
   }
 });
 
+test("ほかの会員のメールアドレスを入力したとき: お知らせのために作ったコードが合っても、違うコードと同じ文を出す（会員かどうかを分からせない）", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  addMember(app);
+  await toCode(tab, TARO);
+  // お知らせのコードは送らないので、知っている値に置き換える（Better Auth は storeOTP: hashed で「SHA-256 の base64url:間違えた回数」を保存する）
+  const identifier = `email-verification-otp-${TARO}`;
+  const stored = app.db.prepare('SELECT "value" FROM "verification" WHERE "identifier" = ?').get(identifier);
+  assert.match(String(stored?.["value"]), /^[\w-]{43}:0$/, "お知らせのコードの保存の形");
+  const known = createHash("sha256").update("123456").digest("base64url");
+  app.db.prepare('UPDATE "verification" SET "value" = ? WHERE "identifier" = ?').run(`${known}:0`, identifier);
+  const page = screen(await tab.post("/signup/verify", { otp: "123456" }));
+  assert.deepEqual([page.status, page.errors], [400, { otp: "コードが違います。もう一度入力してください。" }]);
+  assert.deepEqual([rows(app, "user", "id"), rows(app, "session", "id")], [[["u1"]], []]);
+});
+
 test("入力のあとに、同じメールアドレスの会員ができたとき: ログインさせず、登録済みと伝える", async (t) => {
   const { app, tab } = await signingUp(t, LINE);
   await toCode(tab);
@@ -384,6 +400,21 @@ test("登録をやめると、途中の情報と Cookie が消える。ログイ
   addMember(app);
   await signIn(app, tab);
   assert.equal((await tab.get("/signup")).location, "/mypage");
+});
+
+test("登録した電話番号の知らせを送れなくても、登録は済ませ、失敗をログに出す", async (t) => {
+  const { app, tab } = await signingUp(t, { email: NEW });
+  const errors = t.mock.method(console, "error", () => {});
+  t.mock.method(console, "log", () => {
+    throw new Error("送信の障害");
+  });
+  assert.equal((await tab.post("/signup", FORM)).location, DONE);
+  await app.settle();
+  assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
+  assert.deepEqual(
+    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
+    [["電話番号の変更通知の送信に失敗しました", "Error: 送信の障害"]],
+  );
 });
 
 test("会員を作れずに失敗したら、エラーにして、理由をログに出す", async (t) => {

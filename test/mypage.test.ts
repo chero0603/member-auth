@@ -70,6 +70,7 @@ test("マイページ: ほかのログイン方法があれば解除でき、勧
   const both = await tab.get("/mypage");
   assert.deepEqual(lines(both.text).slice(0, 3), ["LINE 登録済み", "Google 未登録", "メールアドレス 登録済み"]);
   assert.ok(screen(both).links.includes("/unlink/line 解除"));
+  assert.match(both.text, /<a class="btn btn-small btn-danger-outline" href="\/unlink\/line">解除<\/a>/);
   assert.doesNotMatch(both.text, /も登録しておくと/);
   app.bindings.config.providers = { line: false, google: false };
   const off = await tab.get("/mypage");
@@ -98,6 +99,13 @@ test("マイページ: 最後のログイン方法は解除できない。メー
   // 画面を通さずに送っても外せない
   assert.equal((await tab.post("/unlink/line")).location, "/mypage");
   assert.equal(rows(app, "account", "id").length, 1);
+});
+
+test("マイページ: お名前は、ログインした方法の表示名ではなく、登録した姓と名を出す", async (t) => {
+  const { tab } = await signedIn(t, { name: "LINE の名前" });
+  const res = await tab.get("/mypage");
+  assert.deepEqual([screen(res).title, screen(res).heading], ["マイページ", "マイページ"]);
+  assert.equal(details(res.text)["お名前"], "山田 太郎");
 });
 
 test("マイページ: パスキー・ほかの端末・新しい端末の知らせを出し、ほかの端末をログアウトできる", async (t) => {
