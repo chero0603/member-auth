@@ -19,18 +19,30 @@ const secrets: Secrets = {
 const mail = { to: "taro@example.jp", subject: "件名", text: "本文" };
 const mailpit = appConfig({ mail: { transport: "mailpit", url: "http://localhost:8025", from: "no-reply@localhost" } });
 
-afterEach(() => mock.restoreAll());
+afterEach(() => {
+  mock.timers.reset();
+  mock.restoreAll();
+});
 
 for (const status of [429, 503]) {
-  test(`SES が ${status} を返し続けても、時間の上限より前に、送れなかったことにする`, async () => {
-    mock.method(globalThis, "fetch", async () => new Response("{}", { status }));
-    const start = performance.now();
+  test(`SES が ${status} を返し続けても、送り直しは 2 回までにして、待ちの合計が時間の上限より短いうちに、送れなかったことにする`, async () => {
+    // 送り直しの前の待ち（aws4fetch の setTimeout）は、本物の時間を待たずに進め、進めた時間を Date.now() で読む
+    mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+    let calls = 0;
+    let sending = true;
+    mock.method(globalThis, "fetch", async () => {
+      calls++;
+      // 応答を受けた aws4fetch が待ちを始めてから、その待ちを終わらせる（送り終えた後は進めない）
+      setImmediate(() => sending && mock.timers.runAll());
+      return new Response("{}", { status });
+    });
     await assert.rejects(
       sendCodeMail(appConfig(), secrets, mail, unusedConnect),
       new RegExp(`SES の送信に失敗しました（${status} `),
     );
-    const elapsed = performance.now() - start;
-    assert.ok(elapsed < LIMIT_MS, `${Math.round(elapsed)} ミリ秒かかった`);
+    sending = false;
+    assert.equal(calls, 3);
+    assert.ok(Date.now() < LIMIT_MS, `待ちの合計が ${Date.now()} ミリ秒`);
   });
 }
 

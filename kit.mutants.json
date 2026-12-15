@@ -1278,5 +1278,29 @@
     "at": 43,
     "change": "\"verified\" → \"\"",
     "reason": "verified は verifyCode の最後の結果で、画面の処理は error と registered だけを分け、それ以外を verified として会員を作るので、kind が無くても同じ"
+  },
+  {
+    "file": "kit/metrics.ts",
+    "code": "for (const s of isList(found[\"steps\"]) ? found[\"steps\"] : []) {",
+    "nth": "1/1",
+    "at": 59,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "工程の一覧が配列でないときの空の代わりに文字列が 1 つ入っても、次の行で記録（オブジェクト）でない工程は飛ばすので、数える工程は同じ"
+  },
+  {
+    "file": "kit/mutation-watch.ts",
+    "code": "runs = runsJson === null ? null : JSON.parse(runsJson);",
+    "nth": "1/1",
+    "at": 8,
+    "change": "runsJson === null → false",
+    "reason": "JSON.parse(null) は null を文字列 \"null\" として読んで null を返すので、gh の失敗（null）は、どちらでも「調べられない」（2）になる"
+  },
+  {
+    "file": "kit/mutation-watch.ts",
+    "code": "} catch {",
+    "nth": "1/1",
+    "at": 9,
+    "change": "{ runs = null; } → {}",
+    "reason": "読めなかったときの runs は、null でも未定義でも、次の配列の確かめで「調べられない」（2）になる"
   }
 ]

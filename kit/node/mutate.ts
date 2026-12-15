@@ -18,8 +18,8 @@ export type Hits = Record<string, number>;
 export function addHits(dumps: unknown[]): Hits {
   const total: Hits = {};
   for (const dump of dumps) {
-    if (typeof dump !== "object" || dump === null) continue;
-    for (const [id, n] of Object.entries(dump)) {
+    // 回数の表でない値（null、数、文字列など）は、回数（数）の項目が無いので数えない
+    for (const [id, n] of Object.entries(dump ?? {})) {
       if (typeof n === "number" && n > 0) total[id] = (total[id] ?? 0) + n;
     }
   }

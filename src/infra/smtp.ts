@@ -95,32 +95,38 @@ function lineOf(socket: Socket, state: State): Line {
   const decoder = new TextDecoder();
   let buffer = "";
 
+  // 読み続けるのは、ループではなく、受信を待ってからの呼び直しにする。ループの中身が抜けると、待たずに回り続けて、時間の上限
+  // （signal）でも止められないため（呼び直しなら、受信を待つので、時間の上限か接続の終わりで止まる）
+
+  /** 1 行（CRLF は除く）。行の終わりが届くまで受信を足す */
   async function readLine(stage: string): Promise<string> {
-    for (let i = buffer.indexOf("\r\n"); i < 0; i = buffer.indexOf("\r\n")) {
-      if (buffer.length > MAX_LINE) throw failure(`${stage}: 応答が長すぎます`);
-      const { value, done } = await reader.read();
-      if (done) throw failure(`${stage}: 接続が切れました`);
-      if (!(value instanceof Uint8Array)) throw failure(`${stage}: 応答を読めません`);
-      buffer += decoder.decode(value, { stream: true });
-    }
     const end = buffer.indexOf("\r\n");
-    const line = buffer.slice(0, end);
-    buffer = buffer.slice(end + 2);
-    return line;
+    if (end >= 0) {
+      const line = buffer.slice(0, end);
+      buffer = buffer.slice(end + 2);
+      return line;
+    }
+    if (buffer.length > MAX_LINE) throw failure(`${stage}: 応答が長すぎます`);
+    const { value, done } = await reader.read();
+    if (done) throw failure(`${stage}: 接続が切れました`);
+    if (!(value instanceof Uint8Array)) throw failure(`${stage}: 応答を読めません`);
+    buffer += decoder.decode(value, { stream: true });
+    return readLine(stage);
+  }
+
+  /** 応答の行を lines に足しながら読む。続きの行（応答コードの後ろが -）なら、次の行も読む */
+  async function readReply(stage: string, lines: string[]): Promise<Reply> {
+    const m = (await readLine(stage)).match(/^([2-5][0-9]{2})([ -]?)(.*)$/);
+    if (!m || lines.length >= MAX_REPLY_LINES) throw failure(`${stage}: 応答の形が正しくありません`);
+    lines.push(m[3] ?? "");
+    return m[2] === "-" ? readReply(stage, lines) : { code: Number(m[1]), lines };
   }
 
   async function expect(stage: string, expected: number[]): Promise<Reply> {
     state.stage = stage;
-    const lines: string[] = [];
-    for (;;) {
-      const m = (await readLine(stage)).match(/^([2-5][0-9]{2})([ -]?)(.*)$/);
-      if (!m || lines.length >= MAX_REPLY_LINES) throw failure(`${stage}: 応答の形が正しくありません`);
-      lines.push(m[3] ?? "");
-      if (m[2] === "-") continue;
-      const reply = { code: Number(m[1]), lines };
-      if (!expected.includes(reply.code)) throw rejected(stage, reply);
-      return reply;
-    }
+    const reply = await readReply(stage, []);
+    if (!expected.includes(reply.code)) throw rejected(stage, reply);
+    return reply;
   }
 
   const write = (line: string) => writer.write(encoder.encode(`${line}\r\n`));
