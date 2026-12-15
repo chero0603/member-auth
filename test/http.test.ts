@@ -569,6 +569,7 @@ test("新しい端末の知らせ: 要求に地域が無ければ、地域を入
 });
 
 test("確認コードの画面の再送ボタンは、次に送れるまで（最初は 30 秒）押せない", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: T0 });
   const tab = startApp(t).browser();
   await tab.post("/login/email", { email: TARO });
   assert.match((await tab.get("/login/email/code")).text, /data-wait="30">コードを再送する</);
