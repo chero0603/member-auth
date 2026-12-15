@@ -53,7 +53,7 @@ const ok={status:"completed",conclusion:"success"};
 const number=9;
 const pr={number,state:"OPEN",headRefOid:mode==="changed"?base:head,baseRefName:"main",headRefName:"chore/1-task",
   isDraft:false,body:"Closes #1"+(mode==="body"?"":"\\n## Decisions\\nなし"),commits:[],
-  head:{sha:head},base:{ref:"main"},merged_at:"today",merge_commit_sha:merged};
+  head:{sha:head,ref:"chore/1-task"},base:{ref:"main"},merged_at:"today",merge_commit_sha:merged};
 const encode=JSON.stringify;
 cp.spawnSync=(cmd,args)=>{
   if(cmd==="gh" && args[0]==="repo") return {status:0,stdout:"o/r"};
@@ -81,8 +81,10 @@ cp.execFileSync=(cmd,args)=>{
       ].filter(s=>s.context!==mode)});
       if(url.includes("/workflows/ci.yml/runs?")){
         if(mode==="offline") throw Error("offline");
-        // マージ後は GitHub が pull_requests を空にする（merged）
+        if(!url.includes("branch=chore%2F1-task&")) throw Error("PR のブランチで絞っていない: "+url);
+        // マージ後は GitHub が pull_requests を空にする（merged）。other は同じ SHA の別ブランチの PR の run
         return encode({workflow_runs:mode==="absent"?[]:[{...ok,id:42,run_attempt:2,
+          head_branch:mode==="other"?"chore/2-copy":"chore/1-task",
           event:mode==="dispatch"?"workflow_dispatch":"pull_request",
           conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:mode==="merged"?[]:[pr]}]});
       }
@@ -135,6 +137,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "red",
     "old",
     "dispatch",
+    "other",
     "skip",
     "offline",
     "race",
@@ -143,7 +146,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     assert.equal(r.status, 1, mode);
     assert.doesNotMatch(r.stdout, /MERGE/, mode);
   }
-  for (const mode of ["pass", "merged", "direct", "local-test", "diff", "old", "dispatch", "skip"]) {
+  for (const mode of ["pass", "merged", "direct", "local-test", "diff", "old", "dispatch", "other", "skip"]) {
     const r = invoke(mode, true);
     assert.equal(r.status, ["pass", "merged"].includes(mode) ? 0 : 1, mode + r.stderr);
     assert.doesNotMatch(r.stdout, /MERGE/);

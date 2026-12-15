@@ -11,7 +11,7 @@ function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
-function evidence(repo, number, head, base, tree) {
+function evidence(repo, number, head, branch, base, tree) {
   const api = (path) => JSON.parse(run("gh", "api", `repos/${repo}/${path}`));
   const { statuses } = api(`commits/${head}/status`);
   const status = (name) => statuses.find((s) => s.context === name);
@@ -22,11 +22,12 @@ function evidence(repo, number, head, base, tree) {
 
   // 別のワークフローや手動実行、以前の成功、ジョブのスキップを合格として扱わない。
   // run の pull_requests はマージ後に空になるので見ない。ci.yml の pull_request は main 向けの PR だけで動くため、
-  // event と、PR の最新コミット（head）の head_sha で、この PR の CI と分かる（#223）
-  const [latest] = api(`actions/workflows/ci.yml/runs?event=pull_request&head_sha=${head}&per_page=1`).workflow_runs;
+  // event と、PR のブランチ（同じ SHA の別の PR と分ける）と最新コミット（head）で、この PR の CI と分かる（#223）
+  const query = `event=pull_request&branch=${encodeURIComponent(branch)}&head_sha=${head}&per_page=1`;
+  const [latest] = api(`actions/workflows/ci.yml/runs?${query}`).workflow_runs;
   const success = (item) => item?.status === "completed" && item.conclusion === "success";
   check(
-    success(latest) && latest.head_sha === head && latest.event === "pull_request",
+    success(latest) && latest.head_sha === head && latest.head_branch === branch && latest.event === "pull_request",
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
   const { jobs } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
@@ -83,7 +84,7 @@ function merge(number, head) {
   git("fetch", "-q", "origin", "main");
   const base = git("rev-parse", "origin/main");
   git("merge-base", "--is-ancestor", base, head);
-  evidence(repo, pr.number, head, base, head);
+  evidence(repo, pr.number, head, pr.headRefName, base, head);
   check(
     git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] === base,
     "検査中に main が進みました。取り込んで再検査してください。",
@@ -106,7 +107,7 @@ function audit(before, after) {
     const prs = JSON.parse(run("gh", "api", `repos/${repo}/commits/${commit}/pulls`));
     const pr = prs.find((p) => p.merged_at && p.merge_commit_sha === commit && p.base.ref === "main");
     check(pr && shaPattern.test(pr.head.sha), `${commit} のマージ済み PR がありません。`);
-    evidence(repo, pr.number, pr.head.sha, base, commit);
+    evidence(repo, pr.number, pr.head.sha, pr.head.ref, base, commit);
     base = commit;
   }
 }
