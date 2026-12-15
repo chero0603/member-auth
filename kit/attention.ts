@@ -2,7 +2,7 @@
 import { isRecord } from "./config.ts";
 import type { MutationWatch } from "./mutation-watch.ts";
 
-/** 終了コード（0: 処理するものがある、1: どちらも無い、2: 無いと言い切れない）と、その理由 */
+/** 終了コード（0: 処理するものがある、1: どれも無い、2: 無いと言い切れない）と、その理由 */
 export type Attention = { code: 0 | 1 | 2; reasons: string[] };
 
 /** gh の JSON の出力を読む。gh が失敗した（null）か、JSON でなければ null */
@@ -46,7 +46,7 @@ const latestConclusion = (json: string | null): string | null => {
  * 開いている PR（gh pr list の出力）と、main の CI の最新の run（gh run list の出力）と、週次の変異テストの見張りの結果から、
  * 処理するものがあるか。
  * PR は作成者で Dependabot に絞る（gh pr list --author は検索の API で、リポジトリを読めないアカウントでも空の一覧で成功するため）。
- * gh が失敗したときは null を渡す。片方でも処理するものがあれば 0。どちらも無いと分かれば 1、片方でも読めなければ 2
+ * gh が失敗したときは null を渡す。どれかに処理するものがあれば 0。どれも無いと分かれば 1、どれかを読めなければ 2
  */
 export function attention(
   openPrs: string | null,
@@ -69,5 +69,5 @@ export function attention(
     ...(mutation.code === 2 ? [mutation.reason] : []),
   ];
   if (unknown.length) return { code: 2, reasons: unknown };
-  return { code: 1, reasons: ["開いている Dependabot の PR も、main の CI の失敗も無い"] };
+  return { code: 1, reasons: ["開いている Dependabot の PR も、main の CI の失敗も、週次の変異テストの起票も無い"] };
 }

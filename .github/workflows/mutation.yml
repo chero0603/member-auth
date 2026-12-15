@@ -35,8 +35,9 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           if [ "$FULL" = true ]; then exec npm run mutation -- --all; fi
-          # main での前回の成功（定期・手動）のコミットから。読めなければ 8 日分
+          # main での前回の成功（定期・手動）のコミットから。まだ無ければ 8 日分。
+          # 読めないときは失敗にする（8 日分で成功にすると、それより前の測っていない変更が残る。失敗は kit/mutation-watch.ts が起票する）
           since=$(gh run list --workflow mutation.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""') ||
-            { echo "::warning::前回成功した実行を読めないので、8 日分を測ります"; since=""; }
+            { echo "::error::main で前回成功した実行を読めませんでした。流し直してください"; exit 1; }
           if [ -n "$since" ]; then exec npm run mutation -- --since "$since"; fi
           exec npm run mutation -- --recent

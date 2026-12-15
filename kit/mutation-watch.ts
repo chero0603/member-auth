@@ -17,8 +17,8 @@ const isRun = (value: unknown): value is Run =>
 
 /**
  * gh run list --workflow mutation.yml --branch main --json conclusion,status,createdAt,url の出力（新しい順。gh が失敗したら
- * null）と今の時刻から、起票が要るか。main での最新の終わった実行（定期・手動）が成功でない、または 8 日を超えて成功していなければ 0。
- * まだ 1 度も無ければ（ワークフローを足した直後）1
+ * null）と今の時刻から、起票が要るか。main での最新の実行（定期・手動）が終わっていて成功でない、または 8 日を超えて成功していなければ 0。
+ * まだ 1 度も終わっていなければ（ワークフローを足した直後）1
  */
 export function mutationWatch(runsJson: string | null, now: Date): MutationWatch {
   let runs: unknown;
@@ -30,22 +30,24 @@ export function mutationWatch(runsJson: string | null, now: Date): MutationWatch
   if (!Array.isArray(runs) || !runs.every(isRun)) {
     return { code: 2, reason: "週次の変異テストの実行を調べられなかった" };
   }
-  const latest = runs.find((run) => run.status === "completed");
-  if (latest && latest.conclusion !== "success") {
+  const completed = runs.filter((run) => run.status === "completed");
+  if (!completed.length) return { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行が終わっていない" };
+  const latest = completed[0];
+  // より新しい実行が動いている・待っているなら（流し直し、同じ concurrency group で取り消された古い実行）、その結果を待つ
+  if (latest && latest === runs[0] && latest.conclusion !== "success") {
     return {
       code: 0,
-      reason: `週次の変異テストの main での最新の実行が ${latest.conclusion}（${latest.createdAt}、${latest.url}）`,
+      reason: `週次の変異テストの main での最新の実行が ${latest.conclusion}（${latest.createdAt}、${latest.url}）。直したら \`gh workflow run mutation --ref main\` で流し直す（成功するまで、同じ失敗を知らせ続ける）`,
     };
   }
-  const success = runs.find((run) => run.status === "completed" && run.conclusion === "success");
-  if (runs.length && (!success || now.getTime() - Date.parse(success.createdAt) > MAX_DAYS * 86_400_000)) {
+  const success = completed.find((run) => run.conclusion === "success");
+  if (!success || now.getTime() - Date.parse(success.createdAt) > MAX_DAYS * 86_400_000) {
     return {
       code: 0,
       reason: `週次の変異テストが ${MAX_DAYS} 日を超えて成功していない（最後の成功: ${success?.createdAt ?? "無し"}）`,
     };
   }
-  if (!runs.length) return { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行されていない" };
-  return { code: 1, reason: "週次の変異テストは成功している" };
+  return { code: 1, reason: "週次の変異テストは成功しているか、実行中" };
 }
 
 /** gh を実行して標準出力を返す（失敗なら null） */

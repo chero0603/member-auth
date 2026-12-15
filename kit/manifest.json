@@ -45,7 +45,7 @@
       }
     },
     "upkeep": {
-      "description": "開発の仕組みの手入れ（直近 30 日の計測と振り返り、依存の更新と main の CI の赤を見る週 1 回の定期の起動）",
+      "description": "開発の仕組みの手入れ（直近 30 日の計測と振り返り、依存の更新と main の CI の赤、週次の変異テストを見る週 1 回の定期の起動）",
       "files": [
         ".claude/skills/process-review/",
         "docs/upkeep.md",

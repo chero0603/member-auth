@@ -35,8 +35,21 @@ test("8 日を超えて成功していなければ、起票が要る（定期の
   assert.equal(watch(run("", 0, "in_progress"), run("success", 10)).code, 0, "実行中でも、前の成功が古ければ知らせる");
 });
 
-test("main でまだ 1 度も実行されていなければ、起票しない（ワークフローを足した直後）", () => {
-  assert.deepEqual(watch(), { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行されていない" });
+test("main でまだ 1 度も実行が終わっていなければ、起票しない（ワークフローを足した直後。最初の実行の途中も）", () => {
+  assert.deepEqual(watch(), { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行が終わっていない" });
+  assert.equal(watch(run("", 0, "in_progress")).code, 1);
+  assert.equal(watch(run("", 0, "queued")).code, 1);
+});
+
+test("失敗の後に、より新しい実行が動いている・待っているなら、その結果を待つ（流し直し・同じ group での取り消し）", () => {
+  assert.equal(watch(run("", 0, "in_progress"), run("failure", 1), run("success", 7)).code, 1);
+  assert.equal(watch(run("", 0, "queued"), run("cancelled", 0), run("success", 7)).code, 1);
+  // ただし、前の成功が 8 日より古ければ知らせる
+  assert.equal(watch(run("", 0, "in_progress"), run("failure", 1), run("success", 9)).code, 0);
+});
+
+test("失敗を知らせる理由には、直した後に main で流し直すことを書く（流し直すまで、同じ失敗を知らせ続けるため）", () => {
+  assert.match(watch(run("failure", 1)).reason, /gh workflow run mutation --ref main/);
 });
 
 test("gh が失敗したか、出力の形が違えば、無いと言い切れない（2）", () => {

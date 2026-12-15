@@ -74,7 +74,9 @@ test("理由には、何を調べられなかったか、何も無かったこ�
     "開いている Dependabot の PR を調べられなかった",
     "main の CI の最新を調べられなかった",
   ]);
-  assert.deepEqual(attention(none, none).reasons, ["開いている Dependabot の PR も、main の CI の失敗も無い"]);
+  assert.deepEqual(attention(none, none).reasons, [
+    "開いている Dependabot の PR も、main の CI の失敗も、週次の変異テストの起票も無い",
+  ]);
 });
 
 test("週次の変異テストに起票が要れば 0、調べられなければ（ほかに何も無いとき）2。見張らない結果（1）は判定を変えない", () => {
