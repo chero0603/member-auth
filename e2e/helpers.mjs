@@ -148,7 +148,7 @@ export class Client {
       else this.cookies.set(k, v);
     }
   }
-  async req(method, path, { form, json } = {}) {
+  async req(method, path, { form, json, multipart } = {}) {
     const headers = { "user-agent": this.ua, cookie: [...this.cookies].map(([k, v]) => `${k}=${v}`).join("; ") };
     let body;
     if (method !== "GET") headers.origin = B;
@@ -160,6 +160,7 @@ export class Client {
       headers["content-type"] = "application/json";
       body = JSON.stringify(json);
     }
+    if (multipart) body = multipart; // content-type（境界の文字列つき）は fetch が付ける
     const res = await fetch(B + path, { method, headers, body, redirect: "manual" });
     RESPONSES.push({
       method,
@@ -181,6 +182,12 @@ export class Client {
   }
   json(path, json) {
     return this.req("POST", path, { json });
+  }
+  /** ファイルを送る（JavaScript の無いブラウザーと同じ multipart/form-data。files は { 欄の名前: { bytes, name, type } }） */
+  upload(path, files) {
+    const multipart = new FormData();
+    for (const [field, f] of Object.entries(files)) multipart.set(field, new File([f.bytes], f.name, { type: f.type }));
+    return this.req("POST", path, { multipart });
   }
   /** 電話番号を登録・変更する（ログインから10分以内の状態で呼ぶ。確認コードは送らない） */
   async registerPhone(phone) {

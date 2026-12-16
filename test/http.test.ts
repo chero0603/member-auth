@@ -459,7 +459,14 @@ test("入口: 環境変数が足りなければ、項目名だけをログに出
   const errors = t.mock.method(console, "error", () => {});
   const { binding } = memoryD1();
   const app = startApp(t);
-  const env = { DB: binding, APP_NAME: "", BASE_URL: "http://localhost:8787", BETTER_AUTH_SECRET: "x".repeat(32) };
+  const env = {
+    DB: binding,
+    ICONS: app.bindings.ICONS,
+    IMAGES: app.bindings.IMAGES,
+    APP_NAME: "",
+    BASE_URL: "http://localhost:8787",
+    BETTER_AUTH_SECRET: "x".repeat(32),
+  };
   const res = await worker.fetch(incoming("http://localhost:8787/"), env, app.context);
   assert.equal(res.status, 500);
   assert.equal(await res.text(), "エラーが発生しました。時間をおいて、もう一度お試しください。");
@@ -486,7 +493,14 @@ test("入口: 毎日の掃除は、終わるまで続くよう実行環境に渡
   const { db, binding } = memoryD1();
   db.exec(`INSERT INTO "verification" VALUES ('v', 'a', '', '2020-01-01T00:00:00.000Z', 'd', 'd')`);
   const app = startApp(t);
-  const env = { DB: binding, APP_NAME: "会員", BASE_URL: "http://localhost:8787", BETTER_AUTH_SECRET: "x".repeat(32) };
+  const env = {
+    DB: binding,
+    ICONS: app.bindings.ICONS,
+    IMAGES: app.bindings.IMAGES,
+    APP_NAME: "会員",
+    BASE_URL: "http://localhost:8787",
+    BETTER_AUTH_SECRET: "x".repeat(32),
+  };
   worker.scheduled({ scheduledTime: 0, cron: "", noRetry: () => {} }, env, app.context);
   await app.settle();
   assert.deepEqual(db.prepare('SELECT "id" FROM "verification"').all(), []);

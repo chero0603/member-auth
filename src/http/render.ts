@@ -13,10 +13,12 @@ export function render(
     resend?: boolean;
     /** 入力欄の検査（/assets/form.js） */
     form?: boolean;
-    status?: 200 | 400 | 403 | 404 | 429;
+    /** アイコンの切り抜き（/assets/icon.js） */
+    icon?: boolean;
+    status?: 200 | 400 | 403 | 404 | 429 | 503 | undefined;
   } = {},
 ) {
-  if (opts.resend || opts.form) c.set("csp", CSP_SCRIPT);
+  if (opts.resend || opts.form || opts.icon) c.set("csp", CSP_SCRIPT);
   if (opts.passkey) c.set("csp", CSP_PASSKEY);
   if (opts.turnstile) c.set("csp", CSP_TURNSTILE);
   return c.html(
@@ -28,6 +30,7 @@ export function render(
       turnstile: opts.turnstile,
       resendScript: opts.resend,
       formScript: opts.form,
+      iconScript: opts.icon,
     }),
     opts.status ?? 200,
   );

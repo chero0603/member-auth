@@ -4,6 +4,7 @@ import { isPlaceholderEmail } from "../../domain/email.ts";
 import { onboarded, phoneOf } from "../../domain/member.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { getSession } from "../../http/session.ts";
+import { iconPath } from "../../http/views/icon.ts";
 
 export const api = new Hono<AppEnv>();
 
@@ -15,6 +16,8 @@ api.get("/api/me", async (c) => {
   return c.json({
     id: s.user.id,
     username: s.user.username ?? null,
+    // アイコンの画像の URL（未設定なら null）。推測できない URL で、ログインしていない人にも見える
+    iconUrl: s.user.iconKey ? new URL(iconPath(s.user.iconKey), c.env.config.baseUrl).href : null,
     name: s.user.name,
     familyName: s.user.familyName ?? null,
     givenName: s.user.givenName ?? null,

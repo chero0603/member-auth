@@ -1,15 +1,25 @@
-// お名前（姓・名と、その読みのセイ・メイ）の変更
+// お名前（姓・名と、その読みのセイ・メイ）の変更と、公開プロフィール（ユーザーネームとアイコン）
 import { z } from "zod";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { normalizeField } from "../../domain/fields.ts";
+import {
+  ICON_BROKEN,
+  ICON_DAILY_LIMIT,
+  ICON_DAILY_MAX,
+  ICON_MAX_BYTES,
+  ICON_UNAVAILABLE,
+  iconFileError,
+  iconPixelsError,
+} from "../../domain/icon.ts";
 import { cleanKana } from "../../domain/kana.ts";
 import { cleanName } from "../../domain/member.ts";
-import type { AppEnv } from "../../http/context.ts";
+import type { AppEnv, C, Session } from "../../http/context.ts";
 import { field, kanaForm, nameForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
 import { checkFields, FIELDS } from "../../http/fields.ts";
-import { publicBody, profileBody } from "./views.ts";
+import { type PublicView, publicBody, profileBody } from "./views.ts";
 
 export const profile = new Hono<AppEnv>();
 
@@ -60,10 +70,16 @@ profile.post("/profile", async (c) => {
 });
 
 const PUBLIC_TITLE = "公開プロフィール";
+const SAVED = "/public-profile?saved=1";
+
+/** 公開プロフィールの画面（ユーザーネームの欄の値と、送ったときの誤り） */
+const publicPage = (c: C, s: Session, v: Omit<PublicView, "iconKey">, status?: 400 | 429 | 503) =>
+  render(c, PUBLIC_TITLE, publicBody({ ...v, iconKey: s.user.iconKey ?? null }), { status, form: true, icon: true });
+
 profile.get("/public-profile", async (c) => {
   const s = await getSession(c);
   if (!s) return c.redirect("/");
-  return render(c, PUBLIC_TITLE, publicBody(s.user.username ?? "", c.req.query("saved") === "1"), { form: true });
+  return publicPage(c, s, { username: s.user.username ?? "", saved: c.req.query("saved") === "1" });
 });
 profile.post("/public-profile", async (c) => {
   const s = await getSession(c);
@@ -71,13 +87,57 @@ profile.post("/public-profile", async (c) => {
   const raw = await readForm(c, z.object({ username: field }));
   const errors = checkFields([FIELDS.username], raw);
   const username = normalizeField("username", raw.username);
-  if (errors.length) return render(c, PUBLIC_TITLE, publicBody(username, false, errors), { status: 400, form: true });
+  if (errors.length) return publicPage(c, s, { username, saved: false, errors }, 400);
   await c.var.store.users.saveUsername(s.user.id, username);
-  return c.redirect("/public-profile?saved=1");
+  return c.redirect(SAVED);
 });
 profile.post("/public-profile/delete", async (c) => {
   const s = await getSession(c);
   if (!s) return c.redirect("/");
   await c.var.store.users.saveUsername(s.user.id, null);
-  return c.redirect("/public-profile?saved=1");
+  return c.redirect(SAVED);
+});
+
+/** アイコンの誤りを欄のそばに出して、公開プロフィールの画面を返す */
+const iconFailed = (c: C, s: Session, message: string, status: 400 | 429 | 503) =>
+  publicPage(c, s, { username: s.user.username ?? "", saved: false, errors: [{ field: "icon", message }] }, status);
+
+const iconForm = z.object({ icon: z.union([z.instanceof(File), z.string()]).optional() });
+
+profile.post(
+  "/public-profile/icon",
+  // 10MB を超える画像は、読み終える前に断る（フォームの区切りの分だけ余裕を持たせる。ファイルの大きさは下で確かめる）
+  bodyLimit({
+    maxSize: ICON_MAX_BYTES + 64 * 1024,
+    onError: async (c) => {
+      const s = await getSession(c);
+      return s ? iconFailed(c, s, "画像が大きすぎます。10MB 以下の画像を選んでください。", 400) : c.redirect("/");
+    },
+  }),
+  async (c) => {
+    const s = await getSession(c);
+    if (!s) return c.redirect("/");
+    const { icon } = iconForm.parse(await c.req.parseBody());
+    const file = icon instanceof File ? icon : new File([], "");
+    const problem = iconFileError(file.size, new Uint8Array(await file.slice(0, 16).arrayBuffer()));
+    if (problem) return iconFailed(c, s, problem, 400);
+    const allowed = await c.var.store.throttle.take([{ key: `icon:${s.user.id}`, limit: ICON_DAILY_LIMIT }]);
+    if (!allowed.ok) return iconFailed(c, s, ICON_DAILY_MAX, 429);
+    const size = await c.var.icons.size(file);
+    if (!size) return iconFailed(c, s, ICON_BROKEN, 400);
+    const tooLarge = iconPixelsError(size.width, size.height);
+    if (tooLarge) return iconFailed(c, s, tooLarge, 400);
+    const key = await c.var.icons.save(file);
+    if (!key) return iconFailed(c, s, ICON_UNAVAILABLE, 503);
+    const previous = await c.var.store.users.swapIcon(s.user.id, key);
+    if (previous) await c.var.icons.remove(previous);
+    return c.redirect(SAVED);
+  },
+);
+profile.post("/public-profile/icon/delete", async (c) => {
+  const s = await getSession(c);
+  if (!s) return c.redirect("/");
+  const previous = await c.var.store.users.swapIcon(s.user.id, null);
+  if (previous) await c.var.icons.remove(previous);
+  return c.redirect(SAVED);
 });

@@ -11,7 +11,8 @@
 | `/signup`、`/signup/verify`、`/signup/resend`、`/signup/cancel` | 新規登録（必須の情報の入力、メールアドレスの確認コードとその再送、登録をやめる）。会員は、そろって確かめられた時点で作る |
 | `/onboarding`、`/onboarding/verify` | すでにいる会員で足りない項目の入力と、メールアドレスの確認コード |
 | `/phone/change` | 電話番号の登録・変更（本人確認つき。確認コードは送らない） |
-| `/public-profile` | 本人のユーザーネームの設定・変更・削除 |
+| `/public-profile` | 本人のユーザーネームとアイコンの設定・変更・削除 |
+| `/icons/{キー}.webp` | アイコンの画像（推測できない URL。ログインしていなくても見える） |
 | `/profile` | お名前（セイ・メイを含む）の変更（本人確認つき） |
 | `/mypage` | マイページ |
 | `/link/{line\|google}`、`/unlink/{line\|google}` | ログイン方法の追加・解除（本人確認つき） |
@@ -20,7 +21,7 @@
 | `/account/delete` | 退会（本人確認つき） |
 | `/help/recovery` | メールアドレス・電話番号が使えなくなった方への案内（ログインしていなくても開ける。ログイン画面とメールアドレスでのログインの画面からリンク） |
 | `/reauth` | 本人確認 |
-| `/api/me` | ログイン中の会員の情報（JSON。未ログインは 401）。ユーザーネーム（未設定なら `null`）・氏名とその読み（セイ・メイ）・電話番号と、会員登録の手続きが済んでいるか（`onboarded`）を含む。契約などの前に `onboarded` を確かめる |
+| `/api/me` | ログイン中の会員の情報（JSON。未ログインは 401）。ユーザーネームとアイコンの URL（`iconUrl`）（どちらも未設定なら `null`）・氏名とその読み（セイ・メイ）・電話番号と、会員登録の手続きが済んでいるか（`onboarded`）を含む。契約などの前に `onboarded` を確かめる |
 | `/api/auth/*` | Better Auth（OAuth のコールバック、パスキーなど） |
 
 ## 登録・認証の守り
@@ -64,6 +65,9 @@
 | `GET` `/reauth/done` | なし | 続きの画面へ（決まったパスだけ。別の会員なら操作しない） | なし | なし | `reauth_intent` を消す |
 | `GET` `POST` `/public-profile` | ユーザーネーム | 本人の設定画面、保存 | なし | なし | なし |
 | `POST` `/public-profile/delete` | なし | 本人のユーザーネームを削除 | なし | なし | なし |
+| `POST` `/public-profile/icon` | 画像（10MB まで。形式は中身で確かめる） | 本人のアイコンを 512×512 の WebP に作り直して置き、`/public-profile?saved=1`。断るときは画面の欄のそばに理由（400、1 日の上限は 429、変換できないときは 503） | なし | 変換の失敗（Images の誤り） | なし |
+| `POST` `/public-profile/icon/delete` | なし | 本人のアイコンを消し、`/public-profile?saved=1` | なし | なし | なし |
+| `GET` `/icons/:file{[A-Za-z0-9_-]{43}\.webp}` | キー | アイコンの画像（ログインは要らない。無ければ 404。`Cache-Control: public, max-age=3600`） | なし | なし | なし |
 | `GET` `POST` `/profile` | 姓・名・セイ・メイ | 入力の画面、`/mypage?done=profile` | なし | なし | `reauth_intent`（ログインから 10 分を過ぎたとき。暗号化） |
 | `GET` `POST` `/phone/change` | 電話番号 | 入力の画面、`/mypage?done=phone` | 電話番号の変更の通知 | なし | `reauth_intent` |
 | `GET` `POST` `/email/change` | 新しいメールアドレス | コードの画面へ | 新しいアドレスに確認コード（ほかの会員のアドレスには送らない） | なし | `change_email`（暗号化・10 分）、`reauth_intent` |
@@ -94,7 +98,7 @@
 | `GET` `/api/auth/passkey/list-user-passkeys` | なし | 本人のパスキー | なし | なし | なし | 本人のものだけ |
 | `POST` `/api/auth/passkey/update-passkey` | id・名前 | 名前を変える | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/passkey/delete-passkey` | id | 削除する | なし | なし | なし | 本人のものだけ。本人確認が要る（`hooks.before`）（画面は `/passkeys/:id/delete` から呼ぶ） |
-| `GET` `POST` `/api/auth/get-session` | なし | 本人のセッションと会員の情報（JSON） | なし | なし | セッションの延長 | 本人だけ。`no-store`（使わない。画面はサーバーの中で呼ぶ） |
+| `GET` `POST` `/api/auth/get-session` | なし | 本人のセッションと会員の情報（JSON。以前の会員情報に残る LINE・Google の画像の URL（`image`）は返さない） | なし | なし | セッションの延長 | 本人だけ。`no-store`（使わない。画面はサーバーの中で呼ぶ） |
 | `GET` `/api/auth/list-sessions` | なし | 本人のセッション | なし | なし | なし | ログインから 10 分以内だけ（使わない） |
 | `GET` `/api/auth/list-accounts` | なし | 本人のログイン方法 | なし | なし | なし | 本人だけ（使わない） |
 | `GET` `/api/auth/account-info` | accountId | 本人の LINE・Google のプロフィール | なし | なし | なし | 本人のアカウントだけ（使わない） |
@@ -135,6 +139,7 @@
 | (8) 回数制限の抜け道 | IP は Cloudflare が付ける `cf-connecting-ip` だけを使い、IPv6 は /64 をまとめて 1 つと数える（アドレスを変えてすり抜けられないように。Better Auth の制限と同じ）。送信は宛先ごと・IP ごと、ほかの会員のものかの確かめは IP ごと（1 時間に 30 回）、Better Auth の API は IP ごと | e2e「コードの再送」「ほかの会員が登録している電話番号は…」、単体 `test/throttle.test.ts`・`test/taken-check.test.ts` |
 | (9) 他サイトからの送信・オープンリダイレクト | `hono/csrf` と Better Auth の `trustedOrigins`。本人確認の戻り先は決まったパスだけ（`src/http/session.ts`）。OAuth の戻り先は固定で、Better Auth の API に渡す戻り先も同じオリジンだけ | e2e「他サイトからのフォーム送信は 403」「情報漏えいの確認: 戻り先にほかのサイトを渡しても、そこへは転送しない」 |
 | (10) キャッシュと `Referrer-Policy` | HTML と JSON に `no-store`。`Referrer-Policy: strict-origin-when-cross-origin`。URL に個人情報を入れない | e2e「情報漏えいの確認: HTML と JSON の応答はすべて no-store…」「ログイン画面とセキュリティヘッダー」 |
+| (12) アイコンの画像 | 形式は拡張子ではなく中身で決め、JPEG・PNG・WebP・GIF だけを受け付ける（SVG は中にスクリプトを持てるので受け付けない）。10MB・縦横 12,000 ピクセルまで。保存する前に必ず 512×512 の WebP に作り直し、EXIF（撮影場所など）と元の画像は残さない。配信は `image/webp` と `nosniff` で、キーは推測できない乱数（会員の ID を含まず、登録のたびに変える）。登録は同じ会員で 1 日 20 回まで（変換の費用を抑える）。退会で画像も消す。Better Auth の `image` は応答から外す（`src/infra/schema.ts`） | 単体 `test/icon.test.ts`・`test/icon-screens.test.ts`、e2e「アイコンを登録・変更・削除する…」「JavaScript なしでアイコンを登録すると…」「退会すると会員情報と関連データが消える」 |
 | (11) 同時に送ったときの二重登録 | `user` の `email`・`phoneNumber`、`account` の（`providerId`・`accountId`）の一意の制約。完了のときに確かめ直して、どれと重なったかを知らせる | e2e「新規登録の途中: …ほかの端末で先に済んだら会員を増やさない」「登録の完了の時点で、同じ LINE・Google のアカウントの会員がすでにあれば…」 |
 
 ### 残る危険
@@ -151,6 +156,8 @@
 | IPv6 の /64 を多く持つ人や、多くの IPv4 を使う人は、IP ごとの上限（重複の確かめ・送信）を超えて試せる（middle） | IPv6 は /64 で数える。送信は宛先ごとの上限もある | IP で数える限り避けられない。直すなら、`/signup` でメールアドレスを入力するときと `/email/change` に Turnstile をかけるか、Cloudflare の WAF で回数を制限する |
 | 新規登録のお知らせのメールは、ふだんの通知と同じ送り方（打ち切りなし、SES の 429・5xx は 10 回まで送り直す）なので、SES や SMTP が不調なときは、確認コード（5 秒で打ち切り、送り直しは 2 回まで）と応答時間がずれ、会員のアドレスか分かりうる（low） | ふだんの状態では同じ応答で、宛先ごと・IP ごとの回数制限がある | 送り先のサービスが不調なときだけのずれ。直すなら、お知らせも確認コードと同じ送り方にする |
 | `/api/auth/unlink-account` を直接呼ぶと、最後のログイン方法も外せる（low） | 本人確認（10 分以内）が要る | 本人の操作で本人が困るだけ（画面は `canRemove` で止める）。直すなら、`/unlink-account` を `disabledPaths` に入れる |
+| アイコンの URL を知る人は、ログインしていなくても画像を見られる（low） | URL は推測できない乱数で、会員の ID を含まず、登録のたびに変わる | ほかの会員に見せるための画像で、本人が選んで登録する（docs/rules.md「ユーザーネームとアイコン」） |
+| 運営が不適切なアイコンを消しても、見た人のブラウザーなどに最長 1 時間残る（low） | 配信の `Cache-Control` は 1 時間 | URL は登録のたびに変わるので、長く残す必要はないが、毎回取り直すと遅くなる。直すなら、`max-age` を短くする |
 | 確認コードをメールの件名に入れているので、ロック画面の通知などに出る（low） | コードは 5 分で無効、3 回まで | 入力しやすさのため（多くのサービスと同じ）。直すなら、件名からコードを外す |
 | 確認コードを塩なしの SHA-256 で D1 に置いている（6 桁なので、D1 の写しがあれば戻せる）（low） | コードは 5 分で無効。D1 は Cloudflare の中だけ | D1 の写しを持つ人には、ほかの情報も見える。直すなら、Better Auth の `storeOTP` を `"encrypted"` にする |
 | Google がメールアドレスを未確認と返すと、会員のアドレスなら「同じメールアドレスの会員情報がすでにあります」と出る（low・未確認） | Google のアカウント 1 つにつき 1 回しか試せない | Google が未確認と返すアカウントを作れるかは確かめていない。直すなら、汎用の文にする |

@@ -6,10 +6,11 @@ import { test } from "node:test";
 
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-/** src/env.ts の Env の項目。D1 の DB は wrangler.jsonc の d1_databases で渡すので、見本には書かない */
+/** src/env.ts の Env の項目。D1・R2・Images など wrangler.jsonc の binding で渡すものは、見本には書かない */
 function envKeys(): string[] {
   const body = read("../src/env.ts").match(/export interface Env \{([\s\S]*?)\n\}/)?.[1] ?? "";
-  return [...body.matchAll(/^\s+([A-Z0-9_]+)\??:/gm)].map((m) => m[1] ?? "").filter((k) => k !== "DB");
+  const bindings = new Set([...read("../wrangler.jsonc").matchAll(/"binding":\s*"([A-Z0-9_]+)"/g)].map((m) => m[1]));
+  return [...body.matchAll(/^\s+([A-Z0-9_]+)\??:/gm)].map((m) => m[1] ?? "").filter((k) => !bindings.has(k));
 }
 
 /** 見本に書かれた項目。使うときだけ書く項目や、既定の値（wrangler.jsonc の vars か、コードの既定）を使う項目は # で始まる行で書く */

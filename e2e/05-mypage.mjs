@@ -1,4 +1,4 @@
-// e2e の項目: マイページの操作（メールアドレス・電話番号・お名前の変更、ほかの端末のログアウト、案内のページ）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+// e2e の項目: マイページの操作（メールアドレス・電話番号・お名前の変更、ほかの端末のログアウト、案内のページ、ユーザーネームとアイコン）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -23,7 +23,9 @@ import {
   step,
   waitMail,
 } from "./helpers.mjs";
-import { ageSessions, db, log, one, resetThrottle, userId } from "./harness.mjs";
+import { chromium } from "playwright";
+import { B, ageSessions, db, log, one, resetThrottle, userId } from "./harness.mjs";
+import { ANIMATED_GIF, BLUE, GREEN, RED, closeImages, fetchIcon, near, pixels, stripes, withExif } from "./images.mjs";
 
 await step("メールアドレスを変更する（新しいアドレスにコードを送る）", async () => {
   resetThrottle();
@@ -228,3 +230,151 @@ await step("公開プロフィールで本人確認なしにユーザーネー�
   assert.equal((await A.post("/public-profile/delete", {})).status, 302);
   assert.equal(await username(), null);
 });
+
+/** ログイン中の本人のアイコンの URL のパス（未設定なら null） */
+const iconPathOf = async (client) => {
+  const url = JSON.parse((await client.get("/api/me")).text).iconUrl;
+  return url && new URL(url).pathname;
+};
+const CENTER = [256, 256];
+
+await step(
+  "JavaScript なしでアイコンを登録すると、中央を正方形に切り抜いた 512×512 の WebP にし、撮影場所などの情報（EXIF）は残さない。変えると前の URL は 404、削除すると既定のアイコン",
+  async () => {
+    try {
+      assert.equal(await iconPathOf(A), null);
+      assert.match((await A.get("/mypage")).text, /class="icon icon-default"/);
+      // 横長の画像の中央（緑）だけが残る
+      const wide = await stripes(300, 100, ["#ff0000", "#00ff00", "#0000ff"]);
+      const saved = await A.upload("/public-profile/icon", {
+        icon: { bytes: wide, name: "wide.png", type: "image/png" },
+      });
+      assert.equal(saved.location, "/public-profile?saved=1");
+      const first = await iconPathOf(A);
+      assert.match(first ?? "", /^\/icons\/[A-Za-z0-9_-]{43}\.webp$/);
+      assert.ok((await A.get("/mypage")).text.includes(`<img class="icon" src="${first}"`));
+      const served = await fetchIcon(first);
+      assert.deepEqual([served.status, served.type, served.nosniff], [200, "image/webp", "nosniff"]);
+      const wideOut = await pixels(served.bytes, [[5, 256], CENTER, [506, 256]]);
+      assert.deepEqual([wideOut.width, wideOut.height], [512, 512]);
+      assert.ok(
+        wideOut.colors.every((c) => near(c, GREEN)),
+        JSON.stringify(wideOut.colors),
+      );
+
+      // 拡張子が .gif でも、中身が JPEG なら受け付ける。EXIF の中身は残さない
+      const SECRET = "GPS 35.681236 139.767125";
+      const photo = withExif(await stripes(64, 64, ["#0000ff"], "image/jpeg"), SECRET);
+      assert.ok(Buffer.from(photo).includes(SECRET));
+      await A.upload("/public-profile/icon", { icon: { bytes: photo, name: "photo.gif", type: "image/gif" } });
+      const second = await iconPathOf(A);
+      assert.notEqual(second, first);
+      assert.equal((await fetchIcon(first)).status, 404, "前の画像は消える");
+      const photoOut = (await fetchIcon(second)).bytes;
+      assert.ok(!Buffer.from(photoOut).includes(SECRET) && !Buffer.from(photoOut).includes("Exif"));
+      assert.ok(near((await pixels(photoOut, [CENTER])).colors[0], BLUE));
+
+      // 動く GIF は最初の 1 コマ（赤）にする
+      await A.upload("/public-profile/icon", { icon: { bytes: ANIMATED_GIF, name: "anim.gif", type: "image/gif" } });
+      const third = await iconPathOf(A);
+      assert.ok(near((await pixels((await fetchIcon(third)).bytes, [CENTER])).colors[0], RED));
+
+      // SVG は、欄のそばに理由を出して保存しない
+      const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+      const rejected = await A.upload("/public-profile/icon", {
+        icon: { bytes: svg, name: "a.png", type: "image/png" },
+      });
+      assert.equal(rejected.status, 400);
+      assertFieldError(
+        rejected.text,
+        "icon",
+        "JPEG・PNG・WebP・GIF の画像を選んでください。SVG などほかの形式は使えません。",
+      );
+      assert.equal(await iconPathOf(A), third);
+
+      assert.equal((await A.post("/public-profile/icon/delete")).location, "/public-profile?saved=1");
+      assert.equal(await iconPathOf(A), null);
+      assert.equal((await fetchIcon(third)).status, 404);
+      assert.match((await A.get("/mypage")).text, /class="icon icon-default"/);
+    } finally {
+      await closeImages();
+    }
+  },
+);
+
+await step(
+  "JavaScript があれば、丸い枠の中で位置（ドラッグ・矢印キー）を決め、仕上がりの見本のとおりに登録できる（Playwright・スマートフォンの幅）",
+  async () => {
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 375, height: 812 } });
+      await context.addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
+      const page = await context.newPage();
+      const problems = [];
+      page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+      page.on("pageerror", (e) => problems.push(String(e)));
+      await page.goto(`${B}/public-profile`);
+      const cropper = page.locator("[data-cropper]");
+      assert.equal(await cropper.isVisible(), false, "画像を選ぶまでは出さない");
+
+      // 選ぶ前に断る形式は、枠を出さずに理由を出す
+      await page.setInputFiles("#icon", { name: "a.svg", mimeType: "image/svg+xml", buffer: Buffer.from("<svg/>") });
+      await page.locator("#icon-error").waitFor({ state: "visible" });
+      assert.match(await page.locator("#icon-error").innerText(), /SVG などほかの形式は使えません/);
+      assert.equal(await cropper.isVisible(), false);
+
+      // 左が赤・右が青の横長の画像。はじめは中央（境目）が枠の中心に来る
+      const image = await stripes(400, 200, ["#ff0000", "#0000ff"]);
+      await page.setInputFiles("#icon", { name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(image) });
+      await cropper.waitFor({ state: "visible" });
+      assert.equal(await page.locator("#icon-error").isVisible(), false);
+      const preview = (x) =>
+        page
+          .locator("canvas.crop-preview")
+          .evaluate((c, x) => Array.from(c.getContext("2d").getImageData(x, 48, 1, 1).data.subarray(0, 3)), x);
+      assert.ok(near(await preview(20), RED) && near(await preview(76), BLUE), "はじめは中央");
+
+      // 右へドラッグすると、左の赤が枠いっぱいに入る（はみ出した分は戻す）
+      const area = page.locator("canvas.crop-area");
+      await area.scrollIntoViewIfNeeded();
+      const box = await area.boundingBox();
+      await page.mouse.move(box.x + 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
+      await page.mouse.up();
+      assert.ok(near(await preview(20), RED) && near(await preview(76), RED), "左の端まで動く");
+
+      // 矢印キーで右へ（Shift で大きく 2 回 = 枠の 1/4）動かすと、右の 1/4 に青が入る
+      await area.focus();
+      await page.keyboard.press("Shift+ArrowRight");
+      await page.keyboard.press("Shift+ArrowRight");
+      assert.ok(near(await preview(20), RED) && near(await preview(90), BLUE), "キーで動く");
+
+      // ＋で拡大すると、枠の中心（赤）の周りだけが見え、−で戻る
+      for (let i = 0; i < 10; i++) await page.keyboard.press("+");
+      assert.equal(await page.locator("#icon-zoom").inputValue(), "2");
+      assert.ok(near(await preview(90), RED), "拡大");
+      for (let i = 0; i < 10; i++) await page.keyboard.press("-");
+      assert.equal(await page.locator("#icon-zoom").inputValue(), "1");
+      assert.ok(near(await preview(20), RED) && near(await preview(90), BLUE), "縮小で元に戻る");
+
+      await page.click("button:has-text('アイコンを登録する')");
+      await page.waitForURL(`${B}/public-profile?saved=1`);
+      // 中央の切り抜き（サーバーだけの切り抜き）なら x=300 は青になる。動かした位置なら赤
+      const out = await pixels((await fetchIcon(await iconPathOf(A))).bytes, [
+        [100, 256],
+        [300, 256],
+        [480, 256],
+      ]);
+      assert.ok(
+        near(out.colors[0], RED) && near(out.colors[1], RED) && near(out.colors[2], BLUE),
+        JSON.stringify(out.colors),
+      );
+      assert.ok(await page.locator(`img.icon[src="${await iconPathOf(A)}"]`).isVisible());
+      assert.deepEqual(problems, [], "ブラウザのエラー（CSP 違反を含む）がない");
+    } finally {
+      await browser.close();
+      await closeImages();
+    }
+  },
+);

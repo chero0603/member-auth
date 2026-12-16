@@ -1,5 +1,9 @@
 export interface Env {
   DB: D1Database;
+  /** アイコンの画像の置き場所（wrangler.jsonc の r2_buckets） */
+  ICONS: R2Bucket;
+  /** 画像の変換（wrangler.jsonc の images） */
+  IMAGES: ImagesBinding;
   APP_NAME: string;
   BASE_URL: string;
   BETTER_AUTH_SECRET: string;

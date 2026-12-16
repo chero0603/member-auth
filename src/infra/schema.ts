@@ -6,11 +6,16 @@ import type { BetterAuthPlugin } from "better-auth";
 export const appTables = {
   id: "app-tables",
   schema: {
-    // 会員の氏名・読み（カナ）・電話番号（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
+    // 会員のユーザーネーム・アイコン・氏名・読み（カナ）・電話番号（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
     // 画面（/onboarding・/public-profile・/profile・/phone/change）からだけ登録・変更する
     user: {
       fields: {
         username: { type: "string", required: false, input: false },
+        // アイコンの画像の R2 のキー（推測できない乱数。src/infra/icons.ts）。配信の URL は /icons/<キー>.webp
+        iconKey: { type: "string", required: false, input: false, unique: true },
+        // Better Auth の image（以前の会員情報に残っている Google・LINE の画像の URL）は、画面にも API にも出さない。
+        // 同じ名前の欄を上書きして、Better Auth の応答（/api/auth/get-session など）から外す
+        image: { type: "string", required: false, input: false, returned: false },
         familyName: { type: "string", required: false, input: false },
         givenName: { type: "string", required: false, input: false },
         // 全角カタカナ（src/domain/kana.ts）

@@ -89,6 +89,7 @@ mypage.get("/mypage", async (c) => {
     c,
     "マイページ",
     mypageBody({
+      iconKey: user.iconKey ?? null,
       name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
       kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,
       email: isPlaceholderEmail(user.email) ? null : user.email,
