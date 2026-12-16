@@ -1,7 +1,7 @@
 // マージの関門（kit/merge.mjs）が、手元の確かめ（local-test）とエージェントレビュー（agent-review）の記録と、
 // gh api のコマンドを見て止めるかの判定（kit/gate.ts）
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import {
   agentReviewBlocker,
   agentReviewDescription,
@@ -55,7 +55,7 @@ const FP = "f".repeat(64);
 const reviewed = { state: "success", description: agentReviewDescription(FP) };
 
 test("agent-review の記録の説明には、審査した差分の指紋を入れ、GitHub の上限（140 文字）に収める", () => {
-  assert.ok(agentReviewDescription(FP).includes(FP));
+  assert.match(agentReviewDescription(FP), new RegExp(FP));
   assert.ok(agentReviewDescription(FP).length <= 140, agentReviewDescription(FP));
 });
 

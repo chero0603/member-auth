@@ -19,6 +19,7 @@ import { Stryker } from "@stryker-mutator/core";
 import { retryRange, settle, workers } from "./mutate.ts";
 
 const mutate = process.argv.slice(2);
+const plugin = mutate[0] === "--plugin" ? mutate.splice(0, 2)[1] : undefined;
 if (!mutate.length) {
   console.error("使い方: node kit/node/mutate.mjs <ファイル>:<始めの行>-<終わりの行> ...");
   process.exit(1);
@@ -32,9 +33,9 @@ const RETRY = { concurrency: 1, timeoutMS: 60000, timeoutFactor: 5 };
 const run = (ranges, { concurrency, timeoutMS, timeoutFactor }) =>
   new Stryker({
     mutate: ranges,
-    plugins: [RUNNER],
+    plugins: [plugin ?? RUNNER],
     testRunner: "kit-node",
-    coverageAnalysis: "perTest",
+    coverageAnalysis: plugin ? "off" : "perTest",
     inPlace: true,
     disableTypeChecks: false,
     concurrency,
@@ -46,10 +47,19 @@ const run = (ranges, { concurrency, timeoutMS, timeoutFactor }) =>
 
 const sourcePath = (file) => relative(process.cwd(), file).split(sep).join("/");
 const first = await run(mutate, FIRST);
+if (plugin) {
+  const errors = first.filter((r) => !["Killed", "Survived"].includes(r.status));
+  console.error(`変異 ${first.length} 件、未完了 ${errors.length} 件`);
+  if (!first.length || errors.length) {
+    for (const r of errors) console.error(sourcePath(r.fileName), r.location.start, r.status, r.statusReason);
+    process.exitCode = 1;
+  }
+}
 const timedOut = first.filter((r) => r.status === "Timeout");
-const retried = timedOut.length
-  ? await run([...new Set(timedOut.map((r) => retryRange(sourcePath(r.fileName), r.location)))], RETRY)
-  : [];
+const retried =
+  !plugin && timedOut.length
+    ? await run([...new Set(timedOut.map((r) => retryRange(sourcePath(r.fileName), r.location)))], RETRY)
+    : [];
 for (const { fileName, location, replacement, status } of settle(first, retried)) {
   if (status !== "Survived" && status !== "NoCoverage" && status !== "Timeout") continue;
   const { start, end } = location;
