@@ -90,7 +90,7 @@ export const signUpCompletion = {
         if (account) await attachAccount(ctx, user.id, account);
         const session = await ctx.context.internalAdapter.createSession(user.id);
         await setSessionCookie(ctx, { session, user });
-        return ctx.json({ ok: true });
+        return ctx.json({ ok: true, userId: user.id });
       },
     ),
   },

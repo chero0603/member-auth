@@ -7,6 +7,7 @@ import { z } from "zod";
 import { decision as test } from "./decision.ts";
 import {
   ICON_BROKEN,
+  ICON_FETCH_TIMEOUT_MS,
   ICON_DAILY_LIMIT,
   ICON_DAILY_MAX,
   ICON_MAX_BYTES,
@@ -15,6 +16,7 @@ import {
   iconFileError,
   iconImagesFailure,
   iconPixelsError,
+  iconSourceUrl,
   iconType,
 } from "../src/domain/icon.ts";
 
@@ -106,6 +108,37 @@ test("登録は同じ会員で 1 日（24 時間）20 回まで。上限と変�
     ICON_DELETE_UNAVAILABLE,
     "ただいまアイコンを削除できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。",
   );
+});
+
+test("新規登録で取り込む画像は、Google・LINE の画像の配信元の https の URL だけ", () => {
+  const ok: ["google" | "line", string][] = [
+    ["google", "https://lh3.googleusercontent.com/a/ACg8ocK=s96-c"],
+    ["google", "https://lh6.googleusercontent.com/a-/AOh14G"],
+    ["line", "https://profile.line-scdn.net/0hAbCdEf"],
+  ];
+  for (const [provider, url] of ok) assert.equal(iconSourceUrl(provider, url), url, url);
+  const ng: ["google" | "line", unknown][] = [
+    ["google", "http://lh3.googleusercontent.com/a/x"], // https でない
+    ["google", "https://lh3.googleusercontent.com:8443/a/x"], // ほかのポート
+    ["google", "https://someone@lh3.googleusercontent.com/a/x"], // 利用者名つき
+    ["google", "https://:x@lh3.googleusercontent.com/a/x"], // パスワードつき
+    ["google", "https://lh3.googleusercontent.com.example.com/a/x"],
+    ["google", "https://evil.example/lh3.googleusercontent.com"],
+    ["google", "https://lh2.googleusercontent.com/a/x"],
+    ["google", "https://profile.line-scdn.net/0h"], // LINE の配信元は Google では使わない
+    ["line", "https://lh3.googleusercontent.com/a/x"],
+    ["line", "https://obs.line-scdn.net/0h"],
+    ["line", "https://127.0.0.1/x"],
+    ["line", "file:///etc/passwd"],
+    ["line", "not a url"],
+    ["line", ""],
+    ["line", undefined],
+    ["line", 1],
+    ["line", ["https://profile.line-scdn.net/0h"]], // 文字列でないものは、文字列にすると URL になっても受け付けない
+  ];
+  for (const [provider, url] of ng) assert.equal(iconSourceUrl(provider, url), null, `${provider} ${String(url)}`);
+  // 取りに行く時間の上限は 3 秒
+  assert.equal(ICON_FETCH_TIMEOUT_MS, 3000);
 });
 
 const source = readFileSync(new URL("../src/client/icon-rules.client.js", import.meta.url), "utf8");

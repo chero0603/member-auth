@@ -18,6 +18,7 @@ await step(
     const before = counts();
     const form = await G.get("/signup");
     assert.doesNotMatch(form.text, /ユーザーネーム/);
+    assert.doesNotMatch(form.text, /アイコン/, "Google の画像を受け取っていなければ、アイコンの案内を出さない");
     assert.match(form.text, /Google に登録されたお名前を入れています/);
     assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
     assert.match(form.text, /id="givenName"[^>]*value="花子"/);
@@ -151,3 +152,17 @@ await step(
     assert.equal(accountOf("line", "U-line-phone").userId, userId(PHONE_EMAIL));
   },
 );
+
+await step("Google の画像を受け取った新規登録では、アイコンを登録すると知らせる", async () => {
+  const G = new Client(UA.iphone);
+  plantSignUp(G, {
+    picture: "https://lh3.googleusercontent.com/a/e2e=s96-c",
+    account: { providerId: "google", accountId: "google-sub-icon" },
+    email: "google.icon@example.com",
+  });
+  const form = await G.get("/signup");
+  assert.ok(
+    form.text.includes("<p>Google のアイコンを登録します。ほかの会員に見えます。あとで変更・削除できます。</p>"),
+  );
+  assert.equal((await G.post("/signup/cancel")).location, "/?done=signup_cancelled");
+});

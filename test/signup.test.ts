@@ -102,6 +102,31 @@ test("LINE から戻ったとき: 識別子とユーザーネームを持つ（�
   );
 });
 
+test("LINE・Google の画像の URL は、取り込める配信元のときだけ持つ（新規登録の完了の時点で取り込む）", () => {
+  const google = (picture: unknown) =>
+    socialSignUpData({
+      providerId: "google",
+      accountId: "g-1",
+      email: "hanako@gmail.com",
+      emailVerified: true,
+      profile: { ...GOOGLE_PROFILE, picture },
+    })?.picture;
+  assert.equal(google("https://lh3.googleusercontent.com/a/x=s96-c"), "https://lh3.googleusercontent.com/a/x=s96-c");
+  assert.equal(google("https://evil.example/a.png"), undefined);
+  assert.equal(google(undefined), undefined);
+  const line = socialSignUpData({
+    providerId: "line",
+    accountId: "U123",
+    email: "",
+    emailVerified: false,
+    profile: { sub: "U123", picture: "https://profile.line-scdn.net/0hAb" },
+  });
+  assert.deepEqual(line, {
+    account: { providerId: "line", accountId: "U123" },
+    picture: "https://profile.line-scdn.net/0hAb",
+  });
+});
+
 test("受け付けない形のお名前は下書きにしない。LINE・Google 以外と、識別子が空のときは登録の途中にしない", () => {
   const data = socialSignUpData({
     providerId: "google",
@@ -127,6 +152,7 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
     email: "taro@example.jp",
     account: { providerId: "google", accountId: "g-123" },
     draft: { familyName: "高橋", givenName: "花子" },
+    picture: "https://lh3.googleusercontent.com/a/x=s96-c",
     entered: {
       familyName: "高橋",
       givenName: "花子",
@@ -146,6 +172,7 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
     { account: { providerId: "github", accountId: "1" } },
     { draft: {} },
     { entered: {} },
+    { picture: 1 },
   ]) {
     assert.equal(signUpDataSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }

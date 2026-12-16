@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppConfig } from "../config.ts";
 import { isEmail, isPlaceholderEmail } from "./email.ts";
 import { lineUsername } from "./fields.ts";
+import { iconSourceUrl } from "./icon.ts";
 import { cleanName } from "./member.ts";
 
 /** 登録の途中の情報を持つ時間（秒） */
@@ -68,6 +69,8 @@ export const signUpDataSchema = z.object({
   username: z.string().optional(),
   /** お名前の下書き（Google のお名前） */
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
+  /** LINE・Google の画像の URL（取り込める配信元のものだけ。src/domain/icon.ts の iconSourceUrl）。登録の完了の時点で取り込む */
+  picture: z.string().optional(),
   /** メールアドレスのコードを送ったときの入力 */
   entered: enteredSchema.optional(),
 });
@@ -75,7 +78,8 @@ export type SignUpData = z.infer<typeof signUpDataSchema>;
 
 /**
  * LINE・Google から戻ったときの登録の途中の情報。メールアドレスは、プロバイダーが確認済みと返した実アドレスだけを持つ
- * （LINE は内部用のアドレスしか持たない）。お名前の下書きは Google の姓・名（受け付ける形のときだけ）。
+ * （LINE は内部用のアドレスしか持たない）。お名前の下書きは Google の姓・名（受け付ける形のときだけ）。画像の URL は、
+ * 取り込める配信元のときだけ。
  * 登録の途中にできない（LINE・Google 以外、識別子が空）なら null
  */
 export function socialSignUpData(v: {
@@ -92,11 +96,13 @@ export function socialSignUpData(v: {
   const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
   const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
   const username = providerId.data === "line" ? lineUsername(v.profile["name"]) : undefined;
+  const picture = iconSourceUrl(providerId.data, v.profile["picture"]);
   return {
     account: { providerId: providerId.data, accountId: v.accountId },
     ...(username ? { username } : {}),
     ...(verifiedEmail ? { email: verifiedEmail } : {}),
     ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
+    ...(picture ? { picture } : {}),
   };
 }
 

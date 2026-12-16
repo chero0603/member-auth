@@ -4,7 +4,7 @@
 //   /signup/verify 入力したメールアドレスに届いたコードを入力する（メールアドレスを入力したときだけ）
 // 登録の途中の情報と Cookie は src/http/signup.ts、会員を作るのは src/infra/signup-completion.ts
 import { Hono } from "hono";
-import type { z } from "zod";
+import { z } from "zod";
 import { maskEmail } from "../../domain/email.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
@@ -32,6 +32,7 @@ import { getSession } from "../../http/session.ts";
 import { cancelSignUp, discardSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
+import { importIcon } from "../../usecases/import-icon.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { signUpBody, type SignUpView, signUpVerifyBody } from "./views.ts";
 
@@ -50,6 +51,8 @@ const signUpFields = (needEmail: boolean) => [
 ];
 
 type Active = { data: SignUpData; tokenHash: string; expiresAt: Date };
+/** 登録の完了の応答（src/infra/signup-completion.ts） */
+const completed = z.object({ userId: z.string() });
 /** 会員にする値（確かめて整形したもの） */
 type MemberFields = Omit<SignUpEntered, "email" | "sentAt" | "notified">;
 
@@ -78,7 +81,14 @@ function signUpPage(c: C, data: SignUpData, values: SignUpView["values"], errors
   return render(
     c,
     "会員情報の登録",
-    signUpBody({ hasUsername: Boolean(data.username), verifiedEmail: data.email ?? null, values, prefilled, errors }),
+    signUpBody({
+      hasUsername: Boolean(data.username),
+      iconFrom: data.picture ? providerLabel(data) : null,
+      verifiedEmail: data.email ?? null,
+      values,
+      prefilled,
+      errors,
+    }),
     {
       status: errors.length ? 400 : 200,
       form: true,
@@ -185,6 +195,11 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     return failed(new Error(`新規登録を完了できませんでした（${res.status}）`));
   }
   await finish();
+  // LINE・Google の画像をアイコンに取り込む（取り込めなくても登録は終わっている）
+  if (s.data.picture) {
+    const { userId } = completed.parse(await res.clone().json());
+    await importIcon({ icons: c.var.icons, users: c.var.store.users }, userId, s.data.picture);
+  }
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),

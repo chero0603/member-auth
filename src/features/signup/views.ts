@@ -18,6 +18,8 @@ export type SignUpView = {
   verifiedEmail: string | null;
   values: NameValues & KanaValues & { email?: string | undefined; phone?: string | undefined };
   hasUsername: boolean;
+  /** アイコンを取り込む LINE・Google（画像を受け取れなかったときは null） */
+  iconFrom: "LINE" | "Google" | null;
   /** お名前を Google から下書きしたか */
   prefilled?: boolean;
   errors?: FieldError[];
@@ -35,6 +37,7 @@ export function signUpBody(v: SignUpView): Html {
 <h1>会員情報の登録</h1>
 <p>あと少しで登録が完了します。${sendsCode ? "入力したメールアドレスに、確認コードを送ります。" : "お名前と電話番号を入力してください。"}</p>
 ${v.hasUsername ? html`<p>LINE の名前をユーザーネームに登録します。ほかの会員に見えます。あとで変更・削除できます。</p>` : ""}
+${v.iconFrom ? html`<p>${v.iconFrom} のアイコン${v.hasUsername ? "も" : "を"}登録します。ほかの会員に見えます。あとで変更・削除できます。</p>` : ""}
 ${errorSummary(errors)}
 <form method="post" action="/signup" class="stack" novalidate>
 ${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}
