@@ -70,7 +70,7 @@
   }
 
   const forbidden = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
-  const graphemes = new Intl.Segmenter("ja");
+  const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja") : null;
   const normalizeUsername = (value) =>
     text(value)
       .replace(/\p{Zs}+/gu, " ")
@@ -80,6 +80,8 @@
     if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
     if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{C}\p{M}\p{Z}\u2800]/gu, ""))
       return `${label}に見える文字を入力してください。`;
+    // 古いブラウザーで絵文字を誤って数えないよう、文字数だけは送信時にサーバーで確かめる。
+    if (!graphemes) return null;
     let count = 0;
     for (const _ of graphemes.segment(s)) {
       if (++count > NAME_MAX) return `${label}は30文字以内で入力してください。`;

@@ -10,14 +10,13 @@ import { type FieldRule, fieldError, normalizeField } from "../src/domain/fields
 const source = readFileSync(new URL("../src/client/field-rules.client.js", import.meta.url), "utf8");
 const sandbox: Record<string, unknown> = {};
 runInNewContext(source, sandbox);
-const client = z
-  .object({
-    normalizeField: z.custom<(rule: FieldRule, value: string) => string>((v) => typeof v === "function"),
-    fieldError: z.custom<(rule: FieldRule, label: string, value: string) => string | null>(
-      (v) => typeof v === "function",
-    ),
-  })
-  .parse(sandbox["memberAuthFields"]);
+const clientSchema = z.object({
+  normalizeField: z.custom<(rule: FieldRule, value: string) => string>((v) => typeof v === "function"),
+  fieldError: z.custom<(rule: FieldRule, label: string, value: string) => string | null>(
+    (v) => typeof v === "function",
+  ),
+});
+const client = clientSchema.parse(sandbox["memberAuthFields"]);
 
 const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
   username: [
@@ -60,4 +59,14 @@ test("画面とサーバーで、整形と誤りの文が同じになる", () =>
       assert.equal(client.fieldError(rule, label, value), fieldError(rule, label, value), `${rule}: ${value} の検査`);
     }
   }
+});
+
+test("Intl.Segmenter がないブラウザーでも既存の入力補助と名前の検査を続ける", () => {
+  const old: Record<string, unknown> = { Intl: {} };
+  runInNewContext(source, old);
+  const rules = clientSchema.parse(old["memberAuthFields"]);
+  assert.equal(rules.normalizeField("phone", "０９０-１２３４-５６７８"), "09012345678");
+  assert.ok(rules.fieldError("email", "メール", "a"));
+  assert.ok(rules.fieldError("username", "名前", "<猫>"));
+  assert.equal(rules.fieldError("username", "名前", "👩‍👩‍👧‍👦".repeat(30)), null);
 });
