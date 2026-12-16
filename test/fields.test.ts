@@ -1,12 +1,14 @@
 // 入力欄の整形と検査（src/domain/fields.ts。docs/rules.md「会員登録の流れ」）
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { fieldError, normalizeField } from "../src/domain/fields.ts";
 
 test("姓・名: 全角英数を半角に、前後の空白を除き、途中の空白を 1 つにまとめる", () => {
   assert.equal(normalizeField("name", "  山田　 花子 "), "山田 花子");
   assert.equal(normalizeField("name", "ＡＢＣ"), "ABC");
-  assert.equal(fieldError("name", "姓", "山田"), null);
+  assert.equal(normalizeField("name", "やまだ"), "やまだ");
+  assert.equal(normalizeField("name", null), "");
+  assert.equal(fieldError("name", "姓", "山".repeat(30)), null);
   assert.equal(fieldError("name", "姓", "  "), "姓を入力してください。");
   assert.equal(fieldError("name", "名", "あ".repeat(31)), "名は30文字以内で入力してください。");
   assert.equal(fieldError("name", "名", "<b>"), "名に「<」「>」や制御文字は使えません。");

@@ -1,6 +1,6 @@
 // お名前の読み（セイ・メイ）の整形と検査（docs/rules.md「メールアドレス・電話番号・お名前を必須にする」）
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { cleanKana, kanaError } from "../src/domain/kana.ts";
 
 test("ひらがなはカタカナに、半角カナは全角に直す（ゔ・濁点・長音を含む）", () => {

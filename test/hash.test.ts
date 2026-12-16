@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { randomToken, sha256 } from "../src/domain/hash.ts";
 
 test("SHA-256 の 16 進文字列を返す（元の値を保存しないためのもの）", async () => {

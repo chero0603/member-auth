@@ -2,7 +2,7 @@
 // 同じ入力に同じ結果を返すこと。画面の規則はブラウザ用のスクリプトなので、node:vm で動かして globalThis に置いたものを使う
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { runInNewContext } from "node:vm";
 import { z } from "zod";
 import { type FieldRule, fieldError, normalizeField } from "../src/domain/fields.ts";

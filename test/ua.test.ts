@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { z } from "zod";
 import { T0 } from "./helpers.ts";
 
