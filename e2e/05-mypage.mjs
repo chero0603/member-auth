@@ -405,16 +405,38 @@ await step(
       assert.equal(await page.locator("#icon-zoom").inputValue(), "1");
       assert.ok(near(await preview(20), RED) && near(await preview(90), BLUE), "縮小で元に戻る");
 
+      // つまみ（1〜4 倍）を指でもマウスでも動かせる。1.75 倍を超えると、見本の右端も赤になる
+      const zoom = page.locator("#icon-zoom");
+      await zoom.scrollIntoViewIfNeeded();
+      const track = await zoom.boundingBox();
+      const onTrack = (k) => track.x + track.width * k;
+      const zoomY = track.y + track.height / 2;
+      const zoomTouch = (type, x) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: zoomY }] });
+      const zoomed = async (how, min, max, rightEnd) => {
+        const value = Number(await zoom.inputValue());
+        assert.ok(value > min && value < max, `${how}: ${value}`);
+        assert.ok(near(await preview(20), RED) && near(await preview(90), rightEnd), `${how}: 見本`);
+      };
+      await zoomTouch("touchStart", onTrack(0.05));
+      for (const k of [0.2, 0.35, 0.45]) await zoomTouch("touchMove", onTrack(k));
+      await zoomTouch("touchEnd");
+      await zoomed("指で拡大", 2, 3, RED);
+      await page.mouse.click(onTrack(0.1), zoomY);
+      await zoomed("マウスで縮小", 1, 1.6, BLUE);
+      await page.mouse.click(onTrack(0.45), zoomY);
+      await zoomed("マウスで拡大", 2, 3, RED);
+
       await page.click("button:has-text('アイコンを登録する')");
       await page.waitForURL(`${B}/public-profile?saved=1`);
-      // 中央の切り抜き（サーバーだけの切り抜き）なら x=300 は青になる。動かした位置なら赤
+      // 見本のとおり、拡大した赤だけになる。サーバーだけの切り抜き（中央・等倍）なら、x=300・480 は青になる
       const out = await pixels((await fetchIcon(await iconPathOf(A))).bytes, [
         [100, 256],
         [300, 256],
         [480, 256],
       ]);
       assert.ok(
-        near(out.colors[0], RED) && near(out.colors[1], RED) && near(out.colors[2], BLUE),
+        out.colors.every((c) => near(c, RED)),
         JSON.stringify(out.colors),
       );
       assert.ok(await page.locator(`img.icon[src="${await iconPathOf(A)}"]`).isVisible());

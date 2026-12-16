@@ -194,7 +194,7 @@ test("R2 の画像を消せないとき、削除は会員の情報を変えず�
   assert.equal(refused.status, 503);
   assert.equal(
     iconError(refused.text),
-    "ただいまアイコンを登録できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。",
+    "ただいまアイコンを削除できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。",
   );
   assert.equal(iconPath(app), first);
   assert.equal((await app.browser().get(first ?? "")).status, 200);

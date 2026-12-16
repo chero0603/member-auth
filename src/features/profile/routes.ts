@@ -8,6 +8,7 @@ import {
   ICON_DAILY_LIMIT,
   ICON_DAILY_MAX,
   ICON_MAX_BYTES,
+  ICON_DELETE_UNAVAILABLE,
   ICON_UNAVAILABLE,
   type IconFailure,
   iconFileError,
@@ -151,7 +152,7 @@ profile.post("/public-profile/icon/delete", async (c) => {
   if (!s) return c.redirect("/");
   const current = s.user.iconKey;
   // 画像を先に消す。消せなければ会員の情報を変えずに断る（画像が残ったまま、アイコンを外したことにしない）
-  if (current && !(await c.var.icons.remove(current))) return iconFailed(c, s, ICON_UNAVAILABLE, 503);
+  if (current && !(await c.var.icons.remove(current))) return iconFailed(c, s, ICON_DELETE_UNAVAILABLE, 503);
   const swapped = await c.var.store.users.swapIcon(s.user.id, null);
   // 読んだあとに、ほかの画面でアイコンを変えていたら、その画像も消す
   if (swapped?.previous && swapped.previous !== current) await c.var.icons.remove(swapped.previous);

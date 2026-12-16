@@ -10,6 +10,7 @@ import {
   ICON_DAILY_LIMIT,
   ICON_DAILY_MAX,
   ICON_MAX_BYTES,
+  ICON_DELETE_UNAVAILABLE,
   ICON_UNAVAILABLE,
   iconFileError,
   iconImagesFailure,
@@ -100,6 +101,10 @@ test("登録は同じ会員で 1 日（24 時間）20 回まで。上限と変�
   assert.equal(
     ICON_UNAVAILABLE,
     "ただいまアイコンを登録できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。",
+  );
+  assert.equal(
+    ICON_DELETE_UNAVAILABLE,
+    "ただいまアイコンを削除できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。",
   );
 });
 

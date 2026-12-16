@@ -67,4 +67,6 @@ export const iconImagesFailure = (code: number | undefined): IconFailure =>
 export const ICON_BROKEN = "画像を読み込めませんでした。壊れていないか確かめるか、別の画像を選んでください。";
 export const ICON_UNAVAILABLE =
   "ただいまアイコンを登録できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。";
+export const ICON_DELETE_UNAVAILABLE =
+  "ただいまアイコンを削除できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。";
 export const ICON_DAILY_MAX = "アイコンの登録は1日20回までです。時間をおいて（最長24時間）、もう一度お試しください。";
