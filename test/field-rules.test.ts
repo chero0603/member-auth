@@ -21,7 +21,21 @@ const client = clientSchema.parse(sandbox["memberAuthFields"]);
 const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
   username: [
     "名前",
-    ["", "　", "Ａ　 猫", "👩‍👩‍👧‍👦".repeat(30), "😀".repeat(31), "<", ">", "a\n", "a\u202e", "\u200b"],
+    [
+      "",
+      "　",
+      "Ａ　 猫",
+      "👩‍👩‍👧‍👦".repeat(30),
+      "😀".repeat(31),
+      "<",
+      ">",
+      "a\n",
+      "a\u202e",
+      "\u200b",
+      "\ue000",
+      "\u0600",
+      "\ud800",
+    ],
   ],
   name: ["姓", ["", " ", "山田", "  山田　 花子 ", "ＡＢＣ", "<b>", "a\u0007b", "あ".repeat(30), "あ".repeat(31)]],
   kana: [
@@ -72,10 +86,9 @@ test("Intl.Segmenter がないブラウザーでも既存の入力補助と名�
   assert.equal(rules.fieldError("username", "名前", "👩‍👩‍👧‍👦".repeat(31)), null);
 });
 
-test("古い文字データで未割り当て扱いの絵文字も見える文字として扱う", () => {
-  const old: Record<string, unknown> = {};
-  // 古い Unicode で 🫨 が Other に分類される環境を再現する
-  runInNewContext(source.replaceAll("\\p{C}", "[\\p{C}🫨]"), old);
-  const rules = clientSchema.parse(old["memberAuthFields"]);
-  assert.equal(rules.fieldError("username", "名前", "🫨"), null);
+test("ブラウザーが知らない文字（未割り当て）だけの名前は、画面では拒否せず送信時にサーバーが決める", () => {
+  // 文字データが古いブラウザーには、新しく追加された文字（例: Unicode 15 の「𛄲」U+1B132）が未割り当てに見える。
+  // 今の文字データで未割り当ての U+0378 は、そのブラウザーにとっての新しい文字と同じ扱いになる
+  for (const value of ["͸", "猫͸"]) assert.equal(client.fieldError("username", "名前", value), null, value);
+  assert.ok(fieldError("username", "名前", "͸"));
 });

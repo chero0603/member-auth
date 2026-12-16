@@ -15,8 +15,10 @@ const normalizeUsername = (value: unknown) =>
   text(value)
     .replace(/\p{Zs}+/gu, " ")
     .replace(/^ | $/g, "");
+// 未割り当て文字（\p{Cn}）も見えない文字に数える。画面は未割り当て文字を数えない（ブラウザーの文字データが古いことがあるため）。
+// そのため、未割り当て文字が関わる名前は送信時にここで確定する
 const hasVisibleCharacter = (s: string) =>
-  Boolean(s.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Z}\u2800]|(?!\p{Extended_Pictographic})\p{C}/gu, ""));
+  Boolean(s.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Z}\u2800\p{C}]/gu, ""));
 function usernameError(label: string, value: unknown) {
   const s = normalizeUsername(value);
   if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;

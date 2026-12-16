@@ -431,12 +431,17 @@ test("同じユーザーネームを設定でき、削除は自分だけに反�
   ]);
 });
 
-test("ブラウザーの文字数検査がなくても、31文字は欄のそばに理由を出し保存しない", async (t) => {
+test("画面が送信時の判定に任せた名前（31文字、未割り当て文字だけ）は、欄のそばに理由を出し保存しない", async (t) => {
   const { tab } = await signedIn(t);
   const username = "👩‍👩‍👧‍👦".repeat(30);
   assert.equal((await tab.post("/public-profile", { username })).status, 302);
-  const bad = await tab.post("/public-profile", { username: username + "猫" });
-  assert.equal(bad.status, 400);
-  assert.match(bad.text, /id="username-error">ユーザーネームは30文字以内で入力してください。/);
+  for (const [value, reason] of [
+    [username + "猫", "ユーザーネームは30文字以内で入力してください。"],
+    ["\u0378", "ユーザーネームに見える文字を入力してください。"],
+  ] as const) {
+    const bad = await tab.post("/public-profile", { username: value });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.text.includes(`id="username-error">${reason}`), value);
+  }
   assert.partialDeepStrictEqual(JSON.parse((await tab.get("/api/me")).text), { username });
 });
