@@ -31,17 +31,18 @@ function evidence(repo, number, head, branch, base, tree) {
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
   const { jobs } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
-  check(
+  const passed = (jobName, steps) =>
     jobs.some(
       (job) =>
-        job.name === "ci" &&
+        job.name === jobName &&
         success(job) &&
-        ["Install dependencies", "Check code and tests", "Check secrets"].every((name) =>
-          job.steps.some((s) => s.name === name && success(s)),
-        ),
-    ),
+        steps.every((name) => job.steps.some((step) => step.name === name && success(step))),
+    );
+  check(
+    passed("ci", ["Install dependencies", "Check code and tests", "Check secrets"]),
     "CI の必須検査に未実行または失敗があります。",
   );
+  check(passed("decisions", ["Measure decisions"]), "PR の変異計測が未実行または失敗しています。");
 }
 
 function merge(number, head) {

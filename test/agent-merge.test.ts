@@ -90,7 +90,8 @@ cp.execFileSync=(cmd,args)=>{
           conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:mode==="merged"?[]:[pr]}]});
       }
       if(url.endsWith("/42/attempts/2/jobs"))return encode({jobs:[{name:"ci",...ok,
-        steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({...ok,name,conclusion:mode==="skip"?"skipped":"success"}))}]});
+        steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({...ok,name,conclusion:mode==="skip"?"skipped":"success"}))},
+        ...(mode==="missing-decisions"?[]:[{name:"decisions",...ok,steps:[{...ok,name:"Measure decisions",conclusion:mode==="skip-decisions"?"skipped":"success"}]}])]});
     }
   }
   throw Error(cmd+" "+args.join(" "));
@@ -140,6 +141,8 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "dispatch",
     "other",
     "skip",
+    "missing-decisions",
+    "skip-decisions",
     "offline",
     "race",
   ]) {
@@ -147,7 +150,19 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     assert.equal(r.status, 1, mode);
     assert.doesNotMatch(r.stdout, /MERGE/, mode);
   }
-  for (const mode of ["pass", "merged", "direct", "local-test", "diff", "old", "dispatch", "other", "skip"]) {
+  for (const mode of [
+    "pass",
+    "merged",
+    "direct",
+    "local-test",
+    "diff",
+    "old",
+    "dispatch",
+    "other",
+    "skip",
+    "missing-decisions",
+    "skip-decisions",
+  ]) {
     const r = invoke(mode, true);
     assert.equal(r.status, ["pass", "merged"].includes(mode) ? 0 : 1, mode + r.stderr);
     assert.doesNotMatch(r.stdout, /MERGE/);

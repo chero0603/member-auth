@@ -33,6 +33,9 @@
     "knip.json",
     ".gitignore",
     "scripts/check-migrations.mjs",
+    "scripts/decision-runner.mjs",
+    "scripts/measure-decisions.mjs",
+    "test/decision.ts",
     "scripts/codex-review.mjs"
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],

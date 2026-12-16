@@ -51,7 +51,8 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - run: node scripts/measure-decisions.mjs
+      - name: Measure decisions
+        run: node scripts/measure-decisions.mjs
         timeout-minutes: 2
   audit:
     if: github.event_name == 'push'

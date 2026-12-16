@@ -6,6 +6,7 @@ import { mutationWatch, mutationWatchStatus } from "../kit/mutation-watch.ts";
 const now = new Date("2026-12-20T00:00:00Z");
 const daysAgo = (days: number) => new Date(now.getTime() - days * 86_400_000).toISOString();
 const run = (conclusion: string, days: number, status = "completed") => ({
+  event: "schedule",
   conclusion,
   status,
   createdAt: daysAgo(days),
@@ -101,8 +102,16 @@ test("ワークフローがあれば、main での実行（定期・手動）を
       "--limit",
       "20",
       "--json",
-      "conclusion,status,createdAt,url",
+      "event,conclusion,status,createdAt,url",
     ],
   ]);
   assert.equal(mutationWatchStatus(true, () => null, now).code, 2);
+});
+
+test("手動で成功しても、定期起動が8日を超えて止まれば知らせる", () => {
+  const manual = { ...run("success", 0), event: "workflow_dispatch" };
+  assert.equal(watch(manual, { ...run("success", 9), event: "schedule" }).code, 0);
+  assert.equal(watch(manual, { ...run("failure", 7), event: "schedule" }).code, 1);
+  assert.equal(watch(manual, { ...run("failure", 9), event: "workflow_dispatch" }).code, 0);
+  assert.equal(watch(manual).code, 1);
 });

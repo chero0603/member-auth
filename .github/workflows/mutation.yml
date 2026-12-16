@@ -3,41 +3,25 @@ on:
   schedule:
     - cron: "17 18 * * 6"
   workflow_dispatch:
-    inputs:
-      full:
-        description: 全範囲を計測する
-        type: boolean
-        default: false
 permissions:
   contents: read
-  # main で前回成功した実行のコミットを読む（失敗・中断した週の変更も、次の週に測る）
-  actions: read
 concurrency:
   group: mutation-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   mutation:
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ inputs.full && 360 || 30 }}
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
           cache: npm
       - run: npm ci
-      - env:
-          FULL: ${{ inputs.full && 'true' || 'false' }}
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          if [ "$FULL" = true ]; then exec npm run mutation -- --all; fi
-          # main での前回の成功（定期・手動）のコミットから。まだ無ければ 8 日分。
-          # 読めないときは失敗にする（8 日分で成功にすると、それより前の測っていない変更が残る。失敗は kit/mutation-watch.ts が起票する）
-          since=$(gh run list --workflow mutation.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""') ||
-            { echo "::error::main で前回成功した実行を読めませんでした。流し直してください"; exit 1; }
-          if [ -n "$since" ]; then exec npm run mutation -- --since "$since"; fi
-          exec npm run mutation -- --recent
+      - name: Measure decisions
+        env:
+          DECISION_REVERSE: "1"
+        run: node scripts/measure-decisions.mjs
