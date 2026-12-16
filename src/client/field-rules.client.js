@@ -70,7 +70,6 @@
   }
 
   const forbidden = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
-  const graphemes = typeof Intl.Segmenter === "function" ? new Intl.Segmenter("ja") : null;
   const normalizeUsername = (value) =>
     text(value)
       .replace(/\p{Zs}+/gu, " ")
@@ -78,16 +77,11 @@
   function usernameError(label, value) {
     const s = normalizeUsername(value);
     if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
-    // ブラウザーの文字データがサーバーより古いと、新しい文字は未割り当て（\p{Cn}）に見える。
-    // 画面がサーバーより厳しくならないよう、未割り当て文字は見える文字に数え、判定は送信時にサーバーで確定する
+    // ブラウザーの文字データがサーバーより古いと、新しい文字は未割り当て（\p{Cn}）に見え、文字の区切り方も変わる。
+    // 画面がサーバーより厳しくならないよう、未割り当て文字は見える文字に数え、文字数（30文字以内）は数えない。
+    // どちらも送信時にサーバーが決める（src/domain/fields.ts）
     if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Z}\u2800\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu, ""))
       return `${label}に見える文字を入力してください。`;
-    // 古いブラウザーで絵文字を誤って数えないよう、文字数だけは送信時にサーバーで確かめる。
-    if (!graphemes) return null;
-    let count = 0;
-    for (const _ of graphemes.segment(s)) {
-      if (++count > NAME_MAX) return `${label}は30文字以内で入力してください。`;
-    }
     return null;
   }
   const RULES = {
