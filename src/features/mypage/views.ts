@@ -53,6 +53,7 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
 <dt>登録日</dt><dd>${v.createdAt}</dd>
 </dl>
 <div class="pair">
+<a class="btn btn-small" href="/public-profile">公開プロフィール</a>
 <a class="btn btn-small" href="/profile">お名前を変更</a>
 <a class="btn btn-small" href="/phone/change">電話番号を${v.phone ? "変更" : "登録"}</a>
 </div>

@@ -3,11 +3,41 @@
 import { isEmail } from "./email.ts";
 import { kanaError, normalizeKana } from "./kana.ts";
 
-/** 欄の種類。姓・名（name）、セイ・メイ（kana）、メールアドレス、携帯電話番号、確認コード */
-export type FieldRule = "name" | "kana" | "email" | "phone" | "code";
+/** 欄の種類。ユーザーネーム、姓・名（name）、セイ・メイ（kana）、メールアドレス、携帯電話番号、確認コード */
+export type FieldRule = "username" | "name" | "kana" | "email" | "phone" | "code";
 
 const NAME_MAX = 30;
 const text = (value: unknown) => (typeof value === "string" ? value : "");
+
+const forbidden = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
+const graphemes = new Intl.Segmenter("ja");
+const normalizeUsername = (value: unknown) =>
+  text(value)
+    .replace(/\p{Zs}+/gu, " ")
+    .replace(/^ | $/g, "");
+const hasVisibleCharacter = (s: string) =>
+  Boolean(s.replace(/[\p{Default_Ignorable_Code_Point}\p{C}\p{M}\p{Z}\u2800]/gu, ""));
+function usernameError(label: string, value: unknown) {
+  const s = normalizeUsername(value);
+  if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
+  if (!hasVisibleCharacter(s)) return `${label}に見える文字を入力してください。`;
+  let count = 0;
+  for (const _ of graphemes.segment(s)) {
+    if (++count > NAME_MAX) return `${label}は30文字以内で入力してください。`;
+  }
+  return null;
+}
+
+export function lineUsername(value: unknown) {
+  const s = normalizeUsername(text(value).replace(forbidden, ""));
+  let result = "";
+  let count = 0;
+  for (const part of graphemes.segment(s)) {
+    if (++count > NAME_MAX) break;
+    result += part.segment;
+  }
+  return hasVisibleCharacter(result) ? normalizeUsername(result) : undefined;
+}
 
 /** 姓・名: 全角英数を半角に（NFKC）、前後の空白を除き、途中の空白を 1 つにまとめる */
 const normalizeName = (value: unknown) => text(value).normalize("NFKC").trim().replace(/\s+/g, " ");
@@ -63,6 +93,8 @@ function codeError(label: string, value: unknown): string | null {
 /** 欄の種類ごとの整形。受け付けない値も、区切りや全角などは直した形にする（画面で入力し直しやすくするため） */
 export function normalizeField(rule: FieldRule, value: unknown): string {
   switch (rule) {
+    case "username":
+      return normalizeUsername(value);
     case "name":
       return normalizeName(value);
     case "kana":
@@ -81,6 +113,8 @@ export function fieldError(rule: FieldRule, label: string, value: unknown): stri
   switch (rule) {
     case "name":
       return nameError(label, value);
+    case "username":
+      return usernameError(label, value);
     case "kana":
       return kanaError(label, value);
     case "email":

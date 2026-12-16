@@ -75,10 +75,15 @@ const providerLabel = (data: SignUpData) => (data.account?.providerId === "googl
 
 function signUpPage(c: C, data: SignUpData, values: SignUpView["values"], errors: FieldError[] = []) {
   const prefilled = Boolean(data.draft && !data.entered && values.familyName === data.draft.familyName);
-  return render(c, "会員情報の登録", signUpBody({ verifiedEmail: data.email ?? null, values, prefilled, errors }), {
-    status: errors.length ? 400 : 200,
-    form: true,
-  });
+  return render(
+    c,
+    "会員情報の登録",
+    signUpBody({ hasUsername: Boolean(data.username), verifiedEmail: data.email ?? null, values, prefilled, errors }),
+    {
+      status: errors.length ? 400 : 200,
+      form: true,
+    },
+  );
 }
 
 /** 初めに欄へ入れる値。コードの画面から「入力した内容を直す」で戻ったときは前の入力、それ以外は Google のお名前の下書き */
@@ -155,7 +160,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   let res: Response;
   try {
     res = await c.get("auth").api.completeSignUp({
-      body: { email, ...fields, ...(s.data.account ? { account: s.data.account } : {}) },
+      body: { email, ...fields, username: s.data.username, ...(s.data.account ? { account: s.data.account } : {}) },
       headers: authHeaders(c),
       asResponse: true,
     });

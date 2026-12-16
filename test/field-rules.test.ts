@@ -20,6 +20,10 @@ const client = z
   .parse(sandbox["memberAuthFields"]);
 
 const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
+  username: [
+    "名前",
+    ["", "　", "Ａ　 猫", "👩‍👩‍👧‍👦".repeat(30), "😀".repeat(31), "<", ">", "a\n", "a\u202e", "\u200b"],
+  ],
   name: ["姓", ["", " ", "山田", "  山田　 花子 ", "ＡＢＣ", "<b>", "a\u0007b", "あ".repeat(30), "あ".repeat(31)]],
   kana: [
     "セイ",
@@ -46,7 +50,7 @@ const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
   code: ["確認コード", ["", "123456", "１２３ ４５６", "12345", "1234567", "12a456"]],
 };
 
-const RULES: FieldRule[] = ["name", "kana", "email", "phone", "code"];
+const RULES: FieldRule[] = ["username", "name", "kana", "email", "phone", "code"];
 
 test("画面とサーバーで、整形と誤りの文が同じになる", () => {
   for (const rule of RULES) {

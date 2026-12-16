@@ -436,3 +436,16 @@ test("会員を作れずに失敗したら、エラーにして、理由をロ�
   assert.ok(errors.mock.calls.length > 0);
   assert.deepEqual([rows(app, "user", "id"), draft(app)], [[], { email: NEW }]);
 });
+
+for (const username of [undefined, "ねこ"]) {
+  test("LINE の名前を登録するときだけ公開の案内を出す " + String(username), async (t) => {
+    const { tab } = await signingUp(t, username ? { ...LINE, username } : LINE);
+    const form = await tab.get("/signup");
+    assert.equal(form.status, 200);
+    assert.equal(
+      form.text.includes("LINE の名前をユーザーネームに登録します。ほかの会員に見えます。あとで変更・削除できます。"),
+      Boolean(username),
+    );
+    assert.doesNotMatch(form.text, /name="username"/);
+  });
+}

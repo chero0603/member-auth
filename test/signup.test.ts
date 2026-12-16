@@ -89,7 +89,7 @@ test("Google がメールアドレスを確認済みと返さなければ、メ�
   assert.deepEqual(data?.draft, { familyName: "高橋", givenName: "花子" });
 });
 
-test("LINE から戻ったとき: 識別子だけを持つ（内部用のアドレスは使わず、表示名は下書きにしない）", () => {
+test("LINE から戻ったとき: 識別子とユーザーネームを持つ（内部用のアドレスは使わず、表示名は下書きにしない）", () => {
   assert.deepEqual(
     socialSignUpData({
       providerId: "line",
@@ -98,7 +98,7 @@ test("LINE から戻ったとき: 識別子だけを持つ（内部用のアド�
       emailVerified: false,
       profile: { sub: "U123", name: "たろう" },
     }),
-    { account: { providerId: "line", accountId: "U123" } },
+    { username: "たろう", account: { providerId: "line", accountId: "U123" } },
   );
 });
 
@@ -158,4 +158,12 @@ test("Google のメールアドレスは前後の空白を除く。LINE が姓�
     "hanako@gmail.com",
   );
   assert.equal(socialSignUpData({ ...base, providerId: "line", email: "" })?.draft, undefined);
+});
+
+test("LINE だけ表示名を整え、使える先頭30文字まで取り込む", () => {
+  const data = (providerId: string, name: unknown) =>
+    socialSignUpData({ providerId, accountId: "1", email: "", emailVerified: false, profile: { name } })?.username;
+  assert.equal(data("line", " <猫>　 \n\u202e" + "🐈".repeat(30)), "猫 " + "🐈".repeat(28));
+  for (const value of [undefined, 123, "<>\t", "\u200d"]) assert.equal(data("line", value), undefined);
+  assert.equal(data("google", "本名"), undefined);
 });

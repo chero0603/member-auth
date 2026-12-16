@@ -69,7 +69,25 @@
     return null;
   }
 
+  const forbidden = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
+  const graphemes = new Intl.Segmenter("ja");
+  const normalizeUsername = (value) =>
+    text(value)
+      .replace(/\p{Zs}+/gu, " ")
+      .replace(/^ | $/g, "");
+  function usernameError(label, value) {
+    const s = normalizeUsername(value);
+    if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
+    if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{C}\p{M}\p{Z}\u2800]/gu, ""))
+      return `${label}に見える文字を入力してください。`;
+    let count = 0;
+    for (const _ of graphemes.segment(s)) {
+      if (++count > NAME_MAX) return `${label}は30文字以内で入力してください。`;
+    }
+    return null;
+  }
   const RULES = {
+    username: [normalizeUsername, usernameError],
     name: [normalizeName, nameError],
     kana: [normalizeKana, kanaError],
     email: [normalizeEmail, emailError],

@@ -15,6 +15,7 @@ export const SIGNUP_COMPLETE_PATH = "/signup/complete";
  * LINE・Google で始めたときはそのアカウント（登録の途中の情報にある、Better Auth が確かめた識別子）
  */
 const body = z.object({
+  username: z.string().optional(),
   email: z.string(),
   familyName: z.string(),
   givenName: z.string(),
@@ -38,6 +39,7 @@ async function createMember(ctx: GenericEndpointContext, b: Body) {
         email: b.email,
         emailVerified: true,
         name: `${b.familyName} ${b.givenName}`,
+        username: b.username ?? null,
         familyName: b.familyName,
         givenName: b.givenName,
         familyNameKana: b.familyNameKana,

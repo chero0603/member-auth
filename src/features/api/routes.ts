@@ -14,6 +14,7 @@ api.get("/api/me", async (c) => {
   if (!s) return c.json({ error: "unauthorized" }, 401);
   return c.json({
     id: s.user.id,
+    username: s.user.username ?? null,
     name: s.user.name,
     familyName: s.user.familyName ?? null,
     givenName: s.user.givenName ?? null,
