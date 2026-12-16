@@ -30,18 +30,29 @@ function evidence(repo, number, head, branch, base, tree) {
     success(latest) && latest.head_sha === head && latest.head_branch === branch && latest.event === "pull_request",
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
-  const { jobs } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
+  // 失敗ジョブだけを再実行すると、成功済みの別ジョブは最新回に含まれない。
+  // 同じ run 内で各ジョブの最後の実行だけを採用する。失敗やスキップを古い成功で置き換えない。
+  const results = new Map();
+  for (let attempt = latest.run_attempt; attempt >= 1; attempt--) {
+    const { jobs, total_count } = api(`actions/runs/${latest.id}/attempts/${attempt}/jobs`);
+    check(
+      Array.isArray(jobs) && (total_count === undefined || total_count === jobs.length),
+      "CI のジョブ一覧が不完全です。",
+    );
+    for (const job of jobs) {
+      if (!results.has(job.name)) results.set(job.name, job);
+    }
+    if (results.has("ci") && results.has("decisions")) break;
+  }
+  const passed = (jobName, steps) => {
+    const job = results.get(jobName);
+    return success(job) && steps.every((name) => job.steps.some((step) => step.name === name && success(step)));
+  };
   check(
-    jobs.some(
-      (job) =>
-        job.name === "ci" &&
-        success(job) &&
-        ["Install dependencies", "Check code and tests", "Check secrets"].every((name) =>
-          job.steps.some((s) => s.name === name && success(s)),
-        ),
-    ),
+    passed("ci", ["Install dependencies", "Check code and tests", "Check secrets"]),
     "CI の必須検査に未実行または失敗があります。",
   );
+  check(passed("decisions", ["Measure decisions"]), "PR の変異計測が未実行または失敗しています。");
 }
 
 function merge(number, head) {

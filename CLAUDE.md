@@ -6,9 +6,9 @@
 
 - 開発中は `npm run check:fast`、全単体テストとカバレッジは `npm run check`
 - `npm test`: `npm run check` と e2e（約 1 分）。e2e の項目は `e2e/` の `step`
-- `npm run verify`: PR のブランチで `npm test` と secretlint を行い、合格を `local-test` として記録する。マージの関門は、これと審査の記録・PR の ci（e2e は含まない）を見る
-- 単体テスト 1 本: `node --test test/phone.test.ts`。整形を直す: `npm run format`
-- 画面を動かす: `npm run dev:isolated`（URL は出力に出る。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。見た目は Playwright（`node_modules/playwright`）で画面写真を撮って見る。止める: `npm run dev:isolated -- --stop`
+- `npm run verify` は PR で `npm test` と secretlint を実行し local-test を記録。マージには審査と PR の ci・decisions（変異計測）も必要
+- 単体: `node --test test/phone.test.ts`。整形を直す: `npm run format`
+- 画面: `npm run dev:isolated`（URL は出力に出る。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。画面写真は Playwright で確認。止める: `npm run dev:isolated -- --stop`
 
 lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
 

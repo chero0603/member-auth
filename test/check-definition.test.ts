@@ -72,3 +72,15 @@ test("e2e は手元の確かめだけで行い、CI の検査と軽量検査に�
   }
   assert.doesNotMatch(read(".github/workflows/ci.yml"), /npm test|scripts\/e2e/);
 });
+
+test("PR・週次・手動は同じ判定を毎回すべて測る", () => {
+  const ci = read(".github/workflows/ci.yml").split("\n  decisions:")[1]?.split("\n  audit:")[0] ?? "";
+  const weekly = read(".github/workflows/mutation.yml");
+  assert.match(ci, /if: github.event_name == 'pull_request'/);
+  assert.match(ci, /name: Measure decisions\s+run: node scripts\/measure-decisions.mjs\s+timeout-minutes: 2/);
+  assert.match(weekly, /schedule:\s+- cron: "17 18 \* \* 6"/);
+  assert.match(weekly, /workflow_dispatch:/);
+  assert.match(weekly, /timeout-minutes: 8/);
+  assert.match(weekly, /DECISION_REVERSE: "1"\s+run: node scripts\/measure-decisions.mjs/);
+  assert.doesNotMatch(weekly, /--since|--recent|--all|gh run list|inputs.full/);
+});

@@ -8,20 +8,21 @@ export type MutationWatch = { code: 0 | 1 | 2; reason: string };
 
 /** 定期実行は週 1 回。遅れを見込んで、これより長く成功していなければ止まったとみなす */
 const MAX_DAYS = 8;
+const LIMIT = 20;
 
-type Run = { conclusion: string; status: string; createdAt: string; url: string };
+type Run = { event: string; conclusion: string; status: string; createdAt: string; url: string };
 const isRun = (value: unknown): value is Run =>
   isRecord(value) &&
-  ["conclusion", "status", "createdAt", "url"].every((key) => typeof value[key] === "string") &&
+  ["event", "conclusion", "status", "createdAt", "url"].every((key) => typeof value[key] === "string") &&
   !Number.isNaN(Date.parse(String(value["createdAt"])));
 
 /**
- * gh run list --workflow mutation.yml --branch main --json conclusion,status,createdAt,url の出力（新しい順。gh が失敗したら
+ * gh run list --workflow mutation.yml --branch main --json event,conclusion,status,createdAt,url の出力（新しい順。gh が失敗したら
  * null）と今の時刻から、起票が要るか。main での最新の実行（定期・手動）が終わっていて成功でない、または 8 日を超えて成功していなければ 0
  * （成功がまだ無ければ、読んだ実行のうち最も古いものの作成から数える）。
  * まだ 1 度も終わっていなければ（ワークフローを足した直後）1
  */
-export function mutationWatch(runsJson: string | null, now: Date): MutationWatch {
+export function mutationWatch(runsJson: string | null, now: Date, latestSchedule?: () => string | null): MutationWatch {
   let runs: unknown;
   try {
     runs = runsJson === null ? null : JSON.parse(runsJson);
@@ -50,6 +51,31 @@ export function mutationWatch(runsJson: string | null, now: Date): MutationWatch
       reason: `週次の変異テストが ${MAX_DAYS} 日を超えて成功していない（最後の成功: ${success?.createdAt ?? "無し"}）`,
     };
   }
+  // 手動実行で復旧しても、スケジュール自体が止まったことは別に知らせる。
+  let scheduled = runs.find((run) => run.event === "schedule");
+  if (!scheduled && runs.length >= LIMIT) {
+    // 手動実行で履歴が埋まっているとき、最古の手動実行から猶予を数え直さない。
+    let history: unknown;
+    try {
+      history = JSON.parse(latestSchedule?.() ?? "null");
+    } catch {
+      history = null;
+    }
+    if (!Array.isArray(history) || !history.every(isRun) || history.some((run) => run.event !== "schedule"))
+      return { code: 2, reason: "週次の定期起動を調べられなかった" };
+    scheduled = history[0];
+    if (!scheduled)
+      return { code: 0, reason: "定期起動の記録がありません。Actions のスケジュールを確認してください。" };
+  }
+  const lastStart = scheduled
+    ? Date.parse(scheduled.createdAt)
+    : Math.min(...runs.map((run) => Date.parse(run.createdAt)));
+  if (now.getTime() - lastStart > MAX_DAYS * 86_400_000) {
+    return {
+      code: 0,
+      reason: `週次の変異テストの定期起動を ${MAX_DAYS} 日を超えて確認できません。Actions のスケジュールを確認してください。`,
+    };
+  }
   return { code: 1, reason: "週次の変異テストは成功しているか、実行中" };
 }
 
@@ -62,6 +88,9 @@ type Gh = (args: string[]) => string | null;
  */
 export function mutationWatchStatus(hasWorkflow: boolean, gh: Gh, now = new Date()): MutationWatch {
   if (!hasWorkflow) return { code: 1, reason: "週次の変異テストのワークフローが無いので見張らない" };
-  const args = ["run", "list", "--workflow", "mutation.yml", "--branch", "main", "--limit", "20"];
-  return mutationWatch(gh([...args, "--json", "conclusion,status,createdAt,url"]), now);
+  const args = ["run", "list", "--workflow", "mutation.yml", "--branch", "main"];
+  const fields = ["--json", "event,conclusion,status,createdAt,url"];
+  return mutationWatch(gh([...args, "--limit", String(LIMIT), ...fields]), now, () =>
+    gh([...args, "--event", "schedule", "--limit", "1", ...fields]),
+  );
 }
