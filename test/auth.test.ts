@@ -306,7 +306,15 @@ test("新規登録の完了: ほかで先に使われたアカウント・メー
   }
   app.hook.before = () => {};
   await assert.rejects(complete({ account: { providerId: "line", accountId: "" } }));
-  assert.deepEqual(await complete({}), { ok: true });
+  const existing = rows(app, "user", "id").flat();
+  const created = await complete({});
+  // 作った会員の ID を返す（LINE・Google の画像を、その会員のアイコンに取り込むため）
+  assert.deepEqual(created, {
+    ok: true,
+    userId: rows(app, "user", "id")
+      .flat()
+      .find((id) => !existing.includes(id)),
+  });
   await assert.rejects(complete({ account: { providerId: "other", accountId: "x" } }));
   assert.equal(rows(app, "user", "id").length, 2);
 });

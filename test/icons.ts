@@ -5,12 +5,13 @@ import { z } from "zod";
 const bytesOf = async (body: unknown) =>
   new Uint8Array(await new Response(z.custom<BodyInit>().parse(body)).arrayBuffer());
 
-/** メモリ上の R2。objects は置いたものの一覧（キー → 中身）。faults.delete を true にすると、削除が失敗する */
+/** メモリ上の R2。objects は置いたものの一覧（キー → 中身）。faults の put・delete を true にすると、置く・消すが失敗する */
 export function memoryR2() {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>();
-  const faults = { delete: false };
+  const faults = { put: false, delete: false };
   const binding = z.custom<R2Bucket>().parse({
     put: async (key: string, value: unknown) => {
+      if (faults.put) throw new Error("R2 の一時的な障害");
       objects.set(key, await bytesOf(value));
       return {};
     },

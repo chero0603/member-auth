@@ -70,3 +70,23 @@ export const ICON_UNAVAILABLE =
 export const ICON_DELETE_UNAVAILABLE =
   "ただいまアイコンを削除できません。今のアイコンはそのままです。時間をおいて、もう一度お試しください。";
 export const ICON_DAILY_MAX = "アイコンの登録は1日20回までです。時間をおいて（最長24時間）、もう一度お試しください。";
+
+/** 新規登録で LINE・Google の画像を取りに行く時間の上限（ミリ秒）。過ぎたら取り込まずに登録を終える */
+export const ICON_FETCH_TIMEOUT_MS = 3000;
+
+/** 取り込む LINE・Google の画像の配信元（https のこのホストだけ。docs/security.md の (13)） */
+const ICON_SOURCE_HOSTS = {
+  google: /^lh[3-6]\.googleusercontent\.com$/,
+  line: /^profile\.line-scdn\.net$/,
+} as const;
+
+/**
+ * 新規登録で取り込む LINE・Google の画像の URL（プロフィールの picture）。その配信元の https の URL（既定のポート、
+ * 利用者名・パスワードなし）でなければ null（ほかの場所へ取りに行かないように）
+ */
+export function iconSourceUrl(providerId: keyof typeof ICON_SOURCE_HOSTS, raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const url = URL.parse(raw);
+  if (!url || url.protocol !== "https:" || url.port || url.username || url.password) return null;
+  return ICON_SOURCE_HOSTS[providerId].test(url.hostname) ? url.href : null;
+}

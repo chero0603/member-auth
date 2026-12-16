@@ -437,6 +437,29 @@ test("会員を作れずに失敗したら、エラーにして、理由をロ�
   assert.deepEqual([rows(app, "user", "id"), draft(app)], [[], { email: NEW }]);
 });
 
+const ICON_NOTICE = "ほかの会員に見えます。あとで変更・削除できます。";
+const PICTURES = { line: "https://profile.line-scdn.net/0hAb", google: "https://lh3.googleusercontent.com/a/x=s96-c" };
+const iconCases: [string, SignUpData, string | null][] = [
+  [
+    "LINE の名前と画像",
+    { ...LINE, username: "ねこ", picture: PICTURES.line },
+    `LINE のアイコンも登録します。${ICON_NOTICE}`,
+  ],
+  ["LINE の画像だけ", { ...LINE, picture: PICTURES.line }, `LINE のアイコンを登録します。${ICON_NOTICE}`],
+  ["Google の画像", { ...GOOGLE, picture: PICTURES.google }, `Google のアイコンを登録します。${ICON_NOTICE}`],
+  ["画像を受け取れなかった LINE", { ...LINE, username: "ねこ" }, null],
+  ["画像を受け取れなかった Google", GOOGLE, null],
+];
+for (const [name, data, notice] of iconCases) {
+  test(`LINE・Google の画像を取り込むときだけ、アイコンの案内を出す（${name}）`, async (t) => {
+    const { tab } = await signingUp(t, data);
+    const form = await tab.get("/signup");
+    assert.equal(form.status, 200);
+    if (notice) assert.ok(form.text.includes(`<p>${notice}</p>`), notice);
+    else assert.doesNotMatch(form.text, /アイコン/);
+  });
+}
+
 for (const username of [undefined, "ねこ"]) {
   test("LINE の名前を登録するときだけ公開の案内を出す " + String(username), async (t) => {
     const { tab } = await signingUp(t, username ? { ...LINE, username } : LINE);

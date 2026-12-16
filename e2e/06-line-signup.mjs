@@ -56,6 +56,7 @@ await step(
     assert.equal((await L.get("/?error=SIGNUP_REQUIRED&error_description=SIGNUP_REQUIRED")).location, "/signup");
     const form = await L.get("/signup");
     assert.match(form.text, /LINE の名前をユーザーネームに登録します/);
+    assert.doesNotMatch(form.text, /アイコン/, "LINE の画像を受け取っていなければ、アイコンの案内を出さない");
     for (const id of ["familyName", "givenName", "familyNameKana", "givenNameKana", "email", "phone"]) {
       assert.match(form.text, new RegExp(`id="${id}"`), id);
     }
@@ -337,5 +338,24 @@ await step(
       [me.email, me.emailVerified, me.phoneNumber, me.familyNameKana, me.onboarded],
       [OLD_LINE_EMAIL, true, "07012340001", "スズキ", true],
     );
+  },
+);
+
+await step(
+  "LINE の画像を受け取った新規登録では、アイコンも登録すると知らせる。「登録をやめる」なら会員も取り込みも無い",
+  async () => {
+    const L = new Client(UA.iphone);
+    plantSignUp(L, {
+      username: "いぬ",
+      picture: "https://profile.line-scdn.net/0hE2E",
+      account: { providerId: "line", accountId: "U-line-icon" },
+    });
+    const before = counts();
+    const form = await L.get("/signup");
+    assert.ok(
+      form.text.includes("<p>LINE のアイコンも登録します。ほかの会員に見えます。あとで変更・削除できます。</p>"),
+    );
+    assert.equal((await L.post("/signup/cancel")).location, "/?done=signup_cancelled");
+    assert.deepEqual(counts(), before);
   },
 );

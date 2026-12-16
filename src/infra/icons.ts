@@ -2,7 +2,13 @@
 // 推測できない乱数のキー（base64url の 43 文字。src/domain/hash.ts の randomToken）で R2 に置く。元の画像は置かない。
 // キーは会員の ID を含まず、登録のたびに新しくする。配信の URL は /icons/<キー>.webp（src/features/icons/routes.ts）
 import { z } from "zod";
-import { ICON_SIZE, type IconFailure, iconImagesFailure } from "../domain/icon.ts";
+import {
+  ICON_FETCH_TIMEOUT_MS,
+  ICON_MAX_BYTES,
+  ICON_SIZE,
+  type IconFailure,
+  iconImagesFailure,
+} from "../domain/icon.ts";
 import { randomToken } from "../domain/hash.ts";
 
 const objectKey = (key: string) => `icons/${key}.webp`;
@@ -54,6 +60,33 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
       } catch (e) {
         console.error(`アイコンの画像を消せませんでした（キー ${key}）`, e);
         return false;
+      }
+    },
+    /**
+     * 新規登録で取り込む LINE・Google の画像（url は src/domain/icon.ts の iconSourceUrl で確かめたもの）。転送は追わず、
+     * 10MB を超えるか 3 秒を過ぎたら打ち切る。取れなければ null（URL は会員を指しうるので、ログには出さない）
+     */
+    async download(url: string): Promise<Blob | null> {
+      try {
+        const res = await fetch(url, { redirect: "manual", signal: AbortSignal.timeout(ICON_FETCH_TIMEOUT_MS) });
+        if (res.status !== 200 || !res.body || Number(res.headers.get("content-length")) > ICON_MAX_BYTES) {
+          await res.body?.cancel();
+          return null;
+        }
+        // 大きさを申告しない応答も、読んだ分を数えて、上限を超えたら打ち切る
+        let size = 0;
+        const limited = new TransformStream<Uint8Array, Uint8Array>({
+          transform(chunk, controller) {
+            size += chunk.byteLength;
+            if (size > ICON_MAX_BYTES) controller.error(new Error("画像が 10MB を超えました"));
+            else controller.enqueue(chunk);
+          },
+        });
+        return await new Response(res.body.pipeThrough(limited)).blob();
+      } catch (e) {
+        // 誤りの文には URL が入ることがあるので、種類（打ち切り・接続の失敗など）だけを出す
+        console.error("LINE・Google の画像を取り込めませんでした", e instanceof Error ? e.name : typeof e);
+        return null;
       }
     },
     /** 置いた画像があるか（中身は読まない） */
