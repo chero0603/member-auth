@@ -1,6 +1,6 @@
 // 新規登録の途中（docs/rules.md「会員は、必須の情報がそろって確かめられた時点で作る」）。会員の作成を止める判定と、途中の情報の期限
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import {
   SIGNUP_ACCOUNT_TAKEN,
   SIGNUP_COOKIE_MAX_AGE_SEC,
@@ -14,6 +14,7 @@ import {
   signUpDataSchema,
   signUpExpiresAt,
   signUpGate,
+  signUpMarkExpiresAt,
   socialSignUpData,
 } from "../src/domain/signup.ts";
 import { appConfig, T0 } from "./helpers.ts";
@@ -35,7 +36,8 @@ test("すでにいる会員へのログイン方法の追加と、ログイン�
 
 test("登録の途中の情報は 1 時間で無効になる", () => {
   const now = new Date("2026-12-13T09:00:00.000Z");
-  assert.equal(signUpExpiresAt(now).toISOString(), "2026-12-13T10:00:00.000Z");
+  assert.deepEqual(signUpExpiresAt(now), new Date("2026-12-13T10:00:00.000Z"));
+  assert.deepEqual(signUpMarkExpiresAt(now), new Date("2026-12-14T10:00:00.000Z"));
 });
 
 test("入力を直して送り直したとき、前のコードを送ってから 4 分以内なら送り直さない（docs/rules.md「会員登録の流れ」）", () => {
@@ -136,7 +138,7 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
       notified: false,
     },
   };
-  assert.deepEqual(signUpDataSchema.parse(data), data);
+  assert.deepEqual(signUpDataSchema.safeParse(data), { success: true, data });
   assert.deepEqual(signUpDataSchema.parse({}), {}, "どの項目も無くてよい");
   for (const bad of [
     { account: {} },

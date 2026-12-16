@@ -38,6 +38,21 @@ jobs:
         run: npm run check
       - name: Check secrets
         run: npm run check:secrets
+  decisions:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: node scripts/measure-decisions.mjs
+        timeout-minutes: 2
   audit:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest

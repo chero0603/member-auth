@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { judge, judgeAll, type Limit, limitKeyIp } from "../src/domain/throttle.ts";
 
 // docs/rules.md「確認コードの再送」: 同じ送り先は 1 時間に 5 回まで、再送の間隔は 30 秒 → 60 秒 → 以降 120 秒
@@ -29,9 +29,10 @@ test("再送の間隔は、送るたびに 30 秒 → 60 秒 → 120 秒と延�
 });
 
 test("上限に達したら、最初に送ってから 1 時間たつまで送れない（あと何秒かを返す）", () => {
-  const row = { count: 5, windowStart: 0, lastAt: 330 * S };
-  assert.deepEqual(judge(row, RESEND, 1000 * S), { ok: false, reason: "max", retryAfterSec: 2600 });
-  assert.deepEqual(judge(row, RESEND, 3600 * S), { ok: true });
+  const start = 10000 * S;
+  const row = { count: 5, windowStart: start, lastAt: start + 330 * S };
+  assert.deepEqual(judge(row, RESEND, start + 1000 * S), { ok: false, reason: "max", retryAfterSec: 2600 });
+  assert.deepEqual(judge(row, RESEND, start + 3600 * S), { ok: true });
 });
 
 test("間隔を決めていない制限は、回数だけを見る", () => {

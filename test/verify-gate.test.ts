@@ -1,7 +1,7 @@
 // npm run verify（kit/verify.mjs）を始めてよいかの判定（kit/gate.ts）と、npm の依存の判定（kit/npm.ts）と、
 // セキュリティの審査が要るかの判定（kit/gate.ts。kit/review-input.mjs が使う）
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { readFileSync } from "node:fs";
 import { nodeVersionBlocker, securityReviewFiles, type VerifyState, verifyBlockers } from "../kit/gate.ts";
 import { lockfileProblems, needsCleanInstall } from "../kit/npm.ts";
