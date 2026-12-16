@@ -197,8 +197,16 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   await finish();
   // LINE・Google の画像をアイコンに取り込む（取り込めなくても登録は終わっている）
   if (s.data.picture) {
-    const { userId } = completed.parse(await res.clone().json());
-    await importIcon({ icons: c.var.icons, users: c.var.store.users }, userId, s.data.picture);
+    // 会員はもうできているので、応答から会員の ID を読めなくても、取り込みを飛ばして完了の画面へ進む
+    const done = completed.safeParse(
+      await res
+        .clone()
+        .json()
+        .catch(() => null),
+    );
+    if (done.success)
+      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture);
+    else console.error("登録の完了の応答に会員の ID が無いので、アイコンを取り込みません");
   }
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(

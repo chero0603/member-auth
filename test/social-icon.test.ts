@@ -95,9 +95,9 @@ for (const provider of ["line", "google"] as const) {
 const failures: [string, (r: ImageRequest) => Promise<Response> | Response][] = [
   ["画像が無い（404。中身が画像でも使わない）", () => new Response(PNG, { status: 404 })],
   [
-    "つながらない",
-    () => {
-      throw new TypeError("fetch failed");
+    "つながらない（誤りの文に URL を含む）",
+    ({ url }) => {
+      throw new TypeError(`Fetch API cannot load: ${url}`, { cause: new Error(url) });
     },
   ],
   ["転送（追わない）", () => new Response(null, { status: 302, headers: { location: "https://example.net/a.png" } })],
@@ -109,9 +109,14 @@ for (const [name, image] of failures) {
   test(`画像を取り込めないときも、新規登録は終わり、アイコンは未設定（${name}）`, async (t) => {
     const app = startApp(t);
     const tab = app.browser();
-    t.mock.method(console, "error", () => {});
+    const errors = t.mock.method(console, "error", () => {});
     const images = answerWith(t, PROFILE.google, image);
     assert.equal((await signUpWith(app, tab, "google")).location, "/mypage?done=registered");
+    // 画像の URL は会員を指しうるので、ログに出さない
+    const logged = errors.mock.calls
+      .flatMap((c) => c.arguments)
+      .map((a) => (a instanceof Error ? `${a.message} ${String(a.cause)}` : String(a)));
+    assert.ok(!logged.some((line) => line.includes("googleusercontent")), logged.join("\n"));
     assert.deepEqual(
       images.map((r) => r.url),
       [PICTURE.google],

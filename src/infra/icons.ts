@@ -84,7 +84,8 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
         });
         return await new Response(res.body.pipeThrough(limited)).blob();
       } catch (e) {
-        console.error("LINE・Google の画像を取り込めませんでした", e);
+        // 誤りの文には URL が入ることがあるので、種類（打ち切り・接続の失敗など）だけを出す
+        console.error("LINE・Google の画像を取り込めませんでした", e instanceof Error ? e.name : typeof e);
         return null;
       }
     },
