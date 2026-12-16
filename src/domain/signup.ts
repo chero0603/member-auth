@@ -3,6 +3,7 @@
 import { z } from "zod";
 import type { AppConfig } from "../config.ts";
 import { isEmail, isPlaceholderEmail } from "./email.ts";
+import { lineUsername } from "./fields.ts";
 import { cleanName } from "./member.ts";
 
 /** 登録の途中の情報を持つ時間（秒） */
@@ -64,6 +65,7 @@ export const signUpDataSchema = z.object({
   email: z.string().optional(),
   /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
   account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
+  username: z.string().optional(),
   /** お名前の下書き（Google のお名前） */
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
   /** メールアドレスのコードを送ったときの入力 */
@@ -89,8 +91,10 @@ export function socialSignUpData(v: {
   const verifiedEmail = v.emailVerified && isEmail(email) && !isPlaceholderEmail(email) ? email : null;
   const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
   const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
+  const username = providerId.data === "line" ? lineUsername(v.profile["name"]) : undefined;
   return {
     account: { providerId: providerId.data, accountId: v.accountId },
+    ...(username ? { username } : {}),
     ...(verifiedEmail ? { email: verifiedEmail } : {}),
     ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
   };

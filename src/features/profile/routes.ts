@@ -1,14 +1,15 @@
 // お名前（姓・名と、その読みのセイ・メイ）の変更
+import { z } from "zod";
 import { Hono } from "hono";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
 import { cleanName } from "../../domain/member.ts";
 import type { AppEnv } from "../../http/context.ts";
-import { kanaForm, nameForm, readForm } from "../../http/forms.ts";
+import { field, kanaForm, nameForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
-import { requireFresh } from "../../http/session.ts";
+import { getSession, requireFresh } from "../../http/session.ts";
 import { checkFields, FIELDS } from "../../http/fields.ts";
-import { profileBody } from "./views.ts";
+import { publicBody, profileBody } from "./views.ts";
 
 export const profile = new Hono<AppEnv>();
 
@@ -56,4 +57,27 @@ profile.post("/profile", async (c) => {
   await c.var.store.users.saveName(s.user.id, familyName, givenName);
   await c.var.store.users.saveKana(s.user.id, familyNameKana, givenNameKana);
   return c.redirect("/mypage?done=profile");
+});
+
+const PUBLIC_TITLE = "公開プロフィール";
+profile.get("/public-profile", async (c) => {
+  const s = await getSession(c);
+  if (!s) return c.redirect("/");
+  return render(c, PUBLIC_TITLE, publicBody(s.user.username ?? "", c.req.query("saved") === "1"), { form: true });
+});
+profile.post("/public-profile", async (c) => {
+  const s = await getSession(c);
+  if (!s) return c.redirect("/");
+  const raw = await readForm(c, z.object({ username: field }));
+  const errors = checkFields([FIELDS.username], raw);
+  const username = normalizeField("username", raw.username);
+  if (errors.length) return render(c, PUBLIC_TITLE, publicBody(username, false, errors), { status: 400, form: true });
+  await c.var.store.users.saveUsername(s.user.id, username);
+  return c.redirect("/public-profile?saved=1");
+});
+profile.post("/public-profile/delete", async (c) => {
+  const s = await getSession(c);
+  if (!s) return c.redirect("/");
+  await c.var.store.users.saveUsername(s.user.id, null);
+  return c.redirect("/public-profile?saved=1");
 });

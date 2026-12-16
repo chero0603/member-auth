@@ -24,6 +24,13 @@ const KANA_HINT = "ひらがなで入力しても、カタカナに直します"
 
 /** 画面で使う欄の決まり（ラベル・ヒント・自動入力）。どのフォームでも同じ欄は同じ見た目にする */
 export const FIELDS = {
+  username: {
+    id: "username",
+    label: "ユーザーネーム",
+    rule: "username",
+    hint: "1〜30文字。日本語、記号、絵文字が使えます。",
+    autocomplete: "nickname",
+  },
   familyName: {
     id: "familyName",
     label: "姓",

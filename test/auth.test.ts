@@ -160,7 +160,7 @@ for (const secure of [false, true]) {
     );
     // LINE のメールアドレスは使わない
     assert.deepEqual(draft?.slice(1), [
-      '{"account":{"providerId":"line","accountId":"U-1"}}',
+      '{"account":{"providerId":"line","accountId":"U-1"},"username":"はなこ"}',
       new Date(now + 60 * MINUTE).toISOString(),
       new Date(now).toISOString(),
     ]);
@@ -178,9 +178,12 @@ for (const secure of [false, true]) {
     assert.deepEqual(rows(app, "session", "userId"), [[id]]);
     assert.equal(tab.cookies.has(secure ? "__Secure-better-auth.session_token" : "better-auth.session_token"), true);
 
+    assert.deepEqual(rows(app, "user", "username"), [["はなこ"]]);
+    await tab.post("/public-profile", { username: "猫" });
     // 登録した LINE で、別の端末からログインできる
     const other = app.browser();
     assert.equal((await signInWith(other, "line")).location, "/mypage");
+    assert.deepEqual(rows(app, "user", "username"), [["猫"]]);
     assert.equal(other.cookies.has(`${prefix}signup`), false, "ログインでは、登録の途中にしない");
     assert.equal(rows(app, "session", "userId").length, 2);
   });
@@ -238,6 +241,7 @@ test("マイページからの追加: メールアドレスが違っていても
   addMember(app, "1", TARO);
   const tab = app.browser();
   await signIn(app, tab);
+  await tab.post("/public-profile", { username: "犬" });
   for (const [provider, profile] of [
     ["line", { sub: "U-1", name: "太郎" }],
     ["google", { sub: "G-1", email: "other@example.jp", email_verified: true }],
@@ -245,6 +249,9 @@ test("マイページからの追加: メールアドレスが違っていても
     answerAs(t, profile);
     const back = await comeBack(tab, provider, (await tab.post(`/link/${provider}`)).location);
     assert.doesNotMatch(back.location ?? "", /error/);
+    assert.deepEqual(rows(app, "user", "username"), [["犬"]]);
+    assert.equal((await signInWith(app.browser(), provider)).location, "/mypage");
+    assert.deepEqual(rows(app, "user", "username"), [["犬"]]);
   }
   assert.deepEqual(rows(app, "account", "providerId", "accountId", "userId"), [
     ["line", "U-1", "1"],
@@ -359,7 +366,8 @@ test("画面から呼ぶだけの API は、/api/auth では受け付けない",
   const { DISABLED_PATHS } = await import("../src/infra/disabled-paths.ts");
   const app = startApp(t);
   const tab = app.browser();
-  assert.equal(DISABLED_PATHS.length, 11);
+  assert.equal(DISABLED_PATHS.length, 12);
+  assert.ok(DISABLED_PATHS.includes("/update-user"));
   assert.ok(DISABLED_PATHS.includes("/signup/complete"));
   for (const path of DISABLED_PATHS) {
     const body = { email: TARO, newEmail: TARO, otp: "000000", type: "sign-in" };
@@ -443,7 +451,10 @@ test("端末の記録: ログインから 60 秒までの要求だけを、ロ�
     [60_001, 60_000],
   ] as const) {
     t.mock.timers.setTime(T0 + ms);
-    assert.equal((await tab.json("/api/auth/update-user", { name: "太郎" })).status, 200);
+    // HTTP からは閉じたため、既存セッションを再発行するサーバー API でフックを通す
+    const { api } = createAuth(app.bindings, app.context);
+    const headers = new Headers({ cookie: [...tab.cookies].map(([k, v]) => k + "=" + v).join("; ") });
+    await api.updateUser({ headers, body: { name: "太郎" } });
     assert.deepEqual(rows(app, "knownDevice", "lastSeenAt"), [[at(seen)]], String(ms));
   }
 });
@@ -700,7 +711,7 @@ test("お名前・読み・電話番号は、/api/auth/update-user では変え�
   await signIn(app, tab);
   const before = rows(app, "user", "familyName", "givenName", "familyNameKana", "givenNameKana", "phoneNumber");
   for (const field of ["familyName", "givenName", "familyNameKana", "givenNameKana", "phoneNumber"]) {
-    assert.equal((await tab.json("/api/auth/update-user", { [field]: "x" })).status, 400, field);
+    assert.equal((await tab.json("/api/auth/update-user", { [field]: "x" })).status, 404, field);
   }
   assert.deepEqual(
     rows(app, "user", "familyName", "givenName", "familyNameKana", "givenNameKana", "phoneNumber"),

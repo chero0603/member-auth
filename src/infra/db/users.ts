@@ -3,6 +3,12 @@ import { z } from "zod";
 import { one } from "./rows.ts";
 
 export const userStore = (db: D1Database) => ({
+  saveUsername: async (userId: string, username: string | null) => {
+    await db
+      .prepare('UPDATE "user" SET "username" = ?, "updatedAt" = ? WHERE "id" = ?')
+      .bind(username, new Date().toISOString(), userId)
+      .run();
+  },
   /** その電話番号を、ほかの会員が登録しているか。userId を省くと（新規登録で、まだ会員がいない）すべての会員から探す */
   phoneTaken: async (phone: string, userId?: string) =>
     (await db

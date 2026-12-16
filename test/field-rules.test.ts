@@ -10,16 +10,33 @@ import { type FieldRule, fieldError, normalizeField } from "../src/domain/fields
 const source = readFileSync(new URL("../src/client/field-rules.client.js", import.meta.url), "utf8");
 const sandbox: Record<string, unknown> = {};
 runInNewContext(source, sandbox);
-const client = z
-  .object({
-    normalizeField: z.custom<(rule: FieldRule, value: string) => string>((v) => typeof v === "function"),
-    fieldError: z.custom<(rule: FieldRule, label: string, value: string) => string | null>(
-      (v) => typeof v === "function",
-    ),
-  })
-  .parse(sandbox["memberAuthFields"]);
+const clientSchema = z.object({
+  normalizeField: z.custom<(rule: FieldRule, value: string) => string>((v) => typeof v === "function"),
+  fieldError: z.custom<(rule: FieldRule, label: string, value: string) => string | null>(
+    (v) => typeof v === "function",
+  ),
+});
+const client = clientSchema.parse(sandbox["memberAuthFields"]);
 
 const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
+  username: [
+    "名前",
+    [
+      "",
+      "　",
+      "Ａ　 猫",
+      "👩‍👩‍👧‍👦".repeat(30),
+      "<",
+      ">",
+      "a\n",
+      "a\u202e",
+      "\u200b",
+      "\ue000",
+      "\u0600",
+      "\ud800",
+      "猫\u0378",
+    ],
+  ],
   name: ["姓", ["", " ", "山田", "  山田　 花子 ", "ＡＢＣ", "<b>", "a\u0007b", "あ".repeat(30), "あ".repeat(31)]],
   kana: [
     "セイ",
@@ -46,7 +63,7 @@ const INPUTS: Record<FieldRule, [label: string, values: string[]]> = {
   code: ["確認コード", ["", "123456", "１２３ ４５６", "12345", "1234567", "12a456"]],
 };
 
-const RULES: FieldRule[] = ["name", "kana", "email", "phone", "code"];
+const RULES: FieldRule[] = ["username", "name", "kana", "email", "phone", "code"];
 
 test("画面とサーバーで、整形と誤りの文が同じになる", () => {
   for (const rule of RULES) {
@@ -55,5 +72,24 @@ test("画面とサーバーで、整形と誤りの文が同じになる", () =>
       assert.equal(client.normalizeField(rule, value), normalizeField(rule, value), `${rule}: ${value} の整形`);
       assert.equal(client.fieldError(rule, label, value), fieldError(rule, label, value), `${rule}: ${value} の検査`);
     }
+  }
+});
+
+test("Intl.Segmenter がないブラウザーでも既存の入力補助と名前の検査を続ける", () => {
+  const old: Record<string, unknown> = { Intl: {} };
+  runInNewContext(source, old);
+  const rules = clientSchema.parse(old["memberAuthFields"]);
+  assert.equal(rules.normalizeField("phone", "０９０-１２３４-５６７８"), "09012345678");
+  assert.ok(rules.fieldError("email", "メール", "a"));
+  assert.ok(rules.fieldError("username", "名前", "<猫>"));
+});
+
+// 文字データが古いブラウザーには、新しく追加された文字（例: Unicode 15 の「𛄲」U+1B132）が未割り当てに見え、
+// 文字の区切り方も変わる（例: Unicode 15.1 の結合子音）。今の文字データで未割り当ての U+0378 は、そのブラウザーにとっての
+// 新しい文字と同じ扱いになる。画面がサーバーより厳しくならないよう、これらは送信時にサーバーが決める（Issue #208 の補足）
+test("ブラウザーが知らない文字だけの名前と文字数は、画面では拒否せず送信時にサーバーが決める", () => {
+  for (const value of ["\u0378", "😀".repeat(31), "猫".repeat(30) + "\u0378", "क्ष".repeat(31)]) {
+    assert.equal(client.fieldError("username", "名前", value), null, value);
+    assert.ok(fieldError("username", "名前", value), value);
   }
 });

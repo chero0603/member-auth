@@ -41,6 +41,7 @@ await step("画面から呼ぶ API は /api/auth から直接は呼べない（4
     "/sign-in/email-otp",
     "/email-otp/request-email-change",
     "/change-email",
+    "/update-user",
     "/phone-number/send-otp",
     "/phone-number/verify",
     "/sign-in/phone-number",

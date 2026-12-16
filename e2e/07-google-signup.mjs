@@ -17,6 +17,7 @@ await step(
     });
     const before = counts();
     const form = await G.get("/signup");
+    assert.doesNotMatch(form.text, /ユーザーネーム/);
     assert.match(form.text, /Google に登録されたお名前を入れています/);
     assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
     assert.match(form.text, /id="givenName"[^>]*value="花子"/);
@@ -35,6 +36,7 @@ await step(
       givenNameKana: "はなこ",
       phone: freshPhone(),
       accountId: "attacker-sub",
+      username: "本名",
       providerId: "line",
     });
     assert.equal(done.location, "/mypage?done=registered");
@@ -44,6 +46,7 @@ await step(
     assert.equal(accountOf("line", "attacker-sub"), undefined);
     assert.deepEqual(counts(), [before[0] + 1, before[1] + 1, before[2] + 1]);
     const me = JSON.parse((await G.get("/api/me")).text);
+    assert.equal(me.username, null);
     assert.deepEqual([me.emailVerified, me.familyNameKana, me.onboarded], [true, "タカハシ", true]);
     // 登録した端末として記録し、新しい端末の通知は送らない
     assert.equal(q('SELECT "notifiedAt" FROM "knownDevice" WHERE "userId" = ?', uid)[0].notifiedAt, null);

@@ -1,7 +1,7 @@
 // 入力欄の整形と検査（src/domain/fields.ts。docs/rules.md「会員登録の流れ」）
 import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
-import { fieldError, normalizeField } from "../src/domain/fields.ts";
+import { fieldError, lineUsername, normalizeField } from "../src/domain/fields.ts";
 
 test("姓・名: 全角英数を半角に、前後の空白を除き、途中の空白を 1 つにまとめる", () => {
   assert.equal(normalizeField("name", "  山田　 花子 "), "山田 花子");
@@ -50,4 +50,35 @@ test("確認コード: 全角数字を半角に直し、空白を除いてから
   assert.equal(fieldError("code", "確認コード", "１２３ ４５６"), null);
   assert.equal(fieldError("code", "確認コード", ""), "確認コードを入力してください。");
   assert.equal(fieldError("code", "確認コード", "12345"), "確認コードは6桁の数字で入力してください。");
+});
+
+test("ユーザーネームは空白を整え、絵文字のまとまりを1文字で数える", () => {
+  assert.equal(normalizeField("username", "　猫　 ！ "), "猫 ！");
+  for (const value of ["あ", "👩‍👩‍👧‍👦".repeat(30), "猫 ☆"]) assert.equal(fieldError("username", "名前", value), null);
+  for (const value of [
+    "",
+    "　",
+    "\u200b\u200d",
+    "\u3164",
+    "\u0378", // 未割り当ての文字だけでは、見える名前にならない
+    "\u0300",
+    "a\n",
+    "a\t",
+    "a\u2028",
+    "a\u202e",
+    "a\u2066",
+    "<",
+    ">",
+    "😀".repeat(31),
+  ])
+    assert.ok(fieldError("username", "名前", value), value);
+});
+
+test("LINEの名前から禁止文字を除いて絵文字の途中で切らない", () => {
+  const end = "👩‍👩‍👧‍👦";
+  const prefix = "猫".repeat(29);
+  assert.equal(lineUsername(" <" + prefix + ">\n" + end + "犬"), prefix + end);
+  assert.equal(lineUsername(prefix + " 犬"), prefix);
+  assert.equal(lineUsername(" <\u200b>"), undefined);
+  assert.equal(lineUsername(" ね　 こ "), "ね こ");
 });

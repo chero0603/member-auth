@@ -206,3 +206,25 @@ await step("お名前の変更でセイ・メイも変えられ、カナの無�
   assert.equal(fixed.location, "/mypage?done=registered");
   assert.equal((await A.get("/mypage")).status, 200);
 });
+
+await step("公開プロフィールで本人確認なしにユーザーネームを登録・変更・削除する", async () => {
+  const username = async () => JSON.parse((await A.get("/api/me")).text).username;
+  assert.equal(await username(), null);
+  assert.match((await A.get("/mypage")).text, /href="\/public-profile"/);
+  assert.equal((await anon.get("/public-profile")).status, 302);
+  for (const value of ["星 ⭐", "猫"]) {
+    assert.equal((await A.post("/public-profile", { username: value })).location, "/public-profile?saved=1");
+    assert.equal(await username(), value);
+    assert.ok((await A.get("/public-profile")).text.includes('value="' + value + '"'));
+  }
+  const bad = await A.post("/public-profile", { username: "<猫>" });
+  assert.equal(bad.status, 400);
+  assertFieldError(
+    bad.text,
+    "username",
+    "ユーザーネームに「&lt;」「&gt;」や制御文字、文字の向きを変える文字は使えません。",
+  );
+  assert.equal(await username(), "猫");
+  assert.equal((await A.post("/public-profile/delete", {})).status, 302);
+  assert.equal(await username(), null);
+});

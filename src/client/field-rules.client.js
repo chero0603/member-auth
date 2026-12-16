@@ -69,7 +69,23 @@
     return null;
   }
 
+  const forbidden = /[<>\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/gu;
+  const normalizeUsername = (value) =>
+    text(value)
+      .replace(/\p{Zs}+/gu, " ")
+      .replace(/^ | $/g, "");
+  function usernameError(label, value) {
+    const s = normalizeUsername(value);
+    if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
+    // ブラウザーの文字データがサーバーより古いと、新しい文字は未割り当て（\p{Cn}）に見え、文字の区切り方も変わる。
+    // 画面がサーバーより厳しくならないよう、未割り当て文字は見える文字に数え、文字数（30文字以内）は数えない。
+    // どちらも送信時にサーバーが決める（src/domain/fields.ts）
+    if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Z}\u2800\p{Cc}\p{Cf}\p{Co}\p{Cs}]/gu, ""))
+      return `${label}に見える文字を入力してください。`;
+    return null;
+  }
   const RULES = {
+    username: [normalizeUsername, usernameError],
     name: [normalizeName, nameError],
     kana: [normalizeKana, kanaError],
     email: [normalizeEmail, emailError],

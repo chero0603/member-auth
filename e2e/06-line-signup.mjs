@@ -50,11 +50,12 @@ await step(
   "LINE で始めた新規登録: 戻った時点では会員を作らず、入力とメールのコードを確かめた時点で会員とログイン方法を作る",
   async () => {
     const L = new Client(UA.iphone);
-    plantSignUp(L, { account: { providerId: "line", accountId: "U-line-1" } });
+    plantSignUp(L, { username: "ねこ", account: { providerId: "line", accountId: "U-line-1" } });
     const before = counts();
     // LINE・Google のコールバックは、会員を作らずに ?error=SIGNUP_REQUIRED でログイン画面に戻る。ログイン画面は /signup へ回す
     assert.equal((await L.get("/?error=SIGNUP_REQUIRED&error_description=SIGNUP_REQUIRED")).location, "/signup");
     const form = await L.get("/signup");
+    assert.match(form.text, /LINE の名前をユーザーネームに登録します/);
     for (const id of ["familyName", "givenName", "familyNameKana", "givenNameKana", "email", "phone"]) {
       assert.match(form.text, new RegExp(`id="${id}"`), id);
     }
@@ -99,6 +100,7 @@ await step(
     const done = await L.post("/signup/verify", { otp: mail });
     assert.equal(done.location, "/mypage?done=registered");
     const me = JSON.parse((await L.get("/api/me")).text);
+    assert.equal(me.username, "ねこ");
     assert.deepEqual(
       {
         email: me.email,

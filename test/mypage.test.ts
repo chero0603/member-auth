@@ -4,6 +4,7 @@ import { test, type TestContext } from "node:test";
 import {
   addAccount,
   addMember,
+  addOther,
   addPasskey,
   answerAs,
   comeBack,
@@ -52,6 +53,7 @@ test("マイページ: 登録の済んだ会員の情報・ログイン方法・
   assert.deepEqual(lines(res.text).slice(0, 3), ["LINE 未登録", "Google 未登録", "メールアドレス 登録済み"]);
   assert.equal(lines(res.text)[3], "不明な端末 この端末 最終利用 2026年12月11日 09:00");
   assert.deepEqual(screen(res).links, [
+    "/public-profile 公開プロフィール",
     "/profile お名前を変更",
     "/phone/change 電話番号を変更",
     "/link/line 登録する",
@@ -343,6 +345,7 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
   const { app, tab } = await signedIn(t);
   const body = async (): Promise<unknown> => JSON.parse((await tab.get("/api/me")).text);
   const full = {
+    username: null,
     id: "u1",
     name: "山田 太郎",
     familyName: "山田",
@@ -388,4 +391,57 @@ test("メールアドレスが使えなくなった方への案内: 使えるロ
   assert.match(on.text, /Google/);
   assert.match(on.text, /href="https:\/\/example\.jp\/support"/);
   assert.doesNotMatch(off.text, /LINE|Google|お問い合わせ/);
+});
+
+test("公開プロフィールは任意で、10分後でも本人だけが変更・削除できる", async (t) => {
+  const { app, tab } = await signedIn(t);
+  t.mock.timers.setTime(T0 + 11 * MINUTE);
+  const path = "/public-profile";
+  const anon = app.browser();
+  assert.equal((await anon.get(path)).location, "/");
+  assert.equal((await anon.post(path, { username: "猫" })).location, "/");
+  assert.equal((await anon.post(path + "/delete", {})).location, "/");
+  const page = await tab.get(path);
+  assert.equal(page.status, 200);
+  assert.doesNotMatch(page.text, /必須|aria-required="true"/);
+  assert.match(page.text, /value=""/);
+  for (const name of ["猫", "星 ☆"]) {
+    assert.equal((await tab.post(path, { username: "　" + name + " " })).location, path + "?saved=1");
+    assert.match((await tab.get(path + "?saved=1")).text, /公開プロフィールを更新しました/);
+    assert.ok((await tab.get(path)).text.includes('value="' + name + '"'));
+    assert.partialDeepStrictEqual(JSON.parse((await tab.get("/api/me")).text), { username: name });
+  }
+  const bad = await tab.post(path, { username: "<猫>" });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /id="username-error">ユーザーネームに/);
+  assert.deepEqual(rows(app, "user", "username"), [["星 ☆"]]);
+  assert.equal((await tab.post(path + "/delete", {})).location, path + "?saved=1");
+  assert.deepEqual(rows(app, "user", "username"), [[null]]);
+});
+
+test("同じユーザーネームを設定でき、削除は自分だけに反映する", async (t) => {
+  const { app, tab } = await signedIn(t);
+  addOther(app, { username: "猫" });
+  await tab.post("/public-profile", { username: "猫" });
+  assert.deepEqual(rows(app, "user", "username"), [["猫"], ["猫"]]);
+  await tab.post("/public-profile/delete", {});
+  assert.deepEqual(rows(app, "user", "id", "username"), [
+    ["u1", null],
+    ["u2", "猫"],
+  ]);
+});
+
+test("画面が送信時の判定に任せた名前（31文字、未割り当て文字だけ）は、欄のそばに理由を出し保存しない", async (t) => {
+  const { tab } = await signedIn(t);
+  const username = "👩‍👩‍👧‍👦".repeat(30);
+  assert.equal((await tab.post("/public-profile", { username })).status, 302);
+  for (const [value, reason] of [
+    [username + "猫", "ユーザーネームは30文字以内で入力してください。"],
+    ["\u0378", "ユーザーネームに見える文字を入力してください。"],
+  ] as const) {
+    const bad = await tab.post("/public-profile", { username: value });
+    assert.equal(bad.status, 400);
+    assert.ok(bad.text.includes(`id="username-error">${reason}`), value);
+  }
+  assert.partialDeepStrictEqual(JSON.parse((await tab.get("/api/me")).text), { username });
 });

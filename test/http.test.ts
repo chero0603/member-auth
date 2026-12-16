@@ -498,6 +498,7 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
   assert.deepEqual(
     fields.map((f) => [f.id, f.label, f.rule, f.type, f.autocomplete, f.inputmode, f.maxlength, f.code]),
     [
+      ["username", "ユーザーネーム", "username", undefined, "nickname", undefined, undefined, undefined],
       ["familyName", "姓", "name", undefined, "family-name", undefined, 30, undefined],
       ["givenName", "名", "name", undefined, "given-name", undefined, 30, undefined],
       ["familyNameKana", "セイ", "kana", undefined, undefined, undefined, 30, undefined],
@@ -510,11 +511,12 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
   );
   assert.deepEqual(
     Object.keys(FIELDS),
-    fields.slice(0, 6).map((f) => f.id),
+    fields.slice(0, 7).map((f) => f.id),
   );
   assert.deepEqual(
-    fields.slice(0, 7).map((f) => f.hint),
+    fields.slice(0, 8).map((f) => f.hint),
     [
+      "1〜30文字。日本語、記号、絵文字が使えます。",
       "例：山田",
       "例：太郎",
       "例：ヤマダ。ひらがなで入力しても、カタカナに直します",

@@ -16,11 +16,12 @@ export function textField(spec: FieldSpec, value: string | undefined, errors: Fi
   const found = errors.find((e) => e.field === spec.id);
   const error = found?.message ?? null;
   const { id } = spec;
+  const required = spec.rule !== "username";
   return html`<div class="field${error ? " field-invalid" : ""}">
-<label for="${id}">${spec.label}<span class="req">必須</span></label>
+<label for="${id}">${spec.label}${required ? html`<span class="req">必須</span>` : ""}</label>
 <p class="hint" id="${id}-hint">${spec.hint}</p>
 <p class="field-error" id="${id}-error"${error ? "" : html` hidden`}>${error ?? ""}</p>
-<input id="${id}" name="${id}" type="${spec.type ?? "text"}"${inputOptions(spec)} data-rule="${spec.rule}" data-label="${spec.label}" aria-required="true" aria-describedby="${id}-hint ${id}-error"${error ? html` aria-invalid="true"` : ""} value="${value ?? ""}">
+<input id="${id}" name="${id}" type="${spec.type ?? "text"}"${inputOptions(spec)} data-rule="${spec.rule}" data-label="${spec.label}"${required ? html` aria-required="true"` : ""} aria-describedby="${id}-hint ${id}-error"${error ? html` aria-invalid="true"` : ""} value="${value ?? ""}">
 ${found?.help ? html`<p class="field-help">${helpLink(found.help)}</p>` : ""}
 </div>`;
 }
