@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadAllowed } from "../kit/load-config.mjs";
 import { checkSurvivors } from "../kit/mutation.ts";
+import { compareSurvivors } from "../kit/node/mutate.ts";
 import { suites } from "./decision-runner.mjs";
 
 console.time("判定の変異計測");
@@ -24,19 +25,9 @@ try {
   // 引数に現行の runMutation の出力を渡すと、同じソースに当てた結果を両方向に照合する。
   const baseline = process.argv[2];
   if (baseline) {
-    const lines = (text) =>
-      text
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-    const previous = lines(readFileSync(baseline, "utf8"));
-    for (const line of lines(result.stdout)) {
-      const index = previous.indexOf(line);
-      if (index < 0) {
-        console.error("今回だけ未検出", line);
-        process.exitCode = 1;
-      } else previous.splice(index, 1);
-    }
+    const { previous, current } = compareSurvivors(readFileSync(baseline, "utf8"), result.stdout);
+    for (const line of current) console.error("今回だけ未検出", line);
+    if (current.length) process.exitCode = 1;
     for (const line of previous) console.log("現行だけ未検出", line);
     if (!previous.length && !process.exitCode) console.log("現行との検出差 0 件");
   }

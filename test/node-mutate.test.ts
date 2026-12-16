@@ -186,3 +186,32 @@ test("時間切れの当て直し: 時間切れの結果を、当て直した同
   );
   assert.deepEqual(settle(first, []), first);
 });
+
+test("プラグインの実行エラーは未完了で終了し、生き残りだけを標準出力に返す", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "decision-errors-"));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  writeFileSync(join(cwd, "package.json"), '{"type":"module"}');
+  writeFileSync(join(cwd, "flags.ts"), "export const a = true;\nexport const b = false;\n");
+  const plugin = join(cwd, "runner.mjs");
+  writeFileSync(
+    plugin,
+    `
+    class Runner {
+      static inject = [];
+      capabilities() { return { reloadEnvironment: true }; }
+      async dryRun() { return { status: "complete", tests: [{ id: "t", name: "t", status: 0, timeSpentMs: 1 }] }; }
+      async mutantRun({ activeMutant }) {
+        return activeMutant.replacement === "false"
+          ? { status: "error", errorMessage: "runner failed" }
+          : { status: "survived", nrOfTests: 1 };
+      }
+    }
+    export const strykerPlugins = [{ kind: "TestRunner", name: "kit-node", injectableClass: Runner }];
+  `,
+  );
+  const script = fileURLToPath(new URL("../kit/node/mutate.mjs", import.meta.url));
+  const result = spawnSync("node", [script, "--plugin", plugin, "flags.ts"], { cwd, encoding: "utf8" });
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /RuntimeError.*runner failed/);
+  assert.equal(result.stdout.trim(), "flags.ts:2:18 false → true");
+});
