@@ -1,11 +1,11 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」）。回数の記録（D1）と送信（メール）、時刻を差し替える
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { type DecisionContext, decision as test } from "./decision.ts";
 import { emailWait, resendNotice, sendEmailCode, sendError } from "../src/usecases/send-code.ts";
 import { memoryThrottle, T0 } from "./helpers.ts";
 
 /** 2026-12-11 09:00（日本時間）から始め、送った宛先を控える。at(秒) で、始めてからその秒数の時刻にする */
-function setup(t: TestContext) {
+function setup(t: DecisionContext) {
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
   const outbox: string[] = [];
   return {
@@ -53,7 +53,7 @@ test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 
   ];
   for (const [sec, kind] of steps) {
     at(sec);
-    assert.equal((await sendNow()).kind, kind, `${sec} 秒`);
+    assert.equal((await sendNow())?.kind, kind, `${sec} 秒`);
   }
   assert.equal(outbox.length, 5);
 });
@@ -63,7 +63,7 @@ test("同じメールアドレスへは 1 時間に 5 回まで。上限に達�
   const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
   for (const sec of FIVE_SENDS) {
     at(sec);
-    assert.equal((await sendNow()).kind, "sent");
+    assert.equal((await sendNow())?.kind, "sent");
   }
   at(450);
   const over = await sendNow();
@@ -72,20 +72,21 @@ test("同じメールアドレスへは 1 時間に 5 回まで。上限に達�
   assert.equal(outbox.length, 5);
 
   at(3600); // 最初に送ってから 1 時間（10:00）
-  assert.equal((await sendNow()).kind, "sent");
+  assert.equal((await sendNow())?.kind, "sent");
 });
 
 test("同じ IP アドレスからは、宛先を変えても 1 時間に 30 回まで", async (t) => {
   const { store, outbox, send } = setup(t);
   for (let i = 0; i < 30; i++) {
     const to = `user${i}@example.jp`;
-    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗", "entered")).kind, "sent");
+    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗", "entered"))?.kind, "sent");
   }
   const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗", "entered");
-  assert.equal(over.kind, "error");
+  assert.equal(over?.kind, "error");
   assert.equal(outbox.length, 30);
   assert.equal(
-    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗", "entered")).kind,
+    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗", "entered"))
+      ?.kind,
     "sent",
   );
 });

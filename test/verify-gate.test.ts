@@ -22,6 +22,7 @@ test("始められないときは、それぞれの理由と次にすること�
   ];
   for (const [over, expected] of cases) {
     const blockers = verifyBlockers({ ...READY, ...over });
+    assert.ok(Array.isArray(blockers));
     assert.equal(blockers.length, 1, JSON.stringify(over));
     assert.match(blockers[0] ?? "", expected);
   }

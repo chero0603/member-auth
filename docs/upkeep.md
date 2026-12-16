@@ -2,6 +2,21 @@
 
 開発の仕組みの振り返りと、週 1 回の定期の起動です。Issue からマージまでの流れ（`docs/dev-process.md`）には必須ではないので、書き出しの中核には入れず、プリセット `upkeep` に分けています（2026-12-14 に決定、#178）。
 
+### 重要な判定の変異計測
+
+`node scripts/measure-decisions.mjs` は作業中のファイルを一時コピーし、`src/domain/`・`src/usecases/` の全 TypeScript ファイルと `kit/gate.ts` に変異を当てます。各ファイルと同名の単体テストを共有します（例外と追加の組合せは `scripts/decision-runner.mjs`）。`DECISION_REVERSE=1` で各テストファイル内の実行順を逆にできます。
+
+| 変異を当てない境界 | 別に確かめること |
+| --- | --- |
+| 認証経路・Cookie | `auth.test.ts`・`http.test.ts`・`cookies.test.ts` と e2e で拒否、再認証、端末間の状態を確認 |
+| D1・登録完了 | `db.test.ts`・`signup-race.test.ts` で保存結果、競合、重複登録の拒否を確認 |
+| 外部送信・画面 | `smtp.test.ts`・`ses.test.ts`、入力欄のサーバーと画面の比較、e2e で確認 |
+| Git・CI 操作 | `agent-merge.test.ts`・`deploy-check.test.ts` で検査の欠落や失敗時の停止を確認 |
+
+これらの境界の変異を検出できるかは、この計測からは分かりません。
+
+### 変更行の計測
+
 変異テストはコミット後に一時コピーで実行します。`node kit/analyze-mutation.mjs` は origin/main との分岐点からの変更行、`--recent` は過去 8 日分（履歴が短い場合は最初のコミットからの差分）、`--since <SHA>` はそのコミットから後（履歴に無ければ 8 日分）、`--all` は全対象です。GitHub Actions の週次の実行（ワークフロー `mutation`）は、`main` で前回成功した実行（定期・手動）のコミットを `--since` に渡します。
 
 未記録の生き残りや時間切れは失敗です。ログで対象範囲を確認し、完了表示がなければ再計測します。生き残りにはテストを追加し、振る舞いが変わらない場合だけ `kit.mutants.json` に理由を記録します。全体を調べて未記録の生き残りを Issue に起票するときだけ `node kit/metrics.mjs --mutation` を手動実行します。

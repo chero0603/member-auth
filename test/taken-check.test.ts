@@ -1,6 +1,6 @@
 // ほかの会員のものかを知らせる確認の回数制限（docs/rules.md「確認コードの再送」の上限）。回数の記録（D1）と時刻を差し替える
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import { limitTakenCheck } from "../src/usecases/taken-check.ts";
 import { memoryThrottle, T0 } from "./helpers.ts";
 

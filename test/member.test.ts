@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { decision as test } from "./decision.ts";
 import {
   canRemove,
   otherLoginLabels,
@@ -21,22 +21,22 @@ test("お名前・確認済みのメールアドレス・電話番号がそろ�
 });
 
 test("姓か名が無ければ、お名前の登録を求める", () => {
-  assert.equal(missing(appConfig(), member({ givenName: null })).name, true);
-  assert.equal(missing(appConfig(), member({ familyName: "" })).name, true);
+  assert.partialDeepStrictEqual(missing(appConfig(), member({ givenName: null })), { name: true });
+  assert.partialDeepStrictEqual(missing(appConfig(), member({ familyName: "" })), { name: true });
   assert.equal(onboarded(appConfig(), member({ givenName: null })), false);
 });
 
 test("セイかメイが無ければ、送信の設定にかかわらずカナの登録を求める", () => {
   for (const config of [appConfig(), appConfig({ mail: OFF })]) {
-    assert.equal(missing(config, member({ familyNameKana: null })).kana, true);
-    assert.equal(missing(config, member({ givenNameKana: "" })).kana, true);
+    assert.partialDeepStrictEqual(missing(config, member({ familyNameKana: null })), { kana: true });
+    assert.partialDeepStrictEqual(missing(config, member({ givenNameKana: "" })), { kana: true });
     assert.equal(onboarded(config, member({ givenNameKana: null })), false);
   }
 });
 
 test("メールアドレスが未確認か、LINE で登録したときの内部用アドレスなら、メールアドレスの登録を求める", () => {
-  assert.equal(missing(appConfig(), member({ emailVerified: false })).email, true);
-  assert.equal(missing(appConfig(), member({ email: PLACEHOLDER_EMAIL })).email, true);
+  assert.partialDeepStrictEqual(missing(appConfig(), member({ emailVerified: false })), { email: true });
+  assert.partialDeepStrictEqual(missing(appConfig(), member({ email: PLACEHOLDER_EMAIL })), { email: true });
   assert.equal(onboarded(appConfig(), member({ email: PLACEHOLDER_EMAIL })), false);
 });
 
@@ -44,15 +44,17 @@ test("電話番号が無ければ、送信の設定にかかわらず電話番�
   assert.equal(phoneOf(member()), "09011112222");
   assert.equal(phoneOf(member({ phoneNumber: null })), null);
   for (const config of [appConfig(), appConfig({ mail: OFF })]) {
-    assert.equal(missing(config, member({ phoneNumber: null })).phone, true);
-    assert.equal(missing(config, member({ phoneNumber: "" })).phone, true);
+    assert.partialDeepStrictEqual(missing(config, member({ phoneNumber: null })), { phone: true });
+    assert.partialDeepStrictEqual(missing(config, member({ phoneNumber: "" })), { phone: true });
     assert.equal(onboarded(config, member({ phoneNumber: null })), false);
   }
 });
 
 test("メールの送信方法が無い環境では、メールアドレスを求めず、メールのコードでのログインも使わない", () => {
   const config = appConfig({ mail: OFF });
-  assert.equal(missing(config, member({ email: PLACEHOLDER_EMAIL, emailVerified: false })).email, false);
+  assert.partialDeepStrictEqual(missing(config, member({ email: PLACEHOLDER_EMAIL, emailVerified: false })), {
+    email: false,
+  });
   assert.equal(canUseEmailLogin(config, member()), false);
 });
 

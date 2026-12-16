@@ -1,7 +1,7 @@
 // 電話番号の登録・変更（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）。
 // 会員の記録（D1）とメールの送信を差し替える
 import assert from "node:assert/strict";
-import { type TestContext, test } from "node:test";
+import { type DecisionContext, decision as test } from "./decision.ts";
 import type { AppConfig } from "../src/config.ts";
 import type { Mail } from "../src/domain/mail.ts";
 import type { Member } from "../src/domain/member.ts";
@@ -11,7 +11,7 @@ import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
 const PHONE = "09012345678";
 
 /** 会員の電話番号の記録（src/infra/db/users.ts）の代わり。電話番号 → 登録している会員の ID（一意） */
-function setup(t: TestContext, owners: Record<string, string> = {}, config: AppConfig = appConfig()) {
+function setup(t: DecisionContext, owners: Record<string, string> = {}, config: AppConfig = appConfig()) {
   t.mock.timers.enable({ apis: ["Date"], now: T0 });
   const phones = new Map(Object.entries(owners));
   const sent: Mail[] = [];

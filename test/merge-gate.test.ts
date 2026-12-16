@@ -34,7 +34,7 @@ test("local-test の記録が無い・合格でない・確かめた後に main 
 });
 
 test("記録の説明には、確かめたときの main の SHA を入れ、GitHub の上限（140 文字）に収める", () => {
-  assert.ok(localTestDescription(MAIN).includes(MAIN));
+  assert.match(localTestDescription(MAIN), new RegExp(MAIN));
   assert.ok(localTestDescription(MAIN).length <= 140, localTestDescription(MAIN));
 });
 
