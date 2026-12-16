@@ -89,9 +89,14 @@ cp.execFileSync=(cmd,args)=>{
           event:mode==="dispatch"?"workflow_dispatch":"pull_request",
           conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:mode==="merged"?[]:[pr]}]});
       }
-      if(url.endsWith("/42/attempts/2/jobs"))return encode({jobs:[{name:"ci",...ok,
-        steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({...ok,name,conclusion:mode==="skip"?"skipped":"success"}))},
-        ...(mode==="missing-decisions"?[]:[{name:"decisions",...ok,steps:[{...ok,name:"Measure decisions",conclusion:mode==="skip-decisions"?"skipped":"success"}]}])]});
+      if(url.endsWith("/42/attempts/2/jobs") || url.endsWith("/42/attempts/1/jobs")){
+        const old=url.endsWith("/1/jobs");
+        const jobs=[{name:"ci",...ok,
+        steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({...ok,name,conclusion:mode==="skip"&&!old?"skipped":"success"}))},
+        ...(mode==="missing-decisions"?[]:[{name:"decisions",...ok,steps:[{...ok,name:"Measure decisions",conclusion:mode==="skip-decisions"&&!old?"skipped":"success"}]}])];
+        if(mode==="retry-ci" || mode==="retry-decisions")return encode({jobs:jobs.filter(j=>old !== (mode==="retry-"+j.name))});
+        return encode({jobs});
+      }
     }
   }
   throw Error(cmd+" "+args.join(" "));
@@ -122,7 +127,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
       { cwd: dir, encoding: "utf8" },
     );
   };
-  for (const mode of ["pass", "merged"]) {
+  for (const mode of ["pass", "merged", "retry-ci", "retry-decisions"]) {
     const r = invoke(mode);
     assert.equal(r.status, 0, mode + r.stderr);
     assert.equal(r.stdout.trim(), `MERGE pr merge 9 --repo o/r --squash --match-head-commit ${head}`);
@@ -153,6 +158,8 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
   for (const mode of [
     "pass",
     "merged",
+    "retry-ci",
+    "retry-decisions",
     "direct",
     "local-test",
     "diff",
@@ -164,7 +171,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "skip-decisions",
   ]) {
     const r = invoke(mode, true);
-    assert.equal(r.status, ["pass", "merged"].includes(mode) ? 0 : 1, mode + r.stderr);
+    assert.equal(r.status, ["pass", "merged", "retry-ci", "retry-decisions"].includes(mode) ? 0 : 1, mode + r.stderr);
     assert.doesNotMatch(r.stdout, /MERGE/);
   }
 });
