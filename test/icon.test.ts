@@ -12,6 +12,7 @@ import {
   ICON_MAX_BYTES,
   ICON_UNAVAILABLE,
   iconFileError,
+  iconImagesFailure,
   iconPixelsError,
   iconType,
 } from "../src/domain/icon.ts";
@@ -69,14 +70,28 @@ test("10MB を超える画像・画像でないもの・SVG・空のファイル
     );
 });
 
-test("縦横が 12,000 ピクセルを超える画像は断る", () => {
-  assert.equal(iconPixelsError(12000, 12000), null);
-  assert.equal(iconPixelsError(1, 1), null);
-  for (const [w, h] of [
-    [12001, 10],
-    [10, 12001],
-  ] as const)
-    assert.equal(iconPixelsError(w, h), "画像の縦横が大きすぎます。縦横 12,000 ピクセル以下の画像を選んでください。");
+const PIXELS_ERROR =
+  "画像の縦横が大きすぎます。縦横それぞれ 12,000 ピクセル以下で、縦×横が 1 億ピクセル以下の画像を選んでください。";
+/** 縦横の上限の前後（縦×横の上限は 1 億ピクセル。Images が変換できる入力の上限） */
+const PIXEL_CASES: [number, number, boolean][] = [
+  [1, 1, true],
+  [12000, 8333, true], // 99,996,000 ピクセル
+  [8333, 12000, true],
+  [10000, 10000, true], // ちょうど 1 億
+  [10000, 10001, false],
+  [12000, 8334, false],
+  [12001, 10, false],
+  [10, 12001, false],
+];
+
+test("縦横がそれぞれ 12,000 ピクセルを超えるか、縦×横が 1 億ピクセルを超える画像は断る", () => {
+  for (const [w, h, ok] of PIXEL_CASES) assert.equal(iconPixelsError(w, h), ok ? null : PIXELS_ERROR, `${w}×${h}`);
+});
+
+test("Images が画像のせいで断ったときは別の画像を、それ以外（上限・障害・番号なし）は時間をおくよう案内する", () => {
+  for (const code of [9412, 9413, 9520, 9523]) assert.equal(iconImagesFailure(code), "broken", String(code));
+  for (const code of [9422, 9432, 9509, 9524, 0, undefined])
+    assert.equal(iconImagesFailure(code), "unavailable", String(code));
 });
 
 test("登録は同じ会員で 1 日（24 時間）20 回まで。上限と変換できないときは、時間をおけばよいことと、今のアイコンが残ることを伝える", () => {
@@ -105,11 +120,6 @@ test("画面とサーバーで、選んだ画像を断る文が同じになる",
       const fromClient = client.iconFileError(size, head);
       assert.equal(fromClient, iconFileError(size, head), `${size} ${String(head)}`);
     }
-  for (const [w, h] of [
-    [12000, 12000],
-    [12001, 1],
-    [1, 12001],
-  ] as const)
-    assert.equal(client.iconPixelsError(w, h), iconPixelsError(w, h));
+  for (const [w, h] of PIXEL_CASES) assert.equal(client.iconPixelsError(w, h), iconPixelsError(w, h), `${w}×${h}`);
   assert.equal(client.broken, ICON_BROKEN);
 });

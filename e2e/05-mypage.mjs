@@ -252,6 +252,7 @@ await step(
       assert.equal(saved.location, "/public-profile?saved=1");
       const first = await iconPathOf(A);
       assert.match(first ?? "", /^\/icons\/[A-Za-z0-9_-]{43}\.webp$/);
+      assert.ok(!first.includes(userId(NEW_EMAIL)), "URL に会員の ID を入れない");
       assert.ok((await A.get("/mypage")).text.includes(`<img class="icon" src="${first}"`));
       const served = await fetchIcon(first);
       assert.deepEqual([served.status, served.type, served.nosniff], [200, "image/webp", "nosniff"]);
@@ -279,6 +280,19 @@ await step(
       const third = await iconPathOf(A);
       assert.ok(near((await pixels((await fetchIcon(third)).bytes, [CENTER])).colors[0], RED));
 
+      // 先頭だけが PNG の壊れた画像は、別の画像を選ぶよう案内する
+      const broken = new Uint8Array([...wide.subarray(0, 40), ...new Uint8Array(200)]);
+      const unreadable = await A.upload("/public-profile/icon", {
+        icon: { bytes: broken, name: "broken.png", type: "image/png" },
+      });
+      assert.equal(unreadable.status, 400);
+      assertFieldError(
+        unreadable.text,
+        "icon",
+        "画像を読み込めませんでした。壊れていないか確かめるか、別の画像を選んでください。",
+      );
+      assert.equal(await iconPathOf(A), third);
+
       // SVG は、欄のそばに理由を出して保存しない
       const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
       const rejected = await A.upload("/public-profile/icon", {
@@ -303,12 +317,31 @@ await step(
 );
 
 await step(
-  "JavaScript があれば、丸い枠の中で位置（ドラッグ・矢印キー）を決め、仕上がりの見本のとおりに登録できる（Playwright・スマートフォンの幅）",
+  "JavaScript があれば、丸い枠の中で位置と大きさを指・マウス・キーボードで決め、仕上がりの見本のとおりに登録できる（Playwright・スマートフォンの幅）",
   async () => {
     const browser = await chromium.launch();
     try {
-      const context = await browser.newContext({ locale: "ja-JP", viewport: { width: 375, height: 812 } });
+      const context = await browser.newContext({
+        locale: "ja-JP",
+        viewport: { width: 375, height: 812 },
+        hasTouch: true,
+      });
       await context.addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
+      const image = await stripes(400, 200, ["#ff0000", "#0000ff"]);
+
+      // 画像を読み込んでいるあいだに「登録する」を押しても、仕上がりを見ないまま送らない
+      const slow = await context.newPage();
+      await slow.addInitScript(() => {
+        globalThis.createImageBitmap = () => new Promise(() => {});
+      });
+      await slow.goto(`${B}/public-profile`);
+      await slow.setInputFiles("#icon", { name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(image) });
+      await slow.click("button:has-text('アイコンを登録する')");
+      await slow.waitForTimeout(500);
+      assert.equal(slow.url(), `${B}/public-profile`);
+      assert.equal(await iconPathOf(A), null);
+      await slow.close();
+
       const page = await context.newPage();
       const problems = [];
       page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
@@ -324,7 +357,6 @@ await step(
       assert.equal(await cropper.isVisible(), false);
 
       // 左が赤・右が青の横長の画像。はじめは中央（境目）が枠の中心に来る
-      const image = await stripes(400, 200, ["#ff0000", "#0000ff"]);
       await page.setInputFiles("#icon", { name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(image) });
       await cropper.waitFor({ state: "visible" });
       assert.equal(await page.locator("#icon-error").isVisible(), false);
@@ -334,21 +366,36 @@ await step(
           .evaluate((c, x) => Array.from(c.getContext("2d").getImageData(x, 48, 1, 1).data.subarray(0, 3)), x);
       assert.ok(near(await preview(20), RED) && near(await preview(76), BLUE), "はじめは中央");
 
-      // 右へドラッグすると、左の赤が枠いっぱいに入る（はみ出した分は戻す）
+      // 指で右へなぞると、左の赤が枠いっぱいに入る（はみ出した分は戻す）
       const area = page.locator("canvas.crop-area");
       await area.scrollIntoViewIfNeeded();
       const box = await area.boundingBox();
-      await page.mouse.move(box.x + 2, box.y + box.height / 2);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 5 });
-      await page.mouse.up();
-      assert.ok(near(await preview(20), RED) && near(await preview(76), RED), "左の端まで動く");
+      const middle = box.y + box.height / 2;
+      const cdp = await context.newCDPSession(page);
+      const touch = (type, x) =>
+        cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y: middle }] });
+      await touch("touchStart", box.x + 2);
+      for (const k of [0.25, 0.5, 0.75, 1]) await touch("touchMove", box.x + 2 + (box.width - 4) * k);
+      await touch("touchEnd");
+      assert.ok(near(await preview(20), RED) && near(await preview(76), RED), "指で左の端まで動く");
 
       // 矢印キーで右へ（Shift で大きく 2 回 = 枠の 1/4）動かすと、右の 1/4 に青が入る
       await area.focus();
       await page.keyboard.press("Shift+ArrowRight");
       await page.keyboard.press("Shift+ArrowRight");
       assert.ok(near(await preview(20), RED) && near(await preview(90), BLUE), "キーで動く");
+
+      // マウスで左へ 1/4 動かすと中央に戻り、右へ 1/4 動かすと元の位置に戻る
+      const mouseDrag = async (dx) => {
+        await page.mouse.move(box.x + box.width / 2, middle);
+        await page.mouse.down();
+        await page.mouse.move(box.x + box.width / 2 + dx, middle, { steps: 4 });
+        await page.mouse.up();
+      };
+      await mouseDrag(-box.width / 4);
+      assert.ok(near(await preview(20), RED) && near(await preview(76), BLUE), "マウスで動く");
+      await mouseDrag(box.width / 4);
+      assert.ok(near(await preview(20), RED) && near(await preview(90), BLUE), "マウスで戻る");
 
       // ＋で拡大すると、枠の中心（赤）の周りだけが見え、−で戻る
       for (let i = 0; i < 10; i++) await page.keyboard.press("+");

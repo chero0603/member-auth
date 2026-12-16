@@ -20,6 +20,8 @@
     const SIZE = area.width;
     /** 選んだ画像と、枠の中での位置（左上）・倍率。画像を選ぶまでは null */
     let state = null;
+    /** 選んだ画像を読み込んでいるあいだの Promise。そのあいだは送らない（仕上がりを見ないまま登録しないように） */
+    let loading = null;
 
     const show = (message) => {
       error.textContent = message ?? "";
@@ -112,7 +114,11 @@
       cropper.hidden = false;
       draw();
     };
-    input.addEventListener("change", () => void choose());
+    input.addEventListener("change", () => {
+      loading = choose()
+        .catch(() => show(rules.broken))
+        .finally(() => (loading = null));
+    });
 
     zoom.addEventListener("input", () => state && setZoom(Number(zoom.value)));
 
@@ -144,6 +150,10 @@
     });
 
     form.addEventListener("submit", (e) => {
+      if (loading) {
+        e.preventDefault();
+        return;
+      }
       if (!state) return;
       e.preventDefault();
       const out = document.createElement("canvas");

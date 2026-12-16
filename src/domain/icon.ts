@@ -6,6 +6,8 @@ import type { Limit } from "./throttle.ts";
 export const ICON_MAX_BYTES = 10 * 1024 * 1024;
 /** 受け付ける画像の縦横の上限（ピクセル） */
 const ICON_MAX_SIDE = 12000;
+/** 受け付ける画像の縦×横の上限（Cloudflare Images が変換できる入力の上限。超えると 9413 で断られる） */
+const ICON_MAX_PIXELS = 100_000_000;
 /** 保存するアイコンの縦横（ピクセル）。保存する前に、必ずこの大きさの WebP に作り直す */
 export const ICON_SIZE = 512;
 /** アイコンの登録の回数の上限（同じ会員は 1 日 20 回まで） */
@@ -43,10 +45,24 @@ export function iconFileError(size: number, head: Uint8Array): string | null {
 
 /** 縦横のピクセル数で断る理由。受け付けるなら null */
 export function iconPixelsError(width: number, height: number): string | null {
-  if (width > ICON_MAX_SIDE || height > ICON_MAX_SIDE)
-    return "画像の縦横が大きすぎます。縦横 12,000 ピクセル以下の画像を選んでください。";
+  if (width > ICON_MAX_SIDE || height > ICON_MAX_SIDE || width * height > ICON_MAX_PIXELS)
+    return "画像の縦横が大きすぎます。縦横それぞれ 12,000 ピクセル以下で、縦×横が 1 億ピクセル以下の画像を選んでください。";
   return null;
 }
+
+/**
+ * Images が入力の画像のせいで断ったときの番号（画像でない 9412、画素が多すぎる 9413、対応しない形式 9520、読めない 9523。
+ * https://developers.cloudflare.com/images/reference/troubleshooting/ と @cloudflare/workers-types の ImagesBinding.info）
+ */
+const BROKEN_CODES = new Set<number | undefined>([9412, 9413, 9520, 9523]);
+
+/**
+ * Images の誤りの番号から、会員に何を案内するか。画像のせいなら別の画像を選んでもらう（broken）。
+ * 使える量の上限（9422）・障害・番号の無い誤りは、時間をおいてもらう（unavailable）
+ */
+export type IconFailure = "broken" | "unavailable";
+export const iconImagesFailure = (code: number | undefined): IconFailure =>
+  BROKEN_CODES.has(code) ? "broken" : "unavailable";
 
 export const ICON_BROKEN = "画像を読み込めませんでした。壊れていないか確かめるか、別の画像を選んでください。";
 export const ICON_UNAVAILABLE =

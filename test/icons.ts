@@ -5,9 +5,10 @@ import { z } from "zod";
 const bytesOf = async (body: unknown) =>
   new Uint8Array(await new Response(z.custom<BodyInit>().parse(body)).arrayBuffer());
 
-/** メモリ上の R2。objects は置いたものの一覧（キー → 中身） */
+/** メモリ上の R2。objects は置いたものの一覧（キー → 中身）。faults.delete を true にすると、削除が失敗する */
 export function memoryR2() {
   const objects = new Map<string, Uint8Array<ArrayBuffer>>();
+  const faults = { delete: false };
   const binding = z.custom<R2Bucket>().parse({
     put: async (key: string, value: unknown) => {
       objects.set(key, await bytesOf(value));
@@ -17,14 +18,19 @@ export function memoryR2() {
       const data = objects.get(key);
       return data ? { body: new Response(data).body } : null;
     },
+    head: async (key: string) => (objects.has(key) ? { key } : null),
     delete: async (key: string) => {
+      if (faults.delete) throw new Error("R2 の一時的な障害");
       objects.delete(key);
     },
   });
-  return { objects, binding };
+  return { objects, faults, binding };
 }
 
-/** 画像の変換の振る舞い。info は縦横（投げると読めない画像）、convert は作り直した中身（投げると変換できない） */
+/** Images が投げる誤り（ImagesError。番号は https://developers.cloudflare.com/images/reference/troubleshooting/） */
+export const imagesError = (code: number) => Object.assign(new Error(`ERROR ${code}`), { code });
+
+/** 画像の変換の振る舞い。info は縦横、convert は作り直した中身。投げると、その誤りで Images が断ったことになる */
 export type FakeImages = {
   info: (image: Uint8Array) => { width: number; height: number };
   convert: (image: Uint8Array) => Uint8Array<ArrayBuffer>;

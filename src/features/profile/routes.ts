@@ -9,6 +9,7 @@ import {
   ICON_DAILY_MAX,
   ICON_MAX_BYTES,
   ICON_UNAVAILABLE,
+  type IconFailure,
   iconFileError,
   iconPixelsError,
 } from "../../domain/icon.ts";
@@ -124,20 +125,35 @@ profile.post(
     const allowed = await c.var.store.throttle.take([{ key: `icon:${s.user.id}`, limit: ICON_DAILY_LIMIT }]);
     if (!allowed.ok) return iconFailed(c, s, ICON_DAILY_MAX, 429);
     const size = await c.var.icons.size(file);
-    if (!size) return iconFailed(c, s, ICON_BROKEN, 400);
+    if (typeof size === "string") return imagesFailed(c, s, size);
     const tooLarge = iconPixelsError(size.width, size.height);
     if (tooLarge) return iconFailed(c, s, tooLarge, 400);
-    const key = await c.var.icons.save(file);
-    if (!key) return iconFailed(c, s, ICON_UNAVAILABLE, 503);
-    const previous = await c.var.store.users.swapIcon(s.user.id, key);
-    if (previous) await c.var.icons.remove(previous);
+    const saved = await c.var.icons.save(file);
+    if (typeof saved === "string") return imagesFailed(c, s, saved);
+    const swapped = await c.var.store.users.swapIcon(s.user.id, saved.key);
+    // 変換のあいだに退会していたら、置いた画像を残さない
+    if (!swapped) {
+      await c.var.icons.remove(saved.key);
+      return c.redirect("/");
+    }
+    // 前の画像を消し損ねたときは、キーをログに出す（運営が手で消す）。新しいアイコンは保存できている
+    if (swapped.previous) await c.var.icons.remove(swapped.previous);
     return c.redirect(SAVED);
   },
 );
+
+/** Images が断ったときの案内。画像のせいなら別の画像を、それ以外は時間をおいてもらう */
+const imagesFailed = (c: C, s: Session, failure: IconFailure) =>
+  failure === "broken" ? iconFailed(c, s, ICON_BROKEN, 400) : iconFailed(c, s, ICON_UNAVAILABLE, 503);
+
 profile.post("/public-profile/icon/delete", async (c) => {
   const s = await getSession(c);
   if (!s) return c.redirect("/");
-  const previous = await c.var.store.users.swapIcon(s.user.id, null);
-  if (previous) await c.var.icons.remove(previous);
+  const current = s.user.iconKey;
+  // 画像を先に消す。消せなければ会員の情報を変えずに断る（画像が残ったまま、アイコンを外したことにしない）
+  if (current && !(await c.var.icons.remove(current))) return iconFailed(c, s, ICON_UNAVAILABLE, 503);
+  const swapped = await c.var.store.users.swapIcon(s.user.id, null);
+  // 読んだあとに、ほかの画面でアイコンを変えていたら、その画像も消す
+  if (swapped?.previous && swapped.previous !== current) await c.var.icons.remove(swapped.previous);
   return c.redirect(SAVED);
 });

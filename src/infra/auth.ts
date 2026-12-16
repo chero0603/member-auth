@@ -189,7 +189,8 @@ function betterAuthFor(
     user: {
       deleteUser: {
         enabled: true,
-        // 退会したら、アイコンの画像も消す（画面からでも /api/auth/delete-user からでも、ここを通る）
+        // 退会したら、アイコンの画像も消す（画面からでも /api/auth/delete-user からでも、ここを通る）。会員はもう
+        // 消えているので、画像を消し損ねても退会は止めず、キーをログに出す（運営が手で消す）
         afterDelete: async (user) => {
           const { iconKey } = deletedUser.parse(user);
           if (iconKey) await iconStore(ICONS, IMAGES).remove(iconKey);

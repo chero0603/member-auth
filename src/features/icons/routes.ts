@@ -6,8 +6,13 @@ export const icons = new Hono<AppEnv>();
 
 // キーは base64url の 43 文字（src/infra/icons.ts）。ほかの形は R2 を見ずに 404
 icons.get("/icons/:file{[A-Za-z0-9_-]{43}\\.webp}", async (c) => {
-  const body = await c.var.icons.get(c.req.param("file").slice(0, -".webp".length));
+  const key = c.req.param("file").slice(0, -".webp".length);
+  // キーごとに中身は変わらないので、キーを ETag にする。ブラウザーなどには置いてよいが、使うたびに確かめ直させ
+  // （no-cache）、消した画像は前の URL でも見せない
+  const headers = { "cache-control": "no-cache", etag: `"${key}"` };
+  if (c.req.header("if-none-match") === headers.etag)
+    return (await c.var.icons.exists(key)) ? c.body(null, 304, headers) : c.notFound();
+  const body = await c.var.icons.get(key);
   if (!body) return c.notFound();
-  // 登録・削除のたびに URL が変わるので、ブラウザーなどに置いてよい（運営が消したときに残るのは最長 1 時間）
-  return c.body(body, 200, { "content-type": "image/webp", "cache-control": "public, max-age=3600" });
+  return c.body(body, 200, { "content-type": "image/webp", ...headers });
 });

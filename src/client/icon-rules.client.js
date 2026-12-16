@@ -4,6 +4,7 @@
 {
   const MAX_BYTES = 10 * 1024 * 1024;
   const MAX_SIDE = 12000;
+  const MAX_PIXELS = 100_000_000;
   const ascii = (text) => Array.from(text, (ch) => ch.charCodeAt(0));
   const JPEG = [0xff, 0xd8, 0xff];
   const PNG = [0x89, ...ascii("PNG\r\n"), 0x1a, 0x0a];
@@ -30,8 +31,8 @@
     },
     /** 縦横のピクセル数で断る理由。受け付けるなら null */
     iconPixelsError(width, height) {
-      if (width > MAX_SIDE || height > MAX_SIDE)
-        return "画像の縦横が大きすぎます。縦横 12,000 ピクセル以下の画像を選んでください。";
+      if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_PIXELS)
+        return "画像の縦横が大きすぎます。縦横それぞれ 12,000 ピクセル以下で、縦×横が 1 億ピクセル以下の画像を選んでください。";
       return null;
     },
     broken: "画像を読み込めませんでした。壊れていないか確かめるか、別の画像を選んでください。",

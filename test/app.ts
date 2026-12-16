@@ -72,6 +72,8 @@ export function startApp(
     hook,
     /** R2 に置いたもの（キー → 中身） */
     icons: r2.objects,
+    /** R2 の障害（delete を true にすると、画像の削除が失敗する） */
+    iconFaults: r2.faults,
     /** 画像の変換を頼んだ内容 */
     conversions: images.calls,
     bindings,
