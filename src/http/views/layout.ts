@@ -13,9 +13,20 @@ export type Page = {
   resendScript?: boolean | undefined;
   /** 入力欄の検査（/assets/form.js） */
   formScript?: boolean | undefined;
+  /** アイコンの切り抜き（/assets/icon.js） */
+  iconScript?: boolean | undefined;
 };
 
-export function layout({ title, app, body, passkeyScript, turnstile, resendScript, formScript }: Page): Html {
+export function layout({
+  title,
+  app,
+  body,
+  passkeyScript,
+  turnstile,
+  resendScript,
+  formScript,
+  iconScript,
+}: Page): Html {
   return html`<!doctype html>
 <html lang="ja">
 <head>
@@ -27,6 +38,7 @@ export function layout({ title, app, body, passkeyScript, turnstile, resendScrip
 ${passkeyScript ? raw('<script src="/assets/passkey.js" defer></script>') : ""}
 ${resendScript ? raw('<script src="/assets/resend.js" defer></script>') : ""}
 ${formScript ? raw('<script src="/assets/field-rules.js" defer></script><script src="/assets/form.js" defer></script>') : ""}
+${iconScript ? raw('<script src="/assets/icon-rules.js" defer></script><script src="/assets/icon.js" defer></script>') : ""}
 ${turnstile ? raw('<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>') : ""}
 </head>
 <body>

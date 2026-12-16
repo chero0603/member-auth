@@ -211,8 +211,11 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
   }
 });
 
-await step("退会すると会員情報と関連データが消える", async () => {
+await step("退会すると会員情報と関連データが消え、アイコンの画像も見られなくなる", async () => {
   const uid = userId(NEW_EMAIL);
+  const { iconKey } = one('SELECT "iconKey" FROM "user" WHERE "id" = ?', uid);
+  assert.ok(iconKey, "マイページの項目で登録したアイコンが残っている");
+  assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 200);
   assert.equal((await A.get("/account/delete")).status, 200);
   assert.equal((await A.post("/account/delete")).location, "/?done=deleted");
   assert.equal((await A.get("/api/me")).status, 401);
@@ -221,4 +224,5 @@ await step("退会すると会員情報と関連データが消える", async ()
     const col = table === "user" ? "id" : "userId";
     assert.equal(q(`SELECT 1 FROM "${table}" WHERE "${col}" = ?`, uid).length, 0, table);
   }
+  assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 404);
 });

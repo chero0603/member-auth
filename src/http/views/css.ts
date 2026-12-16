@@ -52,5 +52,11 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .error-summary-title{margin:0 0 8px;font-weight:700;font-size:19px}
 .error-summary ul{margin:0;padding-left:20px}
 .error-summary a{color:#b3261e;font-weight:700}
+.icon{display:block;border-radius:50%;object-fit:cover;background:#dfe3e8}
+.crop-area{width:100%;max-width:320px;aspect-ratio:1;border-radius:12px;background:#333;touch-action:none;cursor:grab;align-self:center}
+.crop-area:focus{outline:3px solid #ffbf47}
+.cropper input[type=range]{width:100%;min-height:44px}
+.crop-result{display:flex;align-items:center;gap:12px;margin:0}
+.crop-preview{width:96px;height:96px;border-radius:50%}
 [hidden]{display:none!important}
 `;

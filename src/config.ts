@@ -66,8 +66,16 @@ export type Secrets = {
   turnstileSecretKey: string | undefined;
 };
 
-/** 入口から合成（src/app.ts の handle）に渡す値（検査済みの設定と秘密、D1）。Hono には渡さない */
-export type Bindings = { DB: D1Database; config: AppConfig; secrets: Secrets };
+/** 入口から合成（src/app.ts の handle）に渡す値（検査済みの設定と秘密、D1、アイコンの置き場所と変換）。Hono には渡さない */
+export type Bindings = {
+  DB: D1Database;
+  /** アイコンの画像の置き場所（R2） */
+  ICONS: R2Bucket;
+  /** 画像の変換（Cloudflare Images） */
+  IMAGES: ImagesBinding;
+  config: AppConfig;
+  secrets: Secrets;
+};
 
 /** 任意の項目。空文字や文字列以外（数値・null など）は設定なしとして扱う */
 const text = z
@@ -189,6 +197,8 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
 
   const bindings: Bindings = {
     DB: env.DB,
+    ICONS: env.ICONS,
+    IMAGES: env.IMAGES,
     config: {
       appName: e.APP_NAME,
       baseUrl,

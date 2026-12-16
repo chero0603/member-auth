@@ -4,7 +4,7 @@
 
 ## 本番環境に出す
 
-Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`tail`（本番のログ）と `--remote` を含むコマンド。文字列の照合なので、これらの語を書いただけのコマンド（コミットの件名など）も止まる。本文はファイルで渡す。守り方の考えは `docs/dev-process.md` の「ガードの目的」）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions で `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`r2 bucket`（R2 のバケットの操作）・`tail`（本番のログ）と `--remote` を含むコマンド。文字列の照合なので、これらの語を書いただけのコマンド（コミットの件名など）も止まる。本文はファイルで渡す。守り方の考えは `docs/dev-process.md` の「ガードの目的」）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
 
 以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
 
@@ -40,7 +40,31 @@ npx wrangler login
 npx wrangler d1 create member-auth
 ```
 
+続けて、アイコンの画像の置き場所（R2）を用意します（下の「アイコンの画像の置き場所」）。
+
 出力された `database_id` を控え、ログアウトします（「7. ログアウトする」）。`database_id` は、2 で `wrangler.jsonc` の `d1_databases` に貼ります。
+
+#### アイコンの画像の置き場所
+
+会員のアイコン（`docs/rules.md`「ユーザーネームとアイコン」）は Cloudflare R2 に置き、Cloudflare Images で 512×512 の WebP に作り直します。バケットが無いとデプロイが失敗するので、アイコンの機能を含む版を初めてデプロイする前に、次を行います（2 回目からは要りません）。
+
+1. ダッシュボードの R2 で、R2 の利用を始める（支払い方法の登録が要る。無料枠の範囲なら請求は無い）
+2. バケットを作る（名前は `wrangler.jsonc` の `r2_buckets` と同じ）
+
+   ```bash
+   npx wrangler r2 bucket create member-auth-icons
+   ```
+
+バケットは公開しません（公開の URL も独自ドメインも設定しない）。画像は Worker が `/icons/<キー>.webp` で配信します。Images の変換は、Worker の `images` の設定（`wrangler.jsonc`）だけで使え、ダッシュボードでの設定は要りません。
+
+費用と無料枠（料金は変わることがあるので、契約の前に Cloudflare の料金のページで確かめる。下は 2026-12 に開発の時点で把握していた値で、未確認）:
+
+| サービス | 無料の範囲（月） | 超えたとき |
+| --- | --- | --- |
+| R2 | 保存 10GB、書き込みなど 100 万回、読み出し 1,000 万回。外への転送は無料 | 保存 1GB あたり約 0.015 ドルなど。アイコン 1 つは数十 KB なので、会員 10 万人でも数 GB |
+| Images（変換） | 5,000 件 | 無料のプランでは変換できなくなる（会員には時間をおくよう案内し、前のアイコンを残す）。有料のプランにすると 1,000 件あたり約 0.5 ドル |
+
+登録は同じ会員で 1 日 20 回までに抑えています。無料枠を使い切ると、その月のアイコンの登録・変更ができなくなります（表示は続きます）。
 
 ### 2. `wrangler.jsonc` の `vars` を本番の値にする
 
@@ -173,6 +197,30 @@ npx wrangler whoami
 - メールアドレスの登録・変更では、ほかの会員が使っているアドレスにはコードを送らないので、送るアドレスより早く応答します。応答時間の差から、そのアドレスが使われているかを推測できます（すでにいる会員が `/onboarding` でメールアドレスを登録するときは、その場で「すでに別の会員情報で使われています」と出します。どちらも `docs/security.md` の「残る危険」で受け入れています）。回数制限（アドレスごと・IP アドレスごと）で、試せる回数を抑えています。
 - `BASE_URL` が `https://` のとき、Cookie は `Secure` 付き（端末の識別 Cookie は `__Host-` 付き）になり、HSTS ヘッダーも付きます。
 - LINE アプリ内のブラウザではパスキーが使えない場合があります。その場合は Safari や Chrome で開き直すよう画面に案内しています。
+
+### 不適切なアイコンを消すとき
+
+管理機能ができるまでは、人が本番の R2 と D1 を直します（本番に届くコマンドは人が実行する）。配信の画像は、見るたびに確かめ直させているので、消せばすぐに見られなくなります。
+
+ログに「アイコンの画像を消せませんでした（キー …）」と出たときは、アイコンの変更や退会のときに、R2 の障害で前の画像を消し損ねています。そのキーの画像を、下の 2 で消します（会員の情報は直さなくてよい）。
+
+1. 画像の URL（`/icons/<キー>.webp`）から、キーの会員を確かめる
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "SELECT id, username, iconKey FROM user WHERE iconKey = '<キー>'"
+   ```
+
+2. 画像を消す
+
+   ```sh
+   npx wrangler r2 object delete member-auth-icons/icons/<キー>.webp --remote
+   ```
+
+3. 会員のアイコンを未設定にする（人の形の既定のアイコンに戻る）
+
+   ```sh
+   npx wrangler d1 execute DB --remote --command "UPDATE user SET iconKey = NULL, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE iconKey = '<キー>'"
+   ```
 
 ### お問い合わせを受けたとき（メールアドレス・電話番号）
 

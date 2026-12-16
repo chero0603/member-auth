@@ -1,4 +1,4 @@
-// アプリの合成。外部との接続（D1・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
+// アプリの合成。外部との接続（D1・R2・Images・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
 // 秘密の値と D1 そのものは Hono に渡さない（handle）。features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
 import { connect } from "cloudflare:sockets";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -10,6 +10,7 @@ import { account } from "./features/account/routes.ts";
 import { api } from "./features/api/routes.ts";
 import { emailChange } from "./features/email-change/routes.ts";
 import { help } from "./features/help/routes.ts";
+import { icons } from "./features/icons/routes.ts";
 import { link } from "./features/link/routes.ts";
 import { login } from "./features/login/routes.ts";
 import { mypage } from "./features/mypage/routes.ts";
@@ -28,6 +29,7 @@ import { layout } from "./http/views/layout.ts";
 import { messageBody } from "./http/views/pages.ts";
 import { createAuth } from "./infra/auth.ts";
 import { sendMail } from "./infra/mail.ts";
+import { iconStore } from "./infra/icons.ts";
 import { createStore } from "./infra/store.ts";
 import { verifyTurnstile } from "./infra/turnstile.ts";
 
@@ -35,10 +37,11 @@ type CreateServices = (req: Request, executionCtx: Pick<ExecutionContext, "waitU
 
 /** 秘密と D1 を閉じ込めた関数（Services）を、リクエストごとに作る関数を返す */
 const servicesFor =
-  ({ DB, config, secrets }: Bindings): CreateServices =>
+  ({ DB, ICONS, IMAGES, config, secrets }: Bindings): CreateServices =>
   (req, executionCtx) => ({
-    auth: createAuth({ DB, config, secrets }, executionCtx),
+    auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx),
     store: createStore(DB),
+    icons: iconStore(ICONS, IMAGES),
     cookies: sealedCookies(secrets.authSecret),
     verifyTurnstile: (token) =>
       verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
@@ -56,6 +59,7 @@ app.use("*", async (c, next) => {
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
   c.set("store", services.store);
+  c.set("icons", services.icons);
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);
   c.set("sendMail", services.sendMail);
@@ -105,6 +109,7 @@ for (const feature of [
   phoneChange,
   account,
   help,
+  icons,
 ]) {
   site.route("/", feature);
 }

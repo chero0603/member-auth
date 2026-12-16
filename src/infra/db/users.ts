@@ -9,6 +9,21 @@ export const userStore = (db: D1Database) => ({
       .bind(username, new Date().toISOString(), userId)
       .run();
   },
+  /**
+   * アイコンの画像のキーを入れ替え（null なら外し）、前のキー（無ければ null）を返す。会員がもういない（変換のあいだに
+   * 退会したなど）ときは null を返す。前のキーを読むのと入れ替えを 1 つのバッチ（D1 のトランザクション）で行うので、
+   * 同時に登録しても、前の画像を消し損ねない
+   */
+  swapIcon: async (userId: string, key: string | null): Promise<{ previous: string | null } | null> => {
+    const [before] = await db.batch([
+      db.prepare('SELECT "iconKey" FROM "user" WHERE "id" = ?').bind(userId),
+      db
+        .prepare('UPDATE "user" SET "iconKey" = ?, "updatedAt" = ? WHERE "id" = ?')
+        .bind(key, new Date().toISOString(), userId),
+    ]);
+    const [row] = z.array(z.object({ iconKey: z.string().nullable() })).parse(before?.results ?? []);
+    return row ? { previous: row.iconKey } : null;
+  },
   /** その電話番号を、ほかの会員が登録しているか。userId を省くと（新規登録で、まだ会員がいない）すべての会員から探す */
   phoneTaken: async (phone: string, userId?: string) =>
     (await db

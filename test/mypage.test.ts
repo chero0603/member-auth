@@ -346,6 +346,7 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
   const body = async (): Promise<unknown> => JSON.parse((await tab.get("/api/me")).text);
   const full = {
     username: null,
+    iconUrl: null,
     id: "u1",
     name: "山田 太郎",
     familyName: "山田",

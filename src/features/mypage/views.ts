@@ -1,4 +1,5 @@
 import { html } from "hono/html";
+import { iconImage } from "../../http/views/icon.ts";
 import { alert, type Html, postButton } from "../../http/views/layout.ts";
 
 export type MethodRow = {
@@ -11,6 +12,8 @@ type SessionRow = { label: string; lastUsed: string; current: boolean };
 type NewDeviceRow = { label: string; when: string };
 
 export type MypageView = {
+  /** アイコンの画像のキー。未設定なら null（人の形の既定のアイコンを出す） */
+  iconKey: string | null;
   name: string;
   /** お名前の読み（セイ メイ）。未登録なら null */
   kana: string | null;
@@ -45,6 +48,7 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
 
 <section>
 <h2>お客さま情報</h2>
+${iconImage(v.iconKey, 64)}
 <dl>
 <dt>お名前</dt><dd>${v.name || "未設定"}</dd>
 <dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>

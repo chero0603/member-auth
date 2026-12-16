@@ -4,6 +4,7 @@ import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
+import { z } from "zod";
 import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
 import { randomToken, sha256 } from "../domain/hash.ts";
@@ -15,6 +16,7 @@ import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { throttleStore } from "./db/throttle.ts";
 import { DISABLED_PATHS } from "./disabled-paths.ts";
+import { iconStore } from "./icons.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
 import { signUpCompletion } from "./signup-completion.ts";
@@ -69,7 +71,7 @@ function socialProviders(secrets: Bindings["secrets"]) {
 }
 
 /** 認証の前後の処理: 重要な操作の前の確認（10分ルール）と、端末の記録・新しい端末の通知 */
-function authHooks({ DB, config, secrets }: Bindings) {
+function authHooks({ DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">) {
   return {
     before: createAuthMiddleware(async (ctx) => {
       if (!FRESH_ONLY_PATHS.has(ctx.path)) return;
@@ -125,7 +127,7 @@ function authHooks({ DB, config, secrets }: Bindings) {
 
 /** 新しい端末からのログインを、確認済みのメールアドレスに知らせる（会員ごとに1時間3通まで） */
 async function notifyNewDevice(
-  { DB, config, secrets }: Bindings,
+  { DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">,
   user: { id: string; email: string; emailVerified: boolean },
   mail: Mail,
   runInBackground: (p: Promise<unknown>) => void,
@@ -141,8 +143,11 @@ async function notifyNewDevice(
 /** 確認コードの送信の Promise を控える（createAuth の sendCode が待つ）。渡した Promise をそのまま返す */
 type TrackCode = (sending: Promise<void>) => Promise<void>;
 
+/** 退会した会員のうち、後片付けに使う値（Better Auth が渡す会員の情報から読む） */
+const deletedUser = z.object({ iconKey: z.string().nullish() });
+
 function betterAuthFor(
-  { DB, config, secrets }: Bindings,
+  { DB, ICONS, IMAGES, config, secrets }: Bindings,
   trackCode: TrackCode,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
 ) {
@@ -182,7 +187,15 @@ function betterAuthFor(
     },
 
     user: {
-      deleteUser: { enabled: true },
+      deleteUser: {
+        enabled: true,
+        // 退会したら、アイコンの画像も消す（画面からでも /api/auth/delete-user からでも、ここを通る）。会員はもう
+        // 消えているので、画像を消し損ねても退会は止めず、キーをログに出す（運営が手で消す）
+        afterDelete: async (user) => {
+          const { iconKey } = deletedUser.parse(user);
+          if (iconKey) await iconStore(ICONS, IMAGES).remove(iconKey);
+        },
+      },
       // 会員を作るのは新規登録の完了の処理だけ。Better Auth が自分で作る経路（メールのコード、LINE・Google のコールバック）は
       // 止めて登録の途中に回す（src/domain/signup.ts）。LINE・Google は、ここで確かめた識別子を登録の途中の情報にする
       validateUserInfo: async ({ user, source }, ctx) => {

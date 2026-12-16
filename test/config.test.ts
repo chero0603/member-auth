@@ -1,6 +1,7 @@
 // 環境変数の検査（src/config.ts の loadBindings）。D1 は受け取って渡すだけなので、使われたら失敗させる
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import { loadBindings } from "../src/config.ts";
 import type { Env } from "../src/env.ts";
 
@@ -8,9 +9,19 @@ const unused = () => {
   throw new Error("loadBindings は D1 を使わない");
 };
 const DB: D1Database = { prepare: unused, batch: unused, exec: unused, withSession: unused, dump: unused };
+// R2 と Images も受け取って渡すだけ（何も呼ばない）
+const ICONS = z.custom<R2Bucket>().parse({});
+const IMAGES = z.custom<ImagesBinding>().parse({});
 
 const PROD = "https://member.example.jp";
-const REQUIRED: Env = { DB, APP_NAME: "テスト会員", BASE_URL: PROD, BETTER_AUTH_SECRET: "auth-secret-value" };
+const REQUIRED: Env = {
+  DB,
+  ICONS,
+  IMAGES,
+  APP_NAME: "テスト会員",
+  BASE_URL: PROD,
+  BETTER_AUTH_SECRET: "auth-secret-value",
+};
 
 /** 必須の項目に env を足して読む。url はリクエストの URL（既定は BASE_URL） */
 function load(env: Partial<Env>, url = `${env.BASE_URL ?? PROD}/`) {

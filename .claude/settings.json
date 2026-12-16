@@ -32,6 +32,7 @@
       "Bash(*wrangler tail*)",
       "Bash(*wrangler d1 delete*)",
       "Bash(*wrangler d1 time-travel*)",
+      "Bash(*wrangler r2 bucket*)",
       "Bash(*wrangler* --remote*)",
       "Bash(*--no-verify*)",
       "Bash(git commit -n*)",

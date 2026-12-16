@@ -8,6 +8,7 @@ import type { TestContext } from "node:test";
 import { z } from "zod";
 import type { AppConfig, Bindings, Secrets } from "../src/config.ts";
 import { memoryD1 } from "./d1.ts";
+import { type FakeImages, fakeImages, memoryR2 } from "./icons.ts";
 import { appConfig } from "./helpers.ts";
 
 registerHooks({
@@ -33,13 +34,23 @@ const ORIGIN = "http://localhost:8787";
 
 export type App = ReturnType<typeof startApp>;
 
-/** アプリを動かす。会員・セッションなどは db で直接見る。設定と秘密は、変えたい項目だけ渡す */
-export function startApp(t: TestContext, over: { config?: Partial<AppConfig>; secrets?: Partial<Secrets> } = {}) {
+/**
+ * アプリを動かす。会員・セッションなどは db で、置いたアイコンは icons で直接見る。設定と秘密、画像の変換の振る舞いは、
+ * 変えたい項目だけ渡す
+ */
+export function startApp(
+  t: TestContext,
+  over: { config?: Partial<AppConfig>; secrets?: Partial<Secrets>; images?: Partial<FakeImages> } = {},
+) {
   const { db, hook, binding } = memoryD1();
+  const r2 = memoryR2();
+  const images = fakeImages(over.images);
   const printed: string[] = [];
   t.mock.method(console, "log", (line: unknown) => printed.push(String(line)));
   const bindings: Bindings = {
     DB: binding,
+    ICONS: r2.binding,
+    IMAGES: images.binding,
     config: appConfig({ baseUrl: ORIGIN, secure: false, mail: { transport: "console" }, ...over.config }),
     secrets: {
       authSecret: randomBytes(32).toString("base64"),
@@ -59,6 +70,12 @@ export function startApp(t: TestContext, over: { config?: Partial<AppConfig>; se
   return {
     db,
     hook,
+    /** R2 に置いたもの（キー → 中身） */
+    icons: r2.objects,
+    /** R2 の障害（delete を true にすると、画像の削除が失敗する） */
+    iconFaults: r2.faults,
+    /** 画像の変換を頼んだ内容 */
+    conversions: images.calls,
     bindings,
     context,
     /** 送ったメール（新しいものが後ろ） */
@@ -82,7 +99,7 @@ function browser(origin: string, send: (req: Request) => Response | Promise<Resp
   const cookies = new Map<string, string>();
   const headers = new Map<string, string>();
   const from: { cf: unknown } = { cf: undefined };
-  const request = async (method: "GET" | "POST", path: string, body?: URLSearchParams | string) => {
+  const request = async (method: "GET" | "POST", path: string, body?: URLSearchParams | string | FormData) => {
     const req = new Request(origin + path, {
       method,
       headers: {
@@ -115,5 +132,11 @@ function browser(origin: string, send: (req: Request) => Response | Promise<Resp
     post: (path: string, form: Record<string, string> = {}) => request("POST", path, new URLSearchParams(form)),
     /** 画面の JavaScript や外からの、JSON での呼び出し */
     json: (path: string, body: object) => request("POST", path, JSON.stringify(body)),
+    /** ファイルを添えたフォームの送信（multipart/form-data） */
+    upload: (path: string, fields: Record<string, string | Blob>) => {
+      const form = new FormData();
+      for (const [name, value] of Object.entries(fields)) form.append(name, value);
+      return request("POST", path, form);
+    },
   };
 }
