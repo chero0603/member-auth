@@ -78,7 +78,7 @@
   function usernameError(label, value) {
     const s = normalizeUsername(value);
     if (s.search(forbidden) !== -1) return `${label}に「<」「>」や制御文字、文字の向きを変える文字は使えません。`;
-    if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{C}\p{M}\p{Z}\u2800]/gu, ""))
+    if (!s.replace(/[\p{Default_Ignorable_Code_Point}\p{M}\p{Z}\u2800]|(?!\p{Extended_Pictographic})\p{C}/gu, ""))
       return `${label}に見える文字を入力してください。`;
     // 古いブラウザーで絵文字を誤って数えないよう、文字数だけは送信時にサーバーで確かめる。
     if (!graphemes) return null;

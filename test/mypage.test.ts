@@ -430,3 +430,13 @@ test("同じユーザーネームを設定でき、削除は自分だけに反�
     ["u2", "猫"],
   ]);
 });
+
+test("ブラウザーの文字数検査がなくても、31文字は欄のそばに理由を出し保存しない", async (t) => {
+  const { tab } = await signedIn(t);
+  const username = "👩‍👩‍👧‍👦".repeat(30);
+  assert.equal((await tab.post("/public-profile", { username })).status, 302);
+  const bad = await tab.post("/public-profile", { username: username + "猫" });
+  assert.equal(bad.status, 400);
+  assert.match(bad.text, /id="username-error">ユーザーネームは30文字以内で入力してください。/);
+  assert.partialDeepStrictEqual(JSON.parse((await tab.get("/api/me")).text), { username });
+});

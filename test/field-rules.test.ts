@@ -69,4 +69,13 @@ test("Intl.Segmenter がないブラウザーでも既存の入力補助と名�
   assert.ok(rules.fieldError("email", "メール", "a"));
   assert.ok(rules.fieldError("username", "名前", "<猫>"));
   assert.equal(rules.fieldError("username", "名前", "👩‍👩‍👧‍👦".repeat(30)), null);
+  assert.equal(rules.fieldError("username", "名前", "👩‍👩‍👧‍👦".repeat(31)), null);
+});
+
+test("古い文字データで未割り当て扱いの絵文字も見える文字として扱う", () => {
+  const old: Record<string, unknown> = {};
+  // 古い Unicode で 🫨 が Other に分類される環境を再現する
+  runInNewContext(source.replaceAll("\\p{C}", "[\\p{C}🫨]"), old);
+  const rules = clientSchema.parse(old["memberAuthFields"]);
+  assert.equal(rules.fieldError("username", "名前", "🫨"), null);
 });
