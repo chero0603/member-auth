@@ -1,19 +1,21 @@
 // 認証設定（Better Auth）。リクエストごとに作る。
 import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
-import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx, isAPIError } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
 import { z } from "zod";
 import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
 import { randomToken, sha256 } from "../domain/hash.ts";
-import { newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
-import { mailEnabled } from "../domain/member.ts";
+import { accountDeletedMail, memberChangedMail, newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
+import { canUseEmailLogin, mailEnabled, providerSchema } from "../domain/member.ts";
 import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { signUpGate } from "../domain/signup.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
+import { userStore } from "./db/users.ts";
+import { activateMail, prepareMail, sendPendingMails } from "./notification-outbox.ts";
 import { throttleStore } from "./db/throttle.ts";
 import { DISABLED_PATHS } from "./disabled-paths.ts";
 import { iconStore } from "./icons.ts";
@@ -79,17 +81,40 @@ function socialProviders(secrets: Bindings["secrets"]) {
   } satisfies BetterAuthOptions["socialProviders"];
 }
 
-/** 認証の前後の処理: 重要な操作の前の確認（10分ルール）と、端末の記録・新しい端末の通知 */
-function authHooks({ DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">) {
+/** 認証の前後の処理: 重要な操作の前の確認（10分ルール）、通知、端末の記録 */
+function authHooks(
+  { DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">,
+  activateAndDispatch: (id: string) => Promise<void>,
+  pendingPasskeyMails: Map<string, string>,
+) {
   return {
     before: createAuthMiddleware(async (ctx) => {
-      if (!FRESH_ONLY_PATHS.has(ctx.path)) return;
-      const current = await getSessionFromCtx(ctx);
-      if (current && !isFresh(current.session.createdAt)) {
-        throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Session is not fresh" });
+      if (FRESH_ONLY_PATHS.has(ctx.path)) {
+        const current = await getSessionFromCtx(ctx);
+        if (current && !isFresh(current.session.createdAt)) {
+          throw new APIError("FORBIDDEN", { code: "SESSION_NOT_FRESH", message: "Session is not fresh" });
+        }
+      }
+      if (isPasskeyMutation(ctx.path)) {
+        const current = await getSessionFromCtx(ctx);
+        if (current && canUseEmailLogin(config, current.user)) {
+          const mail = memberChangedMail(config, current.user.email, formatJst(new Date()), "パスキー");
+          const id = await prepareMail(DB, mail);
+          pendingPasskeyMails.set(`${ctx.path}:${current.user.id}`, id);
+        }
       }
     }),
     after: createAuthMiddleware(async (ctx) => {
+      if (isPasskeyMutation(ctx.path) && !isAPIError(ctx.context.returned)) {
+        const current = await getSessionFromCtx(ctx);
+        const key = current ? `${ctx.path}:${current.user.id}` : "";
+        const id = pendingPasskeyMails.get(key);
+        if (id) {
+          await activateAndDispatch(id);
+          pendingPasskeyMails.delete(key);
+        }
+      }
+
       const created = ctx.context.newSession;
       // 新しくログインしたときだけ（セッションの延長では何もしない）
       if (!created || Date.now() - new Date(created.session.createdAt).getTime() > 60_000) return;
@@ -108,30 +133,39 @@ function authHooks({ DB, config, secrets }: Pick<Bindings, "DB" | "config" | "se
 
       const hash = await sha256(deviceId);
       const label = deviceLabel(ctx.headers?.get("user-agent"));
-      const now = new Date();
-      const devices = deviceStore(DB);
-      const known = await devices.find(user.id, hash);
-      if (known) {
-        await devices.touch(known, label, now);
-        return;
-      }
-
-      // その会員の最初の端末（会員登録したとき）は通知しない
-      const isSignUp = (await devices.count(user.id)) === 0;
-      await devices.add(user.id, hash, label, now, !isSignUp);
-      if (isSignUp) return;
-
       // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
       const region =
         regionLabel(ctx.request?.cf) ?? (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
-      await notifyNewDevice(
-        { DB, config, secrets },
-        user,
-        newDeviceMail(config, user.email, formatJst(now), label, region),
-        (p) => ctx.context.runInBackground(p),
-      );
+      await trackDeviceLogin({ DB, config, secrets }, user, hash, label, region, (p) => ctx.context.runInBackground(p));
     }),
   };
+}
+
+const isPasskeyMutation = (path: string) =>
+  path === "/passkey/verify-registration" || path === "/passkey/delete-passkey";
+
+/** 新しい端末を記録し、初回以外は本人に知らせる */
+async function trackDeviceLogin(
+  { DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">,
+  user: { id: string; email: string; emailVerified: boolean },
+  hash: string,
+  label: string,
+  region: string | null,
+  runInBackground: (p: Promise<unknown>) => void,
+) {
+  const devices = deviceStore(DB);
+  const now = new Date();
+  const known = await devices.find(user.id, hash);
+  if (known) return devices.touch(known, label, now);
+  const isSignUp = (await devices.count(user.id)) === 0;
+  await devices.add(user.id, hash, label, now, !isSignUp);
+  if (isSignUp) return;
+  await notifyNewDevice(
+    { DB, config, secrets },
+    user,
+    newDeviceMail(config, user.email, formatJst(now), label, region),
+    runInBackground,
+  );
 }
 
 /** 新しい端末からのログインを、確認済みのメールアドレスに知らせる（会員ごとに1時間3通まで） */
@@ -153,13 +187,113 @@ async function notifyNewDevice(
 type TrackCode = (sending: Promise<void>) => Promise<void>;
 
 /** 退会した会員のうち、後片付けに使う値（Better Auth が渡す会員の情報から読む） */
-const deletedUser = z.object({ iconKey: z.string().nullish() });
+const deletedUser = z.object({
+  iconKey: z.string().nullish(),
+  email: z.string(),
+  emailVerified: z.boolean(),
+});
+
+const accountNotificationKey = (action: string, context: { path: string } | null, userId: string, providerId: string) =>
+  `${action}:${context?.path ?? ""}:${userId}:${providerId}`;
+
+function accountDatabaseHooks(
+  DB: D1Database,
+  config: Bindings["config"],
+  activateAndDispatch: (id: string) => Promise<void>,
+  pendingMails: Map<string, string>,
+) {
+  const actionHooks = (action: "create" | "delete") => ({
+    before: async (account: { providerId: string; userId: string }, context: { path: string } | null) => {
+      const path = action === "create" ? "/callback/:id" : "/unlink-account";
+      if (context?.path !== path || !providerSchema.safeParse(account.providerId).success) return;
+      const email = await userStore(DB).notificationEmail(account.userId);
+      if (!email || !mailEnabled(config)) return;
+      const mail = memberChangedMail(config, email, formatJst(new Date()), "ログイン方法");
+      const id = await prepareMail(DB, mail);
+      pendingMails.set(accountNotificationKey(action, context, account.userId, account.providerId), id);
+    },
+    after: async (account: { providerId: string; userId: string }, context: { path: string } | null) => {
+      const key = accountNotificationKey(action, context, account.userId, account.providerId);
+      const id = pendingMails.get(key);
+      if (!id) return;
+      await activateAndDispatch(id);
+      pendingMails.delete(key);
+    },
+  });
+  return {
+    account: {
+      create: actionHooks("create"),
+      delete: actionHooks("delete"),
+    },
+  } satisfies NonNullable<BetterAuthOptions["databaseHooks"]>;
+}
+
+function userOptions(
+  DB: D1Database,
+  ICONS: R2Bucket,
+  IMAGES: ImagesBinding,
+  config: Bindings["config"],
+  pendingDeletionMails: Map<string, string>,
+  activateAndDispatch: (id: string) => Promise<void>,
+) {
+  const validateUserInfo: NonNullable<BetterAuthOptions["user"]>["validateUserInfo"] = async (
+    { user, source },
+    ctx,
+  ) => {
+    const verdict = signUpGate(source);
+    if (verdict && source.method === "oauth" && source.oauth) {
+      await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth });
+    }
+    return verdict;
+  };
+  return {
+    deleteUser: {
+      enabled: true,
+      // 退会したら、アイコンの画像も消す（画面からでも /api/auth/delete-user からでも、ここを通る）。会員はもう
+      // 消えているので、画像を消し損ねても退会は止めず、キーをログに出す（運営が手で消す）
+      beforeDelete: async (user) => {
+        const email = await userStore(DB).notificationEmail(user.id);
+        if (!email || !mailEnabled(config)) return;
+        const mail = accountDeletedMail(config, email, formatJst(new Date()));
+        const id = await prepareMail(DB, mail);
+        pendingDeletionMails.set(user.id, id);
+      },
+      afterDelete: async (user) => {
+        const { iconKey } = deletedUser.parse(user);
+        const pending = pendingDeletionMails.get(user.id);
+        if (pending) {
+          await activateAndDispatch(pending);
+          pendingDeletionMails.delete(user.id);
+        }
+        if (iconKey) await iconStore(ICONS, IMAGES).remove(iconKey);
+      },
+    },
+    // 会員を作るのは新規登録の完了の処理だけ。Better Auth が自分で作る経路（メールのコード、LINE・Google のコールバック）は
+    // 止めて登録の途中に回す（src/domain/signup.ts）。LINE・Google は、ここで確かめた識別子を登録の途中の情報にする
+    validateUserInfo,
+  } satisfies BetterAuthOptions["user"];
+}
 
 function betterAuthFor(
   { DB, ICONS, IMAGES, config, secrets }: Bindings,
   trackCode: TrackCode,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
 ) {
+  const send = (mail: Mail) => sendMail(config, secrets, mail, connect);
+  const processOutbox = () =>
+    sendPendingMails(DB, send).catch((error) => {
+      const reason = error instanceof Error ? error.name : "UnknownError";
+      console.error("送信待ち通知の処理に失敗しました", reason);
+    });
+  const pendingAccountMails = new Map<string, string>();
+  const pendingPasskeyMails = new Map<string, string>();
+  const pendingDeletionMails = new Map<string, string>();
+
+  const activateAndDispatch = async (id: string) => {
+    await activateMail(DB, id);
+    executionCtx.waitUntil(processOutbox());
+  };
+
   return betterAuth({
     appName: config.appName,
     baseURL: config.baseUrl,
@@ -192,26 +326,7 @@ function betterAuthFor(
       freshAge: FRESH_AGE_SEC,
     },
 
-    user: {
-      deleteUser: {
-        enabled: true,
-        // 退会したら、アイコンの画像も消す（画面からでも /api/auth/delete-user からでも、ここを通る）。会員はもう
-        // 消えているので、画像を消し損ねても退会は止めず、キーをログに出す（運営が手で消す）
-        afterDelete: async (user) => {
-          const { iconKey } = deletedUser.parse(user);
-          if (iconKey) await iconStore(ICONS, IMAGES).remove(iconKey);
-        },
-      },
-      // 会員を作るのは新規登録の完了の処理だけ。Better Auth が自分で作る経路（メールのコード、LINE・Google のコールバック）は
-      // 止めて登録の途中に回す（src/domain/signup.ts）。LINE・Google は、ここで確かめた識別子を登録の途中の情報にする
-      validateUserInfo: async ({ user, source }, ctx) => {
-        const verdict = signUpGate(source);
-        if (verdict && source.method === "oauth" && source.oauth) {
-          await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth });
-        }
-        return verdict;
-      },
-    },
+    user: userOptions(DB, ICONS, IMAGES, config, pendingDeletionMails, activateAndDispatch),
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
     onAPIError: { errorURL: `${config.baseUrl}/` },
@@ -223,6 +338,8 @@ function betterAuthFor(
       max: 60,
     },
 
+    databaseHooks: accountDatabaseHooks(DB, config, activateAndDispatch, pendingAccountMails),
+
     advanced: {
       useSecureCookies: config.secure,
       ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
@@ -230,7 +347,7 @@ function betterAuthFor(
       backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) },
     },
 
-    hooks: authHooks({ DB, config, secrets }),
+    hooks: authHooks({ DB, config, secrets }, activateAndDispatch, pendingPasskeyMails),
 
     plugins: [
       emailOTP({

@@ -180,7 +180,7 @@ await step("メールを送れなかったときは画面で知らせる（本�
   await restartUnreachable("mail-unreachable");
 
   const login = await new Client(UA.iphone).post("/login/email", { email: "shiro@example.com" });
-  assert.equal(login.status, 400, `ログインコード: ${login.status} ${login.location}`);
+  assert.equal(login.status, 400, `認証コード: ${login.status} ${login.location}`);
   assert.match(login.text, ENTERED_EMAIL_FAILED);
 
   const change = await F.post("/email/change", { email: "saburo.new@example.com" });
@@ -221,15 +221,15 @@ await step(
     await restartDev(file);
     resetThrottle();
 
-    // 登録済みの会員が新しい端末でログインする（ログインコードと、新しい端末の通知の 2 通が届く）
+    // 登録済みの会員が新しい端末でログインする（認証コードと、新しい端末の通知の 2 通が届く）
     const C = new Client(UA.windows);
     const sent = await C.post("/login/email", { email: F_EMAIL });
     assert.equal(sent.location, "/login/email/code", sent.text);
-    const mail = await smtp.wait((m) => m.to === F_EMAIL && /ログインコード/.test(m.subject));
+    const mail = await smtp.wait((m) => m.to === F_EMAIL && /認証コード/.test(m.subject));
     assert.equal(mail.from, "no-reply@example.jp");
     assert.equal(mail.fromName, "会員サービス", "差出人の名前は APP_NAME");
-    assert.match(mail.subject, /^【会員サービス】ログインコード \d{6}$/);
-    assert.match(mail.body, /^ログインコードは \d{6} です。\r\n5分以内に画面に入力してください。/);
+    assert.match(mail.subject, /^【会員サービス】認証コード \d{6}$/);
+    assert.match(mail.body, /^認証コードは \d{6} です。\r\n5分以内に画面に入力してください。/);
     const done = await C.post("/login/email/verify", { otp: codeOf(mail) });
     assert.equal(done.location, "/mypage", done.text);
     const notice = await smtp.wait((m) => m.to === F_EMAIL && /新しい端末/.test(m.subject));
@@ -239,7 +239,7 @@ await step(
     await smtp.close();
     resetThrottle();
     const failed = await new Client(UA.iphone).post("/login/email", { email: "shiro@example.com" });
-    assert.equal(failed.status, 400, `ログインコード: ${failed.status} ${failed.location}`);
+    assert.equal(failed.status, 400, `認証コード: ${failed.status} ${failed.location}`);
     assert.match(failed.text, ENTERED_EMAIL_FAILED);
     assert.ok(!log.includes(password), "SMTP のパスワードをログに出さない");
   },

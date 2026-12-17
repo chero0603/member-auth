@@ -2,7 +2,8 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { A, NEW_EMAIL, OTHER, PHONE_A2, codeOf, step, waitMail } from "./helpers.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { A, NEW_EMAIL, OTHER, PHONE_A2, codeOf, mails, step, waitMail } from "./helpers.mjs";
 import { B, ageSessions, db, log, one, q, resetThrottle, userId } from "./harness.mjs";
 
 await step("ログイン方法の解除（最後のログイン方法は外せない）", async () => {
@@ -25,12 +26,22 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
   // メールアドレスが未確認ならメールでログインできないので、Google が最後の方法になる
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run(uid);
   assert.equal((await A.get("/mypage")).location, "/onboarding", "メールアドレスの登録が必要になる");
+  const failedMark = log.length;
   assert.equal((await A.post("/unlink/google")).location, "/onboarding");
+  await sleep(500);
+  assert.equal(
+    mails(failedMark).filter((mail) => mail.to === NEW_EMAIL && /会員情報を変更しました/.test(mail.subject)).length,
+    0,
+    "失敗したログイン方法の解除では通知しない",
+  );
   assert.equal(q('SELECT 1 FROM "account" WHERE "userId" = ? AND "providerId" = ?', uid, "google").length, 1);
+  const mark = log.length;
   db.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').run(uid);
   assert.equal((await A.get("/unlink/google")).status, 200);
   assert.equal((await A.post("/unlink/google")).location, "/mypage?done=unlinked");
   assert.equal(q('SELECT 1 FROM "account" WHERE "userId" = ? AND "providerId" = ?', uid, "google").length, 0);
+  const notice = await waitMail((m) => m.to === NEW_EMAIL && /会員情報を変更しました/.test(m.subject), mark);
+  assert.match(notice.body, /「ログイン方法」/);
 });
 
 await step("本人確認の途中で別の会員としてログインすると、操作を中止する", async () => {
@@ -180,8 +191,11 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
     // 完了の案内にも同じ文があるので、ボタン（リンク）を選ぶ
     await page.click("a[href='/passkeys/add']");
     await page.waitForURL(`${B}/passkeys/add`);
+    mark = log.length;
     await page.click("text=この端末に保存する");
     await page.waitForURL(`${B}/mypage?done=passkey`);
+    const registered = await waitMail((m) => m.to === PK_EMAIL && /会員情報を変更しました/.test(m.subject), mark);
+    assert.match(registered.body, /「パスキー」/);
     assert.equal(
       await page.locator("text=メールアドレスが使えなくなったときのために").count(),
       0,
@@ -202,8 +216,11 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
     await page.waitForURL(`${B}/reauth`);
     await page.click("text=顔・指紋で確認");
     await page.waitForURL(`${B}/passkeys/${pk.id}/delete`);
+    mark = log.length;
     await page.click("button:has-text('削除する')");
     await page.waitForURL(`${B}/mypage?done=passkey-deleted`);
+    const removed = await waitMail((m) => m.to === PK_EMAIL && /会員情報を変更しました/.test(m.subject), mark);
+    assert.match(removed.body, /「パスキー」/);
     assert.equal(q('SELECT 1 FROM "passkey" WHERE "userId" = ?', uid).length, 0);
     assert.deepEqual(problems, [], "ブラウザのエラー（CSP 違反を含む）がない");
   } finally {
@@ -216,10 +233,14 @@ await step("退会すると会員情報と関連データが消え、アイコ�
   const { iconKey } = one('SELECT "iconKey" FROM "user" WHERE "id" = ?', uid);
   assert.ok(iconKey, "マイページの項目で登録したアイコンが残っている");
   assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 200);
+  const mark = log.length;
   assert.equal((await A.get("/account/delete")).status, 200);
   assert.equal((await A.post("/account/delete")).location, "/?done=deleted");
   assert.equal((await A.get("/api/me")).status, 401);
   assert.match((await A.get("/?done=deleted")).text, /退会しました/);
+  const notice = await waitMail((m) => m.to === NEW_EMAIL && /退会が完了しました/.test(m.subject), mark);
+  assert.match(notice.body, /日時：/);
+  assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
   for (const table of ["user", "session", "account", "knownDevice", "passkey"]) {
     const col = table === "user" ? "id" : "userId";
     assert.equal(q(`SELECT 1 FROM "${table}" WHERE "${col}" = ?`, uid).length, 0, table);

@@ -11,7 +11,7 @@ import { apiError, otpError } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
 import { code, emailForm, kanaForm, nameForm, phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
-import { applyPhone, takenCheckLimit } from "../../http/member.ts";
+import { notifyRegistrationComplete, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
@@ -26,6 +26,7 @@ import {
 } from "../../http/fields.ts";
 import { type NameValues } from "../../http/views/fields.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
+import { registerPhone } from "../../usecases/register-phone.ts";
 import { registerBody, registerVerifyBody, type RegisterView } from "./views.ts";
 
 export const onboarding = new Hono<AppEnv>();
@@ -209,9 +210,7 @@ async function sendRegisterCode(c: C, s: Session, email: string, phone: string |
   return { uid: s.user.id, email, emailAt: at, ...(phone ? { phone } : {}) };
 }
 
-onboarding.post("/onboarding", async (c) => {
-  const s = await requireFresh(c, "/onboarding", "会員情報の登録");
-  if (s instanceof Response) return s;
+async function postOnboarding(c: C, s: Session) {
   const m = missing(c.env.config, s.user);
   const values = await readForm(c, registerForm);
   const phone = m.phone ? normalizePhone(values.phone) : null;
@@ -230,15 +229,23 @@ onboarding.post("/onboarding", async (c) => {
 
   if (!m.email) {
     // 確かめたあとに、ほかの会員が同じ番号を登録したときは、登録せずに知らせる
-    if (m.phone && phone && (await applyPhone(c, s.user, phone)) === "taken") {
+    if (m.phone && phone && (await registerPhone({ users: c.var.store.users }, s.user, phone)) === "taken") {
       return registerPage(c, s, shownValues(values), phoneTakenError(c.env.config));
     }
+    notifyRegistrationComplete(c, s.user.email);
     return c.redirect("/mypage?done=registered");
   }
   const pending = await sendRegisterCode(c, s, values.email, phone);
   if (typeof pending === "string") return registerPage(c, s, shownValues(values), errorOn("email", pending));
   await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   return c.redirect("/onboarding/verify");
+}
+
+onboarding.post("/onboarding", async (c) => {
+  const s = await requireFresh(c, "/onboarding", "会員情報の登録");
+  if (s instanceof Response) return s;
+  if (onboarded(c.env.config, s.user)) return c.redirect("/mypage");
+  return postOnboarding(c, s);
 });
 
 onboarding.get("/onboarding/verify", async (c) => {
@@ -302,6 +309,8 @@ onboarding.post("/onboarding/verify", async (c) => {
   if (error) return verifyPage(c, pending, { errors: errorOn("emailOtp", error), emailOtp: form.emailOtp });
   clearCookie(c, ONBOARD_COOKIE);
   // 確かめたあとに、ほかの会員が同じ番号を登録したときは、入力の画面で別の番号を入力してもらう
-  if (phone && (await applyPhone(c, s.user, phone)) === "taken") return c.redirect("/onboarding");
+  if (phone && (await registerPhone({ users: c.var.store.users }, s.user, phone)) === "taken")
+    return c.redirect("/onboarding");
+  notifyRegistrationComplete(c, pending.email);
   return c.redirect("/mypage?done=registered");
 });

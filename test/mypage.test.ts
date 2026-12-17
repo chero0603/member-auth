@@ -328,6 +328,19 @@ test("退会できなければ、会員を残して知らせ、理由をログ�
   assert.equal(rows(app, "user", "id").length, 1);
 });
 
+test("退会処理が失敗したら、削除完了の通知を送らない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  t.mock.method(console, "error", () => {});
+  app.hook.before = (sql) => {
+    if (/DELETE FROM/i.test(sql)) throw new Error("削除の障害");
+  };
+
+  assert.equal((await tab.post("/account/delete")).status, 500);
+  await app.settle();
+  assert.equal(rows(app, "user", "id").length, 1);
+  assert.equal(app.mails().filter((mail) => mail.subject === "【テスト会員】退会が完了しました").length, 0);
+});
+
 test("10 分を過ぎた重要な操作は、開いても送っても本人確認へ回し、理由を伝える", async (t) => {
   const { app, tab } = await signedIn(t);
   addAccount(app, "line");
@@ -467,6 +480,7 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
   const { app, tab } = await signedIn(t);
   const path = "/mypage/customer";
   const edit = "/mypage?edit=customer#customer";
+  const notifications = () => app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました");
   const page = await tab.get(edit);
   assert.match(page.text, /action="\/mypage\/customer"/);
   assert.match(page.text, /value="09011112222"/);
@@ -489,7 +503,12 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
     assert.match(failed.text, /value="佐藤"/);
     assert.deepEqual(details((await tab.get("/mypage")).text), before);
   }
+  await app.settle();
+  assert.equal(notifications().length, 0, "失敗した一括保存では通知しない");
   assert.equal((await tab.post(path, input)).location, "/mypage?done=customer#customer");
+  await app.settle();
+  assert.equal(notifications().length, 1, "複数項目を一括保存しても通知は 1 通");
+  assert.match(notifications()[0]?.text ?? "", /「お客様情報」/);
   assert.deepEqual(details((await tab.get("/mypage")).text), {
     お名前: "佐藤 春",
     "お名前（カナ）": "サトウ ハル",
@@ -501,13 +520,44 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
   assert.equal(stale.status, 400);
   assert.match(stale.text, /登録情報が変わりました/);
   assert.equal(details((await tab.get("/mypage")).text)["電話番号"], "08012345678");
+  await app.settle();
+  assert.equal(notifications().length, 1, "失敗した保存では通知しない");
   input.revision = screen(await tab.get(edit)).values["revision"] ?? "";
   app.db.exec(`UPDATE "throttle" SET "count"=30 WHERE "key" LIKE 'taken:ip:%'`);
   const limited = await tab.post(path, { ...input, phone: "09012345555" });
   assert.match(limited.text, /確認の回数の上限/);
   assert.equal((await tab.post(path, { ...input, givenName: "夏", givenNameKana: "ナツ" })).status, 302);
   assert.equal(details((await tab.get("/mypage")).text)["お名前"], "佐藤 夏");
+  await app.settle();
+  assert.equal(notifications().length, 2);
+  const unchanged = await tab.post(path, {
+    ...input,
+    revision: screen(await tab.get(edit)).values["revision"] ?? "",
+    givenName: "夏",
+    givenNameKana: "ナツ",
+  });
+  assert.equal(unchanged.location, "/mypage?done=customer#customer");
+  await app.settle();
+  assert.equal(notifications().length, 2, "無変更なら通知しない");
   t.mock.timers.setTime(T0 + 10 * MINUTE);
   assert.equal((await tab.get(edit)).location, "/reauth");
   assert.equal((await tab.post(path, input)).location, "/reauth");
+});
+
+test("お名前を変えない保存では、完了通知を送らない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const notifications = () => app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました");
+  const {
+    familyName = "",
+    givenName = "",
+    familyNameKana = "",
+    givenNameKana = "",
+  } = screen(await tab.get("/profile")).values;
+
+  assert.equal(
+    (await tab.post("/profile", { familyName, givenName, familyNameKana, givenNameKana })).location,
+    "/mypage?done=profile",
+  );
+  await app.settle();
+  assert.equal(notifications().length, 0);
 });

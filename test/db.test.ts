@@ -230,7 +230,7 @@ test("毎日の掃除: 期限が切れた記録だけを消す", async (t) => {
   }
   assert.deepEqual(rows("knownDevice", "label"), [["now"]]);
   assert.equal(rows("user", "id").length, 2);
-  assert.deepEqual(log.mock.calls[0]?.arguments, ["cleanup", [2, 1, 1, 1, 1]]);
+  assert.deepEqual(log.mock.calls[0]?.arguments, ["cleanup", [2, 1, 1, 1, 1, 0]]);
 });
 
 test("回数制限: 上限と間隔の中で 1 回分ずつ数え、窓が過ぎたら数え直す", async () => {

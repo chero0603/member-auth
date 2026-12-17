@@ -7,8 +7,8 @@
   "observability": { "enabled": true },
   // ブラウザ用スクリプト（*.client.js）は文字列として取り込み、Worker から配信する
   "rules": [{ "type": "Text", "globs": ["**/*.client.js"], "fallthrough": false }],
-  // 期限切れのセッション・確認コード・回数制限の記録を消す（毎日 3:23 JST。cron は UTC）
-  "triggers": { "crons": ["23 18 * * *"] },
+  // 送信待ち通知を5分ごとに処理し、期限切れの記録を毎日3:23 JSTに消す（cron は UTC）
+  "triggers": { "crons": ["*/5 * * * *", "23 18 * * *"] },
   "d1_databases": [
     {
       "binding": "DB",

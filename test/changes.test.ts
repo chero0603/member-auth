@@ -42,10 +42,13 @@ test("メールアドレスの変更: 新しいアドレスに届いたコード
   assert.deepEqual(rows(app, "user", "email", "emailVerified"), [[NEW, 1]]);
   assert.equal(tab.cookies.has("change_email"), false);
   await app.settle();
-  const notice = app.mails().at(-1);
-  assert.equal(notice?.to, TARO);
-  assert.match(notice?.text ?? "", /2026年12月11日 09:00/);
-  assert.doesNotMatch(notice?.text ?? "", /new@example/);
+  const notices = app.mails().slice(-2);
+  const previous = notices.find((mail) => mail.to === TARO);
+  const completed = notices.find((mail) => mail.to === NEW);
+  assert.match(previous?.text ?? "", /2026年12月11日 09:00/);
+  assert.doesNotMatch(previous?.text ?? "", /new@example/);
+  assert.equal(completed?.subject, "【テスト会員】会員情報を変更しました");
+  assert.match(completed?.text ?? "", /「メールアドレス」/);
   assert.equal((await tab.get("/mypage")).status, 200);
 });
 
@@ -55,9 +58,11 @@ test("メールアドレスの変更: 前のアドレスが確認済みでなけ
   assert.equal((await tab.post("/email/change/verify", { otp: lastCode(app) })).location, "/mypage?done=email");
   await app.settle();
   assert.deepEqual(
-    app.mails().map((m) => m.to),
-    [NEW],
+    app.mails().map((mail) => mail.to),
+    [NEW, NEW],
+    "確認コードと変更完了を新しいアドレスへ送る",
   );
+  assert.equal(app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました").length, 1);
 });
 
 test("メールアドレスの変更: 形の誤りと、今と同じアドレスは、送らずに知らせる", async (t) => {
@@ -123,10 +128,13 @@ test("メールアドレスの変更: 前のアドレスへの知らせを送れ
   assert.equal((await tab.post("/email/change/verify", { otp })).location, "/mypage?done=email");
   await app.settle();
   assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
-  assert.deepEqual(
-    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
-    [["メールアドレスの変更通知の送信に失敗しました", "Error: 送信の障害"]],
-  );
+  assert.equal(rows(app, "mailOutbox", "id").length, 2, "旧・新アドレスの通知を再試行できるよう残す");
+  assert.equal(errors.mock.calls.length, 2);
+  for (const call of errors.mock.calls) {
+    assert.equal(call.arguments[0], "通知メールの送信に失敗しました。再試行します");
+    assert.match(String(call.arguments[1]), /^[0-9a-f-]{36}$/);
+    assert.equal(call.arguments[2], "Error");
+  }
 });
 
 test("メールアドレスの変更: ほかの会員のアドレスには変えられない", async (t) => {

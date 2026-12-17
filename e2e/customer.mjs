@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { A, PHONE_A2 } from "./helpers.mjs";
-import { B } from "./harness.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { A, NEW_EMAIL, PHONE_A2, mails, waitMail } from "./helpers.mjs";
+import { B, log } from "./harness.mjs";
 async function revision(client) {
   const page = await client.get("/mypage?edit=customer");
   const match = page.text.match(/name="revision" value="([a-f0-9]+)"/);
@@ -19,12 +20,32 @@ export async function changeCustomer() {
     phone: PHONE_A2.input,
   };
   const before = (await A.get("/api/me")).text;
+  const failedMark = log.length;
   const invalid = await A.post("/mypage/customer", { ...values, phone: "123" });
   assert.equal((await A.get("/api/me")).text, before);
   assert.equal(invalid.status, 400);
   assert.match(invalid.text, /value="春"/);
+  await sleep(500);
+  assert.equal(
+    mails(failedMark).filter((mail) => mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました")).length,
+    0,
+    "失敗した一括保存では通知しない",
+  );
+  const firstMark = log.length;
   assert.equal((await A.post("/mypage/customer", values)).location, "/mypage?done=customer#customer");
+  await waitMail(
+    (mail) =>
+      mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました") && mail.body.includes("「お客様情報」"),
+    firstMark,
+  );
+  await sleep(500);
+  assert.equal(
+    mails(firstMark).filter((mail) => mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました")).length,
+    1,
+    "複数項目を一括保存しても通知は 1 通",
+  );
   assert.match((await A.get("/mypage")).text, /ヤマダ ハル/);
+  const secondMark = log.length;
   assert.equal(
     (
       await A.post("/mypage/customer", {
@@ -36,7 +57,36 @@ export async function changeCustomer() {
     ).status,
     302,
   );
+  await waitMail(
+    (mail) =>
+      mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました") && mail.body.includes("「お客様情報」"),
+    secondMark,
+  );
+  await sleep(500);
+  assert.equal(
+    mails(secondMark).filter((mail) => mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました")).length,
+    1,
+  );
   assert.match((await A.get("/mypage")).text, /山田 太郎/);
+  const unchangedMark = log.length;
+  assert.equal(
+    (
+      await A.post("/mypage/customer", {
+        ...values,
+        revision: await revision(A),
+        givenName: "太郎",
+        givenNameKana: "タロウ",
+      })
+    ).location,
+    "/mypage?done=customer#customer",
+  );
+  await sleep(500);
+  assert.equal(
+    mails(unchangedMark).filter((mail) => mail.to === NEW_EMAIL && mail.subject.includes("会員情報を変更しました"))
+      .length,
+    0,
+    "無変更なら通知しない",
+  );
 }
 export async function cancelCustomer() {
   const browser = await chromium.launch();

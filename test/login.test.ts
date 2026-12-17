@@ -174,7 +174,7 @@ test("メールアドレスでのログイン: コードを送れなければ、
   );
 });
 
-test("ログインコードの画面: 送り先を伏せ字で出し、再送は 30 秒待つ。早ければ前のコードを使ってもらう", async (t) => {
+test("認証コードの画面: 送り先を伏せ字で出し、再送は 30 秒待つ。早ければ前のコードを使ってもらう", async (t) => {
   const app = startAt(t);
   const tab = app.browser();
   for (const path of ["/login/email/code"]) assert.equal((await tab.get(path)).location, "/login/email");
@@ -186,7 +186,7 @@ test("ログインコードの画面: 送り先を伏せ字で出し、再送は
   const page = screen(res);
   assert.deepEqual(
     [page.status, page.title, page.heading, page.wait],
-    [200, "ログインコードの入力", "ログインコードの入力", 30],
+    [200, "認証コードの入力", "認証コードの入力", 30],
   );
   assert.deepEqual(page.actions, ["/login/email/verify 確認する", "/login/email/resend コードを再送する"]);
   assert.match(res.text, /<p>t[^<]*@example\.jp に6桁のコード/);
@@ -204,7 +204,7 @@ test("ログインコードの画面: 送り先を伏せ字で出し、再送は
   );
 });
 
-test("ログインコードの誤り: 形の誤りと違うコードは欄に出し、正しいコードでログインする", async (t) => {
+test("認証コードの誤り: 形の誤りと違うコードは欄に出し、正しいコードでログインする", async (t) => {
   const app = startAt(t);
   addMember(app);
   const tab = app.browser();
@@ -220,7 +220,7 @@ test("ログインコードの誤り: 形の誤りと違うコードは欄に出
   assert.equal(tab.cookies.has("better-auth.session_token"), true);
 });
 
-test("ログインコードの送信の上限: 同じ送り先は 1 時間に 5 回まで。超えたら、再開の時刻を伝える", async (t) => {
+test("認証コードの送信の上限: 同じ送り先は 1 時間に 5 回まで。超えたら、再開の時刻を伝える", async (t) => {
   const app = startAt(t);
   const tab = app.browser();
   await tab.post("/login/email", { email: TARO });

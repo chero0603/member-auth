@@ -11,9 +11,9 @@ import { sha256 } from "../../domain/hash.ts";
 import { maskEmail } from "../../domain/email.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
-import { phoneChangedMail } from "../../domain/mail.ts";
+import { accountRegisteredMail } from "../../domain/mail.ts";
 import { cleanName } from "../../domain/member.ts";
-import { maskPhone, normalizePhone } from "../../domain/phone.ts";
+import { normalizePhone } from "../../domain/phone.ts";
 import {
   reusableAt,
   SIGNUP_ACCOUNT_TAKEN,
@@ -217,11 +217,8 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   }
   await finish();
   const iconFailed = await finishIcon(c, s, res);
-  // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
-  sendLater(c)(
-    phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
-    "電話番号の変更通知",
-  );
+  // 登録の完了を、確認済みメールアドレスに知らせる
+  sendLater(c)(accountRegisteredMail(c.env.config, email, formatJst(new Date())), "会員登録完了通知");
   return redirectWithCookies(
     c,
     iconFailed ? "/mypage?done=registered-icon-failed" : "/mypage?done=registered",

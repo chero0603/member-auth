@@ -7,6 +7,7 @@ import { cleanKana } from "../../domain/kana.ts";
 import { cleanName } from "../../domain/member.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { kanaForm, nameForm, readForm } from "../../http/forms.ts";
+import { notifyMemberChange } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
 import { checkFields, FIELDS } from "../../http/fields.ts";
@@ -55,8 +56,14 @@ profile.post("/profile", async (c) => {
     };
     return render(c, PURPOSE, profileBody({ values, errors, backHref: "/mypage" }), { status: 400, form: true });
   }
+  const changed =
+    familyName !== s.user.familyName ||
+    givenName !== s.user.givenName ||
+    familyNameKana !== s.user.familyNameKana ||
+    givenNameKana !== s.user.givenNameKana;
   await c.var.store.users.saveName(s.user.id, familyName, givenName);
   await c.var.store.users.saveKana(s.user.id, familyNameKana, givenNameKana);
+  if (changed) notifyMemberChange(c, s.user, "お名前");
   return c.redirect("/mypage?done=profile");
 });
 

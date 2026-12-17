@@ -44,8 +44,8 @@ export const NOTICE_OTP_TYPE = "email-verification";
 /**
  * 新規登録で入力したメールアドレスがほかの会員のものだったとき、コードの代わりにお知らせを送る（docs/rules.md「会員登録の流れ」）。
  * 画面の応答を会員のいないアドレスと同じにするため、確認コードと同じ回数制限に数え、コードは作るが送らない
- * （確かめの画面で、間違えた回数・有効期限の応答も同じになるように）。作るコードは、会員本人のログインコードとは別の種類
- * （このアプリでは使っていない email-verification）にし、本人のログインコードを上書きしない。provider は登録を始めた方法
+ * （確かめの画面で、間違えた回数・有効期限の応答も同じになるように）。作るコードは、会員本人の認証コードとは別の種類
+ * （このアプリでは使っていない email-verification）にし、本人の認証コードを上書きしない。provider は登録を始めた方法
  */
 export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "Google", to: Destination) =>
   sendEmailCode(

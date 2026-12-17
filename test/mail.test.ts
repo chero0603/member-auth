@@ -5,7 +5,9 @@ import {
   type Mail,
   newDeviceMail,
   otpMail,
-  phoneChangedMail,
+  accountDeletedMail,
+  accountRegisteredMail,
+  memberChangedMail,
   signUpTakenMail,
 } from "../src/domain/mail.ts";
 import { appConfig } from "./helpers.ts";
@@ -13,17 +15,17 @@ import { appConfig } from "./helpers.ts";
 const config = appConfig({ appName: "テスト会員", baseUrl: "https://member.example.jp" });
 const WHEN = "2026年12月11日 09:00";
 
-test("ログインのコードのメール: 件名と本文にコードと有効期限を書き、コードを他人に教えないよう注意する", () => {
+test("認証コードのメール: 件名と本文にコードと有効期限を書き、コードを他人に教えないよう注意する", () => {
   const m = otpMail(config, "taro@example.jp", "123456", "sign-in");
   assert.ok(m);
   assert.equal(m.to, "taro@example.jp");
-  assert.equal(m.subject, "【テスト会員】ログインコード 123456");
-  assert.match(m.text, /ログインコードは 123456 です/);
+  assert.equal(m.subject, "【テスト会員】認証コード 123456");
+  assert.match(m.text, /認証コードは 123456 です/);
   assert.match(m.text, /5分以内/);
   assert.match(m.text, /他人に教えないでください/);
 });
 
-test("メールアドレスの登録・変更のコードは、ログインのコードと文面を分ける", () => {
+test("メールアドレスの登録・変更のコードは、通常の認証コードと文面を分ける", () => {
   const m = otpMail(config, "new@example.jp", "654321", "change-email");
   assert.ok(m);
   assert.equal(m.subject, "【テスト会員】確認コード 654321");
@@ -41,14 +43,41 @@ test("新しい端末の通知: 日時と端末を書き、地域が分かると
   assert.doesNotMatch(newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", null)?.text, /地域：/);
 });
 
-test("電話番号の通知: 初めてなら「登録」、2 回目からは「変更」と書き、番号は伏せた形だけを書く", () => {
-  const first = phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true);
-  assert.ok(first);
-  assert.equal(first.subject, "【テスト会員】電話番号を登録しました");
-  assert.equal(
-    phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", false).subject,
-    "【テスト会員】電話番号を変更しました",
+test("会員登録・会員情報変更・退会の完了通知には、日時と不審なときの対処を書き、個人情報を含めない", () => {
+  const registered = accountRegisteredMail(config, "taro@example.jp", WHEN);
+  const changed = memberChangedMail(config, "taro@example.jp", WHEN, "電話番号");
+  const deleted = accountDeletedMail(config, "taro@example.jp", WHEN);
+
+  assert.ok(registered);
+  assert.ok(changed);
+  assert.ok(deleted);
+  assert.equal(registered.subject, "【テスト会員】会員登録が完了しました");
+  assert.equal(changed.subject, "【テスト会員】会員情報を変更しました");
+  assert.equal(deleted.subject, "【テスト会員】退会が完了しました");
+  assert.match(registered.text, /テスト会員の会員登録が完了しました。/);
+  assert.match(changed.text, /テスト会員の会員情報の「電話番号」を変更しました。/);
+  assert.match(deleted.text, /テスト会員の退会が完了しました。/);
+  for (const mail of [registered, changed, deleted]) {
+    assert.equal(mail.to, "taro@example.jp");
+    assert.match(mail.text, new RegExp(`日時：${WHEN}（日本時間）`));
+    assert.match(mail.text, /心当たりがない場合/);
+    assert.doesNotMatch(mail.text, /taro@example\.jp|090\d{8}|https?:\/\/|mailto:/);
+    assert.match(mail.text, /テスト会員からのメールにリンクは入っていません/);
+  }
+  for (const mail of [registered, changed, deleted]) {
+    assert.match(mail.text, /ご自身の操作であれば、対応は不要です。/);
+  }
+  assert.match(registered.text, /ログイン画面の案内に従ってお問い合わせください。/);
+  assert.match(changed.text, /ほかの端末をログアウト/);
+  assert.match(deleted.text, /運営へお問い合わせください。/);
+  const deletedWithSupport = accountDeletedMail(
+    appConfig({ ...config, supportUrl: "https://example.jp/support" }),
+    "taro@example.jp",
+    WHEN,
   );
+  assert.ok(deletedWithSupport);
+  assert.match(deletedWithSupport.text, /お問い合わせ先へご連絡ください。/);
+  assert.doesNotMatch(deletedWithSupport.text, /example\.jp\/support/);
 });
 
 test("会員登録のお知らせ: 新規登録で入力したアドレスが会員のものなら、コードの代わりに、ログインしてから追加するよう案内する", () => {
@@ -91,8 +120,10 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
   const mails: Mail[] = [
     otpMail(config, "taro@example.jp", "123456", "sign-in"),
     otpMail(config, "taro@example.jp", "123456", "change-email"),
+    accountRegisteredMail(config, "taro@example.jp", WHEN),
+    memberChangedMail(config, "taro@example.jp", WHEN, "電話番号"),
+    accountDeletedMail(config, "taro@example.jp", WHEN),
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
-    phoneChangedMail(config, "taro@example.jp", WHEN, "090****5678", true),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
@@ -124,13 +155,4 @@ test("通知のメールの本文: 何があったか、日時と内容、操作
     emailChangedMail(config, to, WHEN, "ne*@example.jp")?.text,
     `テスト会員の会員情報のメールアドレスを変更しました。このアドレスには、今後はお知らせが届きません。\n\n日時：${WHEN}（日本時間）\n新しいメールアドレス：ne*@example.jp\n\nご自身の操作であれば、対応は不要です。\n心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の「メールアドレスが使えなくなった方」をご覧ください。顔・指紋、LINE、Google のどれかでログインできれば、マイページでメールアドレスを戻せます。${footer}`,
   );
-  for (const [first, did] of [
-    [true, "登録"],
-    [false, "変更"],
-  ] as const) {
-    assert.equal(
-      phoneChangedMail(config, to, WHEN, "090****5678", first)?.text,
-      `テスト会員の会員情報の電話番号を${did}しました。\n\n日時：${WHEN}（日本時間）\n電話番号：090****5678\n\nご自身の操作であれば、対応は不要です。\n心当たりがない場合は、ブックマークか検索からテスト会員を開いてログインし、マイページで電話番号を変更して「ほかの端末をログアウト」を押してください。${footer}`,
-    );
-  }
 });

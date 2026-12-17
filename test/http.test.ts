@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type App, startApp } from "./app.ts";
 import { memoryD1 } from "./d1.ts";
 import type { FieldSpec } from "../src/http/fields.ts";
+import { enqueueMail } from "../src/infra/notification-outbox.ts";
 import { T0 } from "./helpers.ts";
 
 const { default: worker } = await import("../src/index.ts");
@@ -515,10 +516,37 @@ test("入口: 毎日の掃除は、終わるまで続くよう実行環境に渡
   };
   app.icons.set("drafts/old.webp", new Uint8Array());
   app.icons.set("icons/live.webp", new Uint8Array());
-  worker.scheduled({ scheduledTime: 0, cron: "", noRetry: () => {} }, env, app.context);
+  worker.scheduled({ scheduledTime: 0, cron: "23 18 * * *", noRetry: () => {} }, env, app.context);
   await app.settle();
   assert.deepEqual([...app.icons.keys()], ["icons/live.webp"]);
   assert.deepEqual(db.prepare('SELECT "id" FROM "verification"').all(), []);
+});
+
+test("入口: 5 分ごとの処理は、送信待ち通知を再試行する", async (t) => {
+  const app = startApp(t);
+  const mail = {
+    to: TARO,
+    subject: "【テスト会員】会員情報を変更しました",
+    text: "会員情報の変更が完了しました。",
+  };
+  await enqueueMail(app.bindings.DB, mail);
+  const env = {
+    DB: app.bindings.DB,
+    ICONS: app.bindings.ICONS,
+    IMAGES: app.bindings.IMAGES,
+    APP_NAME: "会員",
+    BASE_URL: "http://localhost:8787",
+    BETTER_AUTH_SECRET: "x".repeat(32),
+    MAIL_TRANSPORT: "console",
+  };
+
+  worker.scheduled({ scheduledTime: 0, cron: "*/5 * * * *", noRetry: () => {} }, env, app.context);
+  await app.settle();
+  assert.deepEqual(
+    app.mails().map(({ to, subject }) => [to, subject]),
+    [[TARO, mail.subject]],
+  );
+  assert.equal(app.db.prepare('SELECT "id" FROM "mailOutbox"').all().length, 0);
 });
 
 test("入力欄の定義: ラベル・決まり・自動入力・キーボードの種類・長さと、書き方の例", async () => {
@@ -614,15 +642,16 @@ test("続きの操作の Cookie は、本人確認へ回してから 10 分ま�
   assert.equal((await tab.get("/reauth")).location, "/mypage");
 });
 
-test("電話番号の変更: 番号を変え、本人に伏せた番号で知らせる。知らせを送れなくても変更は済ませ、失敗をログに出す", async (t) => {
+test("電話番号の変更: 番号を変え、会員情報の変更完了を知らせる", async (t) => {
   const { app, tab } = await signedIn(t);
   const phone = () => app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"];
   assert.equal((await tab.post("/phone/change", { phone: "090-3333-4444" })).location, "/mypage?done=phone");
   assert.equal(phone(), "09033334444");
   await app.settle();
   const mail = app.mails().at(-1);
-  assert.deepEqual([mail?.to, mail?.subject], [TARO, "【テスト会員】電話番号を変更しました"]);
-  assert.match(mail?.text ?? "", /電話番号：090\*\*\*\*4444/);
+  assert.deepEqual([mail?.to, mail?.subject], [TARO, "【テスト会員】会員情報を変更しました"]);
+  assert.match(mail?.text ?? "", /「電話番号」/);
+  assert.doesNotMatch(mail?.text ?? "", /09033334444|https?:\/\/|mailto:/);
 
   const errors = t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {
@@ -631,10 +660,11 @@ test("電話番号の変更: 番号を変え、本人に伏せた番号で知ら
   assert.equal((await tab.post("/phone/change", { phone: "09055556666" })).location, "/mypage?done=phone");
   assert.equal(phone(), "09055556666");
   await app.settle();
-  assert.deepEqual(
-    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
-    [["電話番号の変更通知の送信に失敗しました", "Error: 送信の障害"]],
-  );
+  assert.equal(app.db.prepare('SELECT "id" FROM "mailOutbox"').all().length, 1, "失敗した通知を再試行待ちにする");
+  assert.equal(errors.mock.calls.length, 1);
+  assert.equal(errors.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました。再試行します");
+  assert.match(String(errors.mock.calls[0]?.arguments[1]), /^[0-9a-f-]{36}$/);
+  assert.equal(errors.mock.calls[0]?.arguments[2], "Error");
 });
 
 test("電話番号の変更: ほかの会員のものかを確かめるのは、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {

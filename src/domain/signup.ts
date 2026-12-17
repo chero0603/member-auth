@@ -62,7 +62,7 @@ export type SignUpEntered = z.infer<typeof enteredSchema>;
 
 /** 登録の途中の情報（D1 に JSON で置く。src/infra/db/signups.ts） */
 export const signUpDataSchema = z.object({
-  /** ログインコードで確認したアドレス。旧形式の Google の値は読み込み時に下書きに戻す */
+  /** 認証コードで確認したアドレス。旧形式の Google の値は読み込み時に下書きに戻す */
   email: z.string().optional(),
   /** コード確認後、電話番号の重複で入力し直す場合の印 */
   codeVerified: z.literal(true).optional(),

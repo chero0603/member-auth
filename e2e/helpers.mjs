@@ -201,7 +201,7 @@ export class Client {
     const mark = log.length;
     const sent = await this.post("/login/email", { email });
     assert.equal(sent.location, "/login/email/code", sent.text);
-    const mail = await waitMail((m) => m.to === email && /ログインコード/.test(m.subject), mark);
+    const mail = await waitMail((m) => m.to === email && /認証コード/.test(m.subject), mark);
     const done = await this.post("/login/email/verify", { otp: codeOf(mail) });
     assert.equal(done.location, "/signup", done.text);
   }
@@ -221,7 +221,7 @@ export class Client {
     const mark = log.length;
     const sent = await this.post("/login/email", { email });
     assert.equal(sent.location, "/login/email/code", sent.text);
-    const mail = await waitMail((m) => m.to === email && /ログインコード/.test(m.subject), mark);
+    const mail = await waitMail((m) => m.to === email && /認証コード/.test(m.subject), mark);
     const done = await this.post("/login/email/verify", { otp: codeOf(mail) });
     assert.equal(done.location, "/mypage", done.text);
   }

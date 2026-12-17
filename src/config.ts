@@ -13,7 +13,7 @@ import type { Env } from "./env.ts";
 
 type MailSettings =
   | { transport: "off" }
-  // ログインコードをログに出すだけ。BASE_URL が localhost のときだけ（LAN の端末から開いたときも含む。src/dev-origin.ts）。
+  // 認証コードをログに出すだけ。BASE_URL が localhost のときだけ（LAN の端末から開いたときも含む。src/dev-origin.ts）。
   // BASE_URL そのものが LAN のアドレスや *.local のときは使わない
   | { transport: "console" }
   // 手元の受信箱（compose.yaml の Mailpit）

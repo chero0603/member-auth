@@ -175,6 +175,19 @@ test("メールアドレスがある会員: 確認コードなしで、その場
   assert.deepEqual(member(other.app), ["佐藤", "花子", "サトウ", "ハナコ", TARO, 1, "09011112222"]);
 });
 
+test("オンボーディング完了後に再送信しても、登録完了通知を重ねて送らない", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
+  const notifications = () => app.mails().filter((mail) => mail.subject === "【テスト会員】会員登録が完了しました");
+
+  assert.equal((await tab.post("/onboarding", FORM)).location, DONE);
+  await app.settle();
+  assert.equal(notifications().length, 1);
+
+  assert.equal((await tab.post("/onboarding", FORM)).location, "/mypage");
+  await app.settle();
+  assert.equal(notifications().length, 1);
+});
+
 test("入力の誤りは、まとめて 1 回で知らせ、整えた値を戻す。何も保存しない", async (t) => {
   const { app, tab } = await signedIn(t, NONE);
   addOther(app);

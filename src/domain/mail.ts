@@ -3,6 +3,14 @@ import type { AppConfig } from "../config.ts";
 import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
+export type MemberChange =
+  | "お名前"
+  | "お客様情報"
+  | "公開プロフィール"
+  | "メールアドレス"
+  | "電話番号"
+  | "ログイン方法"
+  | "パスキー";
 
 const FOOTER = (app: string) =>
   `\n\n――\n${app}\n${app}からのメールにリンクは入っていません。リンク付きのメールは開かずに削除してください。`;
@@ -18,8 +26,8 @@ export function otpMail(config: AppConfig, to: string, otp: string, type: string
   }
   return {
     to,
-    subject: `【${app}】ログインコード ${otp}`,
-    text: `ログインコードは ${otp} です。\n5分以内に画面に入力してください。\nこのコードを他人に教えないでください。当社から電話やメッセージでコードを尋ねることはありません。\n心当たりがない場合は、このメールを削除してください。${FOOTER(app)}`,
+    subject: `【${app}】認証コード ${otp}`,
+    text: `認証コードは ${otp} です。\n5分以内に画面に入力してください。\nこのコードを他人に教えないでください。当社から電話やメッセージでコードを尋ねることはありません。\n心当たりがない場合は、このメールを削除してください。${FOOTER(app)}`,
   };
 }
 
@@ -76,17 +84,47 @@ export function emailChangedMail(config: AppConfig, to: string, when: string, ma
   };
 }
 
-/** 電話番号を登録・変更したときの通知（乗っ取りで番号を差し替えられたときに気づけるようにする） */
-export function phoneChangedMail(config: AppConfig, to: string, when: string, masked: string, first: boolean): Mail {
+/** 会員登録が完了したときの通知 */
+export function accountRegisteredMail(config: AppConfig, to: string, when: string): Mail {
   const app = config.appName;
   return {
     to,
-    subject: `【${app}】電話番号を${first ? "登録" : "変更"}しました`,
+    subject: `【${app}】会員登録が完了しました`,
     text:
-      `${app}の会員情報の電話番号を${first ? "登録" : "変更"}しました。\n\n` +
-      `日時：${when}（日本時間）\n電話番号：${masked}\n\n` +
+      `${app}の会員登録が完了しました。\n\n` +
+      `日時：${when}（日本時間）\n\n` +
       `ご自身の操作であれば、対応は不要です。\n` +
-      `心当たりがない場合は、ブックマークか検索から${app}を開いてログインし、マイページで電話番号を変更して「ほかの端末をログアウト」を押してください。` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開き、ログイン画面の案内に従ってお問い合わせください。` +
+      FOOTER(app),
+  };
+}
+
+/** 会員情報を変更したときの通知。値そのものはメールに含めない */
+export function memberChangedMail(config: AppConfig, to: string, when: string, change: MemberChange): Mail {
+  const app = config.appName;
+  return {
+    to,
+    subject: `【${app}】会員情報を変更しました`,
+    text:
+      `${app}の会員情報の「${change}」を変更しました。\n\n` +
+      `日時：${when}（日本時間）\n\n` +
+      `ご自身の操作であれば、対応は不要です。\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開いてログインし、「ほかの端末をログアウト」してください。` +
+      FOOTER(app),
+  };
+}
+
+/** 退会が完了したときの通知 */
+export function accountDeletedMail(config: AppConfig, to: string, when: string): Mail {
+  const app = config.appName;
+  return {
+    to,
+    subject: `【${app}】退会が完了しました`,
+    text:
+      `${app}の退会が完了しました。\n\n` +
+      `日時：${when}（日本時間）\n\n` +
+      `ご自身の操作であれば、対応は不要です。\n` +
+      `心当たりがない場合は、${config.supportUrl ? "お問い合わせ先へご連絡ください。" : "運営へお問い合わせください。"}` +
       FOOTER(app),
   };
 }
