@@ -15,7 +15,7 @@ type Incoming = {
   oauth: { providerId: string; profile?: Record<string, unknown> | undefined };
 };
 
-export type PreviewIcon = (icons: IconStore, url: string) => Promise<string | undefined>;
+export type PreviewIcon = (icons: IconStore, url: string) => Promise<string | null>;
 
 export async function startSocialSignUp(
   db: D1Database,
@@ -38,9 +38,12 @@ export async function startSocialSignUp(
   });
   if (!data) return;
   if (data.picture) {
-    data.draftIcon = await previewIcon(icons, data.picture);
+    const key = await previewIcon(icons, data.picture);
     delete data.picture;
-    if (data.draftIcon) data.socialIcon = true;
+    if (key) {
+      data.draftIcon = key;
+      data.socialIcon = true;
+    }
   }
   const token = randomToken();
   const now = new Date();

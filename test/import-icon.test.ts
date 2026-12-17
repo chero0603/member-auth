@@ -114,6 +114,11 @@ test("登録前は非公開の保存だけを行い、画像のキーを返す",
 });
 test("一時保存の障害でも登録を続けられる", async (t) => {
   const { deps, errors } = setup(t, { throws: "save" });
-  assert.equal(await previewIcon(deps.icons, URL_), undefined);
+  assert.equal(await previewIcon(deps.icons, URL_), null);
   assert.equal(errors.mock.callCount(), 1);
+  assert.equal(errors.mock.calls[0]?.arguments[0], "登録用のアイコンを一時保存できませんでした");
+});
+test("画像を変換できないときは一時画像なしとする", async (t) => {
+  const { deps } = setup(t, { saved: "broken" });
+  assert.equal(await previewIcon(deps.icons, URL_), null);
 });

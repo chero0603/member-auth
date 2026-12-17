@@ -38,18 +38,18 @@ export async function previewIcon(icons: IconSource, url: string) {
     return await prepareIcon(icons, url, true);
   } catch {
     console.error("登録用のアイコンを一時保存できませんでした");
-    return undefined;
+    return null;
   }
 }
 
 async function prepareIcon(icons: IconSource, url: string, draft: boolean) {
   const file = await icons.download(url);
-  if (!file) return;
+  if (!file) return null;
   // 画像はもうメモリにある（10MB まで）ので、そのまま中身の形式を確かめる
   const bytes = new Uint8Array(await file.arrayBuffer());
-  if (iconFileError(bytes.length, bytes)) return;
+  if (iconFileError(bytes.length, bytes)) return null;
   const size = await icons.size(file);
-  if (typeof size === "string" || iconPixelsError(size.width, size.height)) return;
+  if (typeof size === "string" || iconPixelsError(size.width, size.height)) return null;
   const saved = await icons.save(file, draft);
-  return typeof saved === "string" ? undefined : saved.key;
+  return typeof saved === "string" ? null : saved.key;
 }

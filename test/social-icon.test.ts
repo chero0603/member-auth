@@ -166,29 +166,33 @@ test("R2 に置けないときも、新規登録は終わり、アイコンは�
   assert.ok(errors.mock.calls.length > 0, "運営が気付けるようにログに出す");
 });
 
-for (const remove of [true, false]) {
-  test("プレビューを" + (remove ? "解除" : "変更") + "すると元の一時画像が消え、選択どおりに登録できる", async (t) => {
-    const app = startApp(t);
-    const tab = app.browser();
-    const images = answerWith(t, PROFILE.google, png);
-    await comeBack(tab, "google", (await tab.post("/login/google")).location);
-    const old = [...app.icons.keys()][0];
-    assert.ok(old);
-    const fields = { ...FORM, email: "hanako@example.jp" };
-    const sent = remove
-      ? await tab.post("/signup", { ...fields, removeIcon: "1" })
-      : await tab.upload("/signup", { ...fields, icon: new File([PNG, "new"], "new.png") });
-    assert.equal(sent.location, "/signup/verify");
-    assert.ok(!app.icons.has(old));
-    assert.doesNotMatch((await tab.get("/signup")).text, /のアイコンを使います/);
-    assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, "/mypage?done=registered");
-    assert.equal(images.length, 1);
-    assert.equal(app.icons.size, remove ? 0 : 1);
-    if (remove) assert.deepEqual(iconOf(app), [[null, null]]);
-    else assert.match(new TextDecoder().decode([...app.icons.values()][0]), /new$/);
-  });
+for (const provider of ["line", "google"] as const) {
+  for (const remove of [true, false]) {
+    test(
+      provider + " のプレビューを" + (remove ? "解除" : "変更") + "すると元の一時画像が消え、選択どおりに登録できる",
+      async (t) => {
+        const app = startApp(t);
+        const tab = app.browser();
+        const images = answerWith(t, PROFILE[provider], png);
+        await comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
+        const old = [...app.icons.keys()][0];
+        assert.ok(old);
+        const fields = { ...FORM, email: "hanako@example.jp" };
+        const sent = remove
+          ? await tab.post("/signup", { ...fields, removeIcon: "1" })
+          : await tab.upload("/signup", { ...fields, icon: new File([PNG, "new"], "new.png") });
+        assert.equal(sent.location, "/signup/verify");
+        assert.ok(!app.icons.has(old));
+        assert.doesNotMatch((await tab.get("/signup")).text, /のアイコンを使います/);
+        assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, "/mypage?done=registered");
+        assert.equal(images.length, 1);
+        assert.equal(app.icons.size, remove ? 0 : 1);
+        if (remove) assert.deepEqual(iconOf(app), [[null, null]]);
+        else assert.match(new TextDecoder().decode([...app.icons.values()][0]), /new$/);
+      },
+    );
+  }
 }
-
 for (const [name, error] of [
   ["Images が使えない", imagesError(9422)],
   ["壊れた画像", imagesError(9412)],
@@ -264,18 +268,18 @@ test("配信元が 3 秒以内に応えないときは打ち切り、新規登�
   assert.deepEqual(iconOf(app), [[null, null]]);
 });
 
-test("途中で「登録をやめる」を押すと一時画像を消す", async (t) => {
-  const app = startApp(t);
-  const tab = app.browser();
-  const images = answerWith(t, PROFILE.line, png);
-  await comeBack(tab, "line", (await tab.post("/login/line")).location);
-  assert.match((await tab.get("/signup")).text, /LINE のアイコンを使います/);
-  assert.equal(app.icons.size, 1);
-  assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
-  assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [1, [], 0]);
-});
-
 for (const provider of ["line", "google"] as const) {
+  test(provider + " で途中で「登録をやめる」を押すと一時画像を消す", async (t) => {
+    const app = startApp(t);
+    const tab = app.browser();
+    const images = answerWith(t, PROFILE[provider], png);
+    await comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
+    assert.match((await tab.get("/signup")).text, /のアイコンを使います/);
+    assert.equal(app.icons.size, 1);
+    assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
+    assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [1, [], 0]);
+  });
+
   test(`すでにいる会員の ${provider} でのログインと、ログイン方法の追加では、アイコンは変わらない`, async (t) => {
     const app = startApp(t);
     addMember(app);
