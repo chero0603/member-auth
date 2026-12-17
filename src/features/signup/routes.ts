@@ -102,7 +102,7 @@ async function signUpPage(
     signUpBody({
       username: data.username ?? "",
       iconVersion: await iconVersion(data),
-      iconFrom: data.picture ? providerLabel(data) : null,
+      iconFrom: data.socialIcon || data.picture ? providerLabel(data) : null,
       verifiedEmail: data.email ?? null,
       values,
       prefilled,
@@ -451,6 +451,7 @@ async function changeDraft(
   if (saved && "message" in saved) return saved;
   if (!keepIcon) {
     delete s.data.picture;
+    delete s.data.socialIcon;
     s.data.draftIcon = saved?.key;
   }
   // 入力を直している間は公開名と画像を一緒に保持し、前の確認画面からの登録を止める。

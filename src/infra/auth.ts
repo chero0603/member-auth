@@ -22,7 +22,7 @@ import { iconStore } from "./icons.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
 import { signUpCompletion } from "./signup-completion.ts";
-import { startSocialSignUp } from "./social-signup.ts";
+import { type PreviewIcon, startSocialSignUp } from "./social-signup.ts";
 
 const DAY = 24 * 60 * 60;
 
@@ -232,6 +232,7 @@ function userOptions(
   DB: D1Database,
   ICONS: R2Bucket,
   IMAGES: ImagesBinding,
+  previewIcon: PreviewIcon,
   config: Bindings["config"],
   pendingDeletionMails: Map<string, string>,
   activateAndDispatch: (id: string) => Promise<void>,
@@ -242,7 +243,7 @@ function userOptions(
   ) => {
     const verdict = signUpGate(source);
     if (verdict && source.method === "oauth" && source.oauth) {
-      await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth });
+      await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth }, iconStore(ICONS, IMAGES), previewIcon);
     }
     return verdict;
   };
@@ -276,6 +277,7 @@ function userOptions(
 
 function betterAuthFor(
   { DB, ICONS, IMAGES, config, secrets }: Bindings,
+  previewIcon: PreviewIcon,
   trackCode: TrackCode,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
 ) {
@@ -326,7 +328,7 @@ function betterAuthFor(
       freshAge: FRESH_AGE_SEC,
     },
 
-    user: userOptions(DB, ICONS, IMAGES, config, pendingDeletionMails, activateAndDispatch),
+    user: userOptions(DB, ICONS, IMAGES, previewIcon, config, pendingDeletionMails, activateAndDispatch),
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
     onAPIError: { errorURL: `${config.baseUrl}/` },
@@ -376,10 +378,15 @@ function betterAuthFor(
  * 画面の処理に渡す Better Auth。API とリクエストの処理と、確認コードの送信を待つ関数（sendCode）だけを返す。
  * Better Auth のインスタンスは options（秘密と D1）を持つので、そのまま渡すと console.log などで実行時に秘密が出る
  */
-export function createAuth(bindings: Bindings, executionCtx: Pick<ExecutionContext, "waitUntil">) {
+export function createAuth(
+  bindings: Bindings,
+  executionCtx: Pick<ExecutionContext, "waitUntil">,
+  previewIcon: PreviewIcon,
+) {
   const sending: Promise<void>[] = [];
   const { api, handler } = betterAuthFor(
     bindings,
+    previewIcon,
     (p) => {
       sending.push(p);
       return p;

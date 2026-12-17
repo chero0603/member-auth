@@ -1,5 +1,6 @@
 // アプリの合成。外部との接続（D1・R2・Images・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
 // 秘密の値と D1 そのものは Hono に渡さない（handle）。features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
+import { previewIcon } from "./usecases/import-icon.ts";
 import { connect } from "cloudflare:sockets";
 import { Hono, type MiddlewareHandler } from "hono";
 import { csrf } from "hono/csrf";
@@ -40,7 +41,7 @@ type CreateServices = (req: Request, executionCtx: Pick<ExecutionContext, "waitU
 const servicesFor =
   ({ DB, ICONS, IMAGES, config, secrets }: Bindings): CreateServices =>
   (req, executionCtx) => ({
-    auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx),
+    auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon),
     store: createStore(DB),
     queueMail: notificationQueue(
       DB,

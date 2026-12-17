@@ -1,5 +1,6 @@
 // 認証の設定（src/infra/auth.ts）と、LINE・Google からの新規登録（src/infra/social-signup.ts・signup-completion.ts）。
 // 実物のアプリ（test/app.ts）を動かし、LINE・Google の応答だけを差し替える
+import { previewIcon } from "../src/usecases/import-icon.ts";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { APIError } from "better-auth/api";
@@ -286,7 +287,7 @@ test("新規登録の完了: ほかで先に使われたアカウント・メー
       'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
     )
     .run("a1", "U-1", "line", "1", at(0), at(0));
-  const { api } = createAuth(app.bindings, app.context);
+  const { api } = createAuth(app.bindings, app.context, previewIcon);
   const body = { ...FORM, email: "hanako@example.jp", phoneNumber: FORM.phone };
   const complete = (over: object) => api.completeSignUp({ body: { ...body, ...over } });
   const account = { providerId: "line", accountId: "U-1" } as const;
@@ -340,7 +341,7 @@ test("重要な操作の API は、ログインから 10 分を過ぎたら断�
   addMember(app, "1", TARO);
   const tab = app.browser();
   await signIn(app, tab);
-  const { api } = createAuth(app.bindings, app.context);
+  const { api } = createAuth(app.bindings, app.context, previewIcon);
   const headers = () => new Headers({ cookie: [...tab.cookies].map(([k, v]) => `${k}=${v}`).join("; ") });
   const calls: Record<string, () => Promise<unknown>> = {
     "/link-social": () => api.linkSocialAccount({ body: { provider: "line", callbackURL: "/" }, headers: headers() }),
@@ -488,7 +489,7 @@ test("端末の記録: ログインから 60 秒までの要求だけを、ロ�
   ] as const) {
     t.mock.timers.setTime(T0 + ms);
     // HTTP からは閉じたため、既存セッションを再発行するサーバー API でフックを通す
-    const { api } = createAuth(app.bindings, app.context);
+    const { api } = createAuth(app.bindings, app.context, previewIcon);
     const headers = new Headers({ cookie: [...tab.cookies].map(([k, v]) => k + "=" + v).join("; ") });
     await api.updateUser({ headers, body: { name: "太郎" } });
     assert.deepEqual(rows(app, "knownDevice", "lastSeenAt"), [[at(seen)]], String(ms));
@@ -588,7 +589,7 @@ test("新しい端末の知らせの地域: 画面から渡されたヘッダー
   ] as const) {
     const app = startApp(t);
     addMember(app, "1", TARO);
-    const { api } = createAuth(app.bindings, app.context);
+    const { api } = createAuth(app.bindings, app.context, previewIcon);
     for (const headers of [new Headers(), new Headers(header === null ? {} : { "x-app-region": header })]) {
       await api.sendVerificationOTP({ body: { email: TARO, type: "sign-in" } });
       await app.settle();
@@ -651,7 +652,7 @@ test("確認コードを送る関数は、送信の終わりを待ち、送れ�
   const app = startApp(t, { config: { mail: { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" } } });
   const sent: string[] = [];
   const respond = (res: () => Promise<Response>) => t.mock.method(globalThis, "fetch", res);
-  const auth = createAuth(app.bindings, app.context);
+  const auth = createAuth(app.bindings, app.context, previewIcon);
   const send = () => auth.api.sendVerificationOTP({ body: { email: TARO, type: "sign-in" } });
   respond(async () => {
     await new Promise((resolve) => setImmediate(resolve));
@@ -782,7 +783,7 @@ test("確認コードと通知のメールは、応答の後も送り終わる�
     arrived.push(z.object({ Subject: z.string() }).parse(JSON.parse(init.body)).Subject);
     return new Response("{}");
   });
-  const { api } = createAuth(app.bindings, app.context);
+  const { api } = createAuth(app.bindings, app.context, previewIcon);
   await api.sendVerificationOTP({ body: { email: TARO, type: "sign-in" } });
   assert.deepEqual(arrived, []);
   await app.settle();

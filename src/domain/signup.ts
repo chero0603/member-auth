@@ -76,7 +76,9 @@ export const signUpDataSchema = z.object({
     .optional(),
   /** お名前の下書き（Google のお名前） */
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
-  /** LINE・Google の画像の URL（取り込める配信元のものだけ。src/domain/icon.ts の iconSourceUrl）。登録の完了の時点で取り込む */
+  /** 一時画像が LINE・Google からの初期画像なら true */
+  socialIcon: z.literal(true).optional(),
+  /** 許可した配信元の URL。新規分は一時画像を作るときに消し、更新前の登録途中の分だけ完了時に取り込む */
   picture: z.string().optional(),
   /** メールアドレスのコードを送ったときの入力 */
   entered: enteredSchema.optional(),

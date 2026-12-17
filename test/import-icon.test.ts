@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { type DecisionContext, decision as test } from "./decision.ts";
 import type { IconFailure } from "../src/domain/icon.ts";
-import { importIcon } from "../src/usecases/import-icon.ts";
+import { importIcon, previewIcon } from "../src/usecases/import-icon.ts";
 
 const URL_ = "https://profile.line-scdn.net/0hAb";
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
@@ -37,7 +37,8 @@ function setup(t: DecisionContext, over: Over = {}) {
         calls.push(`size ${file.size}`);
         return over.size ?? { width: 640, height: 480 };
       },
-      save: async (file: Blob) => {
+      save: async (file: Blob, draft: boolean) => {
+        if (draft) calls.push("draft");
         calls.push(`save ${file.size}`);
         fail("save");
         return over.saved ?? { key: "k1" };
@@ -105,3 +106,19 @@ for (const step of ["download", "save", "swap"] as const) {
     assert.equal(errors.mock.calls[0]?.arguments[0], "LINE・Google の画像をアイコンに取り込めませんでした");
   });
 }
+
+test("登録前は非公開の保存だけを行い、画像のキーを返す", async (t) => {
+  const { deps, calls } = setup(t);
+  assert.equal(await previewIcon(deps.icons, URL_), "k1");
+  assert.deepEqual(calls, [`download ${URL_}`, "size 12", "draft", "save 12"]);
+});
+test("一時保存の障害でも登録を続けられる", async (t) => {
+  const { deps, errors } = setup(t, { throws: "save" });
+  assert.equal(await previewIcon(deps.icons, URL_), null);
+  assert.equal(errors.mock.callCount(), 1);
+  assert.equal(errors.mock.calls[0]?.arguments[0], "登録用のアイコンを一時保存できませんでした");
+});
+test("画像を変換できないときは一時画像なしとする", async (t) => {
+  const { deps } = setup(t, { saved: "broken" });
+  assert.equal(await previewIcon(deps.icons, URL_), null);
+});
