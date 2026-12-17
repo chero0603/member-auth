@@ -1,4 +1,5 @@
 // e2e で使うアイコンの画像を作り、配信された画像を読む。描くのと読むのは Playwright の Chromium の canvas で行う
+import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { B } from "./harness.mjs";
 
@@ -107,4 +108,41 @@ export async function fetchIcon(path) {
     nosniff: res.headers.get("x-content-type-options"),
     bytes: new Uint8Array(await res.arrayBuffer()),
   };
+}
+
+export async function openEditor(browser, image, iconPathOf, A) {
+  const context = await browser.newContext({
+    locale: "ja-JP",
+    viewport: { width: 375, height: 812 },
+    hasTouch: true,
+  });
+  await context.addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
+
+  // 画像を読み込んでいるあいだに「登録する」を押しても、仕上がりを見ないまま送らない
+  const slow = await context.newPage();
+  await slow.addInitScript(() => {
+    globalThis.createImageBitmap = () => new Promise(() => {});
+  });
+  await slow.goto(`${B}/mypage`);
+  await slow.click("#public-profile summary");
+  await slow.setInputFiles("#icon", { name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(image) });
+  await slow.click("button:has-text('保存')");
+  await slow.waitForTimeout(500);
+  assert.equal(slow.url(), `${B}/mypage`);
+  assert.equal(await iconPathOf(A), null);
+  await slow.close();
+
+  const page = await context.newPage();
+  const problems = [];
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  page.on("pageerror", (e) => problems.push(String(e)));
+  await page.goto(`${B}/mypage`);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.click("#public-profile summary");
+  assert.ok(await page.locator("#public-profile button[type=submit]").isDisabled());
+  await page.fill("#username", "取消");
+  await page.click("#public-profile a");
+  await page.click("#public-profile summary");
+  assert.equal(await page.inputValue("#username"), "");
+  return { page, problems, context };
 }

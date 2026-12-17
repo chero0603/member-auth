@@ -179,7 +179,7 @@ for (const secure of [false, true]) {
     assert.equal(tab.cookies.has(secure ? "__Secure-better-auth.session_token" : "better-auth.session_token"), true);
 
     assert.deepEqual(rows(app, "user", "username"), [["はなこ"]]);
-    await tab.post("/public-profile", { username: "猫" });
+    await tab.post("/mypage/public-profile", { username: "猫" });
     // 登録した LINE で、別の端末からログインできる
     const other = app.browser();
     assert.equal((await signInWith(other, "line")).location, "/mypage");
@@ -241,7 +241,7 @@ test("マイページからの追加: メールアドレスが違っていても
   addMember(app, "1", TARO);
   const tab = app.browser();
   await signIn(app, tab);
-  await tab.post("/public-profile", { username: "犬" });
+  await tab.post("/mypage/public-profile", { username: "犬" });
   for (const [provider, profile] of [
     ["line", { sub: "U-1", name: "太郎" }],
     ["google", { sub: "G-1", email: "other@example.jp", email_verified: true }],

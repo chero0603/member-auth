@@ -38,7 +38,7 @@ export async function readSignUp(c: C): Promise<SignUp> {
     return { kind: "active", data: found.data, tokenHash, expiresAt: found.expiresAt };
   }
   // 読んだときに無ければ、消しに行かない（登録を完了する処理が、このあと戻すことがある）。期限の直前に受け取られていれば busy
-  if (found) return { kind: (await cancelSignUp(c, tokenHash)) ? "expired" : "busy" };
+  if (found) return { kind: (await cancelSignUp(c, tokenHash, found.data?.draftIcon)) ? "expired" : "busy" };
   forgetCookie(c);
   return { kind: "expired" };
 }
@@ -50,8 +50,9 @@ export const saveSignUp = (c: C, tokenHash: string, data: SignUpData) =>
 const forgetCookie = (c: C) => deleteCookie(c, signUpCookieName(c.env.config), cookieOptions(c.env.config));
 
 /** 登録の途中の情報と Cookie を消す（取り消し）。登録を完了する処理が先に受け付けていれば、どちらも残して false */
-export async function cancelSignUp(c: C, tokenHash: string): Promise<boolean> {
+export async function cancelSignUp(c: C, tokenHash: string, draftIcon?: string): Promise<boolean> {
   if ((await c.var.store.signUps.cancel(tokenHash)) === "busy") return false;
+  if (draftIcon) await c.var.icons.remove(draftIcon, true);
   forgetCookie(c);
   return true;
 }

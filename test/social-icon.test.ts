@@ -240,7 +240,7 @@ test("途中で「登録をやめる」を押した人の画像は取り込ま�
   const tab = app.browser();
   const images = answerWith(t, PROFILE.line, png);
   await comeBack(tab, "line", (await tab.post("/login/line")).location);
-  assert.match((await tab.get("/signup")).text, /LINE のアイコンも登録します/);
+  assert.match((await tab.get("/signup")).text, /LINE のアイコンを使います/);
   assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
   assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [0, [], 0]);
 });

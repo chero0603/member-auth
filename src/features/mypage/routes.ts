@@ -1,4 +1,9 @@
 // マイページ
+import { bodyLimit } from "hono/body-limit";
+import { ICON_DELETE_UNAVAILABLE } from "../../domain/icon.ts";
+import { publicForm, publicName, profileLimit, tooBig, uploadIcon } from "../../http/public-profile.ts";
+import type { C, Session } from "../../http/context.ts";
+import type { MypageView } from "./views.ts";
 import { Hono } from "hono";
 import { isPlaceholderEmail } from "../../domain/email.ts";
 import type { AppConfig } from "../../config.ts";
@@ -25,6 +30,7 @@ export const mypage = new Hono<AppEnv>();
 // クエリのコードで引くので、Object.prototype の名前（constructor など）が当たらないよう Map にする
 const NOTICES = new Map(
   Object.entries({
+    "public-profile": "公開プロフィールを更新しました。",
     linked: "ログイン方法を追加しました。",
     unlinked: "ログイン方法を解除しました。",
     passkey: "顔・指紋でログインできるようにしました。",
@@ -32,6 +38,7 @@ const NOTICES = new Map(
     email: "メールアドレスを登録しました。",
     phone: "電話番号を登録しました。",
     profile: "お名前を変更しました。",
+    "registered-icon-failed": "会員登録が完了しました。アイコンを保存できなかったため、もう一度選んでください。",
     registered:
       "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
     revoked: "ほかの端末をログアウトしました。",
@@ -73,6 +80,9 @@ function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]):
 mypage.get("/mypage", async (c) => {
   const s = await getSession(c);
   if (!s) return c.redirect("/");
+  return showPage(c, s);
+});
+async function showPage(c: C, s: Session, edit?: MypageView["edit"], status?: 400 | 429 | 503) {
   const { user, session } = s;
   const accounts = await loadAccounts(c);
   const passkeys = await c.var.store.passkeys.list(user.id);
@@ -89,6 +99,8 @@ mypage.get("/mypage", async (c) => {
     c,
     "マイページ",
     mypageBody({
+      username: user.username ?? "",
+      edit,
       iconKey: user.iconKey ?? null,
       name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
       kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,
@@ -112,14 +124,62 @@ mypage.get("/mypage", async (c) => {
         current: r.id === session.id,
       })),
       newDevices: newDevices.map((d) => ({ label: d.label, when: formatJst(new Date(d.notifiedAt)) })),
-      notice: NOTICES.get(c.req.query("done") ?? "") ?? null,
+      notice: edit ? null : (NOTICES.get(c.req.query("done") ?? "") ?? null),
       error: c.req.query("error") ? loginError(c.req.query("error")) : null,
     }),
+    { form: true, icon: true, status },
   );
-});
+}
+
+const iconError = (c: C, s: Session, message: string, status: 400 | 429 | 503, username = s.user.username ?? "") =>
+  showPage(c, s, { username, errors: [{ field: "icon", message }] }, status);
+mypage.post(
+  "/mypage/public-profile",
+  bodyLimit({
+    maxSize: profileLimit,
+    onError: async (c) => {
+      const s = await getSession(c);
+      return s ? iconError(c, s, tooBig, 400) : c.redirect("/");
+    },
+  }),
+  async (c) => {
+    const s = await getSession(c);
+    if (!s) return c.redirect("/");
+    const form = publicForm.safeParse(await c.req.parseBody());
+    if (!form.success) return iconError(c, s, "入力を確認してください。", 400);
+    const { icon, removeIcon } = form.data;
+    const { username, errors } = publicName(form.data.username, s.user.username);
+    if (errors.length) return showPage(c, s, { username, errors }, 400);
+    const userId = s.user.id;
+    const { users } = c.var.store;
+    if (!icon && !removeIcon) {
+      if (form.data.username !== undefined) await users.saveUsername(userId, username || null);
+    } else {
+      return updateIcon(c, s, icon, form.data.username === undefined ? undefined : username);
+    }
+    return c.redirect("/mypage?done=public-profile#public-profile");
+  },
+);
 
 mypage.post("/sessions/revoke-others", async (c) => {
   if (!(await getSession(c))) return c.redirect("/");
   await c.get("auth").api.revokeOtherSessions({ headers: c.req.raw.headers });
   return c.redirect("/mypage?done=revoked");
 });
+
+async function updateIcon(c: C, s: Session, icon: File | undefined, username: string | undefined) {
+  const userId = s.user.id;
+  const { users } = c.var.store;
+  const saved = icon ? await uploadIcon(c, icon, "icon:" + userId, false) : null;
+  if (saved && "message" in saved) return iconError(c, s, saved.message, saved.status, username);
+  const current = s.user.iconKey;
+  if (!saved && current && !(await c.var.icons.remove(current)))
+    return iconError(c, s, ICON_DELETE_UNAVAILABLE, 503, username);
+  const swapped = await users.swapIcon(userId, saved?.key ?? null, username === "" ? null : username);
+  if (!swapped) {
+    if (saved) await c.var.icons.remove(saved.key);
+    return c.redirect("/");
+  }
+  if (swapped.previous && (saved || current !== swapped.previous)) await c.var.icons.remove(swapped.previous);
+  return c.redirect("/mypage?done=public-profile#public-profile");
+}

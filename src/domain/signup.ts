@@ -67,6 +67,10 @@ export const signUpDataSchema = z.object({
   /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
   account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
   username: z.string().optional(),
+  draftIcon: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
   /** お名前の下書き（Google のお名前） */
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
   /** LINE・Google の画像の URL（取り込める配信元のものだけ。src/domain/icon.ts の iconSourceUrl）。登録の完了の時点で取り込む */

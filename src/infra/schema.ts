@@ -7,7 +7,7 @@ export const appTables = {
   id: "app-tables",
   schema: {
     // 会員のユーザーネーム・アイコン・氏名・読み（カナ）・電話番号（本人の入力）。input: false なので /api/auth/update-user からは変えられず、
-    // 画面（/onboarding・/public-profile・/profile・/phone/change）からだけ登録・変更する
+    // 画面（/signup・/onboarding・/mypage/public-profile・/profile・/phone/change）からだけ登録・変更する
     user: {
       fields: {
         username: { type: "string", required: false, input: false },

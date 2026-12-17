@@ -13,7 +13,7 @@ const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><r
 const ICON_PATH = /^\/icons\/([A-Za-z0-9_-]{43})\.webp$/;
 
 const upload = (tab: Tab, bytes: Uint8Array<ArrayBuffer>, name = "photo.png", type = "image/png") =>
-  tab.upload("/public-profile/icon", { icon: new File([bytes], name, { type }) });
+  tab.upload("/mypage/public-profile", { icon: new File([bytes], name, { type }) });
 
 /** 会員 u1 のアイコンの配信の URL（パス）。未設定なら null */
 const iconPath = (app: App, id = "u1") => {
@@ -28,17 +28,17 @@ test("アイコンは10分後でも本人だけが登録・変更・削除でき
   const { app, tab } = await signedIn(t);
   t.mock.timers.setTime(T0 + 11 * MINUTE);
   const anon = app.browser();
-  assert.equal((await anon.upload("/public-profile/icon", { icon: new File([PNG], "a.png") })).location, "/");
-  assert.equal((await anon.post("/public-profile/icon/delete")).location, "/");
+  assert.equal((await anon.upload("/mypage/public-profile", { icon: new File([PNG], "a.png") })).location, "/");
+  assert.equal((await anon.post("/mypage/public-profile", { removeIcon: "1" })).location, "/");
   // 未設定のときは、人の形の既定のアイコンを出す（本名の頭文字は使わない）
-  for (const page of ["/public-profile", "/mypage"]) {
+  for (const page of ["/mypage"]) {
     const html = (await tab.get(page)).text;
     assert.match(html, /class="icon icon-default"/, page);
     assert.doesNotMatch(html, /<img[^>]*class="icon"/, page);
   }
   assert.equal((await me(tab)).iconUrl, null);
 
-  assert.equal((await upload(tab, PNG)).location, "/public-profile?saved=1");
+  assert.equal((await upload(tab, PNG)).location, "/mypage?done=public-profile#public-profile");
   const first = iconPath(app);
   assert.ok(first && ICON_PATH.test(first), String(first));
   // 保存する前に、中央を正方形にした 512×512 の WebP（動く GIF は最初の 1 コマ）に作り直し、それだけを置く
@@ -54,17 +54,19 @@ test("アイコンは10分後でも本人だけが登録・変更・削除でき
   assert.equal(served.headers.get("content-type"), "image/webp");
   assert.ok(served.text.startsWith("webp:"));
   assert.equal((await me(tab)).iconUrl, `http://localhost:8787${first}`);
-  for (const page of ["/public-profile", "/mypage"])
-    assert.match((await tab.get(page)).text, new RegExp(`<img[^>]*src="${first}"`), page);
+  for (const page of ["/mypage"]) assert.match((await tab.get(page)).text, new RegExp(`<img[^>]*src="${first}"`), page);
 
-  assert.equal((await upload(tab, PNG)).location, "/public-profile?saved=1");
+  assert.equal((await upload(tab, PNG)).location, "/mypage?done=public-profile#public-profile");
   const second = iconPath(app);
   assert.ok(second && second !== first);
   assert.equal((await anon.get(first)).status, 404);
   assert.equal((await anon.get(second)).status, 200);
   assert.deepEqual([...app.icons.keys()], [second.slice(1)]);
 
-  assert.equal((await tab.post("/public-profile/icon/delete")).location, "/public-profile?saved=1");
+  assert.equal(
+    (await tab.post("/mypage/public-profile", { removeIcon: "1" })).location,
+    "/mypage?done=public-profile#public-profile",
+  );
   assert.equal(iconPath(app), null);
   assert.equal((await anon.get(second)).status, 404);
   assert.equal(app.icons.size, 0);
@@ -78,7 +80,7 @@ test("削除は自分のアイコンだけに反映する", async (t) => {
   const mine = iconPath(app);
   app.db.prepare('UPDATE "user" SET "iconKey" = ? WHERE "id" = ?').run("o".repeat(43), "u2");
   app.icons.set(`icons/${"o".repeat(43)}.webp`, new Uint8Array([1]));
-  await tab.post("/public-profile/icon/delete");
+  await tab.post("/mypage/public-profile", { removeIcon: "1" });
   assert.deepEqual(rows(app, "user", "id", "iconKey"), [
     ["u1", null],
     ["u2", "o".repeat(43)],
@@ -134,15 +136,18 @@ test("形式は拡張子ではなく中身で決め、SVG・画像でないも�
     assert.equal(iconError(res.text), message, name);
     assert.match(res.text, /aria-invalid="true"/, name);
   }
-  // ファイルを選ばずに送っても同じ
-  const none = await tab.upload("/public-profile/icon", {});
+  // 空のファイルを明示した場合
+  const none = await tab.upload("/mypage/public-profile", { icon: new File([], "empty.png") });
   assert.equal(none.status, 400);
   assert.equal(iconError(none.text), "画像を選んでください。");
   assert.equal(iconPath(app), null);
   assert.equal(app.icons.size, 0);
   assert.equal(app.conversions.length, 1, "変換を頼むのは、変換で読めなかった 1 件だけ");
   // 名前と種類が GIF でも、中身が PNG なら受け付ける
-  assert.equal((await upload(tab, PNG, "photo.gif", "image/gif")).location, "/public-profile?saved=1");
+  assert.equal(
+    (await upload(tab, PNG, "photo.gif", "image/gif")).location,
+    "/mypage?done=public-profile#public-profile",
+  );
 });
 
 test("Images が使えないとき（無料枠を使い切った 9422・障害など）は、500 にせず時間をおくよう案内し、前のアイコンは残す", async (t) => {
@@ -190,7 +195,7 @@ test("R2 の画像を消せないとき、削除は会員の情報を変えず�
   await upload(tab, PNG);
   const first = iconPath(app);
   app.iconFaults.delete = true;
-  const refused = await tab.post("/public-profile/icon/delete");
+  const refused = await tab.post("/mypage/public-profile", { removeIcon: "1" });
   assert.equal(refused.status, 503);
   assert.equal(
     iconError(refused.text),
@@ -199,7 +204,7 @@ test("R2 の画像を消せないとき、削除は会員の情報を変えず�
   assert.equal(iconPath(app), first);
   assert.equal((await app.browser().get(first ?? "")).status, 200);
 
-  assert.equal((await upload(tab, PNG)).location, "/public-profile?saved=1");
+  assert.equal((await upload(tab, PNG)).location, "/mypage?done=public-profile#public-profile");
   assert.notEqual(iconPath(app), first);
   const firstKey = ICON_PATH.exec(first ?? "")?.[1] ?? "";
   assert.ok(
@@ -207,7 +212,10 @@ test("R2 の画像を消せないとき、削除は会員の情報を変えず�
     "運営が消せるよう、消し損ねたキーをログに出す",
   );
   app.iconFaults.delete = false;
-  assert.equal((await tab.post("/public-profile/icon/delete")).location, "/public-profile?saved=1");
+  assert.equal(
+    (await tab.post("/mypage/public-profile", { removeIcon: "1" })).location,
+    "/mypage?done=public-profile#public-profile",
+  );
   assert.equal(iconPath(app), null);
 });
 
@@ -234,7 +242,7 @@ test("配信の画像はブラウザーに置けるが、使うたびに確か�
   anon.headers.set("if-none-match", etag);
   const again = await anon.get(path);
   assert.deepEqual([again.status, again.text], [304, ""]);
-  await tab.post("/public-profile/icon/delete");
+  await tab.post("/mypage/public-profile", { removeIcon: "1" });
   assert.equal((await anon.get(path)).status, 404);
   anon.headers.delete("if-none-match");
   assert.equal((await anon.get(path)).status, 404);
@@ -285,4 +293,32 @@ test("配信の URL の形でないキーは、R2 を見ずに 404", async (t) =
   app.icons.set("icons/../x.webp", new Uint8Array([1]));
   for (const path of ["/icons/..%2Fx.webp", "/icons/short.webp", `/icons/${"a".repeat(43)}.png`])
     assert.equal((await app.browser().get(path)).status, 404, path);
+});
+
+test("公開名と画像をまとめて更新し、片方が不正・保存不能なら両方とも変更しない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  const path = "/mypage/public-profile";
+  const file = new File([PNG], "profile.png");
+  assert.equal((await tab.upload(path, { username: " 猫 ", icon: file })).status, 302);
+  const before = iconPath(app);
+  assert.ok(before);
+  const check = () => {
+    assert.equal(iconPath(app), before);
+    assert.deepEqual(rows(app, "user", "username"), [["猫"]]);
+    assert.equal(app.icons.size, 1);
+  };
+  check();
+  assert.equal((await tab.upload(path, { username: "<犬>", icon: file })).status, 400);
+  check();
+  assert.equal((await tab.upload(path, { username: "犬", icon: new File([SVG], "x.svg") })).status, 400);
+  check();
+  app.iconFaults.put = true;
+  const failed = await tab.upload(path, { username: "犬", icon: file });
+  assert.equal(failed.status, 503);
+  assert.match(failed.text, /<details open>/);
+  assert.match(failed.text, /name="username"[^>]*value="犬"/);
+  check();
+  assert.equal((await tab.post(path, { username: "", removeIcon: "1" })).status, 302);
+  assert.deepEqual(rows(app, "user", "username", "iconKey"), [[null, null]]);
+  assert.equal(app.icons.size, 0);
 });

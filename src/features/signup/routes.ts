@@ -3,6 +3,8 @@
 //   /signup        お名前・セイ・メイ・電話番号。確かめたメールアドレスが無ければ（LINE など）メールアドレスも入力する
 //   /signup/verify 入力したメールアドレスに届いたコードを入力する（メールアドレスを入力したときだけ）
 // 登録の途中の情報と Cookie は src/http/signup.ts、会員を作るのは src/infra/signup-completion.ts
+import { bodyLimit } from "hono/body-limit";
+import { profileLimit, publicForm, publicName, tooBig, uploadIcon } from "../../http/public-profile.ts";
 import { Hono } from "hono";
 import { z } from "zod";
 import { maskEmail } from "../../domain/email.ts";
@@ -76,13 +78,20 @@ async function activeSignUp(c: C): Promise<Active | Response> {
 /** 登録を始めた方法（お知らせのメールに書く） */
 const providerLabel = (data: SignUpData) => (data.account?.providerId === "google" ? "Google" : "LINE");
 
-function signUpPage(c: C, data: SignUpData, values: SignUpView["values"], errors: FieldError[] = []) {
+function signUpPage(
+  c: C,
+  data: SignUpData,
+  values: SignUpView["values"],
+  errors: FieldError[] = [],
+  status: 400 | 429 | 503 = 400,
+) {
   const prefilled = Boolean(data.draft && !data.entered && values.familyName === data.draft.familyName);
   return render(
     c,
     "会員情報の登録",
     signUpBody({
-      hasUsername: Boolean(data.username),
+      username: data.username ?? "",
+      draftIcon: !!data.draftIcon,
       iconFrom: data.picture ? providerLabel(data) : null,
       verifiedEmail: data.email ?? null,
       values,
@@ -90,7 +99,8 @@ function signUpPage(c: C, data: SignUpData, values: SignUpView["values"], errors
       errors,
     }),
     {
-      status: errors.length ? 400 : 200,
+      status: errors.length ? status : 200,
+      icon: true,
       form: true,
     },
   );
@@ -190,30 +200,23 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     // ほかの端末などで、先に同じメールアドレス・同じ LINE・Google のアカウントの登録が済んだ。この登録の途中の情報は使えない
     if (code === SIGNUP_EMAIL_TAKEN || code === SIGNUP_ACCOUNT_TAKEN) {
       await discardSignUp(c, s.tokenHash);
+      if (s.data.draftIcon) await c.var.icons.remove(s.data.draftIcon, true);
       return c.redirect(`/?error=${code === SIGNUP_EMAIL_TAKEN ? "signup_registered" : "signup_account_registered"}`);
     }
     return failed(new Error(`新規登録を完了できませんでした（${res.status}）`));
   }
   await finish();
-  // LINE・Google の画像をアイコンに取り込む（取り込めなくても登録は終わっている）
-  if (s.data.picture) {
-    // 会員はもうできているので、応答から会員の ID を読めなくても、取り込みを飛ばして完了の画面へ進む
-    const done = completed.safeParse(
-      await res
-        .clone()
-        .json()
-        .catch(() => null),
-    );
-    if (done.success)
-      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture);
-    else console.error("登録の完了の応答に会員の ID が無いので、アイコンを取り込みません");
-  }
+  const iconFailed = await finishIcon(c, s, res);
   // 電話番号を登録したことを、確かめたメールアドレスに知らせる（会員登録のときと同じ。src/usecases/register-phone.ts）
   sendLater(c)(
     phoneChangedMail(c.env.config, email, formatJst(new Date()), maskPhone(fields.phoneNumber), true),
     "電話番号の変更通知",
   );
-  return redirectWithCookies(c, "/mypage?done=registered", res.headers);
+  return redirectWithCookies(
+    c,
+    iconFailed ? "/mypage?done=registered-icon-failed" : "/mypage?done=registered",
+    res.headers,
+  );
 }
 
 /**
@@ -234,33 +237,72 @@ signup.get("/signup", async (c) => {
   return signUpPage(c, s.data, initialValues(s.data));
 });
 
-signup.post("/signup", async (c) => {
+signup.get("/signup/icon", async (c) => {
   const s = await activeSignUp(c);
-  if (s instanceof Response) return s;
-  const values = await readForm(c, signUpForm);
-  const needEmail = !s.data.email;
-  const errors = await signUpErrors(c, values, needEmail);
-  const fields = memberFields(values);
-  if (errors.length || !fields) return signUpPage(c, s.data, shownValues(values), errors);
-  if (s.data.email) return complete(c, s, s.data.email, fields);
-
-  // メールアドレスをコードで確かめる（LINE など）。入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら
-  // 送り直さない
-  const prev = s.data.entered;
-  let sent: { sentAt: number; notified: boolean } | null =
-    prev?.email === values.email && reusableAt(prev.sentAt) !== undefined
-      ? { sentAt: prev.sentAt, notified: prev.notified }
-      : null;
-  if (!sent) {
-    const { result, notified } = await sendCode(c, s, values.email, "entered");
-    const error = sendError(result);
-    if (error) return signUpPage(c, s.data, shownValues(values), errorOn("email", error));
-    sent = { sentAt: Date.now(), notified };
-  }
-  const entered = { ...fields, email: values.email, sentAt: sent.sentAt, notified: sent.notified };
-  await saveSignUp(c, s.tokenHash, { ...s.data, entered });
-  return c.redirect("/signup/verify");
+  if (s instanceof Response || !s.data.draftIcon) return c.notFound();
+  const body = await c.var.icons.draft(s.data.draftIcon);
+  return body
+    ? c.body(body, 200, { "Content-Type": "image/webp", "Cache-Control": "private, no-store" })
+    : c.notFound();
 });
+signup.post(
+  "/signup",
+  bodyLimit({
+    maxSize: profileLimit,
+    onError: async (c) => {
+      const s = await activeSignUp(c);
+      return s instanceof Response ? s : signUpPage(c, s.data, initialValues(s.data), errorOn("icon", tooBig));
+    },
+  }),
+  async (c) => {
+    const s = await activeSignUp(c);
+    if (s instanceof Response) return s;
+    const raw = await c.req.parseBody();
+    const values = signUpForm.parse(raw);
+    const profile = publicForm.safeParse(raw);
+    if (!profile.success)
+      return signUpPage(c, s.data, shownValues(values), errorOn("icon", "入力を確認してください。"));
+    const { username, icon, removeIcon } = profile.data;
+    const name = publicName(username, s.data.username);
+    const needEmail = !s.data.email;
+    const errors = await signUpErrors(c, values, needEmail);
+    const fields = memberFields(values);
+    errors.push(...name.errors);
+    if (icon || removeIcon) {
+      const failure = await changeDraft(c, s, icon);
+      if (failure)
+        return signUpPage(
+          c,
+          { ...s.data, username: name.username },
+          shownValues(values),
+          [...errors, ...errorOn("icon", failure.message)],
+          failure.status,
+        );
+    }
+    if (errors.length || !fields)
+      return signUpPage(c, { ...s.data, username: name.username }, shownValues(values), errors);
+    if (name.username) s.data.username = name.username;
+    else delete s.data.username;
+    if (s.data.email) return complete(c, s, s.data.email, fields);
+
+    // メールアドレスをコードで確かめる（LINE など）。入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら
+    // 送り直さない
+    const prev = s.data.entered;
+    let sent: { sentAt: number; notified: boolean } | null =
+      prev?.email === values.email && reusableAt(prev.sentAt) !== undefined
+        ? { sentAt: prev.sentAt, notified: prev.notified }
+        : null;
+    if (!sent) {
+      const { result, notified } = await sendCode(c, s, values.email, "entered");
+      const error = sendError(result);
+      if (error) return signUpPage(c, s.data, shownValues(values), errorOn("email", error));
+      sent = { sentAt: Date.now(), notified };
+    }
+    const entered = { ...fields, email: values.email, sentAt: sent.sentAt, notified: sent.notified };
+    await saveSignUp(c, s.tokenHash, { ...s.data, entered });
+    return c.redirect("/signup/verify");
+  },
+);
 
 async function verifyPage(c: C, entered: SignUpEntered, state: CodeState = {}) {
   return render(
@@ -332,7 +374,7 @@ signup.post("/signup/verify", async (c) => {
   const verdict = await verifyCode(c, s.entered, otp);
   if (verdict.kind === "error") return verifyPage(c, s.entered, { errors: errorOn("otp", verdict.message), otp });
   if (verdict.kind === "registered") {
-    await cancelSignUp(c, s.tokenHash);
+    await cancelSignUp(c, s.tokenHash, s.data.draftIcon);
     return c.redirect("/?error=signup_registered");
   }
   const { email, sentAt: _sentAt, notified: _notified, ...fields } = s.entered;
@@ -345,6 +387,52 @@ signup.post("/signup/verify", async (c) => {
 signup.post("/signup/cancel", async (c) => {
   const s = await readSignUp(c);
   if (s.kind === "none") return c.redirect("/");
-  const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash) : s.kind === "expired";
+  const cancelled = s.kind === "active" ? await cancelSignUp(c, s.tokenHash, s.data.draftIcon) : s.kind === "expired";
   return c.redirect(cancelled ? "/?done=signup_cancelled" : BUSY);
 });
+
+async function finishIcon(c: C, s: Active, res: Response) {
+  // LINE・Google の画像をアイコンに取り込む（取り込めなくても登録は終わっている）
+  let iconFailed = false;
+  if (s.data.picture || s.data.draftIcon) {
+    // 会員はもうできているので、応答から会員の ID を読めなくても、取り込みを飛ばして完了の画面へ進む
+    const done = completed.safeParse(
+      await res
+        .clone()
+        .json()
+        .catch(() => null),
+    );
+    if (s.data.draftIcon) {
+      const draft = s.data.draftIcon;
+      let attached = false;
+      try {
+        if (done.success) {
+          const key = await c.var.icons.publish(draft);
+          if (key) {
+            attached = !!(await c.var.store.users.swapIcon(done.data.userId, key));
+            if (!attached) await c.var.icons.remove(key);
+          }
+        }
+      } catch {
+        console.error("登録後のアイコンの保存に失敗しました");
+      }
+      await c.var.icons.remove(draft, true);
+      iconFailed = !attached;
+    } else if (done.success && s.data.picture) {
+      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture);
+    }
+  }
+  return iconFailed;
+}
+
+async function changeDraft(c: C, s: Active, icon: File | undefined) {
+  const old = s.data.draftIcon;
+  const saved = icon ? await uploadIcon(c, icon, "signup-icon:" + s.tokenHash, true) : null;
+  if (saved && "message" in saved) return saved;
+  delete s.data.picture;
+  if (saved) s.data.draftIcon = saved.key;
+  else delete s.data.draftIcon;
+  await saveSignUp(c, s.tokenHash, s.data);
+  if (old) await c.var.icons.remove(old, true);
+  return null;
+}

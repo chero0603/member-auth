@@ -14,12 +14,20 @@ export const userStore = (db: D1Database) => ({
    * 退会したなど）ときは null を返す。前のキーを読むのと入れ替えを 1 つのバッチ（D1 のトランザクション）で行うので、
    * 同時に登録しても、前の画像を消し損ねない
    */
-  swapIcon: async (userId: string, key: string | null): Promise<{ previous: string | null } | null> => {
+  swapIcon: async (
+    userId: string,
+    key: string | null,
+    username?: string | null,
+  ): Promise<{ previous: string | null } | null> => {
     const [before] = await db.batch([
       db.prepare('SELECT "iconKey" FROM "user" WHERE "id" = ?').bind(userId),
-      db
-        .prepare('UPDATE "user" SET "iconKey" = ?, "updatedAt" = ? WHERE "id" = ?')
-        .bind(key, new Date().toISOString(), userId),
+      username === undefined
+        ? db
+            .prepare('UPDATE "user" SET "iconKey" = ?, "updatedAt" = ? WHERE "id" = ?')
+            .bind(key, new Date().toISOString(), userId)
+        : db
+            .prepare('UPDATE "user" SET "iconKey" = ?, "username" = ?, "updatedAt" = ? WHERE "id" = ?')
+            .bind(key, username, new Date().toISOString(), userId),
     ]);
     const [row] = z.array(z.object({ iconKey: z.string().nullable() })).parse(before?.results ?? []);
     return row ? { previous: row.iconKey } : null;

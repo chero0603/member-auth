@@ -29,6 +29,7 @@ const FORM = {
   phone: "070-2000-0001",
 };
 const SHOWN = {
+  username: "",
   familyName: "佐藤",
   givenName: "花子",
   familyNameKana: "サトウ",
@@ -93,6 +94,7 @@ test("入力の画面: メールアドレスを確かめてあれば、それを
   const page = screen(res);
   assert.deepEqual([page.status, page.title], [200, TITLE]);
   assert.deepEqual(page.values, {
+    username: "",
     familyName: "",
     givenName: "",
     familyNameKana: "",
@@ -129,6 +131,7 @@ test("入力の画面: Google のお名前を下書きとして入れ、入力�
   const { tab } = await signingUp(t, GOOGLE);
   const res = await tab.get("/signup");
   assert.deepEqual(screen(res).values, {
+    username: "",
     familyName: "田中",
     givenName: "一郎",
     familyNameKana: "",
@@ -443,10 +446,10 @@ const iconCases: [string, SignUpData, string | null][] = [
   [
     "LINE の名前と画像",
     { ...LINE, username: "ねこ", picture: PICTURES.line },
-    `LINE のアイコンも登録します。${ICON_NOTICE}`,
+    `LINE のアイコンを使います。${ICON_NOTICE}`,
   ],
-  ["LINE の画像だけ", { ...LINE, picture: PICTURES.line }, `LINE のアイコンを登録します。${ICON_NOTICE}`],
-  ["Google の画像", { ...GOOGLE, picture: PICTURES.google }, `Google のアイコンを登録します。${ICON_NOTICE}`],
+  ["LINE の画像だけ", { ...LINE, picture: PICTURES.line }, `LINE のアイコンを使います。${ICON_NOTICE}`],
+  ["Google の画像", { ...GOOGLE, picture: PICTURES.google }, `Google のアイコンを使います。${ICON_NOTICE}`],
   ["画像を受け取れなかった LINE", { ...LINE, username: "ねこ" }, null],
   ["画像を受け取れなかった Google", GOOGLE, null],
 ];
@@ -456,19 +459,71 @@ for (const [name, data, notice] of iconCases) {
     const form = await tab.get("/signup");
     assert.equal(form.status, 200);
     if (notice) assert.ok(form.text.includes(`<p>${notice}</p>`), notice);
-    else assert.doesNotMatch(form.text, /アイコン/);
+    else assert.doesNotMatch(form.text, /のアイコンを使います/);
   });
 }
 
 for (const username of [undefined, "ねこ"]) {
-  test("LINE の名前を登録するときだけ公開の案内を出す " + String(username), async (t) => {
+  test("LINE の名前を編集可能な初期値にする " + String(username), async (t) => {
     const { tab } = await signingUp(t, username ? { ...LINE, username } : LINE);
     const form = await tab.get("/signup");
     assert.equal(form.status, 200);
-    assert.equal(
-      form.text.includes("LINE の名前をユーザーネームに登録します。ほかの会員に見えます。あとで変更・削除できます。"),
-      Boolean(username),
-    );
-    assert.doesNotMatch(form.text, /name="username"/);
+    assert.ok(form.text.includes('value="' + (username ?? "") + '"'));
+    assert.match(form.text, /name="username"/);
   });
 }
+
+const photo = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13])], "avatar.png");
+test("登録中の画像は本人だけが参照でき、再送と入力修正後に公開する", async (t) => {
+  const { app, tab, tick } = await signingUp(t, { ...LINE, username: "猫", picture: PICTURES.line });
+  assert.equal(
+    (await tab.upload("/signup", { ...FORM, email: NEW, username: " 犬 ", icon: photo })).location,
+    "/signup/verify",
+  );
+  tick(2 * MINUTE);
+  await tab.post("/signup/resend");
+  const form = await tab.get("/signup");
+  assert.match(form.text, /name="username"[^>]*value="犬"/);
+  assert.match(form.text, /src="\/signup\/icon"/);
+  assert.equal((await app.browser().get("/signup/icon")).status, 404);
+  assert.equal((await tab.get("/signup/icon")).status, 200);
+  assert.match([...app.icons.keys()].join(), /^drafts\//);
+  await toCode(tab);
+  assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, DONE);
+  assert.deepEqual(rows(app, "user", "username"), [["犬"]]);
+  assert.equal(app.icons.size, 1);
+  assert.match([...app.icons.keys()].join(), /^icons\//);
+});
+test("登録をやめると一時画像を消す", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  await tab.upload("/signup", { ...FORM, email: NEW, icon: photo });
+  assert.equal(app.icons.size, 1);
+  await tab.post("/signup/cancel");
+  assert.equal(app.icons.size, 0);
+});
+test("連携先の初期値を解除して登録できる", async (t) => {
+  const { app, tab } = await signingUp(t, { ...LINE, email: NEW, username: "猫", picture: PICTURES.line });
+  assert.equal((await tab.post("/signup", { ...FORM, username: "", removeIcon: "1" })).location, DONE);
+  assert.deepEqual(rows(app, "user", "username", "iconKey"), [[null, null]]);
+});
+test("メール登録でも公開名を検査し、画像を同時に登録できる", async (t) => {
+  const { app, tab } = await signingUp(t, { email: NEW });
+  assert.equal((await tab.post("/signup", { ...FORM, username: "<猫>" })).status, 400);
+  assert.equal((await tab.upload("/signup", { ...FORM, username: "猫", icon: photo })).location, DONE);
+  assert.deepEqual(rows(app, "user", "username"), [["猫"]]);
+  assert.equal(app.icons.size, 1);
+});
+
+test("Google の確認済みメールで登録する場合も画像を差し替え、空のファイル欄で再送できる", async (t) => {
+  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW, picture: PICTURES.google });
+  for (const username of ["犬", "猫"]) {
+    const bad = await tab.upload("/signup", { ...FORM, username, phone: "", icon: photo });
+    assert.equal(bad.status, 400);
+    assert.doesNotMatch(bad.text, /Google のアイコンを使います/);
+    assert.equal(app.icons.size, 1);
+  }
+  assert.equal((await tab.upload("/signup", { ...FORM, username: "猫", icon: "" })).location, DONE);
+  assert.deepEqual(rows(app, "user", "username"), [["猫"]]);
+  assert.equal(app.icons.size, 1);
+  assert.match([...app.icons.keys()].join(), /^icons\//);
+});

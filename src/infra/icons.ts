@@ -11,6 +11,18 @@ import {
 } from "../domain/icon.ts";
 import { randomToken } from "../domain/hash.ts";
 
+const draftKey = (key: string) => `drafts/${key}.webp`;
+
+/** 登録の有効期間を過ぎた一時画像だけを、取り消し処理が途切れたものも含めて回収する。 */
+export async function cleanupDrafts(bucket: R2Bucket, now: Date) {
+  let cursor: string | undefined;
+  do {
+    const page: R2Objects = await bucket.list({ prefix: "drafts/", ...(cursor ? { cursor } : {}) });
+    const expired = page.objects.filter((o) => o.uploaded.getTime() < now.getTime() - 2 * 3600_000).map((o) => o.key);
+    if (expired.length) await bucket.delete(expired);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+}
 const objectKey = (key: string) => `icons/${key}.webp`;
 
 /** Images の誤り（ImagesError）の番号。番号の無い誤りは undefined */
@@ -32,7 +44,7 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
       }
     },
     /** 中央を正方形に切り抜いて 512×512 の WebP に作り直し、置いたキーを返す。動く GIF は最初の 1 コマにする */
-    async save(file: Blob): Promise<{ key: string } | IconFailure> {
+    async save(file: Blob, draft = false): Promise<{ key: string } | IconFailure> {
       let webp: ArrayBuffer;
       try {
         const result = await images
@@ -46,16 +58,16 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
         return failure;
       }
       const key = randomToken();
-      await bucket.put(objectKey(key), webp, { httpMetadata: { contentType: "image/webp" } });
+      await bucket.put(draft ? draftKey(key) : objectKey(key), webp, { httpMetadata: { contentType: "image/webp" } });
       return { key };
     },
     /**
      * 置いた画像を消す。消せなかったら false を返し、運営が手で消せるようにキーをログに出す（docs/production.md
      * 「不適切なアイコンを消すとき」の 2）。キーは推測できない乱数で、会員の情報は含まない
      */
-    async remove(key: string): Promise<boolean> {
+    async remove(key: string, draft = false): Promise<boolean> {
       try {
-        await bucket.delete(objectKey(key));
+        await bucket.delete(draft ? draftKey(key) : objectKey(key));
         return true;
       } catch (e) {
         console.error(`アイコンの画像を消せませんでした（キー ${key}）`, e);
@@ -88,6 +100,14 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
         console.error("LINE・Google の画像を取り込めませんでした", e instanceof Error ? e.name : typeof e);
         return null;
       }
+    },
+    draft: async (key: string) => (await bucket.get(draftKey(key)))?.body ?? null,
+    publish: async (key: string) => {
+      const object = await bucket.get(draftKey(key));
+      if (!object) return null;
+      const next = randomToken();
+      await bucket.put(objectKey(next), object.body, { httpMetadata: { contentType: "image/webp" } });
+      return next;
     },
     /** 置いた画像があるか（中身は読まない） */
     exists: async (key: string) => (await bucket.head(objectKey(key))) !== null,
