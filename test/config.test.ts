@@ -382,3 +382,14 @@ test("SMTP のホスト名とポートの形の境目", () => {
   assert.deepEqual([local("1"), local("65535"), local("65536")], ["smtp", "smtp", "off"]);
   assert.deepEqual([local("000001"), local("x1"), local("1x")], ["off", "off", "off"]);
 });
+
+test("公開案内の3リンクは認証と別の HTTPS ホストを指す", () => {
+  const { config } = load({
+    TERMS_URL: "https://guide.example.jp/terms",
+    PRIVACY_URL: "https://guide.example.jp/privacy",
+    SUPPORT_URL: "https://guide.example.jp/support",
+  });
+  assert.equal(config.termsUrl, "https://guide.example.jp/terms");
+  assert.equal(config.privacyUrl, "https://guide.example.jp/privacy");
+  assert.equal(config.supportUrl, "https://guide.example.jp/support");
+});

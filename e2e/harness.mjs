@@ -52,12 +52,13 @@ try {
 export let log = "";
 let dev;
 /** envFile の設定で wrangler dev を起動する（出力は log に足す） */
-function launchDev(envFile) {
+function launchDev(envFile, config) {
   dev = spawn(
     "npx",
     [
       "wrangler",
       "dev",
+      ...(config ? ["--config", config] : []),
       "--port",
       String(PORT),
       "--ip",
@@ -99,10 +100,10 @@ async function waitReady(since) {
 const LAUNCH_TRIES = 3;
 
 /** envFile の設定で wrangler dev を起動し、応答するまで待つ */
-async function startDev(envFile) {
+async function startDev(envFile, config) {
   for (let attempt = 1; ; attempt++) {
     const since = log.length;
-    launchDev(envFile);
+    launchDev(envFile, config);
     const result = await waitReady(since);
     if (result === "ready") return;
     stopDev();
@@ -125,7 +126,7 @@ export const stopDev = () => {
  * 止めてから envFile の設定で起動し直す（保存先とポートは同じ）。前のプロセスが終わり、ポートが接続を断るように
  * なるまで待ってから起動する（応答が遅いだけのときは、まだ止まっていないとみなす）
  */
-export async function restartDev(envFile) {
+export async function restartDev(envFile, config) {
   const exited = dev.exitCode === null ? new Promise((resolve) => dev.once("exit", resolve)) : Promise.resolve();
   stopDev();
   await Promise.race([exited, sleep(10_000)]);
@@ -138,7 +139,7 @@ export async function restartDev(envFile) {
     if (i > 50) throw new Error("wrangler dev が止まりませんでした");
     await sleep(200);
   }
-  await startDev(envFile);
+  await startDev(envFile, config);
 }
 process.on("exit", stopDev);
 process.on("SIGINT", () => process.exit(130));
