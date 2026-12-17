@@ -144,6 +144,8 @@ test("止めた理由の code は、空でなく、どれも違う（画面は c
 test("D1 に置いた登録の途中の情報は、すべての項目を読み戻せ、形の違うものは受け付けない", () => {
   const data = {
     email: "taro@example.jp",
+    codeVerified: true,
+    draftEmail: "initial@example.jp",
     account: { providerId: "google", accountId: "g-123" },
     draft: { familyName: "高橋", givenName: "花子" },
     draftIcon: "a".repeat(43),
@@ -163,6 +165,7 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
   assert.deepEqual(signUpDataSchema.parse({}), {}, "どの項目も無くてよい");
   for (const bad of [
     { account: {} },
+    { codeVerified: false },
     { account: { providerId: "google", accountId: "" } },
     { account: { providerId: "github", accountId: "1" } },
     { draft: {} },
