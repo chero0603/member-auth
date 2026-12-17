@@ -154,6 +154,8 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 5. デプロイ
 
+「[公開前に Cloudflare の防御を確かめる](#公開前に-cloudflare-の防御を確かめる)」の検証を済ませます。
+
 ```bash
 npm run deploy
 ```
@@ -191,6 +193,56 @@ npx wrangler whoami
 
 - 環境変数か `.env` の類（`.env`・`.env.local`・`.env.<env>`・`.env.<env>.local`）に API トークン（`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_API_KEY` と `CLOUDFLARE_EMAIL`・旧い名前の `CF_API_TOKEN`・`CF_API_KEY`・`CF_EMAIL`）がある。`logout` はこれを消さず、トークンがあるあいだは保存済みのログインも消さない。ファイルなら消し、シェルの設定なら消して端末を開き直してから、もう一度 `logout` と `whoami` を行う
 - `logout` がネットワークの誤りなどで途中で失敗した（画面に誤りが出る）。もう一度 `npx wrangler logout` する。何度やっても失敗するときは、`whoami` が表示する認証情報の場所（`Credentials are stored in: …`。Mac・WSL2 や設定で場所が違う）のファイルを人が消す。OS のキーチェーンに置く設定（`npx wrangler auth keyring`）なら、キーチェーンの wrangler の項目も消す。そのあと 3 と 4 で確かめる
+
+## 公開前に Cloudflare の防御を確かめる
+
+管理者が公開前に、ほかのサービスから隔離した検証用ゾーンと Worker で、ダミーの会員と管理下の宛先を使って少量ずつ試します。実環境で負荷試験はしません。変更前に経路、ルールの順序・条件・動作、通知先の設定名、戻せるバージョンを控えます。設定は一つずつ変え、次の順で確認します。
+
+### 1. Workers Logs に残る情報を調べる
+
+現行の `wrangler.jsonc` は `observability.enabled` だけを指定しています。検証用の設定では [Workers Logs](https://developers.cloudflare.com/workers/observability/logs/workers-logs/) の該当部分を次のように置き換えます。
+
+```json
+{
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false, "head_sampling_rate": 1 }
+  }
+}
+```
+
+- 正常な画面表示と、ダミーの `code`・`state` を付けた OAuth の戻りを試します。検証専用の処理でも、目印をクエリ、パス、Cookie、認証ヘッダー、本文に分けて入れ、固定文のログと未捕捉例外をそれぞれ発生させます。実際の秘密は使いません。
+- 保存後の Logs で時刻を絞り、通常の呼び出しごとの自動ログがなく、試験用のログと例外が届いたことを確認します。各レコードを開き、基盤が付けたリクエスト情報や例外の詳細も含めて全項目を調べます。クエリ値の秘匿だけではパスやヘッダーは守れません。目印、IP、会員情報、認証情報が残らないことを確認します。ログ未着なら判定を保留します。
+- 漏れがあれば公開を止め、該当の出力・収集を止めて閲覧を制限し、影響範囲と秘密の失効の要否を調べます。修正後に再試験し、検証専用の処理は取り除きます。
+
+### 2. 公開経路を絞る
+
+1. Workers & Pages で対象 Worker の Domains & Routes を開き、独自ドメイン、別名、ワイルドカードのルート、[workers.dev](https://developers.cloudflare.com/workers/configuration/routing/workers-dev/)、[Version URLs](https://developers.cloudflare.com/workers/configuration/previews/) を棚卸しします。各経路でゾーンの防御が適用されるか確認します。
+2. 管理下の独自ドメインで HTTPS と下記の正常系を先に確認します。既存のパスキーのホスト名、`BASE_URL`、OAuth の戻り先を維持します。不要な別名・ルートだけを削除し、不要な場合は Wrangler 設定の最上位に `"workers_dev": false` と `"preview_urls": false` を明記します。画面だけで停止すると再デプロイで戻ることがあります。
+3. 反映後と再デプロイ後に、停止対象からログイン画面や認証 API に到達できず、正規ホストからは使えることを確認します。必要な経路まで止まったら、保護を確認した経路だけを控えた設定に戻し、再度両方を試します。
+
+### 3. 防御と通知を確認する
+
+- ゾーンのセキュリティ設定で [Free Managed Ruleset](https://developers.cloudflare.com/waf/managed-rules/) の有効状態と、既存のスキップ条件に認証経路が入っていないかを確認します。誤遮断は Security Events で時刻・ルール・動作を照合します。表示には標本化があるため、全件数として扱いません。
+- アカウントの Notifications で [HTTP DDoS Attack Alert](https://developers.cloudflare.com/ddos-protection/reference/alerts/) の対象ゾーンと管理者のメール受信先を確認し、未設定なら追加します。送信サービスと独立した宛先でテスト通知の受信時刻を確認します。試験機能がなければ未確認とし、攻撃を再現しません。この通知では個々の WAF 拒否は分かりません。
+- Turnstile を使う場合はウィジェットに対象ホストを登録し、同じ組の `TURNSTILE_SITE_KEY`（手順 2）と `TURNSTILE_SECRET_KEY`（手順 3）を設定します。一方でも欠けると画面表示もサーバー検証も無効です。初回のメール送信で表示と成功を確認し、隔離環境で [テスト鍵](https://developers.cloudflare.com/turnstile/troubleshooting/testing/) の拒否例も試します。確認未完了の表示でメールが送られないことを確認します。再送にはこの検証がありません。検証先の障害や鍵の不一致でも失敗し得るため、画面だけで攻撃と判定しません。テスト鍵は公開に使いません。
+
+### 4. 無料のレート制限を試す
+
+[Rate Limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) の Free 枠はゾーンで 1 ルールです。既存の用途があれば上書きしません。候補は IP ごとに次の 2 パスを完全一致でまとめて数える設定です。
+
+```text
+http.request.uri.path in {"/login/email" "/login/email/resend"}
+```
+
+ホストや HTTP メソッドで絞れません。送信の POST に加えて画面の GET・再表示、同じ出口 IP の別端末、同じゾーンの別ホストの同一パスも対象です。先に同一 IP の複数端末でこれらを試し、通常ピークに余裕を持たせて期間・回数・遮断時間を決めます。検証用ゾーンだけで一時的に低い回数にして少数の GET で遮断と解除後の回復を確認し、候補値に戻して再試験します。衝突する場合は再送だけに絞り、それでも影響があれば適用を見送ります。認証 API 全体には掛けず、D1 の宛先別・IP 別制限と Better Auth の制限も維持します。
+
+### 判定と復旧
+
+変更の前後でメール送信、待ち時間後の再送と照合、LINE・Google の往復、パスキーの登録とログインを試し、予期しない遮断やチャレンジがないことを確認します。問題があれば公開を保留し、追加した制限だけを無効化するか、原因となったルール・通知設定・鍵の組を直前の確認済み状態に戻します。正常系と拒否例、通知の再受信を確認します。
+
+検証日時、対象環境、設定の版、制限値、各試験の期待結果と実績、復旧結果、未確認事項を記録します。鍵、受信先、ログ原文は転記しません。実際の設定・受信・保存内容は管理者が確認するまで未検証です。
 
 ## 運用メモ
 
