@@ -79,10 +79,15 @@ export async function sendEmailCode(
   to: Destination,
   count: Count,
 ): Promise<SendResult> {
-  const limited = await throttle(store, [
+  const checks = [
     { key: await emailKey(email), limit: OTP_EMAIL_LIMIT },
     { key: `otp:ip:${ip}`, limit: OTP_IP_LIMIT },
-  ]);
+  ];
+  // 回数の記録（D1）が障害なら、依存先の障害として数えてから投げ直す
+  const limited = await throttle(store, checks).catch((error: unknown) => {
+    count({ operation: "code.send", outcome: "failed" });
+    throw error;
+  });
   if (limited.kind !== "sent") {
     count({ operation: "code.send", outcome: limited.kind === "recent" ? "recent" : "limited" });
     return limited;

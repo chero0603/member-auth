@@ -269,7 +269,7 @@ npx wrangler whoami
 | `blob2` | 送信は `sent`・`recent`（再送待ち）・`limited`（上限）・`failed`（送信の障害）。照合は `success`・`mismatch`・`expired`・`limited`（間違えすぎ）・`failed`（処理の障害）・`unknown` |
 | `blob3`・`double1` | `BASE_URL` のホスト名（環境の区別）と、件数 1 |
 
-通知は Cloudflare の [Monitors](https://developers.cloudflare.com/notifications/monitors/)（**Alerts** → **Monitors**）で、データセット `events.analyticsEngine.member_auth_code_metrics` を評価して出します。Cloudflare が送るので、確認コードと同じ SMTP の障害でも届きます。宛先は XServer 以外の管理者のアドレスにします。この SQL API の `COUNT` には標本の重みが自動でかかります（Analytics Engine 専用の SQL API で数えるときは `SUM(_sample_interval)` を使います）。Free プランの目安は書き込み 1 日 10 万点、読み取り 1 日 1 万回で、現時点では課金されません（[料金](https://developers.cloudflare.com/analytics/analytics-engine/pricing/)）。Monitors をこのアカウントで使えるか、料金がかかるかは公開の文書で確認できていません。人がダッシュボードで確かめ、使えないか有料なら契約せず、自動の検知は未完成として公開を限られた範囲に留めます。
+通知は Cloudflare の [Monitors](https://developers.cloudflare.com/notifications/monitors/)（**Alerts** → **Monitors**）で、データセット `events.analyticsEngine.member_auth_code_metrics` を評価して出します。Cloudflare が送るので、確認コードと同じ SMTP の障害でも届きます。宛先は XServer 以外の管理者のアドレスにします。この SQL API の `COUNT` には標本の重みが自動でかかります（Analytics Engine 専用の SQL API で数えるときは `SUM(_sample_interval)` を使います）。Free プランの目安は書き込み 1 日 10 万点、読み取り 1 日 1 万回で、現時点では課金されません（[料金](https://developers.cloudflare.com/analytics/analytics-engine/pricing/)）。Monitors は、このアカウントでプランを変えずに作成できることを、人がダッシュボードで確かめました（2026-12-18。#267）。
 
 公開前に人が作る Monitors（数値は初期値。公開後 2 週間の実績で見直し、変えた値と理由をここに書きます）:
 

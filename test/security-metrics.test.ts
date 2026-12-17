@@ -90,6 +90,17 @@ test("照合: D1 の障害で確かめられなければ、依存先の障害と
   assert.deepEqual(counted(app), ["code.send sent", "code.verify failed"]);
 });
 
+test("送信: D1 の障害で回数を確かめられなければ、依存先の障害として数える", async (t) => {
+  t.mock.method(console, "error", () => {});
+  const app = startAt(t);
+  addMember(app);
+  app.hook.before = (sql) => {
+    if (sql === "BEGIN") throw new Error("D1 の障害"); // 回数の記録は batch で書く
+  };
+  await app.browser().post("/login/email", { email: TARO });
+  assert.deepEqual(counted(app), ["code.send failed"]);
+});
+
 test("照合: 本人確認・メールアドレスの変更・新規登録のコードも数える", async (t) => {
   const { app, tab } = await signedIn(t);
   t.mock.timers.tick(11 * MINUTE);
