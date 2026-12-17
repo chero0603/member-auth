@@ -124,29 +124,30 @@ const failures: [string, (r: ImageRequest) => Promise<Response> | Response][] = 
   ["画像でない（SVG）", () => new Response('<svg xmlns="http://www.w3.org/2000/svg"/>')],
 ];
 
-for (const [name, image] of failures) {
-  test(`画像を取り込めないときも、新規登録は終わり、アイコンは未設定（${name}）`, async (t) => {
-    const app = startApp(t);
-    const tab = app.browser();
-    const errors = t.mock.method(console, "error", () => {});
-    const images = answerWith(t, PROFILE.google, image);
-    assert.equal((await signUpWith(app, tab, "google")).location, "/mypage?done=registered");
-    // 画像の URL は会員を指しうるので、ログに出さない
-    const logged = errors.mock.calls
-      .flatMap((c) => c.arguments)
-      .map((a) => (a instanceof Error ? `${a.message} ${String(a.cause)}` : String(a)));
-    assert.ok(!logged.some((line) => line.includes("googleusercontent")), logged.join("\n"));
-    assert.deepEqual(
-      images.map((r) => r.url),
-      [PICTURE.google],
-      "転送先は取りに行かない",
-    );
-    assert.deepEqual(iconOf(app), [[null, null]]);
-    assert.equal(app.icons.size, 0);
-    assert.equal(app.conversions.length, 0);
-  });
+for (const provider of ["line", "google"] as const) {
+  for (const [name, image] of failures) {
+    test(`${provider} で画像を取り込めないときも、新規登録は終わり、アイコンは未設定（${name}）`, async (t) => {
+      const app = startApp(t);
+      const tab = app.browser();
+      const errors = t.mock.method(console, "error", () => {});
+      const images = answerWith(t, PROFILE[provider], image);
+      assert.equal((await signUpWith(app, tab, provider)).location, "/mypage?done=registered");
+      // 画像の URL は会員を指しうるので、ログに出さない
+      const logged = errors.mock.calls
+        .flatMap((c) => c.arguments)
+        .map((a) => (a instanceof Error ? `${a.message} ${String(a.cause)}` : String(a)));
+      assert.ok(!logged.some((line) => /googleusercontent|line-scdn/.test(line)), logged.join("\n"));
+      assert.deepEqual(
+        images.map((r) => r.url),
+        [PICTURE[provider]],
+        "転送先は取りに行かない",
+      );
+      assert.deepEqual(iconOf(app), [[null, null]]);
+      assert.equal(app.icons.size, 0);
+      assert.equal(app.conversions.length, 0);
+    });
+  }
 }
-
 test("縦横が大きすぎる画像は、変換せずに取り込まない（新規登録は終わり、アイコンは未設定）", async (t) => {
   const app = startApp(t, { images: { info: () => ({ width: 12001, height: 100 }) } });
   const tab = app.browser();
@@ -194,27 +195,28 @@ for (const provider of ["line", "google"] as const) {
     );
   }
 }
-for (const [name, error] of [
-  ["Images が使えない", imagesError(9422)],
-  ["壊れた画像", imagesError(9412)],
-] as const) {
-  test(`変換できないときも、新規登録は終わり、アイコンは未設定（${name}）`, async (t) => {
-    const app = startApp(t, {
-      images: {
-        convert: () => {
-          throw error;
+for (const provider of ["line", "google"] as const) {
+  for (const [name, error] of [
+    ["Images が使えない", imagesError(9422)],
+    ["壊れた画像", imagesError(9412)],
+  ] as const) {
+    test(`${provider} で変換できないときも、新規登録は終わり、アイコンは未設定（${name}）`, async (t) => {
+      const app = startApp(t, {
+        images: {
+          convert: () => {
+            throw error;
+          },
         },
-      },
+      });
+      const tab = app.browser();
+      t.mock.method(console, "error", () => {});
+      answerWith(t, PROFILE[provider], png);
+      assert.equal((await signUpWith(app, tab, provider)).location, "/mypage?done=registered");
+      assert.deepEqual(iconOf(app), [[null, null]]);
+      assert.equal(app.icons.size, 0);
     });
-    const tab = app.browser();
-    t.mock.method(console, "error", () => {});
-    answerWith(t, PROFILE.line, png);
-    assert.equal((await signUpWith(app, tab, "line")).location, "/mypage?done=registered");
-    assert.deepEqual(iconOf(app), [[null, null]]);
-    assert.equal(app.icons.size, 0);
-  });
+  }
 }
-
 test("大きさを申告せずに 10MB を超えて送ってくる画像は、読むのを打ち切る（新規登録は終わり、アイコンは未設定）", async (t) => {
   const app = startApp(t);
   const tab = app.browser();
