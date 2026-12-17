@@ -1,6 +1,7 @@
 // 新規登録で、LINE・Google の画像をアイコンに取り込む（docs/rules.md「ユーザーネームとアイコン」）。
 // 取れない・画像でない・変換できないときは、何もせずに終える。大きさ・形式の扱いは、
 // 自分で登録したとき（src/features/profile/routes.ts）と同じ
+import type { Emit } from "../domain/log.ts";
 import { type IconFailure, iconFileError, iconPixelsError } from "../domain/icon.ts";
 
 /** アイコンの画像（src/infra/icons.ts） */
@@ -23,21 +24,26 @@ type IconOwner = {
  * url は src/domain/icon.ts の iconSourceUrl で確かめたもの。思いがけない失敗（R2・D1 の障害など）もログに出して終える
  * （会員とログイン状態はできているので、登録の完了の画面を出す）
  */
-export async function importIcon(deps: { icons: IconSource; users: IconOwner }, userId: string, url: string) {
+export async function importIcon(
+  deps: { icons: IconSource; users: IconOwner },
+  userId: string,
+  url: string,
+  emit: Emit,
+) {
   try {
     const key = await prepareIcon(deps.icons, url, false);
     if (key && !(await deps.users.swapIcon(userId, key))) await deps.icons.remove(key);
-  } catch (e) {
-    console.error("LINE・Google の画像をアイコンに取り込めませんでした", e);
+  } catch {
+    emit({ event: "icon.import_failed" });
   }
 }
 
 /** 検証済みの配信元から取得し、登録画面で本人だけが見られる一時画像を作る。 */
-export async function previewIcon(icons: IconSource, url: string) {
+export async function previewIcon(icons: IconSource, url: string, emit: Emit) {
   try {
     return await prepareIcon(icons, url, true);
   } catch {
-    console.error("登録用のアイコンを一時保存できませんでした");
+    emit({ event: "icon.preview_failed" });
     return null;
   }
 }

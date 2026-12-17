@@ -1,5 +1,6 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」「送信回数の上限」）。
 // 外部（回数の記録と実際の送信）は引数で受け取る。画面からの呼び出しは src/http/send-code.ts
+import type { Emit } from "../domain/log.ts";
 import { sha256 } from "../domain/hash.ts";
 import type { Limit, Verdict } from "../domain/throttle.ts";
 import { resumeTime } from "../domain/ua.ts";
@@ -66,14 +67,14 @@ const sendFailed = (to: Destination): SendResult => ({
 
 /**
  * メールで確認コードを送る。回数制限はメールアドレスごと・IPアドレスごと。
- * failureLog は、送れなかったときにログに出す見出し。to は送り先の種類（送れなかったときの画面の文が変わる）
+ * to は送り先の種類（送れなかったときの画面の文が変わる）
  */
 export async function sendEmailCode(
   store: ThrottleStore,
   email: string,
   ip: string,
   send: () => Promise<unknown>,
-  failureLog: string,
+  emit: Emit,
   to: Destination,
 ): Promise<SendResult> {
   const limited = await throttle(store, [
@@ -83,8 +84,8 @@ export async function sendEmailCode(
   if (limited.kind !== "sent") return limited;
   try {
     await send();
-  } catch (e) {
-    console.error(failureLog, e);
+  } catch {
+    emit({ event: "code.send_failed" });
     return sendFailed(to);
   }
   return SENT;

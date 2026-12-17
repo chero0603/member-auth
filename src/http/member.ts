@@ -30,14 +30,8 @@ function decodeCookieValue(raw: string): string | null {
   }
 }
 
-/** メールを後ろで送る。失敗しても画面の操作は続ける（what は失敗したときにログに出す名前） */
-export const sendLater = (c: C) => (mail: Mail, what: string) =>
-  c.executionCtx.waitUntil(
-    c.var.queueMail(mail).catch((e) => {
-      const reason = e instanceof Error ? e.name : "UnknownError";
-      console.error(`${what}を送信待ちに保存できませんでした`, reason);
-    }),
-  );
+/** メールを後ろで送る。失敗しても画面の操作は続ける */
+export const sendLater = (c: C) => (mail: Mail, _what: string) => c.executionCtx.waitUntil(c.var.queueMail(mail));
 
 /** 電話番号を会員に登録する（src/usecases/register-phone.ts）。ほかの会員の番号なら "taken"。通知のメールは後ろで送る */
 export async function applyPhone(c: C, user: Member, phone: string): Promise<"saved" | "taken"> {

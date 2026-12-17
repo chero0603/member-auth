@@ -324,7 +324,7 @@ test("退会できなければ、会員を残して知らせ、理由をログ�
   const errors = t.mock.method(console, "error", () => {});
   expireAfterCheck(t, app);
   assert.equal((await tab.post("/account/delete")).location, "/mypage?error=delete_failed");
-  assert.equal(errors.mock.calls.at(-1)?.arguments[0], "退会に失敗しました");
+  assert.ok(String(errors.mock.calls.at(-1)?.arguments[0]).includes("account.delete_failed"));
   assert.equal(rows(app, "user", "id").length, 1);
 });
 

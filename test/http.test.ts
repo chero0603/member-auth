@@ -200,7 +200,8 @@ test("無いページは 404、思わぬ失敗は 500 にし、失敗はログ�
     /<h1>エラーが発生しました<\/h1>\n<p>時間をおいて、もう一度お試しください。<\/p>\n<a class="btn" href="\/">トップへ</,
   );
   assert.doesNotMatch(broken.text, /D1 の障害/);
-  assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), /D1 の障害/);
+  assert.doesNotMatch(JSON.stringify(errors.mock.calls.map((c) => c.arguments)), /D1 の障害/);
+  assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), /http\.failed/);
 });
 
 test("足りない項目のある会員は、マイページなどを開くと登録の画面へ回す。本人確認・ログアウト・退会は回さない", async (t) => {
@@ -449,7 +450,7 @@ test("メールを送れなければ、確認コードの画面へ進まずに�
   const app = startApp(t, { config: { mail: { transport: "mailpit", url: "http://localhost:8025", from: "a@b.jp" } } });
   const res = await app.browser().post("/login/email", { email: TARO });
   assert.equal(res.status, 400);
-  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "コード送信に失敗しました"));
+  assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes("code.send_failed")));
 });
 
 test("回数制限は、Cloudflare が付けた送り元の IP アドレスごとに数える。無ければ、まとめて 1 つに数える", async (t) => {
@@ -468,7 +469,7 @@ test("回数制限は、Cloudflare が付けた送り元の IP アドレスご�
   );
 });
 
-test("入口: 環境変数が足りなければ、項目名だけをログに出し、守りのヘッダーを付けて 500 を返す", async (t) => {
+test("入口: 環境変数が足りなければ、設定エラーだけをログに出し、守りのヘッダーを付けて 500 を返す", async (t) => {
   const errors = t.mock.method(console, "error", () => {});
   const { binding } = memoryD1();
   const app = startApp(t);
@@ -484,8 +485,8 @@ test("入口: 環境変数が足りなければ、項目名だけをログに出
   assert.equal(res.status, 500);
   assert.equal(await res.text(), "エラーが発生しました。時間をおいて、もう一度お試しください。");
   assert.deepEqual(
-    errors.mock.calls.map((c) => c.arguments),
-    [["環境変数の設定に誤りがあります: APP_NAME"]],
+    errors.mock.calls.map((c) => String(c.arguments[0]).includes("config.invalid")),
+    [true],
   );
   assert.deepEqual(
     headersOf(res, [...Object.keys(SECURITY), "content-security-policy", "cache-control", "content-type"]),
@@ -662,9 +663,8 @@ test("電話番号の変更: 番号を変え、会員情報の変更完了を知
   await app.settle();
   assert.equal(app.db.prepare('SELECT "id" FROM "mailOutbox"').all().length, 1, "失敗した通知を再試行待ちにする");
   assert.equal(errors.mock.calls.length, 1);
-  assert.equal(errors.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました。再試行します");
-  assert.match(String(errors.mock.calls[0]?.arguments[1]), /^[0-9a-f-]{36}$/);
-  assert.equal(errors.mock.calls[0]?.arguments[2], "Error");
+  assert.ok(String(errors.mock.calls[0]?.arguments[0]).includes("notification.retry"));
+  assert.equal(errors.mock.calls[0]?.arguments.length, 1);
 });
 
 test("電話番号の変更: ほかの会員のものかを確かめるのは、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
@@ -686,5 +686,5 @@ test("メールアドレスの変更: コードを送れなければ、画面で
   });
   const res = await tab.post("/email/change", { email: "new@example.jp" });
   assert.equal(res.status, 400);
-  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "確認コードの送信に失敗しました"));
+  assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes("code.send_failed")));
 });

@@ -575,8 +575,8 @@ test("新しい端末の知らせ: メールアドレスが未確認か、内部
     config: { mail: { transport: "ses", region: "ap-northeast-1", from: "no-reply@example.jp" } },
   });
   await loginOnce(broken);
-  assert.equal(failed.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました");
-  assert.match(String(failed.mock.calls[0]?.arguments[1]), /メール送信が設定されていません/);
+  assert.match(String(failed.mock.calls[0]?.arguments[0]), /notification\.send_failed/);
+  assert.doesNotMatch(JSON.stringify(failed.mock.calls[0]?.arguments), /メール送信が設定されていません/);
 });
 
 test("新しい端末の知らせの地域: 画面から渡されたヘッダーの値を読む。読めなければ地域を入れない", async (t) => {
@@ -823,5 +823,5 @@ test("新規登録のお知らせを送れなければ、画面で知らせ、�
   });
   const res = await tab.post("/signup", { ...FORM, email: TARO });
   assert.equal(res.status, 400);
-  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "会員登録のお知らせの送信に失敗しました"));
+  assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes("code.send_failed")));
 });

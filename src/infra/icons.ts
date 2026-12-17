@@ -1,6 +1,7 @@
 // アイコンの画像。Cloudflare Images で 512×512 の WebP に作り直し（EXIF などのメタデータは WebP の出力で落ちる）、
 // 推測できない乱数のキー（base64url の 43 文字。src/domain/hash.ts の randomToken）で R2 に置く。元の画像は置かない。
 // キーは会員の ID を含まず、登録のたびに新しくする。配信の URL は /icons/<キー>.webp（src/features/icons/routes.ts）
+import type { Logger } from "./log.ts";
 import { z } from "zod";
 import {
   ICON_FETCH_TIMEOUT_MS,
@@ -29,7 +30,7 @@ const objectKey = (key: string) => `icons/${key}.webp`;
 const imagesErrorCode = z.object({ code: z.number() }).transform((e) => e.code);
 const failureOf = (e: unknown): IconFailure => iconImagesFailure(imagesErrorCode.safeParse(e).data);
 
-export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
+export function iconStore(bucket: R2Bucket, images: ImagesBinding, log: Logger) {
   return {
     /** 画像の縦横 */
     async size(file: Blob): Promise<{ width: number; height: number } | IconFailure> {
@@ -39,7 +40,7 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
         return "width" in info ? { width: info.width, height: info.height } : "broken";
       } catch (e) {
         const failure = failureOf(e);
-        if (failure === "unavailable") console.error("アイコンの画像を読めませんでした", e);
+        if (failure === "unavailable") log.emit({ event: "icon.read_failed" });
         return failure;
       }
     },
@@ -54,7 +55,7 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
         webp = await new Response(result.image()).arrayBuffer();
       } catch (e) {
         const failure = failureOf(e);
-        if (failure === "unavailable") console.error("アイコンの画像を変換できませんでした", e);
+        if (failure === "unavailable") log.emit({ event: "icon.convert_failed" });
         return failure;
       }
       const key = randomToken();
@@ -69,8 +70,9 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
       try {
         await bucket.delete(draft ? draftKey(key) : objectKey(key));
         return true;
-      } catch (e) {
-        console.error(`アイコンの画像を消せませんでした（キー ${key}）`, e);
+      } catch {
+        if (draft) log.emit({ event: "icon.draft_delete_failed" });
+        else log.publicDeleteFailed(key);
         return false;
       }
     },
@@ -95,9 +97,9 @@ export function iconStore(bucket: R2Bucket, images: ImagesBinding) {
           },
         });
         return await new Response(res.body.pipeThrough(limited)).blob();
-      } catch (e) {
-        // 誤りの文には URL が入ることがあるので、種類（打ち切り・接続の失敗など）だけを出す
-        console.error("LINE・Google の画像を取り込めませんでした", e instanceof Error ? e.name : typeof e);
+      } catch {
+        // 例外名にも URL が入ることがあるため、失敗した操作だけを記録する。
+        log.emit({ event: "icon.download_failed" });
         return null;
       }
     },

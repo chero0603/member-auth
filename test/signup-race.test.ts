@@ -299,8 +299,8 @@ test("会員ができた後にログイン状態を作れなかったら、会�
   });
   assert.equal((await tab.post("/signup", FORM)).location, "/?error=signup_registered");
   assert.deepEqual(
-    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
-    [["会員を作った後の処理に失敗しました", "Error: D1 の一時的な失敗"]],
+    errors.mock.calls.map((c) => /"event":"([^"]+)"/.exec(String(c.arguments[0]))?.[1]),
+    ["signup.complete_failed"],
     "失敗を記録する",
   );
   assert.equal(count(app, "user"), 1);
@@ -325,12 +325,8 @@ test("会員ができた後に、済んだ印へ書き換えられなくても�
     assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   }
   assert.deepEqual(
-    errors.mock.calls.map((c) => String(c.arguments[0])),
-    [
-      "登録が済んだ印を付けられませんでした",
-      "会員を作った後の処理に失敗しました",
-      "登録が済んだ印を付けられませんでした",
-    ],
+    errors.mock.calls.map((c) => /"event":"([^"]+)"/.exec(String(c.arguments[0]))?.[1]),
+    ["signup.finish_failed", "signup.complete_failed", "signup.finish_failed"],
     "失敗を記録する",
   );
 });

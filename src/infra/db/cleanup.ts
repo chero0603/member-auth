@@ -2,7 +2,7 @@
 export async function cleanup(db: D1Database) {
   const now = Date.now();
   const iso = (ms: number) => new Date(ms).toISOString();
-  const results = await db.batch([
+  await db.batch([
     db.prepare('DELETE FROM "session" WHERE "expiresAt" < ?').bind(iso(now)),
     db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').bind(iso(now)),
     db.prepare('DELETE FROM "throttle" WHERE "lastAt" < ?').bind(now - 2 * 864e5),
@@ -12,8 +12,4 @@ export async function cleanup(db: D1Database) {
     // 退会が失敗した後に残った、送信前の通知だけを回収する
     db.prepare('DELETE FROM "mailOutbox" WHERE "state" = ? AND "nextAttemptAt" < ?').bind("prepared", iso(now - 864e5)),
   ]);
-  console.log(
-    "cleanup",
-    results.map((r) => r.meta.changes),
-  );
 }
