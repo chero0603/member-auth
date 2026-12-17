@@ -38,6 +38,24 @@ test("並行処理と子の分離、許可項目、要約", async () => {
   assert.match(lines[3] ?? "", /log.summary/);
 });
 
+test("UTF-8 で 1 KiB を超える候補は log.oversize に縮める", () => {
+  const lines: string[] = [];
+  // 通常の固定項目では上限に届かないので、時計の出力だけを長い多バイト文字列にする。
+  const time = new Date();
+  time.toISOString = () => "時".repeat(280);
+  const log = createLogger(
+    "http",
+    (line) => lines.push(line),
+    () => time,
+  );
+  log.emit({ event: "account.delete_failed", upstream_status: 503 });
+  assert.equal(lines.length, 1);
+  const line = lines[0] ?? "";
+  assert.ok(new TextEncoder().encode(line).length <= 1024);
+  assert.match(line, /"event":"log\.oversize"/);
+  assert.doesNotMatch(line, /upstream_status|account\.delete_failed/);
+});
+
 test("出力障害でも継続する", () => {
   const log = createLogger("http", () => {
     throw Error("offline");

@@ -81,7 +81,7 @@
 | `GET` `POST` `/account/delete` | なし | 確認の画面、`/?done=deleted` | 退会成功後、削除前の確認済みアドレスへ退会完了通知 | 退会の失敗（状態と Better Auth の応答） | セッションを消す |
 | `GET` `/help/recovery` | なし | 案内のページ（会員の情報は出さない） | なし | なし | なし |
 | `GET` `/api/me` | なし | ログイン中の本人の情報（JSON）。未ログインは 401 | なし | なし | なし |
-| `GET` `POST` `/api/auth/*` | Better Auth の API（下の表） | Better Auth の応答 | 新しい端末の通知（ログインのとき） | Better Auth の誤り | セッション・端末・登録の途中・Better Auth の state など |
+| `GET` `POST` `/api/auth/*` | Better Auth の API（下の表） | Better Auth の応答 | 新しい端末の通知（ログインのとき） | なし（5xx は共通の診断ログ） | セッション・端末・登録の途中・Better Auth の state など |
 
 ### /api/auth で開いている API
 
@@ -89,7 +89,7 @@
 
 | API | 受け取る値 | 返す値 | 送るメール | ログ | 置く Cookie | 守り |
 | --- | --- | --- | --- | --- | --- | --- |
-| `GET` `POST` `/api/auth/callback/:id` | LINE・Google からの code・state | 会員なら戻り先（`/mypage` など）。新しい人は会員を作らず `/?error=SIGNUP_REQUIRED`、失敗は `/?error=…` | 新しい端末の通知（会員で、初めての端末のとき）、ログイン方法の追加完了通知 | Better Auth の誤り | セッション・端末（会員）、`signup`（新しい人）。state を消す | state を Cookie と照合する。新しい会員は作らない（`src/infra/social-signup.ts`） |
+| `GET` `POST` `/api/auth/callback/:id` | LINE・Google からの code・state | 会員なら戻り先（`/mypage` など）。新しい人は会員を作らず `/?error=SIGNUP_REQUIRED`、失敗は `/?error=…` | 新しい端末の通知（会員で、初めての端末のとき）、ログイン方法の追加完了通知 | なし（5xx は共通の診断ログ） | セッション・端末（会員）、`signup`（新しい人）。state を消す | state を Cookie と照合する。新しい会員は作らない（`src/infra/social-signup.ts`） |
 | `POST` `/api/auth/sign-in/social` | provider・戻り先（`callbackURL` など）・ID トークン | LINE・Google の認可の画面の URL（ID トークンなら会員のセッション。新しい人は登録の途中） | 新しい端末の通知（ID トークンで会員のとき） | なし | state、セッション・端末、`signup` | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。画面は `/login/:provider` から呼ぶ |
 | `GET` `/api/auth/passkey/generate-authenticate-options` | なし | パスキーでのログインのチャレンジ | なし | なし | チャレンジの Cookie | 会員の情報を返さない |
 | `POST` `/api/auth/passkey/verify-authentication` | パスキーの応答 | 会員のセッション（JSON） | 新しい端末の通知 | なし | セッション・端末 | 署名を確かめる（Playwright の e2e「パスキーの登録・ログイン…」） |
@@ -112,15 +112,15 @@
 | `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | なし | なし | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |
 | `POST` `/api/auth/unlink-account` | providerId | ログイン方法を外す | 成功後に会員情報変更通知 | なし | なし | 本人確認が要る。直接呼ぶと最後のログイン方法も外せる（下の「残る危険」）（画面は `/unlink/:provider` から呼ぶ） |
 | `POST` `/api/auth/delete-user` | なし | 本人を退会させる | 成功後、削除前の確認済みアドレスへ退会完了通知 | なし | セッションを消す | 本人確認（10 分以内）が要る（画面は `/account/delete` から呼ぶ） |
-| `GET` `/api/auth/delete-user/callback` | トークン | 断る | なし | Better Auth の誤り | なし | 退会の確認メールを使わないので、トークンができない |
-| `POST` `/api/auth/sign-up/email` | メールアドレス・パスワード・表示名 | 断る | なし | Better Auth の誤り | なし | パスワードを有効にしていない。会員の作成も止める（e2e「パスワードの API は使えず…」） |
-| `POST` `/api/auth/sign-in/email` | メールアドレス・パスワード | 断る | なし | Better Auth の誤り | なし | パスワードを有効にしていない（e2e） |
-| `POST` `/api/auth/request-password-reset` | メールアドレス | 断る | なし | Better Auth の誤り | なし | パスワードの再設定のメールを設定していない（e2e） |
+| `GET` `/api/auth/delete-user/callback` | トークン | 断る | なし | なし（5xx は共通の診断ログ） | なし | 退会の確認メールを使わないので、トークンができない |
+| `POST` `/api/auth/sign-up/email` | メールアドレス・パスワード・表示名 | 断る | なし | なし（5xx は共通の診断ログ） | なし | パスワードを有効にしていない。会員の作成も止める（e2e「パスワードの API は使えず…」） |
+| `POST` `/api/auth/sign-in/email` | メールアドレス・パスワード | 断る | なし | なし（5xx は共通の診断ログ） | なし | パスワードを有効にしていない（e2e） |
+| `POST` `/api/auth/request-password-reset` | メールアドレス | 断る | なし | なし（5xx は共通の診断ログ） | なし | パスワードの再設定のメールを設定していない（e2e） |
 | `GET` `/api/auth/reset-password/:token` | トークン・戻り先 | 断る（403） | なし | なし | なし | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。トークンができない |
 | `POST` `/api/auth/reset-password` | トークン・パスワード | 断る | なし | なし | なし | トークンができない |
 | `POST` `/api/auth/change-password` | 今と新しいパスワード | 断る | なし | なし | なし | パスワードのログイン方法を作らない |
 | `POST` `/api/auth/verify-password` | パスワード | 断る | なし | なし | なし | パスワードのログイン方法を作らない |
-| `POST` `/api/auth/send-verification-email` | メールアドレス | 断る | なし | Better Auth の誤り | なし | 確認のメールを設定していない（e2e） |
+| `POST` `/api/auth/send-verification-email` | メールアドレス | 断る | なし | なし（5xx は共通の診断ログ） | なし | 確認のメールを設定していない（e2e） |
 | `GET` `/api/auth/verify-email` | トークン | 断る | なし | なし | なし | 確認のメールを送らないので、トークンができない（トークンは秘密の値で署名） |
 | `GET` `/api/auth/ok` | なし | `{ "ok": true }` | なし | なし | なし | 会員の情報を返さない |
 | `GET` `/api/auth/error` | `?error` | Better Auth の誤りの画面 | なし | なし | なし | 会員の情報を出さない（使わない。誤りは `/` に回す） |
