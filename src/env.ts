@@ -4,6 +4,8 @@ export interface Env {
   ICONS: R2Bucket;
   /** 画像の変換（wrangler.jsonc の images） */
   IMAGES: ImagesBinding;
+  /** 確認コードの送信と照合の匿名集計（wrangler.jsonc の analytics_engine_datasets。無ければ数えない） */
+  METRICS?: AnalyticsEngineDataset;
   APP_NAME: string;
   BASE_URL: string;
   BETTER_AUTH_SECRET: string;

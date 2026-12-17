@@ -25,7 +25,14 @@ import {
   signUpMarkExpiresAt,
 } from "../../domain/signup.ts";
 import { formatJst } from "../../domain/ua.ts";
-import { apiError, authHeaders, otpError, redirectWithCookies, sessionToken } from "../../http/auth-response.ts";
+import {
+  apiError,
+  authHeaders,
+  checkCode,
+  otpError,
+  redirectWithCookies,
+  sessionToken,
+} from "../../http/auth-response.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, kanaForm, nameForm, otpForm, phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { sendLater, takenCheckLimit } from "../../http/member.ts";
@@ -350,21 +357,27 @@ async function verifyCode(c: C, entered: SignUpEntered, otp: string): Promise<Ve
   // お知らせを送った（ほかの会員のアドレス）ときは、送らずに作ったコードを確かめるだけにして、会員を作らず・ログインも
   // させず、会員のいないアドレスと同じ文（違う・間違えすぎ・期限切れ）を返す。正しくても違うと返す
   if (entered.notified) {
-    const res = await c.var.auth.api.checkVerificationOTP({
-      body: { email, type: NOTICE_OTP_TYPE, otp },
-      asResponse: true,
-    });
-    return { kind: "error", message: otpError(res.ok ? "INVALID_OTP" : (await apiError(res)).code) };
+    const {
+      res,
+      err: { code },
+    } = await checkCode(c, () =>
+      c.var.auth.api.checkVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE, otp }, asResponse: true }),
+    );
+    return { kind: "error", message: otpError(res.ok ? "INVALID_OTP" : code) };
   }
   // 会員のいないアドレスなら、Better Auth はコードを確かめて消したあと、会員を作るところで止める（SIGNUP_REQUIRED）
-  const res = await c.var.auth.api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
+  const {
+    res,
+    err: { code },
+  } = await checkCode(c, () =>
+    c.var.auth.api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true }),
+  );
   if (res.ok) {
     // 確かめるあいだに同じアドレスの会員ができ、そのログインになった。ここではログインさせず、できたログイン状態は消す
     const token = await sessionToken(res);
     if (token) await c.var.store.sessions.removeByToken(token);
     return { kind: "registered" };
   }
-  const { code } = await apiError(res);
   return code === SIGNUP_REQUIRED ? { kind: "verified" } : { kind: "error", message: otpError(code) };
 }
 

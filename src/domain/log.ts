@@ -10,6 +10,7 @@ export type LogEvent =
         | "notification.enqueue_failed"
         | "notification.send_failed"
         | "code.send_failed"
+        | "metrics.write_failed"
         | "signup.finish_failed"
         | "signup.complete_failed"
         | "icon.read_failed"
@@ -34,6 +35,7 @@ export const logOperations = {
   "notification.enqueue_failed": "notification.enqueue",
   "notification.send_failed": "notification.send",
   "code.send_failed": "code.send",
+  "metrics.write_failed": "metrics.write",
   "signup.finish_failed": "signup.finish",
   "signup.complete_failed": "signup.complete",
   "icon.read_failed": "icon.read",

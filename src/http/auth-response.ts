@@ -1,5 +1,6 @@
 // 画面から Better Auth を呼ぶときの共通の処理（ヘッダー、応答の読み取り、エラーの文言）
 import { z } from "zod";
+import { verifyOutcome } from "../domain/security-metrics.ts";
 import { regionLabel } from "../domain/ua.ts";
 import type { C } from "./context.ts";
 
@@ -32,6 +33,23 @@ const apiErrorBody = z.object({
   message: z.string().optional().catch(undefined),
 });
 export const apiError = async (res: Response) => (await readJson(res.clone(), apiErrorBody)) ?? {};
+
+/**
+ * 確認コードを Better Auth で確かめ（call）、結果を数える。応答と、エラーの本文（確かめられたときは空）を返す。
+ * 応答の代わりに例外が出たとき（D1 の障害など）は、処理の障害として数えてから、そのまま投げる
+ */
+export async function checkCode(c: C, call: () => Promise<Response>) {
+  let res: Response;
+  try {
+    res = await call();
+  } catch (error) {
+    c.var.count({ operation: "code.verify", outcome: "failed" });
+    throw error;
+  }
+  const err = res.ok ? {} : await apiError(res);
+  c.var.count({ operation: "code.verify", outcome: verifyOutcome(res.status, err.code) });
+  return { res, err };
+}
 
 /** Better Auth がログインで作ったセッションのトークン（応答の JSON）。無ければ null */
 const tokenBody = z.object({ token: z.string().min(1) });

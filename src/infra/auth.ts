@@ -300,7 +300,7 @@ function userOptions(
 }
 
 function betterAuthFor(
-  { DB, ICONS, IMAGES, config, secrets }: Bindings,
+  { DB, ICONS, IMAGES, config, secrets }: Omit<Bindings, "METRICS">,
   previewIcon: PreviewIcon,
   trackCode: TrackCode,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
@@ -402,7 +402,7 @@ function betterAuthFor(
  * Better Auth のインスタンスは options（秘密と D1）を持つので、そのまま渡すと console.log などで実行時に秘密が出る
  */
 export function createAuth(
-  bindings: Bindings,
+  bindings: Omit<Bindings, "METRICS">,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
   previewIcon: (icons: IconStore, url: string, emit: Logger["emit"]) => Promise<string | null>,
   log = createLogger("http"),

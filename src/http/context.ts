@@ -3,6 +3,7 @@
 // 秘密の値と D1 そのものは、型の上だけでなく実行時にも c.env・c.var に入らない。実行時の c.env には、型に出ない
 // Services を作る関数も入る（src/app.ts の handle）。
 import type { Emit } from "../domain/log.ts";
+import type { Count } from "../domain/security-metrics.ts";
 import type { Context } from "hono";
 import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
@@ -28,6 +29,8 @@ export type Services = {
   /** Turnstile（ボット対策）の確認。秘密鍵が無ければ常に通す */
   verifyTurnstile: (token: string) => Promise<boolean>;
   sendMail: (mail: Mail) => Promise<void>;
+  /** 確認コードの送信と照合の結果を匿名で数える（src/infra/security-metrics.ts） */
+  count: Count;
 };
 
 type Vars = Services & { emit: Emit; csp: string; session: Session | null | undefined };

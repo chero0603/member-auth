@@ -33,6 +33,7 @@ import { createAuth } from "./infra/auth.ts";
 import { sendMail } from "./infra/mail.ts";
 import { notificationQueue } from "./infra/notification-outbox.ts";
 import { iconStore } from "./infra/icons.ts";
+import { securityMetrics } from "./infra/security-metrics.ts";
 import { createStore } from "./infra/store.ts";
 import { verifyTurnstile } from "./infra/turnstile.ts";
 
@@ -40,7 +41,7 @@ type CreateServices = (req: Request, executionCtx: Pick<ExecutionContext, "waitU
 
 /** 秘密と D1 を閉じ込めた関数（Services）を、リクエストごとに作る関数を返す */
 const servicesFor =
-  ({ DB, ICONS, IMAGES, config, secrets }: Bindings, log: Logger): CreateServices =>
+  ({ DB, ICONS, IMAGES, METRICS, config, secrets }: Bindings, log: Logger): CreateServices =>
   (req, executionCtx) => ({
     auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon, log),
     store: createStore(DB),
@@ -55,6 +56,7 @@ const servicesFor =
     verifyTurnstile: (token) =>
       verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
     sendMail: (mail) => sendMail(config, secrets, mail, connect),
+    count: securityMetrics(METRICS, new URL(config.baseUrl).host, log.emit),
   });
 
 /** Hono が受け取る値。秘密の値と D1 そのものは含めず、それを閉じ込めた関数を作る関数だけを渡す */
@@ -74,6 +76,7 @@ app.use("*", async (c, next) => {
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);
   c.set("sendMail", services.sendMail);
+  c.set("count", services.count);
   c.set("csp", CSP_BASE);
   await next();
   // c.header は、ヘッダーを変更できない Response でも作り直して設定する
