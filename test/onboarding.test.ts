@@ -74,7 +74,10 @@ test("足りない項目だけを入力してもらう。済んでいればマ�
     const page = screen(res);
     assert.deepEqual([page.status, page.title], [200, "会員情報の登録"]);
     assert.deepEqual(Object.keys(page.values), fields);
-    assert.equal(res.text.includes(`メールアドレス：${TARO}（確認済み）`), !fields.some((f) => f === "email"));
+    assert.equal(
+      res.text.includes(`メールアドレス<span class="tag">確認済み</span></dt><dd>${TARO}</dd>`),
+      !fields.some((f) => f === "email"),
+    );
     assert.equal(res.text.includes("電話番号：09011112222"), !fields.some((f) => f === "phone"));
     assert.match(res.text, /src="\/assets\/form\.js"/);
     assert.doesNotMatch(res.text, /Google に登録されたお名前/);
@@ -158,6 +161,10 @@ test("すべて足りない会員: 入力とコードの確かめで、すべて
 
 test("メールアドレスがある会員: 確認コードなしで、その場で登録する。足りている項目は、送られてきても変えない", async (t) => {
   const { app, tab } = await signedIn(t, { phoneNumber: null });
+  const error = await tab.post("/onboarding", { ...FORM, phone: "" });
+  assert.equal(error.status, 400);
+  assert.ok(error.text.includes(`確認済み</span></dt><dd>${TARO}</dd>`));
+  assert.doesNotMatch(error.text, /name="email"/);
   assert.equal((await tab.post("/onboarding", FORM)).location, DONE);
   assert.deepEqual(member(app), ["山田", "太郎", "ヤマダ", "タロウ", TARO, 1, "07020000001"]);
   assert.equal(tab.cookies.has("onboard"), false);

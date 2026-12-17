@@ -1,7 +1,7 @@
 // 認証設定（Better Auth）。リクエストごとに作る。
 import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
-import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
 import { z } from "zod";
@@ -64,6 +64,15 @@ function socialProviders(secrets: Bindings["secrets"]) {
             ...secrets.google,
             disableImplicitSignUp: true,
             prompt: "select_account" as const,
+            // 明示的な連携は Better Auth が元のログイン状態を確かめる。自動連携では
+            // Google が現在の所有者を保証できる Gmail と Workspace だけを信用する。
+            mapProfileToUser: async (profile) => ({
+              emailVerified:
+                profile.email_verified === true &&
+                (profile.email.toLowerCase().endsWith("@gmail.com") ||
+                  (typeof profile.hd === "string" && profile.hd.trim().length > 0) ||
+                  Boolean((await getOAuthState())?.link)),
+            }),
           },
         }
       : {}),
@@ -165,10 +174,7 @@ function betterAuthFor(
       encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
-        // Google は信頼済みに含めない。含めると Google が「メール未確認」と返したアカウントでも
-        // 同じメールアドレスの会員に自動で追加され、他人のアドレスで作った Google アカウントで
-        // 乗っ取れてしまうため。含めなければ、Google がメール確認済み（email_verified）と返し、
-        // かつ相手の会員のメールアドレスも確認済みの場合だけ自動で追加される（Better Auth の既定動作）。
+        // Google は上の判定と既存会員側の確認が両方必要なため、信頼済みに含めない。
         // LINE は会員ごとの内部用アドレスしか持たないので、メールアドレスで別の会員に
         // つながることはない。LINE のアドレスは常に「未確認」なので、マイページからの
         // 追加登録を通すために信頼済みに含める。

@@ -189,49 +189,56 @@ for (const secure of [false, true]) {
   });
 }
 
-test("Google で新規登録する: 確認済みのメールアドレスとお名前を引き継ぐ。アクセストークンは暗号化して置く", async (t) => {
-  const app = startApp(t);
-  const tab = app.browser();
-  const profile = { sub: "G-1", email: "hanako@example.jp", given_name: "花子", family_name: "佐藤" };
-  answerAs(t, { ...profile, email_verified: true });
-  await signInWith(tab, "google");
-  const draft = rows(app, "verification", "value").flat().map(String);
-  assert.deepEqual(
-    draft.map((v): unknown => JSON.parse(v)),
-    [
-      {
-        account: { providerId: "google", accountId: "G-1" },
-        email: "hanako@example.jp",
-        draft: { familyName: "佐藤", givenName: "花子" },
-      },
-    ],
-  );
-  assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
-  assert.deepEqual(rows(app, "user", "email"), [["hanako@example.jp"]]);
-  assert.equal((await signInWith(app.browser(), "google")).location, "/mypage");
-  const [token] = rows(app, "account", "accessToken").flat();
-  assert.match(String(token), /^[0-9a-f]{40,}$/);
-});
+for (const profile of [
+  { email: "hanako@gmail.com", email_verified: true },
+  { email: "hanako@example.jp", email_verified: true, hd: "example.jp" },
+  { email: "hanako@example.jp", email_verified: true },
+  { email: "hanako@example.jp", email_verified: false },
+]) {
+  test(`Google 新規登録は自社のコードで修正後の宛先を確かめるまで完了しない ${JSON.stringify(profile)}`, async (t) => {
+    const app = startApp(t);
+    const tab = app.browser();
+    answerAs(t, { sub: "G-1", given_name: "花子", family_name: "佐藤", ...profile });
+    await signInWith(tab, "google");
+    const form = await tab.get("/signup");
+    assert.ok(form.text.includes(`value="${profile.email}"`));
+    assert.match(form.text, /value="佐藤"/);
+    assert.doesNotMatch(form.text, /確認済み/);
+    const email = "corrected@example.jp";
+    assert.equal((await tab.post("/signup", { ...FORM, email })).location, "/signup/verify");
+    assert.equal(app.mails()[0]?.to, email);
+    const otp = lastCode(app);
+    assert.equal((await tab.post("/signup/verify", { otp: otp === "111111" ? "222222" : "111111" })).status, 400);
+    for (const table of ["user", "account", "session"]) assert.deepEqual(rows(app, table, "id"), []);
+    assert.equal((await tab.post("/signup/verify", { otp })).location, "/mypage?done=registered");
+    assert.deepEqual(rows(app, "user", "email", "emailVerified"), [[email, 1]]);
+    assert.equal((await signInWith(app.browser(), "google")).location, "/mypage");
+    const [token] = rows(app, "account", "accessToken").flat();
+    assert.match(String(token), /^[0-9a-f]{40,}$/);
+  });
+}
 
-test("Google が未確認と返したメールアドレスは、引き継がない（コードで確かめる）", async (t) => {
-  const app = startApp(t);
-  answerAs(t, { sub: "G-1", email: "hanako@example.jp", email_verified: false });
-  await signInWith(app.browser(), "google");
-  const [value] = rows(app, "verification", "value").flat();
-  assert.deepEqual(JSON.parse(String(value)), { account: { providerId: "google", accountId: "G-1" } });
-});
-
-test("同じメールアドレスの会員がいるとき: Google が確認済みと返したときだけ自動で追加し、未確認なら断る", async (t) => {
+test("Google 自動連携は双方が確認済みで Gmail または Workspace の場合のみ", async (t) => {
   t.mock.method(console, "error", () => {});
-  for (const [verified, location, accounts] of [
-    [true, /^\/mypage$/, [["google", "G-1", "1"]]],
-    [false, /^\/\?error=account_not_linked/, []],
+  for (const [email, verified, hd, local, allow] of [
+    ["taro@gmail.com", true, undefined, 1, true],
+    [TARO, true, "example.jp", 1, true],
+    [TARO, true, undefined, 1, false],
+    [TARO, true, "  ", 1, false],
+    [TARO, true, "", 1, false],
+    ["taro@gmail.com.example.jp", true, undefined, 1, false],
+    ["taro@gmail.com", false, undefined, 1, false],
+    [TARO, false, "example.jp", 1, false],
+    [TARO, true, "example.jp", 0, false],
   ] as const) {
     const app = startApp(t);
-    addMember(app, "1", TARO);
-    answerAs(t, { sub: "G-1", email: TARO, email_verified: verified });
-    assert.match((await signInWith(app.browser(), "google")).location ?? "", location);
-    assert.deepEqual(rows(app, "account", "providerId", "accountId", "userId"), accounts);
+    addMember(app, "1", email, local);
+    answerAs(t, { sub: "G-1", email, email_verified: verified, hd });
+    assert.match(
+      (await signInWith(app.browser(), "google")).location ?? "",
+      allow ? /^\/mypage$/ : /^\/\?error=account_not_linked/,
+    );
+    assert.deepEqual(rows(app, "account", "providerId", "accountId", "userId"), allow ? [["google", "G-1", "1"]] : []);
     assert.equal(rows(app, "user", "id").length, 1);
   }
 });

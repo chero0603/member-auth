@@ -60,33 +60,31 @@ test("登録の途中を指す Cookie は、途中の情報より 1 日長く持
 
 const GOOGLE_PROFILE = { sub: "g-1", family_name: " 高橋 ", given_name: "花子", email: "hanako@gmail.com" };
 
-test("Google から戻ったとき: 確かめた識別子と、Google が確認済みと返したメールアドレスと、お名前の下書きを持つ", () => {
+test("Google から戻ったとき: 確かめた識別子と、メールアドレス・お名前の下書きを持つ", () => {
   assert.deepEqual(
     socialSignUpData({
       providerId: "google",
       accountId: "g-1",
       email: "Hanako@Gmail.com",
-      emailVerified: true,
       profile: GOOGLE_PROFILE,
     }),
     {
       account: { providerId: "google", accountId: "g-1" },
-      email: "hanako@gmail.com",
+      draftEmail: "hanako@gmail.com",
       draft: { familyName: "高橋", givenName: "花子" },
     },
   );
 });
 
-test("Google がメールアドレスを確認済みと返さなければ、メールアドレスは持たない（入力してコードで確かめてもらう）", () => {
-  const data = socialSignUpData({
-    providerId: "google",
-    accountId: "g-1",
-    email: "hanako@gmail.com",
-    emailVerified: false,
-    profile: GOOGLE_PROFILE,
-  });
-  assert.equal(data?.email, undefined);
-  assert.deepEqual(data?.draft, { familyName: "高橋", givenName: "花子" });
+test("不正なアドレス・内部用アドレスや LINE のメールは下書きにも使わない", () => {
+  for (const [providerId, email] of [
+    ["google", "invalid"],
+    ["google", "test@noemail.invalid"],
+    ["line", "taro@example.jp"],
+  ] as const) {
+    const data = socialSignUpData({ providerId, accountId: "1", email, profile: {} });
+    assert.deepEqual(data, { account: { providerId, accountId: "1" } });
+  }
 });
 
 test("LINE から戻ったとき: 識別子とユーザーネームを持つ（内部用のアドレスは使わず、表示名は下書きにしない）", () => {
@@ -95,7 +93,6 @@ test("LINE から戻ったとき: 識別子とユーザーネームを持つ（�
       providerId: "line",
       accountId: "U123",
       email: "line-U123@noemail.invalid",
-      emailVerified: false,
       profile: { sub: "U123", name: "たろう" },
     }),
     { username: "たろう", account: { providerId: "line", accountId: "U123" } },
@@ -108,7 +105,6 @@ test("LINE・Google の画像の URL は、取り込める配信元のときだ�
       providerId: "google",
       accountId: "g-1",
       email: "hanako@gmail.com",
-      emailVerified: true,
       profile: { ...GOOGLE_PROFILE, picture },
     })?.picture;
   assert.equal(google("https://lh3.googleusercontent.com/a/x=s96-c"), "https://lh3.googleusercontent.com/a/x=s96-c");
@@ -118,7 +114,6 @@ test("LINE・Google の画像の URL は、取り込める配信元のときだ�
     providerId: "line",
     accountId: "U123",
     email: "",
-    emailVerified: false,
     profile: { sub: "U123", picture: "https://profile.line-scdn.net/0hAb" },
   });
   assert.deepEqual(line, {
@@ -132,11 +127,10 @@ test("受け付けない形のお名前は下書きにしない。LINE・Google 
     providerId: "google",
     accountId: "g-1",
     email: "hanako@gmail.com",
-    emailVerified: true,
     profile: { family_name: "<b>", given_name: "花子" },
   });
   assert.equal(data?.draft, undefined);
-  const base = { email: "a@example.com", emailVerified: true, profile: {} };
+  const base = { email: "a@example.com", profile: {} };
   assert.equal(socialSignUpData({ ...base, providerId: "github", accountId: "1" }), null);
   assert.equal(socialSignUpData({ ...base, providerId: "google", accountId: "" }), null);
 });
@@ -183,9 +177,9 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
 });
 
 test("Google のメールアドレスは前後の空白を除く。LINE が姓・名を返しても下書きにしない", () => {
-  const base = { accountId: "1", emailVerified: true, profile: GOOGLE_PROFILE };
+  const base = { accountId: "1", profile: GOOGLE_PROFILE };
   assert.equal(
-    socialSignUpData({ ...base, providerId: "google", email: " Hanako@Gmail.com " })?.email,
+    socialSignUpData({ ...base, providerId: "google", email: " Hanako@Gmail.com " })?.draftEmail,
     "hanako@gmail.com",
   );
   assert.equal(socialSignUpData({ ...base, providerId: "line", email: "" })?.draft, undefined);
@@ -193,7 +187,7 @@ test("Google のメールアドレスは前後の空白を除く。LINE が姓�
 
 test("LINE だけ表示名を整え、使える先頭30文字まで取り込む", () => {
   const data = (providerId: string, name: unknown) =>
-    socialSignUpData({ providerId, accountId: "1", email: "", emailVerified: false, profile: { name } })?.username;
+    socialSignUpData({ providerId, accountId: "1", email: "", profile: { name } })?.username;
   assert.equal(data("line", " <猫>　 \n\u202e" + "🐈".repeat(30)), "猫 " + "🐈".repeat(28));
   for (const value of [undefined, 123, "<>\t", "\u200d"]) assert.equal(data("line", value), undefined);
   assert.equal(data("google", "本名"), undefined);

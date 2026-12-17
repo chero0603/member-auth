@@ -77,7 +77,7 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   );
   assert.doesNotMatch(form.text, /SMS|確認コード/, "電話番号には確認コードを送らない");
   assert.doesNotMatch(form.text, /id="email"/, "確認済みのメールアドレスは入力させない");
-  assert.match(form.text, /taro@example\.com（確認済み）/);
+  assert.match(form.text, /確認済み<\/span><\/dt><dd>taro@example\.com<\/dd>/);
   assert.match(form.text, /登録をやめる/);
   // 入力の誤りはまとめて知らせる
   const bad = await A.post("/signup", {

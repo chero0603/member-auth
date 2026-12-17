@@ -10,7 +10,7 @@ import { signUpStore } from "./db/signups.ts";
 
 /** validateUserInfo が受け取る会員の情報と、プロバイダーのプロフィール */
 type Incoming = {
-  user: { email?: unknown; emailVerified?: unknown };
+  user: { email?: unknown };
   oauth: { providerId: string; profile?: Record<string, unknown> | undefined };
 };
 
@@ -24,7 +24,6 @@ export async function startSocialSignUp(db: D1Database, config: AppConfig, ctx: 
     providerId: provider.id,
     accountId: String(subject),
     email: typeof v.user.email === "string" ? v.user.email : "",
-    emailVerified: v.user.emailVerified === true,
     profile: v.oauth.profile,
   });
   if (!data) return;

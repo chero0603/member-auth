@@ -10,6 +10,7 @@ import {
   nameFields,
   type NameValues,
   textField,
+  verifiedEmailField,
 } from "../../http/views/fields.ts";
 import { alert, type Html, mailHelp, postButton, resendButton } from "../../http/views/layout.ts";
 
@@ -42,7 +43,7 @@ ${
   v.needEmail
     ? textField(FIELDS.email, v.values.email, errors)
     : v.verifiedEmail
-      ? html`<p class="sub">メールアドレス：${v.verifiedEmail}（確認済み）</p>`
+      ? verifiedEmailField(v.verifiedEmail)
       : ""
 }
 ${

@@ -40,6 +40,8 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .pair{display:flex;gap:12px}.pair>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
 .stack>p.hint,.stack>p.sub{margin:-8px 0 0}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.verified-email dt{font-size:inherit;font-weight:700;color:inherit}
+.verified-email dd{margin:0;padding:12px 16px;border-radius:12px;background:#e9edeb;font-size:20px}
 .field .hint,.field .field-error{margin:0}
 .field-help{margin:0;font-size:15px}
 .callout{margin:0 0 12px;padding:12px 16px;border:1px solid #d6dbe1;border-radius:12px;background:#f3f6f9;font-size:15px}

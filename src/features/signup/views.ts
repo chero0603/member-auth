@@ -11,6 +11,7 @@ import {
   nameFields,
   type NameValues,
   textField,
+  verifiedEmailField,
 } from "../../http/views/fields.ts";
 import { alert, type Html, mailHelp, postButton, resendButton } from "../../http/views/layout.ts";
 
@@ -50,7 +51,7 @@ ${publicFields({ username: v.username, draft: !!v.iconVersion, removable: !!v.ic
 ${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}
 ${nameFields(v.values, errors)}
 ${kanaFields(v.values, errors)}
-${v.verifiedEmail ? html`<p class="sub">メールアドレス：${v.verifiedEmail}（確認済み）</p>` : textField(FIELDS.email, v.values.email, errors)}
+${v.verifiedEmail ? verifiedEmailField(v.verifiedEmail) : textField(FIELDS.email, v.values.email, errors)}
 ${textField(FIELDS.phone, v.values.phone, errors)}
 <button type="submit" class="btn">${sendsCode ? "確認コードを送る" : "登録する"}</button>
 </form>

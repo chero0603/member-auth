@@ -101,10 +101,10 @@ test("入力の画面: メールアドレスを確かめてあれば、それを
     givenNameKana: "",
     phone: "",
   });
-  assert.match(res.text, /メールアドレス：new@example\.jp（確認済み）/);
+  assert.match(res.text, /メールアドレス<span class="tag">確認済み<\/span><\/dt><dd>new@example\.jp<\/dd>/);
   assert.match(res.text, /src="\/assets\/form\.js"/);
   assert.doesNotMatch(res.text, /Google に登録されたお名前/);
-  assert.equal((await tab.post("/signup", FORM)).location, DONE);
+  assert.equal((await tab.post("/signup", { ...FORM, email: "ignored@example.jp" })).location, DONE);
   assert.deepEqual(
     rows(
       app,
@@ -375,8 +375,8 @@ test("会員を作るところで、電話番号がほかの会員と重なっ�
   const page = screen(res);
   assert.deepEqual([page.status, page.title, page.errors], [400, TITLE, { phone: PHONE_TAKEN }]);
   assert.deepEqual(page.values, SHOWN);
-  assert.match(res.text, /メールアドレス：new@example\.jp（確認済み）/);
-  assert.deepEqual(draft(app), { ...GOOGLE, email: NEW });
+  assert.match(res.text, /メールアドレス<span class="tag">確認済み<\/span><\/dt><dd>new@example\.jp<\/dd>/);
+  assert.deepEqual(draft(app), { ...GOOGLE, email: NEW, codeVerified: true });
   assert.equal((await tab.post("/signup", { ...FORM, phone: "08011112222" })).location, DONE);
   assert.deepEqual(rows(app, "account", "providerId", "accountId"), [["google", "G-1"]]);
 });
@@ -522,8 +522,16 @@ test("メール登録でも公開名を検査し、画像を同時に登録で�
   assert.equal(app.icons.size, 1);
 });
 
-test("Google の確認済みメールで登録する場合も画像を差し替え、空のファイル欄で再送できる", async (t) => {
-  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW, picture: PICTURES.google });
+test("変更前の Google 登録途中のメールは下書きとして扱い、コードなしで登録できない", async (t) => {
+  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW });
+  assert.equal(screen(await tab.get("/signup")).values["email"], NEW);
+  assert.equal((await tab.post("/signup", FORM)).status, 400);
+  await toCode(tab);
+  assert.deepEqual(rows(app, "user", "id"), []);
+});
+
+test("Google のメールを確認した後の再入力でも画像を差し替え、空のファイル欄で再送できる", async (t) => {
+  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW, codeVerified: true, picture: PICTURES.google });
   for (const username of ["犬", "猫"]) {
     const bad = await tab.upload("/signup", { ...FORM, username, phone: "", icon: photo });
     assert.equal(bad.status, 400);
