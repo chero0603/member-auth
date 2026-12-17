@@ -104,6 +104,17 @@ catch (e) { console.error(e.message); process.exitCode = 1; }`;
 }
 
 const FIXED = "export const add = (a: number, b: number) => a + b;\n";
+test("新規テストだけ、または既存テストとの混在なら追加したテストで従来の再現判定をする", (t) => {
+  const added = { "test/new.test.ts": 'throw new Error("new failure");\n' };
+  for (const files of [added, { ...added, "test/fixture.test.ts": "export {};\n" }]) {
+    const r = check(t, files);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /new failure/);
+    assert.doesNotMatch(r.stdout, /修正後のコード|fixture failure/);
+    assert.equal(r.dirty, "");
+  }
+});
+
 test("既存テストだけの変更は修正前の失敗と修正後の成功を両方確かめて復元する", (t) => {
   const r = check(t, { "test/fixture.test.ts": "export {};\n" });
   assert.equal(r.status, 0, r.stderr);
