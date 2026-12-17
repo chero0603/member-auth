@@ -48,9 +48,15 @@ test("会員登録・会員情報変更・退会の完了通知には、日時�
   const changed = memberChangedMail(config, "taro@example.jp", WHEN, "電話番号");
   const deleted = accountDeletedMail(config, "taro@example.jp", WHEN);
 
+  assert.ok(registered);
+  assert.ok(changed);
+  assert.ok(deleted);
   assert.equal(registered.subject, "【テスト会員】会員登録が完了しました");
   assert.equal(changed.subject, "【テスト会員】会員情報を変更しました");
   assert.equal(deleted.subject, "【テスト会員】退会が完了しました");
+  assert.match(registered.text, /テスト会員の会員登録が完了しました。/);
+  assert.match(changed.text, /テスト会員の会員情報の「電話番号」を変更しました。/);
+  assert.match(deleted.text, /テスト会員の退会が完了しました。/);
   for (const mail of [registered, changed, deleted]) {
     assert.equal(mail.to, "taro@example.jp");
     assert.match(mail.text, new RegExp(`日時：${WHEN}（日本時間）`));
@@ -58,7 +64,20 @@ test("会員登録・会員情報変更・退会の完了通知には、日時�
     assert.doesNotMatch(mail.text, /taro@example\.jp|090\d{8}|https?:\/\/|mailto:/);
     assert.match(mail.text, /テスト会員からのメールにリンクは入っていません/);
   }
-  assert.match(changed.text, /電話番号/);
+  for (const mail of [registered, changed, deleted]) {
+    assert.match(mail.text, /ご自身の操作であれば、対応は不要です。/);
+  }
+  assert.match(registered.text, /ログイン画面の案内に従ってお問い合わせください。/);
+  assert.match(changed.text, /ほかの端末をログアウト/);
+  assert.match(deleted.text, /運営へお問い合わせください。/);
+  const deletedWithSupport = accountDeletedMail(
+    appConfig({ ...config, supportUrl: "https://example.jp/support" }),
+    "taro@example.jp",
+    WHEN,
+  );
+  assert.ok(deletedWithSupport);
+  assert.match(deletedWithSupport.text, /お問い合わせ先へご連絡ください。/);
+  assert.doesNotMatch(deletedWithSupport.text, /example\.jp\/support/);
 });
 
 test("会員登録のお知らせ: 新規登録で入力したアドレスが会員のものなら、コードの代わりに、ログインしてから追加するよう案内する", () => {
