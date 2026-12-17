@@ -210,9 +210,7 @@ async function sendRegisterCode(c: C, s: Session, email: string, phone: string |
   return { uid: s.user.id, email, emailAt: at, ...(phone ? { phone } : {}) };
 }
 
-onboarding.post("/onboarding", async (c) => {
-  const s = await requireFresh(c, "/onboarding", "会員情報の登録");
-  if (s instanceof Response) return s;
+async function postOnboarding(c: C, s: Session) {
   const m = missing(c.env.config, s.user);
   const values = await readForm(c, registerForm);
   const phone = m.phone ? normalizePhone(values.phone) : null;
@@ -241,6 +239,13 @@ onboarding.post("/onboarding", async (c) => {
   if (typeof pending === "string") return registerPage(c, s, shownValues(values), errorOn("email", pending));
   await setCodeCookie(c, ONBOARD_COOKIE, JSON.stringify(pending));
   return c.redirect("/onboarding/verify");
+}
+
+onboarding.post("/onboarding", async (c) => {
+  const s = await requireFresh(c, "/onboarding", "会員情報の登録");
+  if (s instanceof Response) return s;
+  if (onboarded(c.env.config, s.user)) return c.redirect("/mypage");
+  return postOnboarding(c, s);
 });
 
 onboarding.get("/onboarding/verify", async (c) => {

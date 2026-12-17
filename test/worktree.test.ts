@@ -24,12 +24,6 @@ const git = (dir: string, ...args: string[]) =>
     encoding: "utf8",
     stdio: ["ignore", "pipe", "ignore"],
   });
-const gitBare = (dir: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "--git-dir", dir, ...args], {
-    cwd: tmpdir(),
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
 
 test(".worktreeinclude は、1 行に 1 つのパス。空の行と # の行は読まない", () => {
   assert.deepEqual(includeEntries("# 説明\n\n.claude/settings.local.json\n  ./local.txt  \n/abs.txt\n"), [
@@ -295,11 +289,11 @@ function finish(
   verified?: string | null,
 ) {
   const origin = join(base, "origin.git");
-  const main = verified === undefined ? gitBare(origin, "rev-parse", "main^").trim() : verified;
+  const main = verified === undefined ? git(origin, "rev-parse", "main^").trim() : verified;
   const statuses = main
     ? [{ context: "local-test", state: "success", description: localTestDescription(main) }]
     : undefined;
-  const mergeCommit = { oid: gitBare(origin, "rev-parse", "main").trim() };
+  const mergeCommit = { oid: git(origin, "rev-parse", "main").trim() };
   return withGh(base, dir, { ...pr, mergeCommit, statuses }, FINISH, "7");
 }
 

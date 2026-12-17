@@ -2,7 +2,8 @@
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
-import { A, NEW_EMAIL, OTHER, PHONE_A2, codeOf, step, waitMail } from "./helpers.mjs";
+import { setTimeout as sleep } from "node:timers/promises";
+import { A, NEW_EMAIL, OTHER, PHONE_A2, codeOf, mails, step, waitMail } from "./helpers.mjs";
 import { B, ageSessions, db, log, one, q, resetThrottle, userId } from "./harness.mjs";
 
 await step("ログイン方法の解除（最後のログイン方法は外せない）", async () => {
@@ -25,7 +26,14 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
   // メールアドレスが未確認ならメールでログインできないので、Google が最後の方法になる
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run(uid);
   assert.equal((await A.get("/mypage")).location, "/onboarding", "メールアドレスの登録が必要になる");
+  const failedMark = log.length;
   assert.equal((await A.post("/unlink/google")).location, "/onboarding");
+  await sleep(500);
+  assert.equal(
+    mails(failedMark).filter((mail) => mail.to === NEW_EMAIL && /会員情報を変更しました/.test(mail.subject)).length,
+    0,
+    "失敗したログイン方法の解除では通知しない",
+  );
   assert.equal(q('SELECT 1 FROM "account" WHERE "userId" = ? AND "providerId" = ?', uid, "google").length, 1);
   const mark = log.length;
   db.prepare('UPDATE "user" SET "emailVerified" = 1 WHERE "id" = ?').run(uid);

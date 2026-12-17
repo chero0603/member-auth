@@ -57,7 +57,11 @@ test("メールアドレスの変更: 前のアドレスが確認済みでなけ
   await tab.post("/email/change", { email: NEW });
   assert.equal((await tab.post("/email/change/verify", { otp: lastCode(app) })).location, "/mypage?done=email");
   await app.settle();
-  assert.equal(app.mails().filter((mail) => mail.to === NEW).length, 2, "確認コードと変更完了を送る");
+  assert.deepEqual(
+    app.mails().map((mail) => mail.to),
+    [NEW, NEW],
+    "確認コードと変更完了を新しいアドレスへ送る",
+  );
   assert.equal(app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました").length, 1);
 });
 

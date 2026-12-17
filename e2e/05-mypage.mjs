@@ -66,6 +66,7 @@ await step("メールアドレスを変更する（新しいアドレスにコ�
   assert.ok(!notice.body.includes(NEW_EMAIL), "新しいアドレスは伏せる");
   assert.match(notice.body, /ログイン画面の「メールアドレスが使えなくなった方」/);
   assert.match(notice.body, /お問い合わせください/);
+  assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
 });
 
 await step(
@@ -131,7 +132,6 @@ await step("電話番号を変える（確認コードは送らず、入力す�
 await step("ほかの会員が登録している電話番号は受け付けず、その場で知らせる（前の会員からは外さない）", async () => {
   const J = new Client(UA.windows);
   await J.startSignUp(OTHER);
-  const mark = log.length;
   const TAKEN =
     /この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。/;
   const names = { familyName: "鈴木", givenName: "次郎", familyNameKana: "スズキ", givenNameKana: "ジロウ" };
@@ -163,15 +163,10 @@ await step("ほかの会員が登録している電話番号は受け付けず�
     "前の会員からは外さない",
   );
   await sleep(500);
-  assert.equal(
-    mails(mark).filter((m) => m.to === NEW_EMAIL && /会員情報を変更しました/.test(m.subject)).length,
-    0,
-    "失敗した操作では通知しない",
-  );
-  assert.equal(
-    mails(mark2).filter((m) => m.to === NEW_EMAIL && /会員情報を変更しました/.test(m.subject)).length,
-    0,
-    "受け付けなかった変更は知らせない",
+  assert.deepEqual(
+    mails(mark2).filter((mail) => /会員情報を変更しました/.test(mail.subject)),
+    [],
+    "失敗した変更は、操作した本人にも前の持ち主にも知らせない",
   );
   // 電話番号の変更でも、確かめる回数は同じ IP アドレスから 1 時間に 30 回まで
   db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);

@@ -386,6 +386,18 @@ test("退会・連携の解除は、Better Auth も 10 分のあいだだけ受�
   assert.deepEqual(rows(app, "user", "id"), []);
 });
 
+test("失敗したパスキー削除では、会員情報の変更通知を送らない", async (t) => {
+  const app = startAt(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  await signIn(app, tab);
+
+  const failed = await tab.json("/api/auth/passkey/delete-passkey", { id: "missing" });
+  assert.ok(failed.status >= 400);
+  await app.settle();
+  assert.equal(app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました").length, 0);
+});
+
 test("画面から呼ぶだけの API は、/api/auth では受け付けない", async (t) => {
   const { DISABLED_PATHS } = await import("../src/infra/disabled-paths.ts");
   const app = startApp(t);

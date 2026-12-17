@@ -7,6 +7,7 @@ import { z } from "zod";
 import { type App, startApp } from "./app.ts";
 import { memoryD1 } from "./d1.ts";
 import type { FieldSpec } from "../src/http/fields.ts";
+import { enqueueMail } from "../src/infra/notification-outbox.ts";
 import { T0 } from "./helpers.ts";
 
 const { default: worker } = await import("../src/index.ts");
@@ -519,6 +520,33 @@ test("入口: 毎日の掃除は、終わるまで続くよう実行環境に渡
   await app.settle();
   assert.deepEqual([...app.icons.keys()], ["icons/live.webp"]);
   assert.deepEqual(db.prepare('SELECT "id" FROM "verification"').all(), []);
+});
+
+test("入口: 5 分ごとの処理は、送信待ち通知を再試行する", async (t) => {
+  const app = startApp(t);
+  const mail = {
+    to: TARO,
+    subject: "【テスト会員】会員情報を変更しました",
+    text: "会員情報の変更が完了しました。",
+  };
+  await enqueueMail(app.bindings.DB, mail);
+  const env = {
+    DB: app.bindings.DB,
+    ICONS: app.bindings.ICONS,
+    IMAGES: app.bindings.IMAGES,
+    APP_NAME: "会員",
+    BASE_URL: "http://localhost:8787",
+    BETTER_AUTH_SECRET: "x".repeat(32),
+    MAIL_TRANSPORT: "console",
+  };
+
+  worker.scheduled({ scheduledTime: 0, cron: "*/5 * * * *", noRetry: () => {} }, env, app.context);
+  await app.settle();
+  assert.deepEqual(
+    app.mails().map(({ to, subject }) => [to, subject]),
+    [[TARO, mail.subject]],
+  );
+  assert.equal(app.db.prepare('SELECT "id" FROM "mailOutbox"').all().length, 0);
 });
 
 test("入力欄の定義: ラベル・決まり・自動入力・キーボードの種類・長さと、書き方の例", async () => {
