@@ -1,4 +1,6 @@
 // 画面の HTML の共通部分。html`` は埋め込む値を自動でエスケープする。
+import { sha256 } from "../../domain/hash.ts";
+import { CSS } from "./css.ts";
 import { html, raw } from "hono/html";
 import type { HtmlEscapedString } from "hono/utils/html";
 
@@ -17,7 +19,7 @@ export type Page = {
   iconScript?: boolean | undefined;
 };
 
-export function layout({
+export async function layout({
   title,
   app,
   body,
@@ -26,7 +28,7 @@ export function layout({
   resendScript,
   formScript,
   iconScript,
-}: Page): Html {
+}: Page): Promise<HtmlEscapedString> {
   return html`<!doctype html>
 <html lang="ja">
 <head>
@@ -34,7 +36,7 @@ export function layout({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>${title}｜${app}</title>
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/app.css?v=${await sha256(CSS)}">
 ${passkeyScript ? raw('<script src="/assets/passkey.js" defer></script>') : ""}
 ${resendScript ? raw('<script src="/assets/resend.js" defer></script>') : ""}
 ${formScript ? raw('<script src="/assets/field-rules.js" defer></script><script src="/assets/form.js" defer></script>') : ""}

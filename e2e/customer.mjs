@@ -43,7 +43,19 @@ export async function cancelCustomer() {
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
     await page.context().addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
+    // 以前の固定 URL だけに、お客様情報の横並び指定がない旧 CSS が残った状態を再現する。
+    await page.route(
+      (url) => url.pathname === "/assets/app.css" && !url.search,
+      async (route) => {
+        const response = await route.fetch();
+        await route.fulfill({ response, body: (await response.text()) + "\n#customer .customer-row{display:block}" });
+      },
+    );
     await page.goto(B + "/mypage");
+    for (const width of [1280, 375]) {
+      await page.setViewportSize({ width, height: 812 });
+      await checkCustomerButtons(page);
+    }
     const section = page.locator("#customer");
     await section.getByText("編集").click();
     const current = await page.inputValue("#familyName");
@@ -71,4 +83,24 @@ export async function rejectDuplicate(J, names, TAKEN) {
   assert.equal(rejected.status, 400);
   assert.match(rejected.text, TAKEN);
   assert.match((await J.get("/mypage")).text, /鈴木 次郎/);
+}
+
+async function checkCustomerButtons(page) {
+  const box = async (selector) => {
+    const rect = await page.locator(selector).first().boundingBox();
+    assert.ok(rect, selector);
+    return rect;
+  };
+  const profile = await box("#public-profile summary .btn-small");
+  const login = await box(".rows li .btn-small");
+  const title = await box("#customer h2");
+  const edit = await box("#customer .btn-small");
+  const email = await box("#customer dt .btn-small");
+  for (const button of [edit, email]) {
+    assert.equal(button.width, profile.width);
+    assert.equal(button.x + button.width, profile.x + profile.width);
+    assert.equal(button.x + button.width, login.x + login.width);
+  }
+  assert.ok(edit.x >= title.x + title.width);
+  assert.ok(Math.abs(edit.y + edit.height / 2 - title.y - title.height / 2) < 1);
 }
