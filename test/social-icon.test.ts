@@ -11,6 +11,7 @@ const PICTURE = {
   line: "https://profile.line-scdn.net/0hAbCdEf",
   google: "https://lh3.googleusercontent.com/a/ACg8ocK=s96-c",
 } as const;
+const NOTICE = { line: "LINE のアイコンを使います。", google: "Google のアイコンを使います。" };
 const PROFILE = {
   line: { sub: "U-1", name: "はなこ", picture: PICTURE.line },
   google: {
@@ -60,7 +61,7 @@ async function signUpWith(app: App, tab: Tab, provider: Provider, preview = fals
   if (preview) {
     assert.ok(version, "登録画面にプレビューの版がある");
     assert.match(form.text, /src="\/signup\/icon"/);
-    assert.match(form.text, /のアイコンを使います/);
+    assert.ok(form.text.includes(NOTICE[provider]));
     assert.ok(!form.text.includes(PICTURE[provider]));
     assert.ok(!JSON.stringify(rows(app, "verification", "value")).includes(PICTURE[provider]));
     const image = await tab.get("/signup/icon");
@@ -274,7 +275,7 @@ for (const provider of ["line", "google"] as const) {
     const tab = app.browser();
     const images = answerWith(t, PROFILE[provider], png);
     await comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
-    assert.match((await tab.get("/signup")).text, /のアイコンを使います/);
+    assert.ok((await tab.get("/signup")).text.includes(NOTICE[provider]));
     assert.equal(app.icons.size, 1);
     assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
     assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [1, [], 0]);
