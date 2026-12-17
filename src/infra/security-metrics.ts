@@ -1,6 +1,6 @@
 // 確認コードの送信と照合の結果を Workers Analytics Engine に数える（docs/production.md「確認コードの異常の通知」）
 import type { Emit } from "../domain/log.ts";
-import type { Count, Metric } from "../domain/security-metrics.ts";
+import type { Count, Metric } from "../domain/code-outcome.ts";
 
 /**
  * 1 回の要求ごとに作る。同じ処理は最初の 1 点だけ書き、処理名・結果・環境・件数 1 のほかは書かない。

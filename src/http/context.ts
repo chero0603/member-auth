@@ -3,7 +3,7 @@
 // 秘密の値と D1 そのものは、型の上だけでなく実行時にも c.env・c.var に入らない。実行時の c.env には、型に出ない
 // Services を作る関数も入る（src/app.ts の handle）。
 import type { Emit } from "../domain/log.ts";
-import type { Count } from "../domain/security-metrics.ts";
+import type { Count } from "../domain/code-outcome.ts";
 import type { Context } from "hono";
 import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";

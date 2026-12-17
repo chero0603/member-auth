@@ -1,4 +1,5 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」）。回数の記録（D1）と送信（メール）、時刻を差し替える
+import type { Metric } from "../src/domain/code-outcome.ts";
 import { createLogger } from "../src/infra/log.ts";
 import assert from "node:assert/strict";
 import { type DecisionContext, decision as test } from "./decision.ts";
@@ -23,7 +24,7 @@ function setup(t: DecisionContext) {
 const FIVE_SENDS = [0, 30, 90, 210, 330];
 
 const EMAIL = "taro@example.jp";
-/** 結果の数え方は test/security-metrics.test.ts で確かめる */
+/** 結果を数えないテストに渡す（数え方は下の「送信の結果を…」と test/security-metrics.test.ts で確かめる） */
 const uncounted = () => {};
 const IP = "203.0.113.1";
 
@@ -140,6 +141,49 @@ test("登録済みの宛先（本人確認など）や再送で送れなかっ�
   };
   const mail = await sendEmailCode(store, EMAIL, IP, fail, createLogger("http").emit, "known", uncounted);
   assert.equal(sendError(mail), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
+});
+
+test("送信の結果を、送った・再送待ち・上限・送信の障害に分けて 1 回ずつ数える", async (t) => {
+  const { store, send, at } = setup(t);
+  t.mock.method(console, "error", () => {});
+  const seen: string[] = [];
+  const count = (m: Metric) => seen.push(`${m.operation} ${m.outcome}`);
+  const sendNow = (s: () => Promise<void>) =>
+    sendEmailCode(store, EMAIL, IP, s, createLogger("http").emit, "entered", count);
+  for (const sec of FIVE_SENDS) {
+    at(sec);
+    await sendNow(send(EMAIL));
+    if (sec === 0) await sendNow(send(EMAIL));
+  }
+  at(450);
+  await sendNow(send(EMAIL));
+  at(3600);
+  await sendNow(async () => {
+    throw new Error("SMTP が応答しない");
+  });
+  assert.deepEqual(seen, [
+    "code.send sent",
+    "code.send recent",
+    ...Array<string>(4).fill("code.send sent"),
+    "code.send limited",
+    "code.send failed",
+  ]);
+});
+
+test("回数の記録（D1）が障害なら、送信の障害として数えてから例外を伝える", async (t) => {
+  const { send } = setup(t);
+  const seen: string[] = [];
+  const broken = {
+    ...memoryThrottle(),
+    take: async () => {
+      throw new Error("D1 の障害");
+    },
+  };
+  const r = sendEmailCode(broken, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered", (m: Metric) =>
+    seen.push(`${m.operation} ${m.outcome}`),
+  );
+  await assert.rejects(r, /D1 の障害/);
+  assert.deepEqual(seen, ["code.send failed"]);
 });
 
 test("再送ボタンには、次に送れるまでの秒数を出す", async (t) => {

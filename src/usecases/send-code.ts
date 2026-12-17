@@ -1,7 +1,7 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」「送信回数の上限」）。
 // 外部（回数の記録と実際の送信）は引数で受け取る。画面からの呼び出しは src/http/send-code.ts
 import type { Emit } from "../domain/log.ts";
-import type { Count } from "../domain/security-metrics.ts";
+import type { Count } from "../domain/code-outcome.ts";
 import { sha256 } from "../domain/hash.ts";
 import type { Limit, Verdict } from "../domain/throttle.ts";
 import { resumeTime } from "../domain/ua.ts";
