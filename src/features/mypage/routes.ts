@@ -3,7 +3,6 @@ import { sha256 } from "../../domain/hash.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { field, nameForm, kanaForm, phoneForm, readForm, phoneTakenError } from "../../http/forms.ts";
 import { checkFields, FIELDS, errorOn, pageError, type FieldError } from "../../http/fields.ts";
-import { notifyPhoneChange } from "../../usecases/register-phone.ts";
 import { bodyLimit } from "hono/body-limit";
 import { ICON_DELETE_UNAVAILABLE, ICON_UNAVAILABLE } from "../../domain/icon.ts";
 import { publicForm, publicName, profileLimit, tooBig, uploadIcon } from "../../http/public-profile.ts";
@@ -24,7 +23,7 @@ import {
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
-import { currentDeviceHash, loadAccounts, sendLater, takenCheckLimit } from "../../http/member.ts";
+import { currentDeviceHash, loadAccounts, notifyMemberChange, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { getSession, requireFresh } from "../../http/session.ts";
 import { type MethodRow, mypageBody } from "./views.ts";
@@ -117,8 +116,15 @@ mypage.post("/mypage/customer", async (c) => {
   const invalid = (errors: FieldError[]) => showPage(c, s, undefined, 400, { revision, values, errors });
   if (errors.length) return invalid(errors);
   const previous = phoneOf(s.user);
-  const changed = previous !== values.phone;
-  if (changed) {
+  const previousValues = customerValues(s.user);
+  const phoneChanged = previous !== values.phone;
+  const changed =
+    values.familyName !== previousValues.familyName ||
+    values.givenName !== previousValues.givenName ||
+    values.familyNameKana !== previousValues.familyNameKana ||
+    values.givenNameKana !== previousValues.givenNameKana ||
+    values.phone !== previousValues.phone;
+  if (phoneChanged) {
     const limited = await takenCheckLimit(c);
     if (limited) return invalid(errorOn("phone", limited));
   }
@@ -130,7 +136,7 @@ mypage.post("/mypage/customer", async (c) => {
         : errorOn("phone", "登録情報が変わりました。マイページを開き直してください。"),
     );
   }
-  if (changed) notifyPhoneChange({ config: c.env.config, notify: sendLater(c) }, s.user, values.phone, now);
+  if (changed) notifyMemberChange(c, s.user, "お客様情報", now);
   return c.redirect("/mypage?done=customer#customer");
 });
 
@@ -228,7 +234,13 @@ mypage.post(
     const userId = s.user.id;
     const { users } = c.var.store;
     if (!icon && !removeIcon) {
-      if (form.data.username !== undefined) await users.saveUsername(userId, username || null);
+      if (form.data.username !== undefined) {
+        const nextUsername = username || null;
+        if (nextUsername !== s.user.username) {
+          await users.saveUsername(userId, nextUsername);
+          notifyMemberChange(c, s.user, "公開プロフィール");
+        }
+      }
     } else {
       return updateIcon(c, s, icon, form.data.username === undefined ? undefined : username);
     }
@@ -258,8 +270,13 @@ async function updateIcon(c: C, s: Session, icon: File | undefined, username: st
     const removed = await c.var.icons.remove(swapped.previous);
     if (!removed && !key) return undoRemoval(c, s, swapped.previous, swapped.previousName, name);
   }
+  if (publicProfileChanged(s, key, name)) notifyMemberChange(c, s.user, "公開プロフィール");
   return c.redirect("/mypage?done=public-profile#public-profile");
 }
+
+const publicProfileChanged = (s: Session, key: string | null, username: string | null | undefined) =>
+  key !== s.user.iconKey || (username !== undefined && username !== s.user.username);
+
 async function undoRemoval(c: C, s: Session, key: string, previous: string | null, name: string | null | undefined) {
   await c.var.store.users.undoRemoval(s.user.id, key, previous, name === undefined ? previous : name);
   return iconError(c, s, ICON_DELETE_UNAVAILABLE, 503, name === undefined ? (previous ?? "") : (name ?? ""));

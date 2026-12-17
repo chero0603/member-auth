@@ -122,8 +122,8 @@ test("入力の画面: メールアドレスを確かめてあれば、それを
   assert.deepEqual(rows(app, "account", "id"), []);
   await app.settle();
   const notice = app.mails().at(-1);
-  assert.deepEqual([notice?.to, notice?.subject], [NEW, "【テスト会員】電話番号を登録しました"]);
-  assert.doesNotMatch(notice?.text ?? "", /07020000001/);
+  assert.deepEqual([notice?.to, notice?.subject], [NEW, "【テスト会員】会員登録が完了しました"]);
+  assert.doesNotMatch(notice?.text ?? "", /07020000001|https?:\/\/|mailto:/);
   assert.equal((await tab.get("/mypage")).status, 200);
 });
 
@@ -414,7 +414,7 @@ test("登録をやめると、途中の情報と Cookie が消える。ログイ
   assert.equal((await tab.get("/signup")).location, "/mypage");
 });
 
-test("登録した電話番号の知らせを送れなくても、登録は済ませ、失敗をログに出す", async (t) => {
+test("会員登録完了の通知を送れなくても、登録は済ませて再試行待ちにする", async (t) => {
   const { app, tab } = await signingUp(t, { email: NEW });
   const errors = t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {
@@ -423,10 +423,11 @@ test("登録した電話番号の知らせを送れなくても、登録は済�
   assert.equal((await tab.post("/signup", FORM)).location, DONE);
   await app.settle();
   assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
-  assert.deepEqual(
-    errors.mock.calls.map((c) => [String(c.arguments[0]), String(c.arguments[1])]),
-    [["電話番号の変更通知の送信に失敗しました", "Error: 送信の障害"]],
-  );
+  assert.equal(rows(app, "mailOutbox", "id").length, 1);
+  assert.equal(errors.mock.calls.length, 1);
+  assert.equal(errors.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました。再試行します");
+  assert.match(String(errors.mock.calls[0]?.arguments[1]), /^[0-9a-f-]{36}$/);
+  assert.equal(errors.mock.calls[0]?.arguments[2], "Error");
 });
 
 test("会員を作れずに失敗したら、エラーにして、理由をログに出す", async (t) => {

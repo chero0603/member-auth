@@ -40,7 +40,7 @@ npm run dev
 以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メールが Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインの機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
 
 - アプリ：http://localhost:8787
-- 届いたメール（ログインコード・新しい端末の通知など）：http://localhost:8025
+- 届いたメール（認証コード・新しい端末の通知など）：http://localhost:8025
 
 #### インストール時のスクリプトで止まったとき
 
@@ -104,7 +104,7 @@ LINE・Google は、`~/.config/member-auth/dev.vars` に実際のチャネル・
 npm run dev:nodocker
 ```
 
-Mailpit を起動せず、ログインコード・通知メールの本文をターミナルに出します（`BASE_URL` が localhost のときだけ有効。iPhone から開いた場合も同じくターミナルに出ます）。
+Mailpit を起動せず、認証コード・通知メールの本文をターミナルに出します（`BASE_URL` が localhost のときだけ有効。iPhone から開いた場合も同じくターミナルに出ます）。
 
 #### 実際の秘密の値を使わずに動かす
 
@@ -112,7 +112,7 @@ Mailpit を起動せず、ログインコード・通知メールの本文をタ
 npm run dev:isolated
 ```
 
-実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（OS が選ぶ空いているポートで、出力に URL を出します。保存先は `.wrangler/isolated`）。メールは送らず、ログインコードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（OS が選ぶ空いているポートで、出力に URL を出します。保存先は `.wrangler/isolated`）。メールは送らず、認証コードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
 
 #### パスキーを試す
 

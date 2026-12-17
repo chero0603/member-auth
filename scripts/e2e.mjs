@@ -16,6 +16,7 @@ await import("../e2e/02-email-signup.mjs");
 await import("../e2e/03-devices.mjs");
 await import("../e2e/04-reauth.mjs");
 await import("../e2e/05-mypage.mjs");
+await import("../e2e/10-member-notifications.mjs");
 await import("../e2e/06-line-signup.mjs");
 await import("../e2e/07-google-signup.mjs");
 await import("../e2e/08-login-methods.mjs");

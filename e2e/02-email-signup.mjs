@@ -144,9 +144,12 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   const devices = q('SELECT "notifiedAt" FROM "knownDevice" WHERE "userId" = ?', userId(EMAIL));
   assert.equal(devices.length, 1);
   assert.equal(devices[0].notifiedAt, null);
-  // 電話番号を登録したことは、伏せた番号でメールに知らせる。SMS は送らない
-  const notice = await waitMail((m) => m.to === EMAIL && /電話番号を登録しました/.test(m.subject), mark);
-  assert.match(notice.body, /電話番号：090\*{4}2222/);
+  // 登録の完了を知らせ、電話番号だけの通知は送らない。SMS も送らない
+  const notice = await waitMail((m) => m.to === EMAIL && /会員登録が完了しました/.test(m.subject), mark);
+  assert.match(notice.body, /日時：/);
+  assert.doesNotMatch(notice.body, /電話番号|https?:\/\/|mailto:/);
+  await sleep(300);
+  assert.equal(mails(mark).filter((m) => /電話番号を登録しました/.test(m.subject)).length, 0);
   await sleep(1000);
   assert.equal(mails(mark).filter((m) => /新しい端末/.test(m.subject)).length, 0);
   assert.doesNotMatch(log.slice(mark), /\[sms\]/);

@@ -52,7 +52,7 @@ await step(
     });
     assert.equal(sent.location, "/signup/verify");
     assert.deepEqual(counts(), before);
-    const otp = codeOf(await waitMail((m) => m.to === G_EMAIL && /ログインコード/.test(m.subject), mark));
+    const otp = codeOf(await waitMail((m) => m.to === G_EMAIL && /認証コード/.test(m.subject), mark));
     const done = await G.post("/signup/verify", { otp });
     assert.equal(done.location, "/mypage?done=registered");
     const uid = userId(G_EMAIL);
@@ -82,7 +82,7 @@ await step(
       resetThrottle();
       const mark = log.length;
       assert.equal((await client.post("/signup", { ...names, email, phone: freshPhone() })).location, "/signup/verify");
-      const otp = codeOf(await waitMail((m) => m.to === email && /ログインコード/.test(m.subject), mark));
+      const otp = codeOf(await waitMail((m) => m.to === email && /認証コード/.test(m.subject), mark));
       return client.post("/signup/verify", { otp });
     }
     assert.equal((await finish(first, "race.first@example.com")).location, "/mypage?done=registered");
@@ -130,7 +130,7 @@ await step(
       (await L.post("/signup", { ...names, email: RACE_EMAIL, phone: freshPhone() })).location,
       "/signup/verify",
     );
-    const code = codeOf(await waitMail((m) => m.to === RACE_EMAIL && /ログインコード/.test(m.subject), mark));
+    const code = codeOf(await waitMail((m) => m.to === RACE_EMAIL && /認証コード/.test(m.subject), mark));
     assert.equal((await other.post("/signup", { ...names, phone: freshPhone() })).location, "/mypage?done=registered");
     const uid = userId(RACE_EMAIL);
     const sessions = () => q('SELECT 1 FROM "session" WHERE "userId" = ?', uid).length;
@@ -155,7 +155,7 @@ await step(
     resetThrottle();
     const mark = log.length;
     assert.equal((await L.post("/signup", { ...names, email: PHONE_EMAIL, phone })).location, "/signup/verify");
-    const code = codeOf(await waitMail((m) => m.to === PHONE_EMAIL && /ログインコード/.test(m.subject), mark));
+    const code = codeOf(await waitMail((m) => m.to === PHONE_EMAIL && /認証コード/.test(m.subject), mark));
     // そのあいだに、ほかの会員がその番号を登録する
     db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "email" = ?').run(phone, "google.user@example.com");
     const r = await L.post("/signup/verify", { otp: code });

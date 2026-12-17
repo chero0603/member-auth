@@ -249,6 +249,9 @@ test("マイページからの追加: メールアドレスが違っていても
   const tab = app.browser();
   await signIn(app, tab);
   await tab.post("/mypage/public-profile", { username: "犬" });
+  const notificationsBeforeLinking = app
+    .mails()
+    .filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました").length;
   for (const [provider, profile] of [
     ["line", { sub: "U-1", name: "太郎" }],
     ["google", { sub: "G-1", email: "other@example.jp", email_verified: true }],
@@ -257,6 +260,12 @@ test("マイページからの追加: メールアドレスが違っていても
     const back = await comeBack(tab, provider, (await tab.post(`/link/${provider}`)).location);
     assert.doesNotMatch(back.location ?? "", /error/);
     assert.deepEqual(rows(app, "user", "username"), [["犬"]]);
+    await app.settle();
+    assert.equal(
+      app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました").length,
+      notificationsBeforeLinking + (provider === "line" ? 1 : 2),
+      `${provider} の追加を確認済みメールアドレスへ通知する`,
+    );
     assert.equal((await signInWith(app.browser(), provider)).location, "/mypage");
     assert.deepEqual(rows(app, "user", "username"), [["犬"]]);
   }

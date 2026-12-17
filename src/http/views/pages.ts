@@ -14,7 +14,7 @@ export function emailEntryBody(v: {
   const login = !v.action || v.action === "/login/email";
   return html`
 <h1>${v.heading ?? "メールアドレスでログイン"}</h1>
-<p>入力したメールアドレスに、6桁のログインコードを送ります。パスワードは使いません。</p>
+<p>入力したメールアドレスに、6桁の認証コードを送ります。パスワードは使いません。</p>
 ${errorSummary(v.errors ?? [])}
 <form method="post" action="${v.action ?? "/login/email"}" class="stack" novalidate>
 ${textField(FIELDS.email, v.email, v.errors)}

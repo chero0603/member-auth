@@ -8,7 +8,7 @@ import { apiError, otpError, redirectWithCookies } from "../../http/auth-respons
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, otpForm, readForm } from "../../http/forms.ts";
-import { sendLater } from "../../http/member.ts";
+import { notifyMemberChangeTo, sendLater } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { requireFresh } from "../../http/session.ts";
@@ -111,5 +111,6 @@ emailChange.post("/email/change/verify", async (c) => {
       "メールアドレスの変更通知",
     );
   }
+  notifyMemberChangeTo(c, newEmail, "メールアドレス");
   return redirectWithCookies(c, "/mypage?done=email", res.headers);
 });

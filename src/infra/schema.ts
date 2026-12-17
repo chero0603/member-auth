@@ -51,5 +51,17 @@ export const appTables = {
         lastAt: { type: "number", required: true },
       },
     },
+    // 登録・会員情報変更・退会の完了通知。送信に失敗した場合も、再試行できるよう送信済みまで保持する
+    mailOutbox: {
+      fields: {
+        to: { type: "string", required: true },
+        subject: { type: "string", required: true },
+        text: { type: "string", required: true },
+        attempts: { type: "number", required: true },
+        state: { type: "string", required: true, index: true },
+        nextAttemptAt: { type: "date", required: true, index: true },
+        lockedUntil: { type: "date", required: false },
+      },
+    },
   },
 } satisfies BetterAuthPlugin;

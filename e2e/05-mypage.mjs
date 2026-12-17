@@ -66,7 +66,6 @@ await step("メールアドレスを変更する（新しいアドレスにコ�
   assert.ok(!notice.body.includes(NEW_EMAIL), "新しいアドレスは伏せる");
   assert.match(notice.body, /ログイン画面の「メールアドレスが使えなくなった方」/);
   assert.match(notice.body, /お問い合わせください/);
-  assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
 });
 
 await step(
@@ -126,8 +125,6 @@ await step("電話番号を変える（確認コードは送らず、入力す�
   await changeCustomer();
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber, PHONE_A2.stored);
   assert.ok((await A.get("/mypage?done=phone")).text.includes(PHONE_A2.stored));
-  const mail = await waitMail((m) => m.to === NEW_EMAIL && /電話番号を変更しました/.test(m.subject), mark);
-  assert.match(mail.body, /電話番号：080\*{4}4444/);
   assert.doesNotMatch(log.slice(mark), /\[sms\]/);
 });
 
@@ -167,11 +164,15 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   );
   await sleep(500);
   assert.equal(
-    mails(mark).filter((m) => m.to === NEW_EMAIL && /電話番号/.test(m.subject)).length,
+    mails(mark).filter((m) => m.to === NEW_EMAIL && /会員情報を変更しました/.test(m.subject)).length,
     0,
-    "前の会員には知らせない",
+    "失敗した操作では通知しない",
   );
-  assert.equal(mails(mark2).filter((m) => /電話番号/.test(m.subject)).length, 0, "受け付けなかった変更は知らせない");
+  assert.equal(
+    mails(mark2).filter((m) => m.to === NEW_EMAIL && /会員情報を変更しました/.test(m.subject)).length,
+    0,
+    "受け付けなかった変更は知らせない",
+  );
   // 電話番号の変更でも、確かめる回数は同じ IP アドレスから 1 時間に 30 回まで
   db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
   const changeLimited = await J.post("/phone/change", { phone: "090-3333-2222" });
@@ -190,7 +191,7 @@ await step("本人確認の画面に SMS は出さない（メールのコード
   resetThrottle();
   const mark = log.length;
   assert.equal((await A.post("/reauth/email")).status, 200);
-  const mail = await waitMail((m) => m.to === NEW_EMAIL && /ログインコード/.test(m.subject), mark);
+  const mail = await waitMail((m) => m.to === NEW_EMAIL && /認証コード/.test(m.subject), mark);
   const done = await A.post("/reauth/email/verify", { otp: codeOf(mail) });
   assert.equal(done.location, "/reauth/done");
   assert.equal((await A.get("/reauth/done")).location, "/mypage?edit=customer#customer");
@@ -198,7 +199,6 @@ await step("本人確認の画面に SMS は出さない（メールのコード
 });
 
 await step("お名前の変更でセイ・メイも変えられ、カナの無い会員は次に開いたときに求められる", async () => {
-  // 前の step の本人確認で、ログインから10分以内になっている
   const form = await A.get("/profile");
   assertNameFields(form.text);
   assert.match(form.text, /id="familyNameKana"[^>]*value="ヤマダ"/);
@@ -249,7 +249,6 @@ await step("公開プロフィールで本人確認なしにユーザーネー�
   assert.equal((await A.post("/mypage/public-profile", { username: "" })).status, 302);
   assert.equal(await username(), null);
 });
-
 /** ログイン中の本人のアイコンの URL のパス（未設定なら null） */
 const iconPathOf = async (client) => {
   const url = JSON.parse((await client.get("/api/me")).text).iconUrl;

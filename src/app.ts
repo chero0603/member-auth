@@ -29,6 +29,7 @@ import { layout } from "./http/render.ts";
 import { messageBody } from "./http/views/pages.ts";
 import { createAuth } from "./infra/auth.ts";
 import { sendMail } from "./infra/mail.ts";
+import { notificationQueue } from "./infra/notification-outbox.ts";
 import { iconStore } from "./infra/icons.ts";
 import { createStore } from "./infra/store.ts";
 import { verifyTurnstile } from "./infra/turnstile.ts";
@@ -41,6 +42,11 @@ const servicesFor =
   (req, executionCtx) => ({
     auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx),
     store: createStore(DB),
+    queueMail: notificationQueue(
+      DB,
+      (mail) => sendMail(config, secrets, mail, connect),
+      (task) => executionCtx.waitUntil(task),
+    ),
     icons: iconStore(ICONS, IMAGES),
     cookies: sealedCookies(secrets.authSecret),
     verifyTurnstile: (token) =>
@@ -59,6 +65,7 @@ app.use("*", async (c, next) => {
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
   c.set("store", services.store);
+  c.set("queueMail", services.queueMail);
   c.set("icons", services.icons);
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);

@@ -5,6 +5,9 @@ import type { Env } from "./env.ts";
 import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { cleanupDrafts } from "./infra/icons.ts";
 import { cleanup } from "./infra/db/cleanup.ts";
+import { sendMail } from "./infra/mail.ts";
+import { sendPendingMails } from "./infra/notification-outbox.ts";
+import { connect } from "cloudflare:sockets";
 
 export default {
   fetch: (req, env, ctx) => {
@@ -22,6 +25,22 @@ export default {
       },
     });
   },
-  scheduled: (_controller, env, ctx) =>
-    ctx.waitUntil(Promise.all([cleanup(env.DB), cleanupDrafts(env.ICONS, new Date())])),
+  scheduled: (controller, env, ctx) => {
+    if (controller.cron === "23 18 * * *")
+      ctx.waitUntil(Promise.all([cleanup(env.DB), cleanupDrafts(env.ICONS, new Date())]));
+    if (controller.cron === "*/5 * * * *") {
+      const loaded = loadBindings(new Request("https://scheduled.member-auth.invalid"), env);
+      if (!loaded.ok) {
+        console.error(loaded.error);
+        return;
+      }
+      const { config, secrets } = loaded.bindings;
+      ctx.waitUntil(
+        sendPendingMails(env.DB, (mail) => sendMail(config, secrets, mail, connect)).catch((error) => {
+          const reason = error instanceof Error ? error.name : "UnknownError";
+          console.error("送信待ち通知の処理に失敗しました", reason);
+        }),
+      );
+    }
+  },
 } satisfies ExportedHandler<Env>;

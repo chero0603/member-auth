@@ -89,13 +89,13 @@ await step(
     const page = await L.get("/signup/verify");
     assertField(page.text, "otp", HINT.code, CODE_ATTRS);
     assert.match(page.text, /に6桁のコードを送りました/);
-    await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark);
+    await waitMail((m) => m.to === LINE_EMAIL && /認証コード/.test(m.subject), mark);
     assert.deepEqual(counts(), before, "コードを確かめるまで会員を作らない");
     // 「入力した内容を直す」で戻ると前の入力が残り、送り先を変えずに送り直しても、新しいコードは送らない（届いたコードが使える）
     const mark2 = log.length;
     rewindThrottle(throttleKey("otp:email:", LINE_EMAIL), 600);
     assert.equal((await L.post("/signup/resend")).status, 200);
-    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark2));
+    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /認証コード/.test(m.subject), mark2));
     const afterResend = log.length;
     const back = await L.get("/signup");
     assert.match(back.text, /name="username"[^>]*value="こねこ"/);
@@ -117,6 +117,11 @@ await step(
     assert.match(short.text, /<input id="otp"[^>]*value="123"/, "整形して残す");
     const done = await L.post("/signup/verify", { otp: mail });
     assert.equal(done.location, "/mypage?done=registered");
+    const notice = await waitMail((m) => m.to === LINE_EMAIL && /会員登録が完了しました/.test(m.subject), mark);
+    assert.match(notice.body, /日時：/);
+    assert.doesNotMatch(notice.body, /電話番号|https?:\/\/|mailto:/);
+    await sleep(300);
+    assert.equal(mails(mark).filter((m) => /電話番号を登録しました/.test(m.subject)).length, 0);
     const me = JSON.parse((await L.get("/api/me")).text);
     assert.equal(me.username, "こねこ");
     assert.ok(me.iconUrl);
@@ -161,13 +166,11 @@ await step(
       return { P, sent, page: await P.get("/signup/verify") };
     };
     resetThrottle();
-    // 会員本人が、先にログインコードを受け取っている
+    // 会員本人が、先に認証コードを受け取っている
     const member = new Client(UA.windows);
     const markMember = log.length;
     await member.post("/login/email", { email: takenEmail });
-    const memberCode = codeOf(
-      await waitMail((m) => m.to === takenEmail && /ログインコード/.test(m.subject), markMember),
-    );
+    const memberCode = codeOf(await waitMail((m) => m.to === takenEmail && /認証コード/.test(m.subject), markMember));
     rewindThrottle(throttleKey("otp:email:", takenEmail), 600);
     const mark = log.length;
     const taken = await enter(takenEmail, "U-line-taken");
@@ -190,7 +193,7 @@ await step(
     );
     assert.match(notice.body, /お心当たりが無い場合は、このメールは破棄してください。/);
     assert.doesNotMatch(notice.body, /https?:\/\/|\d{6}/);
-    await waitMail((m) => m.to === freeEmail && /ログインコード/.test(m.subject), mark);
+    await waitMail((m) => m.to === freeEmail && /認証コード/.test(m.subject), mark);
     assert.equal(mails(mark).filter((m) => m.to === takenEmail).length, 1, "会員のアドレスにはお知らせだけ");
     // コードを間違えたときの応答も同じ。3 回間違えると、どちらもそのコードは使えなくなる（4 回目に知らせる）
     for (let i = 1; i <= 4; i++) {
@@ -207,7 +210,7 @@ await step(
     const again = await waitMail((m) => m.to === takenEmail, mark2);
     assert.match(again.subject, /会員登録についてのお知らせ/);
     assert.deepEqual(counts(), before, "どちらも会員を作らない");
-    // 会員本人のログインコードは、新規登録の側で間違えても使える（作るだけのコードは、ログインのコードとは別に持つ）
+    // 会員本人の認証コードは、新規登録の側で間違えても使える（作るだけのコードは、ログインのコードとは別に持つ）
     assert.equal((await member.post("/login/email/verify", { otp: memberCode })).location, "/mypage");
     assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(takenEmail)).phoneNumber !== null, true);
   },

@@ -54,9 +54,9 @@ emailLogin.post("/login/email", async (c) => {
 const loginCodePage = async (c: C, email: string, state: CodeState = {}) =>
   render(
     c,
-    "ログインコードの入力",
+    "認証コードの入力",
     codeBody({
-      heading: "ログインコードの入力",
+      heading: "認証コードの入力",
       destination: maskEmail(email),
       action: "/login/email/verify",
       resendAction: "/login/email/resend",
