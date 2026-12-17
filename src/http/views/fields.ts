@@ -26,6 +26,10 @@ ${found?.help ? html`<p class="field-help">${helpLink(found.help)}</p>` : ""}
 </div>`;
 }
 
+/** 当サービスの確認コードを通したアドレスは送信欄にしない */
+export const verifiedEmailField = (email: string) =>
+  html`<dl class="field verified-email"><dt>メールアドレス<span class="tag">確認済み</span></dt><dd>${email}</dd></dl>`;
+
 /** 送ったときの誤りの一覧。ページの上に出し、欄に結び付く誤りは、その欄へのリンクにする（/assets/form.js がフォーカスを移す） */
 export function errorSummary(errors: FieldError[]): Html | string {
   if (!errors.length) return "";

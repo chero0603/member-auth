@@ -71,7 +71,14 @@ async function activeSignUp(c: C): Promise<Active | Response> {
   const refused = s.kind === "busy" || s.kind === "done";
   if (refused && c.req.method === "POST") return c.redirect(BUSY);
   if (await getSession(c)) return c.redirect("/mypage");
-  if (s.kind === "active") return s;
+  if (s.kind === "active") {
+    // 更新前に Google で始めた登録には、自社のコードを通していない email が残っている。
+    const { email, ...rest } = s.data;
+    if (email && rest.account?.providerId === "google" && !rest.codeVerified) {
+      return { ...s, data: { ...rest, draftEmail: email } };
+    }
+    return s;
+  }
   if (refused) return c.redirect(BUSY);
   return c.redirect(s.kind === "expired" ? "/?error=signup_expired" : "/");
 }
@@ -109,10 +116,10 @@ async function signUpPage(
   );
 }
 
-/** 初めに欄へ入れる値。コードの画面から「入力した内容を直す」で戻ったときは前の入力、それ以外は Google のお名前の下書き */
+/** 初めに欄へ入れる値。コードの画面から「入力した内容を直す」で戻ったときは前の入力、それ以外は Google のお名前とメールアドレスの下書き */
 function initialValues(data: SignUpData): SignUpView["values"] {
   if (data.entered) return { ...data.entered, phone: data.entered.phoneNumber };
-  return data.draft ? { ...data.draft } : {};
+  return { ...data.draft, email: data.draftEmail };
 }
 
 /** 誤りがあったときに欄へ戻す値（入力し直しやすいよう、整形した形にする） */
@@ -196,7 +203,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     // 番号を直して送れば、コードを入れ直さずに登録できるようにする
     if (code === SIGNUP_PHONE_TAKEN) {
       const { entered: _entered, ...rest } = s.data;
-      const data = { ...rest, email };
+      const data: SignUpData = { ...rest, email, codeVerified: true };
       await release(data);
       return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, phoneTakenError(c.env.config));
     }

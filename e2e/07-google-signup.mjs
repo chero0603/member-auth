@@ -8,13 +8,13 @@ import { accountOf, counts, freshPhone, plantSignUp } from "./06-line-signup.mjs
 import { B, db, log, q, resetThrottle, userId } from "./harness.mjs";
 
 await step(
-  "Google で始めた新規登録: 戻った時点では会員を作らず、お名前を下書きに入れ、入力を送った時点で会員とログイン方法を作る",
+  "Google で始めた新規登録: 戻った時点では会員を作らず、お名前とメールを下書きに入れ、コードを確認した時点で会員とログイン方法を作る",
   async () => {
     const G = new Client(UA.iphone);
     const G_EMAIL = "google.user@example.com";
     plantSignUp(G, {
       account: { providerId: "google", accountId: "google-sub-2" },
-      email: G_EMAIL,
+      draftEmail: G_EMAIL,
       draft: { familyName: "高橋", givenName: "花子" },
     });
     const before = counts();
@@ -33,10 +33,13 @@ await step(
       /id="familyNameKana"[^>]*value=""/,
       "読みは Google から受け取らないので、本人に入力してもらう",
     );
-    assert.doesNotMatch(form.text, /id="email"/, "Google が確認済みと返したメールアドレスは入力させない");
-    assert.ok(form.text.includes(`${G_EMAIL}（確認済み）`));
+    assert.match(form.text, /id="email"[^>]*value="google\.user@example\.com"/);
+    assert.doesNotMatch(form.text, /確認済み/);
+    resetThrottle();
+    const mark = log.length;
     // フォームに識別子を足して送っても使わない（識別子は、Better Auth が確かめたトークンから取ったものだけ）
-    const done = await G.upload("/signup", {
+    const sent = await G.upload("/signup", {
+      email: G_EMAIL,
       familyName: "高橋",
       givenName: "花子",
       familyNameKana: "たかはし",
@@ -47,6 +50,10 @@ await step(
       icon: { bytes: ANIMATED_GIF, name: "flower.gif", type: "image/gif" },
       providerId: "line",
     });
+    assert.equal(sent.location, "/signup/verify");
+    assert.deepEqual(counts(), before);
+    const otp = codeOf(await waitMail((m) => m.to === G_EMAIL && /ログインコード/.test(m.subject), mark));
+    const done = await G.post("/signup/verify", { otp });
     assert.equal(done.location, "/mypage?done=registered");
     const uid = userId(G_EMAIL);
     assert.equal(accountOf("google", "google-sub-2").userId, uid);
@@ -68,12 +75,19 @@ await step(
     const first = new Client(UA.iphone);
     const late = new Client(UA.windows);
     const account = { providerId: "google", accountId: "google-sub-race" };
-    plantSignUp(first, { account, email: "race.first@example.com" });
-    plantSignUp(late, { account, email: "race.late@example.com" });
+    plantSignUp(first, { account, draftEmail: "race.first@example.com" });
+    plantSignUp(late, { account, draftEmail: "race.late@example.com" });
     const names = { familyName: "佐藤", givenName: "次郎", familyNameKana: "サトウ", givenNameKana: "ジロウ" };
-    assert.equal((await first.post("/signup", { ...names, phone: freshPhone() })).location, "/mypage?done=registered");
+    async function finish(client, email) {
+      resetThrottle();
+      const mark = log.length;
+      assert.equal((await client.post("/signup", { ...names, email, phone: freshPhone() })).location, "/signup/verify");
+      const otp = codeOf(await waitMail((m) => m.to === email && /ログインコード/.test(m.subject), mark));
+      return client.post("/signup/verify", { otp });
+    }
+    assert.equal((await finish(first, "race.first@example.com")).location, "/mypage?done=registered");
     const before = counts();
-    const r = await late.post("/signup", { ...names, phone: freshPhone() });
+    const r = await finish(late, "race.late@example.com");
     assert.equal(r.location, "/?error=signup_account_registered");
     assert.deepEqual(counts(), before, "会員を作らない");
     assert.equal(userId("race.late@example.com"), undefined);
@@ -107,6 +121,9 @@ await step(
     const L = new Client(UA.iphone);
     plantSignUp(L, { account: { providerId: "line", accountId: "U-line-race" } });
     const RACE_EMAIL = "line.race@example.com";
+    // 別の端末で先にメールのコードを確認し、会員情報の入力画面で待っている。
+    const other = new Client(UA.windows);
+    await other.startSignUp(RACE_EMAIL);
     resetThrottle();
     const mark = log.length;
     assert.equal(
@@ -114,10 +131,7 @@ await step(
       "/signup/verify",
     );
     const code = codeOf(await waitMail((m) => m.to === RACE_EMAIL && /ログインコード/.test(m.subject), mark));
-    // そのあいだに、同じアドレスで Google から登録が済む（ほかの画面で登録したときなど。メールのコードは使わない）
-    const G = new Client(UA.windows);
-    plantSignUp(G, { account: { providerId: "google", accountId: "google-sub-race-email" }, email: RACE_EMAIL });
-    assert.equal((await G.post("/signup", { ...names, phone: freshPhone() })).location, "/mypage?done=registered");
+    assert.equal((await other.post("/signup", { ...names, phone: freshPhone() })).location, "/mypage?done=registered");
     const uid = userId(RACE_EMAIL);
     const sessions = () => q('SELECT 1 FROM "session" WHERE "userId" = ?', uid).length;
     const before = sessions();
@@ -151,7 +165,7 @@ await step(
       "phone",
       "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
     );
-    assert.ok(r.text.includes(`${PHONE_EMAIL}（確認済み）`), "確かめたメールアドレスは残す");
+    assert.ok(r.text.includes(`確認済み</span></dt><dd>${PHONE_EMAIL}</dd>`), "確かめたメールアドレスは残す");
     assert.ok(r.text.includes(SUPPORT_HELP), "お問い合わせ先を添える");
     assert.doesNotMatch(r.text, /id="email"/);
     const done = await L.post("/signup", { ...names, phone: freshPhone() });
@@ -166,7 +180,7 @@ await step("Google の画像を受け取った新規登録では、アイコン�
   plantSignUp(G, {
     picture: "https://lh3.googleusercontent.com/a/e2e=s96-c",
     account: { providerId: "google", accountId: "google-sub-icon" },
-    email: "google.icon@example.com",
+    draftEmail: "google.icon@example.com",
   });
   const form = await G.get("/signup");
   assert.ok(form.text.includes("<p>Google のアイコンを使います。ほかの会員に見えます。あとで変更・削除できます。</p>"));

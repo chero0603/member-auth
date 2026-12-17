@@ -52,10 +52,9 @@ function answerWith(t: TestContext, profile: object, image: (r: ImageRequest) =>
 
 const png = () => new Response(PNG, { headers: { "content-type": "image/png" } });
 
-/** LINE・Google で始めて、新規登録を終える（LINE はメールアドレスを入力し、コードで確かめる） */
+/** LINE・Google で始めて、新規登録を終える（メールのコードで確かめる） */
 async function signUpWith(app: App, tab: Tab, provider: Provider) {
   await comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
-  if (provider === "google") return tab.post("/signup", FORM);
   assert.equal((await tab.post("/signup", { ...FORM, email: "hanako@example.jp" })).location, "/signup/verify");
   return tab.post("/signup/verify", { otp: lastCode(app) });
 }

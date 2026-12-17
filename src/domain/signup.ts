@@ -62,8 +62,11 @@ export type SignUpEntered = z.infer<typeof enteredSchema>;
 
 /** 登録の途中の情報（D1 に JSON で置く。src/infra/db/signups.ts） */
 export const signUpDataSchema = z.object({
-  /** 本人を確かめたメールアドレス（メールのコード、Google が確認済みと返したもの）。無ければ入力してもらい、コードで確かめる */
+  /** ログインコードで確認したアドレス。旧形式の Google の値は読み込み時に下書きに戻す */
   email: z.string().optional(),
+  /** コード確認後、電話番号の重複で入力し直す場合の印 */
+  codeVerified: z.literal(true).optional(),
+  draftEmail: z.string().optional(),
   /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
   account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
   username: z.string().optional(),
@@ -83,8 +86,8 @@ export const signUpDataSchema = z.object({
 export type SignUpData = z.infer<typeof signUpDataSchema>;
 
 /**
- * LINE・Google から戻ったときの登録の途中の情報。メールアドレスは、プロバイダーが確認済みと返した実アドレスだけを持つ
- * （LINE は内部用のアドレスしか持たない）。お名前の下書きは Google の姓・名（受け付ける形のときだけ）。画像の URL は、
+ * LINE・Google から戻ったときの登録の途中の情報。Google のメールは下書きにだけ使い、当サービスのコードで確かめる。
+ * お名前の下書きは Google の姓・名（受け付ける形のときだけ）。画像の URL は、
  * 取り込める配信元のときだけ。
  * 登録の途中にできない（LINE・Google 以外、識別子が空）なら null
  */
@@ -92,13 +95,12 @@ export function socialSignUpData(v: {
   providerId: string;
   accountId: string;
   email: string;
-  emailVerified: boolean;
   profile: Record<string, unknown>;
 }): SignUpData | null {
   const providerId = signUpProvider.safeParse(v.providerId);
   if (!providerId.success || !v.accountId) return null;
   const email = v.email.normalize("NFKC").trim().toLowerCase();
-  const verifiedEmail = v.emailVerified && isEmail(email) && !isPlaceholderEmail(email) ? email : null;
+  const draftEmail = providerId.data === "google" && isEmail(email) && !isPlaceholderEmail(email) ? email : null;
   const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
   const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
   const username = providerId.data === "line" ? lineUsername(v.profile["name"]) : undefined;
@@ -106,7 +108,7 @@ export function socialSignUpData(v: {
   return {
     account: { providerId: providerId.data, accountId: v.accountId },
     ...(username ? { username } : {}),
-    ...(verifiedEmail ? { email: verifiedEmail } : {}),
+    ...(draftEmail ? { draftEmail } : {}),
     ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
     ...(picture ? { picture } : {}),
   };
