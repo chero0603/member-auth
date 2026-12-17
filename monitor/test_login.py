@@ -43,7 +43,7 @@ class Monitor(unittest.TestCase):
         self.dir = Path(tmp.name)
         shutil.copy(Path(__file__).with_name("login.php"), self.dir)
         subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
-                        "-keyout", "key", "-out", "cert", "-days", "1", "-subj", "/CN=localhost",
+                        "-keyout", "key", "-out", "cert", "-days", "1", "-subj", "/CN=monitor.invalid",
                         "-addext", "subjectAltName=IP:127.0.0.1"],
                        cwd=self.dir, check=True, capture_output=True)
         server = ThreadingHTTPServer(("127.0.0.1", 0), Page)
@@ -105,6 +105,16 @@ class Monitor(unittest.TestCase):
         with (self.dir / "lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertEqual(self.invoke(), "")
+        self.assertEqual(len(self.server.calls), 1)
+
+    def test_hostname_mismatch(self):
+        # 同じ証明書を信頼しても、SAN は 127.0.0.1 のみで localhost には一致しない。
+        (self.dir / "url").write_text(self.url.replace("127.0.0.1", "localhost"))
+        self.assertEqual(self.invoke(), "")
+        self.assertEqual(self.invoke(), "login down: tls")
+        self.assertEqual(self.server.calls, [])
+        (self.dir / "url").write_text(self.url)
+        self.assertEqual(self.invoke(), "login recovered")
         self.assertEqual(len(self.server.calls), 1)
 
     def test_tls_and_config(self):
