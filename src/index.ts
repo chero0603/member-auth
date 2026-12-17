@@ -3,6 +3,7 @@ import { handle } from "./app.ts";
 import { loadBindings } from "./config.ts";
 import type { Env } from "./env.ts";
 import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
+import { cleanupDrafts } from "./infra/icons.ts";
 import { cleanup } from "./infra/db/cleanup.ts";
 
 export default {
@@ -21,5 +22,6 @@ export default {
       },
     });
   },
-  scheduled: (_controller, env, ctx) => ctx.waitUntil(cleanup(env.DB)),
+  scheduled: (_controller, env, ctx) =>
+    ctx.waitUntil(Promise.all([cleanup(env.DB), cleanupDrafts(env.ICONS, new Date())])),
 } satisfies ExportedHandler<Env>;

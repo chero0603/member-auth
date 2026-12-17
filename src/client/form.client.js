@@ -24,7 +24,8 @@
     const served = input.getAttribute("aria-invalid") === "true" ? input.value : null;
     const servedMessage = document.getElementById(`${input.id}-error`)?.textContent ?? null;
     /** 今の値の誤り。サーバーが誤りとした値のままなら、その文 */
-    const errorOf = (value) => (value === served ? servedMessage : fieldError(rule, label, value));
+    const errorOf = (value) =>
+      rule === "username" && value === "" ? null : value === served ? servedMessage : fieldError(rule, label, value);
     input.addEventListener("blur", () => {
       if (input.value === "") return;
       const normalized = normalizeField(rule, input.value);

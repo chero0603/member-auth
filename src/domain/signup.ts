@@ -67,12 +67,18 @@ export const signUpDataSchema = z.object({
   /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
   account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
   username: z.string().optional(),
+  draftIcon: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{43}$/)
+    .optional(),
   /** お名前の下書き（Google のお名前） */
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
   /** LINE・Google の画像の URL（取り込める配信元のものだけ。src/domain/icon.ts の iconSourceUrl）。登録の完了の時点で取り込む */
   picture: z.string().optional(),
   /** メールアドレスのコードを送ったときの入力 */
   entered: enteredSchema.optional(),
+  /** 入力を修正中。送信履歴を残し、前の入力での登録は止める */
+  editing: z.boolean().optional(),
 });
 export type SignUpData = z.infer<typeof signUpDataSchema>;
 

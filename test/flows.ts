@@ -171,9 +171,10 @@ export function screen(res: Res) {
     values: table(
       all(html, /<input id="([A-Za-z]+)"[^>]* value="([^"]*)"/g).map((m) => [m[1] ?? "", text(m[2] ?? "")]),
     ),
-    actions: all(html, /<form method="post" action="([^"]*)"[\s\S]*?<button[^>]*>(.*?)<\/button>/g).map(
-      (m) => `${m[1]} ${text(m[2] ?? "")}`,
-    ),
+    actions: all(
+      html,
+      /<form method="post" action="([^"]*)"[\s\S]*?<button(?![^>]*type="button")[^>]*>(.*?)<\/button>/g,
+    ).map((m) => `${m[1]} ${text(m[2] ?? "")}`),
     links: all(html, /<a class="btn[^"]*" href="([^"]*)">(.*?)<\/a>/g).map((m) => `${m[1]} ${text(m[2] ?? "")}`),
     /** 再送できるまでの秒数 */
     wait: Number(/data-wait="(\d+)"/.exec(html)?.[1] ?? 0),

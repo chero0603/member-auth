@@ -1,9 +1,11 @@
 // e2e の項目: Google で始めた新規登録と、登録の完了のときの重なり。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+import { chromium } from "playwright";
+import { ANIMATED_GIF } from "./images.mjs";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Client, NEW_EMAIL, SUPPORT_HELP, UA, assertFieldError, codeOf, step, waitMail } from "./helpers.mjs";
 import { accountOf, counts, freshPhone, plantSignUp } from "./06-line-signup.mjs";
-import { db, log, q, resetThrottle, userId } from "./harness.mjs";
+import { B, db, log, q, resetThrottle, userId } from "./harness.mjs";
 
 await step(
   "Google で始めた新規登録: 戻った時点では会員を作らず、お名前を下書きに入れ、入力を送った時点で会員とログイン方法を作る",
@@ -17,8 +19,12 @@ await step(
     });
     const before = counts();
     const form = await G.get("/signup");
-    assert.doesNotMatch(form.text, /ユーザーネーム/);
-    assert.doesNotMatch(form.text, /アイコン/, "Google の画像を受け取っていなければ、アイコンの案内を出さない");
+    assert.match(form.text, /name="username"[^>]*value=""/);
+    assert.doesNotMatch(
+      form.text,
+      /のアイコンを使います/,
+      "Google の画像を受け取っていなければ、アイコンの案内を出さない",
+    );
     assert.match(form.text, /Google に登録されたお名前を入れています/);
     assert.match(form.text, /id="familyName"[^>]*value="高橋"/);
     assert.match(form.text, /id="givenName"[^>]*value="花子"/);
@@ -30,14 +36,15 @@ await step(
     assert.doesNotMatch(form.text, /id="email"/, "Google が確認済みと返したメールアドレスは入力させない");
     assert.ok(form.text.includes(`${G_EMAIL}（確認済み）`));
     // フォームに識別子を足して送っても使わない（識別子は、Better Auth が確かめたトークンから取ったものだけ）
-    const done = await G.post("/signup", {
+    const done = await G.upload("/signup", {
       familyName: "高橋",
       givenName: "花子",
       familyNameKana: "たかはし",
       givenNameKana: "はなこ",
       phone: freshPhone(),
       accountId: "attacker-sub",
-      username: "本名",
+      username: "はな",
+      icon: { bytes: ANIMATED_GIF, name: "flower.gif", type: "image/gif" },
       providerId: "line",
     });
     assert.equal(done.location, "/mypage?done=registered");
@@ -47,7 +54,8 @@ await step(
     assert.equal(accountOf("line", "attacker-sub"), undefined);
     assert.deepEqual(counts(), [before[0] + 1, before[1] + 1, before[2] + 1]);
     const me = JSON.parse((await G.get("/api/me")).text);
-    assert.equal(me.username, null);
+    assert.equal(me.username, "はな");
+    assert.ok(me.iconUrl);
     assert.deepEqual([me.emailVerified, me.familyNameKana, me.onboarded], [true, "タカハシ", true]);
     // 登録した端末として記録し、新しい端末の通知は送らない
     assert.equal(q('SELECT "notifiedAt" FROM "knownDevice" WHERE "userId" = ?', uid)[0].notifiedAt, null);
@@ -161,8 +169,49 @@ await step("Google の画像を受け取った新規登録では、アイコン�
     email: "google.icon@example.com",
   });
   const form = await G.get("/signup");
-  assert.ok(
-    form.text.includes("<p>Google のアイコンを登録します。ほかの会員に見えます。あとで変更・削除できます。</p>"),
-  );
+  assert.ok(form.text.includes("<p>Google のアイコンを使います。ほかの会員に見えます。あとで変更・削除できます。</p>"));
   assert.equal((await G.post("/signup/cancel")).location, "/?done=signup_cancelled");
+});
+
+await step("PCでJavaScriptを使わずメール登録・公開プロフィール編集・解除ができる", async () => {
+  resetThrottle();
+  const client = new Client(UA.windows);
+  await client.startSignUp("public.profile@example.com");
+  const browser = await chromium.launch();
+  try {
+    const ctx = await browser.newContext({
+      javaScriptEnabled: false,
+      userAgent: UA.windows,
+      viewport: { width: 1280, height: 900 },
+    });
+    await ctx.addCookies([...client.cookies].map(([name, value]) => ({ name, value, url: B })));
+    const page = await ctx.newPage();
+    await page.goto(B + "/signup");
+    for (const [name, value] of Object.entries({
+      username: "花",
+      familyName: "高橋",
+      givenName: "花子",
+      familyNameKana: "タカハシ",
+      givenNameKana: "ハナコ",
+      phone: freshPhone(),
+    }))
+      await page.fill("#" + name, value);
+    const photo = { name: "flower.gif", mimeType: "image/gif", buffer: Buffer.from(ANIMATED_GIF) };
+    await page.setInputFiles("#icon", photo);
+    await page.click("form[action='/signup'] button[type=submit]");
+    await page.waitForURL(B + "/mypage?done=registered");
+    const profile = page.locator("#public-profile");
+    assert.equal(await profile.locator("summary strong").textContent(), "花");
+    assert.ok(await profile.locator("summary img").isVisible());
+    await profile.locator("summary").press("Enter");
+    await page.fill("#username", "春");
+    await page.setInputFiles("#icon", photo);
+    await page.check("[name=removeIcon]");
+    await profile.locator("button[type=submit]").click();
+    await page.waitForURL(B + "/mypage?done=public-profile#public-profile");
+    assert.equal(await profile.locator("summary strong").textContent(), "春");
+    assert.ok(await profile.locator("summary .icon-default").isVisible());
+  } finally {
+    await browser.close();
+  }
 });

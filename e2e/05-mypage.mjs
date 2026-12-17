@@ -25,7 +25,19 @@ import {
 } from "./helpers.mjs";
 import { chromium } from "playwright";
 import { B, ageSessions, db, log, one, resetThrottle, userId } from "./harness.mjs";
-import { ANIMATED_GIF, BLUE, GREEN, RED, closeImages, fetchIcon, near, pixels, stripes, withExif } from "./images.mjs";
+import {
+  openEditor,
+  ANIMATED_GIF,
+  BLUE,
+  GREEN,
+  RED,
+  closeImages,
+  fetchIcon,
+  near,
+  pixels,
+  stripes,
+  withExif,
+} from "./images.mjs";
 
 await step("メールアドレスを変更する（新しいアドレスにコードを送る）", async () => {
   resetThrottle();
@@ -212,14 +224,17 @@ await step("お名前の変更でセイ・メイも変えられ、カナの無�
 await step("公開プロフィールで本人確認なしにユーザーネームを登録・変更・削除する", async () => {
   const username = async () => JSON.parse((await A.get("/api/me")).text).username;
   assert.equal(await username(), null);
-  assert.match((await A.get("/mypage")).text, /href="\/public-profile"/);
+  assert.match((await A.get("/mypage")).text, /action="\/mypage\/public-profile"/);
   assert.equal((await anon.get("/public-profile")).status, 302);
   for (const value of ["星 ⭐", "猫"]) {
-    assert.equal((await A.post("/public-profile", { username: value })).location, "/public-profile?saved=1");
+    assert.equal(
+      (await A.post("/mypage/public-profile", { username: value })).location,
+      "/mypage?done=public-profile#public-profile",
+    );
     assert.equal(await username(), value);
-    assert.ok((await A.get("/public-profile")).text.includes('value="' + value + '"'));
+    assert.ok((await A.get("/mypage")).text.includes('value="' + value + '"'));
   }
-  const bad = await A.post("/public-profile", { username: "<猫>" });
+  const bad = await A.post("/mypage/public-profile", { username: "<猫>" });
   assert.equal(bad.status, 400);
   assertFieldError(
     bad.text,
@@ -227,7 +242,7 @@ await step("公開プロフィールで本人確認なしにユーザーネー�
     "ユーザーネームに「&lt;」「&gt;」や制御文字、文字の向きを変える文字は使えません。",
   );
   assert.equal(await username(), "猫");
-  assert.equal((await A.post("/public-profile/delete", {})).status, 302);
+  assert.equal((await A.post("/mypage/public-profile", { username: "" })).status, 302);
   assert.equal(await username(), null);
 });
 
@@ -246,10 +261,10 @@ await step(
       assert.match((await A.get("/mypage")).text, /class="icon icon-default"/);
       // 横長の画像の中央（緑）だけが残る
       const wide = await stripes(300, 100, ["#ff0000", "#00ff00", "#0000ff"]);
-      const saved = await A.upload("/public-profile/icon", {
+      const saved = await A.upload("/mypage/public-profile", {
         icon: { bytes: wide, name: "wide.png", type: "image/png" },
       });
-      assert.equal(saved.location, "/public-profile?saved=1");
+      assert.equal(saved.location, "/mypage?done=public-profile#public-profile");
       const first = await iconPathOf(A);
       assert.match(first ?? "", /^\/icons\/[A-Za-z0-9_-]{43}\.webp$/);
       assert.ok(!first.includes(userId(NEW_EMAIL)), "URL に会員の ID を入れない");
@@ -267,7 +282,7 @@ await step(
       const SECRET = "GPS 35.681236 139.767125";
       const photo = withExif(await stripes(64, 64, ["#0000ff"], "image/jpeg"), SECRET);
       assert.ok(Buffer.from(photo).includes(SECRET));
-      await A.upload("/public-profile/icon", { icon: { bytes: photo, name: "photo.gif", type: "image/gif" } });
+      await A.upload("/mypage/public-profile", { icon: { bytes: photo, name: "photo.gif", type: "image/gif" } });
       const second = await iconPathOf(A);
       assert.notEqual(second, first);
       assert.equal((await fetchIcon(first)).status, 404, "前の画像は消える");
@@ -276,13 +291,13 @@ await step(
       assert.ok(near((await pixels(photoOut, [CENTER])).colors[0], BLUE));
 
       // 動く GIF は最初の 1 コマ（赤）にする
-      await A.upload("/public-profile/icon", { icon: { bytes: ANIMATED_GIF, name: "anim.gif", type: "image/gif" } });
+      await A.upload("/mypage/public-profile", { icon: { bytes: ANIMATED_GIF, name: "anim.gif", type: "image/gif" } });
       const third = await iconPathOf(A);
       assert.ok(near((await pixels((await fetchIcon(third)).bytes, [CENTER])).colors[0], RED));
 
       // 先頭だけが PNG の壊れた画像は、別の画像を選ぶよう案内する
       const broken = new Uint8Array([...wide.subarray(0, 40), ...new Uint8Array(200)]);
-      const unreadable = await A.upload("/public-profile/icon", {
+      const unreadable = await A.upload("/mypage/public-profile", {
         icon: { bytes: broken, name: "broken.png", type: "image/png" },
       });
       assert.equal(unreadable.status, 400);
@@ -295,7 +310,7 @@ await step(
 
       // SVG は、欄のそばに理由を出して保存しない
       const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-      const rejected = await A.upload("/public-profile/icon", {
+      const rejected = await A.upload("/mypage/public-profile", {
         icon: { bytes: svg, name: "a.png", type: "image/png" },
       });
       assert.equal(rejected.status, 400);
@@ -306,7 +321,10 @@ await step(
       );
       assert.equal(await iconPathOf(A), third);
 
-      assert.equal((await A.post("/public-profile/icon/delete")).location, "/public-profile?saved=1");
+      assert.equal(
+        (await A.post("/mypage/public-profile", { removeIcon: "1" })).location,
+        "/mypage?done=public-profile#public-profile",
+      );
       assert.equal(await iconPathOf(A), null);
       assert.equal((await fetchIcon(third)).status, 404);
       assert.match((await A.get("/mypage")).text, /class="icon icon-default"/);
@@ -321,32 +339,9 @@ await step(
   async () => {
     const browser = await chromium.launch();
     try {
-      const context = await browser.newContext({
-        locale: "ja-JP",
-        viewport: { width: 375, height: 812 },
-        hasTouch: true,
-      });
-      await context.addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
       const image = await stripes(400, 200, ["#ff0000", "#0000ff"]);
 
-      // 画像を読み込んでいるあいだに「登録する」を押しても、仕上がりを見ないまま送らない
-      const slow = await context.newPage();
-      await slow.addInitScript(() => {
-        globalThis.createImageBitmap = () => new Promise(() => {});
-      });
-      await slow.goto(`${B}/public-profile`);
-      await slow.setInputFiles("#icon", { name: "stripes.png", mimeType: "image/png", buffer: Buffer.from(image) });
-      await slow.click("button:has-text('アイコンを登録する')");
-      await slow.waitForTimeout(500);
-      assert.equal(slow.url(), `${B}/public-profile`);
-      assert.equal(await iconPathOf(A), null);
-      await slow.close();
-
-      const page = await context.newPage();
-      const problems = [];
-      page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-      page.on("pageerror", (e) => problems.push(String(e)));
-      await page.goto(`${B}/public-profile`);
+      const { page, problems, context } = await openEditor(browser, image, iconPathOf, A);
       const cropper = page.locator("[data-cropper]");
       assert.equal(await cropper.isVisible(), false, "画像を選ぶまでは出さない");
 
@@ -427,8 +422,8 @@ await step(
       await page.mouse.click(onTrack(0.45), zoomY);
       await zoomed("マウスで拡大", 2, 3, RED);
 
-      await page.click("button:has-text('アイコンを登録する')");
-      await page.waitForURL(`${B}/public-profile?saved=1`);
+      await page.click("button:has-text('保存')");
+      await page.waitForURL(`${B}/mypage?done=public-profile#public-profile`);
       // 見本のとおり、拡大した赤だけになる。サーバーだけの切り抜き（中央・等倍）なら、x=300・480 は青になる
       const out = await pixels((await fetchIcon(await iconPathOf(A))).bytes, [
         [100, 256],
@@ -439,7 +434,7 @@ await step(
         out.colors.every((c) => near(c, RED)),
         JSON.stringify(out.colors),
       );
-      assert.ok(await page.locator(`img.icon[src="${await iconPathOf(A)}"]`).isVisible());
+      assert.ok(await page.locator(`summary img.icon[src="${await iconPathOf(A)}"]`).isVisible());
       assert.deepEqual(problems, [], "ブラウザのエラー（CSP 違反を含む）がない");
     } finally {
       await browser.close();

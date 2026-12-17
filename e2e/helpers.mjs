@@ -186,7 +186,8 @@ export class Client {
   /** ファイルを送る（JavaScript の無いブラウザーと同じ multipart/form-data。files は { 欄の名前: { bytes, name, type } }） */
   upload(path, files) {
     const multipart = new FormData();
-    for (const [field, f] of Object.entries(files)) multipart.set(field, new File([f.bytes], f.name, { type: f.type }));
+    for (const [field, f] of Object.entries(files))
+      multipart.set(field, typeof f === "string" ? f : new File([f.bytes], f.name, { type: f.type }));
     return this.req("POST", path, { multipart });
   }
   /** 電話番号を登録・変更する（ログインから10分以内の状態で呼ぶ。確認コードは送らない） */

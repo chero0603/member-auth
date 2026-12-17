@@ -1,4 +1,5 @@
 // e2e の項目: LINE で始めた新規登録と、足りない項目の入力（/onboarding）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+import { ANIMATED_GIF } from "./images.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -55,8 +56,12 @@ await step(
     // LINE・Google のコールバックは、会員を作らずに ?error=SIGNUP_REQUIRED でログイン画面に戻る。ログイン画面は /signup へ回す
     assert.equal((await L.get("/?error=SIGNUP_REQUIRED&error_description=SIGNUP_REQUIRED")).location, "/signup");
     const form = await L.get("/signup");
-    assert.match(form.text, /LINE の名前をユーザーネームに登録します/);
-    assert.doesNotMatch(form.text, /アイコン/, "LINE の画像を受け取っていなければ、アイコンの案内を出さない");
+    assert.match(form.text, /name="username"[^>]*value="ねこ"/);
+    assert.doesNotMatch(
+      form.text,
+      /のアイコンを使います/,
+      "LINE の画像を受け取っていなければ、アイコンの案内を出さない",
+    );
     for (const id of ["familyName", "givenName", "familyNameKana", "givenNameKana", "email", "phone"]) {
       assert.match(form.text, new RegExp(`id="${id}"`), id);
     }
@@ -75,21 +80,33 @@ await step(
       email: LINE_EMAIL,
       phone: "070-1234-0000",
     };
-    const sent = await L.post("/signup", entered);
+    const sent = await L.upload("/signup", {
+      ...entered,
+      username: "こねこ",
+      icon: { bytes: ANIMATED_GIF, name: "cat.gif", type: "image/gif" },
+    });
     assert.equal(sent.location, "/signup/verify");
     const page = await L.get("/signup/verify");
     assertField(page.text, "otp", HINT.code, CODE_ATTRS);
     assert.match(page.text, /に6桁のコードを送りました/);
-    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark));
+    await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark);
     assert.deepEqual(counts(), before, "コードを確かめるまで会員を作らない");
     // 「入力した内容を直す」で戻ると前の入力が残り、送り先を変えずに送り直しても、新しいコードは送らない（届いたコードが使える）
     const mark2 = log.length;
+    rewindThrottle(throttleKey("otp:email:", LINE_EMAIL), 600);
+    assert.equal((await L.post("/signup/resend")).status, 200);
+    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark2));
+    const afterResend = log.length;
     const back = await L.get("/signup");
+    assert.match(back.text, /name="username"[^>]*value="こねこ"/);
+    assert.equal((await L.get("/signup/icon")).status, 200);
     assert.match(back.text, /value="line\.user@example\.com"/, "前の入力を残す");
     assert.match(back.text, /id="phone"[^>]*value="07012340000"/, "入力した電話番号を残す");
-    assert.equal((await L.post("/signup", entered)).location, "/signup/verify");
+    const version = /name="iconVersion" value="([a-f0-9]{64})"/.exec(back.text)?.[1];
+    assert.ok(version);
+    assert.equal((await L.post("/signup", { ...entered, iconVersion: version })).location, "/signup/verify");
     await sleep(300);
-    assert.equal(mails(mark2).length, 0, "送り直していない");
+    assert.equal(mails(afterResend).length, 0, "送り直していない");
     // コードを間違えたら、入力し直す（入力した内容は残す）
     const wrong = await L.post("/signup/verify", { otp: mail === "000000" ? "111111" : "000000" });
     assert.equal(wrong.status, 400);
@@ -101,7 +118,8 @@ await step(
     const done = await L.post("/signup/verify", { otp: mail });
     assert.equal(done.location, "/mypage?done=registered");
     const me = JSON.parse((await L.get("/api/me")).text);
-    assert.equal(me.username, "ねこ");
+    assert.equal(me.username, "こねこ");
+    assert.ok(me.iconUrl);
     assert.deepEqual(
       {
         email: me.email,
@@ -352,9 +370,7 @@ await step(
     });
     const before = counts();
     const form = await L.get("/signup");
-    assert.ok(
-      form.text.includes("<p>LINE のアイコンも登録します。ほかの会員に見えます。あとで変更・削除できます。</p>"),
-    );
+    assert.ok(form.text.includes("<p>LINE のアイコンを使います。ほかの会員に見えます。あとで変更・削除できます。</p>"));
     assert.equal((await L.post("/signup/cancel")).location, "/?done=signup_cancelled");
     assert.deepEqual(counts(), before);
   },

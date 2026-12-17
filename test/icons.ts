@@ -20,9 +20,13 @@ export function memoryR2() {
       return data ? { body: new Response(data).body } : null;
     },
     head: async (key: string) => (objects.has(key) ? { key } : null),
-    delete: async (key: string) => {
+    list: async ({ prefix }: { prefix: string }) => ({
+      truncated: false,
+      objects: [...objects.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key, uploaded: new Date(0) })),
+    }),
+    delete: async (key: string | string[]) => {
       if (faults.delete) throw new Error("R2 の一時的な障害");
-      objects.delete(key);
+      for (const k of Array.isArray(key) ? key : [key]) objects.delete(k);
     },
   });
   return { objects, faults, binding };

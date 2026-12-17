@@ -1,3 +1,6 @@
+import { publicFields } from "../../http/views/public-profile.ts";
+import { errorSummary } from "../../http/views/fields.ts";
+import type { FieldError } from "../../http/fields.ts";
 import { html } from "hono/html";
 import { iconImage } from "../../http/views/icon.ts";
 import { alert, type Html, postButton } from "../../http/views/layout.ts";
@@ -14,6 +17,8 @@ type NewDeviceRow = { label: string; when: string };
 export type MypageView = {
   /** アイコンの画像のキー。未設定なら null（人の形の既定のアイコンを出す） */
   iconKey: string | null;
+  username: string;
+  edit?: { username: string; errors: FieldError[] } | undefined;
   name: string;
   /** お名前の読み（セイ メイ）。未登録なら null */
   kana: string | null;
@@ -46,9 +51,9 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
     : ""
 }
 
+${profileSection(v)}
 <section>
 <h2>お客さま情報</h2>
-${iconImage(v.iconKey, 64)}
 <dl>
 <dt>お名前</dt><dd>${v.name || "未設定"}</dd>
 <dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>
@@ -57,7 +62,7 @@ ${iconImage(v.iconKey, 64)}
 <dt>登録日</dt><dd>${v.createdAt}</dd>
 </dl>
 <div class="pair">
-<a class="btn btn-small" href="/public-profile">公開プロフィール</a>
+
 <a class="btn btn-small" href="/profile">お名前を変更</a>
 <a class="btn btn-small" href="/phone/change">電話番号を${v.phone ? "変更" : "登録"}</a>
 </div>
@@ -100,4 +105,20 @@ ${v.sessions.length > 1 ? postButton("/sessions/revoke-others", "ほかの端末
 ${postButton("/logout", "ログアウト", "btn btn-plain")}
 </div>
 <p class="small"><a href="/account/delete">退会する</a></p>`;
+}
+
+function profileSection(v: MypageView): Html {
+  return html`<section id="public-profile">
+<h2>公開プロフィール</h2>
+<details${v.edit ? html` open` : ""}>
+<summary class="profile-row">${iconImage(v.iconKey, 64)}<strong>${v.username || "未設定"}</strong><span class="btn btn-small">編集</span></summary>
+<form method="post" action="/mypage/public-profile" class="stack editor" enctype="multipart/form-data" novalidate data-icon-form data-current="${v.username}">
+<p class="hint">ほかの会員に表示されます。ユーザーネームは空欄で保存すると削除できます。</p>
+${errorSummary(v.edit?.errors ?? [])}
+${publicFields({ username: v.edit?.username ?? v.username, iconKey: v.iconKey, errors: v.edit?.errors ?? [] })}
+<div class="pair"><a class="btn btn-plain" href="/mypage?cancel=1#public-profile">キャンセル</a><button class="btn" type="submit">保存</button></div>
+</form>
+</details>
+</section>
+`;
 }

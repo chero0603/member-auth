@@ -501,8 +501,11 @@ test("入口: 毎日の掃除は、終わるまで続くよう実行環境に渡
     BASE_URL: "http://localhost:8787",
     BETTER_AUTH_SECRET: "x".repeat(32),
   };
+  app.icons.set("drafts/old.webp", new Uint8Array());
+  app.icons.set("icons/live.webp", new Uint8Array());
   worker.scheduled({ scheduledTime: 0, cron: "", noRetry: () => {} }, env, app.context);
   await app.settle();
+  assert.deepEqual([...app.icons.keys()], ["icons/live.webp"]);
   assert.deepEqual(db.prepare('SELECT "id" FROM "verification"').all(), []);
 });
 

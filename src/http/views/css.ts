@@ -52,6 +52,20 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .error-summary-title{margin:0 0 8px;font-weight:700;font-size:19px}
 .error-summary ul{margin:0;padding-left:20px}
 .error-summary a{color:#b3261e;font-weight:700}
+.editor.stack,.editor h2,.editor p{margin:0}
+.profile-row,.photo{display:flex;align-items:center;gap:14px;cursor:pointer}
+.profile-row strong{flex:1;overflow-wrap:anywhere}
+.profile-row .icon,.photo label{cursor:pointer;flex-shrink:0}
+details[open] .profile-row{display:none}
+#public-profile{scroll-margin-top:96px}
+.editor .counter{align-self:flex-end;margin-top:-12px}
+.editor .pair .btn{font-size:16px;padding:8px 4px;min-height:48px}
+.photo input[type=file]{max-width:100%}
+.clear-choice{background:none;border:0;color:#0b57d0;min-height:44px;text-align:left;padding:0;font:inherit;cursor:pointer}
+.photo.enhanced input[type=file]{position:absolute;width:1px;height:1px;clip-path:inset(50%)}
+.choose-photo{color:#0b57d0;display:flex;align-items:center;min-height:44px;text-decoration:underline}
+.photo:focus-within .choose-photo{outline:3px solid #ffbf47}
+.editor .photo:has(input:checked) .icon{opacity:.3}
 .icon{display:block;border-radius:50%;object-fit:cover;background:#dfe3e8}
 .crop-area{width:100%;max-width:320px;aspect-ratio:1;border-radius:12px;background:#333;touch-action:none;cursor:grab;align-self:center}
 .crop-area:focus{outline:3px solid #ffbf47}
