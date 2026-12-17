@@ -1,20 +1,90 @@
 // 最後に認証 Worker を止める。localhost の Cookie を別ホストへ送らないことも実ブラウザで確かめる。
 import assert from "node:assert/strict";
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { buildGuide } from "../scripts/build-guide.mjs";
 import { chromium } from "playwright";
 import { B, ENV_FILE, PERSIST, restartDev } from "./harness.mjs";
 import { step } from "./helpers.mjs";
 
+await step("公開用の案内は原稿と別ホストの HTTPS URL を検査してから生成する", async () => {
+  const file = join(PERSIST, "input.json");
+  const output = join(PERSIST, "approved");
+  const sample = JSON.parse(readFileSync("guide/example.json", "utf8"));
+  const content = {
+    approved: true,
+    terms: "規約のテスト本文",
+    privacy: "個人情報のテスト本文",
+    support: "連絡方法のテスト本文",
+    faq: "質問のテスト本文",
+    status: { updated: "2026-12-20 09:00 JST", impact: "試験中", next: "2026-12-20 10:00 JST" },
+  };
+  const auth = "https://member.service.jp";
+  const guide = "https://help.service.jp";
+  function build(input, origin = guide, base = auth) {
+    writeFileSync(file, JSON.stringify(input));
+    return buildGuide(file, output, false, base, origin);
+  }
+  await assert.rejects(build({ ...content, approved: false }), /承認前/);
+  for (const name of ["terms", "privacy", "support", "faq"]) {
+    await assert.rejects(build({ ...content, [name]: " " }));
+    await assert.rejects(build({ ...content, [name]: sample[name] }), /見本/);
+  }
+  for (const name of ["updated", "impact", "next"]) {
+    await assert.rejects(build({ ...content, status: { ...content.status, [name]: undefined } }));
+    await assert.rejects(build({ ...content, status: { ...content.status, [name]: sample.status[name] } }), /見本/);
+  }
+  await assert.rejects(build({ ...content, faq: "追記\n" + sample.faq.replace("\n", "\r\n") }), /見本/);
+  await assert.rejects(build({ ...content, support: "https://guide.example.com/support" }), /URL/);
+  await assert.rejects(build({ ...content, support: "https://guide.example.jp/support" }), /URL/);
+  for (const origin of [
+    "https://xn--a.jp",
+    "https://guide.example.com",
+    "https://GUIDE.EXAMPLE.COM/",
+    "https://MEMBER.service.jp/",
+    "http://other.service.jp",
+    "https://user@host.jp",
+    "https://host.jp/?code=x",
+    "https://host.jp/#x",
+    "https://host.jp/help",
+    "https://host.jp/../",
+    "https://host..jp",
+    "https://host.jp:8443",
+    "https://127.0.0.1",
+  ]) {
+    await assert.rejects(build(content, origin), /URL/);
+  }
+  await assert.rejects(build(content, guide, "http://member.service.jp"), /URL/);
+  await assert.rejects(buildGuide(file, output, false), /URL/);
+  await assert.rejects(build(content, guide, "https://auth.xn--a.jp"), /URL/);
+  assert.equal(existsSync(output), false);
+  const idn = await buildGuide(file, undefined, false, auth, "https://xn--r8jz45g.jp");
+  assert.equal(idn.faq, "https://xn--r8jz45g.jp/faq");
+  const links = await build(content, guide + "/");
+  assert.deepEqual(links, {
+    TERMS_URL: guide + "/terms",
+    PRIVACY_URL: guide + "/privacy",
+    SUPPORT_URL: guide + "/support",
+    faq: guide + "/faq",
+    status: guide + "/status",
+  });
+  assert.deepEqual(await buildGuide(file, undefined, false, auth, guide), links);
+  assert.ok(readFileSync(join(output, "terms.html"), "utf8").includes(content.terms));
+});
+
 await step("ログインと回復案内から公開案内へ移り、認証停止中も5ページを直接開ける", async () => {
   const file = join(PERSIST, "guide-links.env");
-  const host = "https://guide.example.jp";
+  const host = "https://guide.example.com";
+  const output = join(PERSIST, "dist");
+  await assert.rejects(buildGuide("guide/example.json", output, false), /承認前/);
+  const links = await buildGuide("guide/example.json", output, true);
+  assert.equal(links.faq, host + "/faq");
+  assert.equal(links.status, host + "/status");
   writeFileSync(
     file,
     readFileSync(ENV_FILE, "utf8").replace(
       /^SUPPORT_URL=.*$/m,
-      `TERMS_URL=${host}/terms\nPRIVACY_URL=${host}/privacy\nSUPPORT_URL=${host}/support`,
+      `TERMS_URL=${links.TERMS_URL}\nPRIVACY_URL=${links.PRIVACY_URL}\nSUPPORT_URL=${links.SUPPORT_URL}`,
     ),
   );
   await restartDev(file);
@@ -43,9 +113,6 @@ await step("ログインと回復案内から公開案内へ移り、認証停�
     const empty = join(PERSIST, "guide.env");
     writeFileSync(empty, "");
     const config = join(PERSIST, "wrangler.jsonc");
-    const output = join(PERSIST, "dist");
-    await assert.rejects(buildGuide("guide/example.json", output, false), /承認前/);
-    await buildGuide("guide/example.json", output, true);
     copyFileSync("guide/wrangler.jsonc", config);
     await restartDev(empty, config);
     assert.equal((await fetch(`${B}/login/email`)).status, 404);
