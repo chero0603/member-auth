@@ -36,7 +36,9 @@ await step("公開用の案内は原稿と別ホストの HTTPS URL を検査し
   }
   await assert.rejects(build({ ...content, faq: "追記\n" + sample.faq.replace("\n", "\r\n") }), /見本/);
   await assert.rejects(build({ ...content, support: "https://guide.example.com/support" }), /URL/);
+  await assert.rejects(build({ ...content, support: "https://guide.example.jp/support" }), /URL/);
   for (const origin of [
+    "https://xn--a.jp",
     "https://guide.example.com",
     "https://GUIDE.EXAMPLE.COM/",
     "https://MEMBER.service.jp/",
@@ -54,7 +56,10 @@ await step("公開用の案内は原稿と別ホストの HTTPS URL を検査し
   }
   await assert.rejects(build(content, guide, "http://member.service.jp"), /URL/);
   await assert.rejects(buildGuide(file, output, false), /URL/);
+  await assert.rejects(build(content, guide, "https://auth.xn--a.jp"), /URL/);
   assert.equal(existsSync(output), false);
+  const idn = await buildGuide(file, undefined, false, auth, "https://xn--r8jz45g.jp");
+  assert.equal(idn.faq, "https://xn--r8jz45g.jp/faq");
   const links = await build(content, guide + "/");
   assert.deepEqual(links, {
     TERMS_URL: guide + "/terms",

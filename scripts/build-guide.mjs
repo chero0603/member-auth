@@ -1,5 +1,6 @@
 // 原稿はテキストとして扱い、配信用ディレクトリには固定のファイルだけを生成する。
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { domainToUnicode, domainToASCII } from "node:url";
 import { join } from "node:path";
 import { html } from "hono/html";
 import { z } from "zod";
@@ -23,11 +24,19 @@ const titles = {
 
 const previewOrigin = "https://guide.example.com";
 
+// Node の URL パーサーは、不正な xn-- ラベルをそのまま返すことがある。
+function invalidLabel(label) {
+  if (!label.startsWith("xn--")) return false;
+  const decoded = domainToUnicode(label);
+  return !decoded || decoded === label || domainToASCII(decoded) !== label;
+}
+
 function publicOrigin(value) {
   const host = /^https:\/\/([a-z0-9.-]+)\/?$/i.exec(value)?.[1]?.toLowerCase();
   if (
     !host ||
     !z.regexes.domain.test(host) ||
+    host.split(".").some(invalidLabel) ||
     /(^|\.)(example\.(com|net|org|jp)|example|invalid|test|localhost)$/.test(host)
   ) {
     throw new Error("公開 URL は仮ドメインを除く HTTPS のホストだけを指定してください");
@@ -52,7 +61,7 @@ function releaseOrigin(content, authUrl, guideUrl) {
   for (const value of fields(content)) {
     if (examples.some((example) => normalize(value).includes(example)))
       throw new Error("原稿に見本の項目が残っています");
-    if (/guide\.example\.com/i.test(value)) throw new Error("原稿に仮の URL が残っています");
+    if (/guide\.example\.(com|jp)/i.test(value)) throw new Error("原稿に仮の URL が残っています");
   }
   const origin = publicOrigin(guideUrl);
   if (origin === publicOrigin(authUrl)) throw new Error("案内 URL は認証とは別のホストを指定してください");
