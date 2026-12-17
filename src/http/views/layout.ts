@@ -17,7 +17,8 @@ export type Page = {
   iconScript?: boolean | undefined;
 };
 
-export function layout({
+export function pageHtml({
+  cssVersion,
   title,
   app,
   body,
@@ -26,7 +27,7 @@ export function layout({
   resendScript,
   formScript,
   iconScript,
-}: Page): Html {
+}: Page & { cssVersion: string }): Html {
   return html`<!doctype html>
 <html lang="ja">
 <head>
@@ -34,7 +35,7 @@ export function layout({
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <title>${title}｜${app}</title>
-<link rel="stylesheet" href="/assets/app.css">
+<link rel="stylesheet" href="/assets/app.css?v=${cssVersion}">
 ${passkeyScript ? raw('<script src="/assets/passkey.js" defer></script>') : ""}
 ${resendScript ? raw('<script src="/assets/resend.js" defer></script>') : ""}
 ${formScript ? raw('<script src="/assets/field-rules.js" defer></script><script src="/assets/form.js" defer></script>') : ""}

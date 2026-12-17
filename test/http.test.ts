@@ -1,5 +1,6 @@
 // 画面に共通の処理（src/http/）と、アプリの合成（src/app.ts）・Workers の入口（src/index.ts）。実物のアプリ（test/app.ts）を動かす
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { z } from "zod";
@@ -128,6 +129,17 @@ test("画面は、使うスクリプトだけを読み込む", async (t) => {
     "/assets/field-rules.js",
     "/assets/form.js",
   ]);
+});
+
+test("CSS の内容に応じて読み込み先を変え、旧版のキャッシュを使わない", async (t) => {
+  const tab = startApp(t).browser();
+  const page = await tab.get("/");
+  const url = page.text.match(/<link rel="stylesheet" href="([^"]+)"/)?.[1];
+  assert.ok(url);
+  const css = await tab.get(url);
+  assert.equal(css.status, 200);
+  const hash = createHash("sha256").update(css.text).digest("hex");
+  assert.equal(url, "/assets/app.css?v=" + hash);
 });
 
 test("自前のスクリプトと CSS を、種類とキャッシュの期限を付けて配信する", async (t) => {
