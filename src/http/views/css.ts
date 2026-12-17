@@ -57,7 +57,11 @@ dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .profile-row strong{flex:1;overflow-wrap:anywhere}
 .profile-row .icon,.photo label{cursor:pointer;flex-shrink:0}
 details[open] .profile-row{display:none}
-#public-profile{scroll-margin-top:96px}
+#customer .customer-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:12px}
+#customer dt.customer-row{margin-bottom:0}
+.customer-row h2,#customer>dl:last-child dd:last-child{margin:0}
+#customer .editor{margin-bottom:20px}
+#customer,#public-profile{scroll-margin-top:96px}
 .editor .counter{align-self:flex-end;margin-top:-12px}
 .editor .pair .btn{font-size:16px;padding:8px 4px;min-height:48px}
 .photo input[type=file]{max-width:100%}

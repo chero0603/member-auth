@@ -14,7 +14,7 @@
 | `/public-profile`、`/mypage/public-profile`、`/signup/icon` | 本人のユーザーネームとアイコンの設定・変更・削除 |
 | `/icons/{キー}.webp` | アイコンの画像（推測できない URL。ログインしていなくても見える） |
 | `/profile` | お名前（セイ・メイを含む）の変更（本人確認つき） |
-| `/mypage` | マイページ |
+| `/mypage`、`/mypage/customer` | マイページとお客様情報の編集（編集は本人確認つき） |
 | `/link/{line\|google}`、`/unlink/{line\|google}` | ログイン方法の追加・解除（本人確認つき） |
 | `/passkeys/add`、`/passkeys/{id}/delete` | パスキーの登録・削除（本人確認つき） |
 | `/email/change` | メールアドレスの登録・変更（本人確認つき） |
@@ -55,7 +55,8 @@
 | `GET` `/onboarding/verify` | なし | コードの画面（宛先は伏せる） | なし | なし | なし |
 | `POST` `/onboarding/resend` | なし | コードの画面と再送の案内 | 確認コード | なし | `onboard` |
 | `POST` `/onboarding/verify` | 確認コード | `/mypage?done=registered` | 電話番号の登録の通知 | なし | `onboard` を消す |
-| `GET` `/mypage` | `?done`・`?error`（決まったコードだけ） | マイページ（本人の情報だけ） | なし | なし | なし |
+| `GET` `/mypage` | `?done`・`?error`（決まったコードだけ）・`?edit=customer` | マイページ（本人の情報だけ）。編集時は本人確認後に同じページで入力 | なし | なし | 編集時は `reauth_intent`（ログインから 10 分を過ぎたとき。暗号化） |
+| `POST` `/mypage/customer` | 姓・名・セイ・メイ・電話番号・編集開始時の値のハッシュ | 本人確認後に一括更新し `/mypage?done=customer#customer` へ。入力不備・重複・回数超過・競合は更新せず 400 | 電話番号が変わった場合だけ変更の通知 | なし | `reauth_intent` |
 | `POST` `/sessions/revoke-others` | なし | `/mypage?done=revoked` | なし | なし | なし |
 | `GET` `/reauth` | なし | 本人確認の画面（本人のログイン方法だけ） | なし | なし | なし |
 | `GET` `/reauth/cancel` | なし | 元の画面へ | なし | なし | `reauth_intent` を消す |

@@ -1,4 +1,9 @@
 // マイページ
+import { sha256 } from "../../domain/hash.ts";
+import { normalizeField } from "../../domain/fields.ts";
+import { field, nameForm, kanaForm, phoneForm, readForm, phoneTakenError } from "../../http/forms.ts";
+import { checkFields, FIELDS, errorOn, pageError, type FieldError } from "../../http/fields.ts";
+import { notifyPhoneChange } from "../../usecases/register-phone.ts";
 import { bodyLimit } from "hono/body-limit";
 import { ICON_DELETE_UNAVAILABLE, ICON_UNAVAILABLE } from "../../domain/icon.ts";
 import { publicForm, publicName, profileLimit, tooBig, uploadIcon } from "../../http/public-profile.ts";
@@ -9,7 +14,6 @@ import { isPlaceholderEmail } from "../../domain/email.ts";
 import type { AppConfig } from "../../config.ts";
 import {
   canRemove,
-  canUseEmailLogin,
   type LinkedAccount,
   mailEnabled,
   type Member,
@@ -20,9 +24,9 @@ import {
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
-import { currentDeviceHash, loadAccounts } from "../../http/member.ts";
+import { currentDeviceHash, loadAccounts, sendLater, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
-import { getSession } from "../../http/session.ts";
+import { getSession, requireFresh } from "../../http/session.ts";
 import { type MethodRow, mypageBody } from "./views.ts";
 
 export const mypage = new Hono<AppEnv>();
@@ -37,6 +41,7 @@ const NOTICES = new Map(
     "passkey-deleted": "パスキーを削除しました。",
     email: "メールアドレスを登録しました。",
     phone: "電話番号を登録しました。",
+    customer: "お客様情報を更新しました。",
     profile: "お名前を変更しました。",
     "registered-icon-failed": "会員登録が完了しました。アイコンを保存できなかったため、もう一度選んでください。",
     registered:
@@ -67,22 +72,90 @@ function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]):
         : { name, status: "未登録", action: enabled[id] ? { href: `/link/${id}`, label: "登録する" } : undefined },
     );
   }
-  if (mailEnabled(config)) {
-    methods.push(
-      canUseEmailLogin(config, user)
-        ? { name: "メールアドレス", status: "登録済み", action: { href: "/email/change", label: "変更" } }
-        : { name: "メールアドレス", status: "未登録", action: { href: "/email/change", label: "登録する" } },
-    );
-  }
   return methods;
 }
 
+const customerEdit = "/mypage?edit=customer#customer";
+const freshCustomer = (c: C) => requireFresh(c, customerEdit, "お客様情報の変更");
+const customerForm = nameForm.extend(kanaForm.shape).extend(phoneForm.shape).extend({ revision: field });
+
+function customerValues(user: Member) {
+  return {
+    familyName: user.familyName ?? "",
+    givenName: user.givenName ?? "",
+    familyNameKana: user.familyNameKana ?? "",
+    givenNameKana: user.givenNameKana ?? "",
+    phone: phoneOf(user) ?? "",
+  };
+}
+// 別の画面からの変更を、古い入力で上書きしない。本人確認にはセッションを使う。
+const revisionOf = (user: Member) => sha256(JSON.stringify([user.id, customerValues(user)]));
+
+mypage.post("/mypage/customer", async (c) => {
+  const s = await freshCustomer(c);
+  if (s instanceof Response) return s;
+  const raw = await readForm(c, customerForm);
+  const revision = await revisionOf(s.user);
+  if (raw.revision !== revision) {
+    return showPage(c, s, undefined, 400, {
+      revision,
+      values: customerValues(s.user),
+      errors: pageError("登録情報が変わりました。最新の内容を確認して、もう一度入力してください。"),
+    });
+  }
+  const errors = checkFields(
+    [FIELDS.familyName, FIELDS.givenName, FIELDS.familyNameKana, FIELDS.givenNameKana, FIELDS.phone],
+    raw,
+  );
+  const values = {
+    familyName: normalizeField("name", raw.familyName),
+    givenName: normalizeField("name", raw.givenName),
+    familyNameKana: normalizeField("kana", raw.familyNameKana),
+    givenNameKana: normalizeField("kana", raw.givenNameKana),
+    phone: normalizeField("phone", raw.phone),
+  };
+  const invalid = (errors: FieldError[]) => showPage(c, s, undefined, 400, { revision, values, errors });
+  if (errors.length) return invalid(errors);
+  const previous = phoneOf(s.user);
+  const changed = previous !== values.phone;
+  if (changed) {
+    const limited = await takenCheckLimit(c);
+    if (limited) return invalid(errorOn("phone", limited));
+  }
+  const now = new Date();
+  if (!(await c.var.store.users.saveCustomer(s.user.id, customerValues(s.user), values, now))) {
+    return invalid(
+      changed && (await c.var.store.users.phoneTaken(values.phone, s.user.id))
+        ? phoneTakenError(c.env.config)
+        : errorOn("phone", "登録情報が変わりました。マイページを開き直してください。"),
+    );
+  }
+  if (changed) notifyPhoneChange({ config: c.env.config, notify: sendLater(c) }, s.user, values.phone, now);
+  return c.redirect("/mypage?done=customer#customer");
+});
+
 mypage.get("/mypage", async (c) => {
+  if (c.req.query("edit") === "customer") {
+    const s = await freshCustomer(c);
+    if (s instanceof Response) return s;
+    const { user } = s;
+    return showPage(c, s, undefined, 200, {
+      revision: await revisionOf(user),
+      values: customerValues(user),
+      errors: [],
+    });
+  }
   const s = await getSession(c);
   if (!s) return c.redirect("/");
   return showPage(c, s);
 });
-async function showPage(c: C, s: Session, edit?: MypageView["edit"], status?: 400 | 429 | 503) {
+async function showPage(
+  c: C,
+  s: Session,
+  edit?: MypageView["edit"],
+  status?: 200 | 400 | 429 | 503,
+  customer?: MypageView["customer"],
+) {
   const { user, session } = s;
   const accounts = await loadAccounts(c);
   const passkeys = await c.var.store.passkeys.list(user.id);
@@ -101,6 +174,8 @@ async function showPage(c: C, s: Session, edit?: MypageView["edit"], status?: 40
     mypageBody({
       username: user.username ?? "",
       edit,
+      customer,
+      mailEnabled: mailEnabled(c.env.config),
       iconKey: user.iconKey ?? null,
       name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
       kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,
@@ -124,7 +199,7 @@ async function showPage(c: C, s: Session, edit?: MypageView["edit"], status?: 40
         current: r.id === session.id,
       })),
       newDevices: newDevices.map((d) => ({ label: d.label, when: formatJst(new Date(d.notifiedAt)) })),
-      notice: edit ? null : (NOTICES.get(c.req.query("done") ?? "") ?? null),
+      notice: edit || customer ? null : (NOTICES.get(c.req.query("done") ?? "") ?? null),
       error: c.req.query("error") ? loginError(c.req.query("error")) : null,
     }),
     { form: true, icon: true, status },

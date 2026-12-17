@@ -131,7 +131,7 @@ await step("メールのコードで会員登録（端末A）。会員は入力�
   assert.ok(page.text.includes("ヤマダ タロウ"), "お名前（カナ）を出す");
   assert.ok(page.text.includes(PHONE_A.stored), "電話番号はハイフンなしの 11 桁で出す");
   assert.doesNotMatch(page.text, /電話番号（SMS）/, "ログイン方法の一覧に電話番号を出さない");
-  assert.match(page.text, /href="\/phone\/change"/, "お客さま情報から電話番号を変えられる");
+  assert.match(page.text, /href="\/mypage\?edit=customer#customer"/, "お客様情報から電話番号を変えられる");
   const me = JSON.parse((await A.get("/api/me")).text);
   assert.equal(me.username, null);
   assert.equal(me.onboarded, true);

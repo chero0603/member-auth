@@ -59,6 +59,7 @@ export const userStore = (db: D1Database) => ({
       .bind(email, userId ?? "")
       .first()) !== null,
 
+  saveCustomer: saveCustomer(db),
   saveName: async (userId: string, familyName: string, givenName: string) => {
     await db
       .prepare('UPDATE "user" SET "familyName" = ?, "givenName" = ?, "name" = ?, "updatedAt" = ? WHERE "id" = ?')
@@ -99,3 +100,39 @@ export const userStore = (db: D1Database) => ({
       )
     )?.idToken ?? null,
 });
+
+type CustomerValues = {
+  familyName: string;
+  givenName: string;
+  familyNameKana: string;
+  givenNameKana: string;
+  phone: string;
+};
+/** 保存リクエスト中に別の更新が入った場合も、氏名と電話番号を上書きしない。 */
+const saveCustomer =
+  (db: D1Database) => async (userId: string, previous: CustomerValues, values: CustomerValues, now: Date) => {
+    const { familyName, givenName, familyNameKana, givenNameKana, phone } = values;
+    const result = await db
+      .prepare(`UPDATE "user" SET "familyName"=?, "givenName"=?, "name"=?, "familyNameKana"=?, "givenNameKana"=?, "phoneNumber"=?, "updatedAt"=?
+      WHERE "id"=? AND "phoneNumber"=? AND "familyName"=? AND "givenName"=? AND "familyNameKana"=? AND "givenNameKana"=?
+      AND NOT EXISTS (SELECT 1 FROM "user" WHERE "phoneNumber"=? AND "id"!=?)`)
+      .bind(
+        familyName,
+        givenName,
+        `${familyName} ${givenName}`,
+        familyNameKana,
+        givenNameKana,
+        phone,
+        now.toISOString(),
+        userId,
+        previous.phone,
+        previous.familyName,
+        previous.givenName,
+        previous.familyNameKana,
+        previous.givenNameKana,
+        phone,
+        userId,
+      )
+      .run();
+    return result.meta.changes > 0;
+  };
