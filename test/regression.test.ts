@@ -84,6 +84,7 @@ function check(t: { after: (fn: () => void) => void }, files: Record<string, str
   };
   git("init", "-q", "-b", "main");
   git("config", "core.autocrlf", "false");
+  commit({ "test/fixture.test.ts": 'throw new Error("fixture failure");\n', "test/pass.test.ts": "export {};\n" });
   commit({ "src/add.ts": "export const add = (a: number, b: number) => a - b;\n", "src/old.ts": "export {};\n" });
   git("update-ref", "refs/remotes/origin/main", "HEAD");
   git("switch", "-q", "-c", "fix/9-add");
@@ -103,6 +104,49 @@ catch (e) { console.error(e.message); process.exitCode = 1; }`;
 }
 
 const FIXED = "export const add = (a: number, b: number) => a + b;\n";
+test("新規テストだけ、または既存テストとの混在なら追加したテストで従来の再現判定をする", (t) => {
+  const added = { "test/new.test.ts": 'throw new Error("new failure");\n' };
+  for (const files of [added, { ...added, "test/fixture.test.ts": "export {};\n" }]) {
+    const r = check(t, files);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /new failure/);
+    assert.doesNotMatch(r.stdout, /修正後のコード|fixture failure/);
+    assert.equal(r.dirty, "");
+  }
+});
+
+test("既存テストの変更にテスト以外の変更か削除が混ざれば、直したテストを修正前のコードで流す従来の判定をする", (t) => {
+  const addTest = `import assert from "node:assert/strict";
+import { add } from "../src/add.ts";
+assert.equal(add(1, 2), 3);
+`;
+  const mixed = check(t, { "src/add.ts": FIXED, "test/fixture.test.ts": addTest });
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.match(mixed.stdout, /-1 !== 3/);
+  assert.doesNotMatch(mixed.stdout, /修正後のコード|fixture failure/);
+  assert.deepEqual([mixed.dirty, mixed.add], ["", FIXED]);
+  const removed = check(t, { "test/fixture.test.ts": "export {};\n", "test/pass.test.ts": null });
+  assert.equal(removed.status, 1);
+  assert.match(removed.stderr, /修正前のコードでも通りました/);
+  assert.doesNotMatch(removed.stderr, /修正後のコード|fixture failure/);
+  assert.equal(removed.dirty, "");
+});
+
+test("既存テストだけの変更は修正前の失敗と修正後の成功を両方確かめて復元する", (t) => {
+  const r = check(t, { "test/fixture.test.ts": "export {};\n" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /fixture failure/);
+  assert.match(r.stdout, /修正後のコード。終了コード 0/);
+  assert.equal(r.dirty, "");
+  const broken = check(t, { "test/fixture.test.ts": 'throw new Error("still broken");\n' });
+  assert.equal(broken.status, 1);
+  assert.match(broken.stderr, /still broken/);
+  assert.equal(broken.dirty, "");
+  const passing = check(t, { "test/pass.test.ts": "export const value = 1;\n" });
+  assert.equal(passing.status, 1);
+  assert.match(passing.stderr, /修正前のコードでも通りました/);
+  assert.equal(passing.dirty, "");
+});
 const testOf = (a: number, b: number, sum: number) => `import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { test } from "node:test";

@@ -26,25 +26,36 @@ export function runRegression(branch, tests) {
   if (plan === null) return null;
   if (typeof plan === "string") throw new Error(plan);
   const base = git("merge-base", "origin/main", "HEAD").trim();
+  const targets = new Set(plan.runs.flatMap((run) => run.files));
+  const compare =
+    changed.every((file) => targets.has(file)) &&
+    git("diff", "--name-only", "--no-renames", "--diff-filter=m", base, "HEAD") === "";
+  const restore = compare ? changed : plan.before;
   const results = rewriting("再現テストを修正前のコードで確かめ", () => {
     try {
-      checkout(base, plan.before);
-      return plan.runs.map(({ command: line, files }) => {
-        const [command = "", ...args] = line.split(/\s+/).filter(Boolean);
-        const r = spawnSync(command, [...args, ...files], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-        // コマンドを始められないことと、合図で止められたことを、テストが落ちたと取り違えない
-        if (r.status === null) {
-          throw new Error(`再現テストのコマンド（${line}）が終わりませんでした（${r.error?.message ?? r.signal}）`);
-        }
-        const title = `$ ${line} ${files.join(" ")}（修正前のコード。終了コード ${r.status}）`;
-        return { status: r.status, text: `${title}\n${r.stdout}${r.stderr}` };
-      });
+      checkout(base, restore);
+      return execute(plan.runs, "修正前");
     } finally {
-      checkout("HEAD", plan.before);
+      checkout("HEAD", restore);
     }
   });
-  const text = results.map((r) => r.text).join("\n");
+  const after = compare ? execute(plan.runs, "修正後") : [];
+  const text = [...results, ...after].map((r) => r.text).join("\n");
   const blocker = regressionBlocker(results.map((r) => r.status));
   if (blocker) throw new Error(`${blocker}。\n${text}`);
+  if (after.some((r) => r.status !== 0)) throw new Error(`修正後のテストが失敗しました。\n${text}`);
   return text;
+}
+
+function execute(runs, phase) {
+  return runs.map(({ command: line, files }) => {
+    const [command = "", ...args] = line.split(/\s+/).filter(Boolean);
+    const r = spawnSync(command, [...args, ...files], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+    // コマンドを始められないことと、合図で止められたことを、テストが落ちたと取り違えない
+    if (r.status === null) {
+      throw new Error(`再現テストのコマンド（${line}）が終わりませんでした（${r.error?.message ?? r.signal}）`);
+    }
+    const title = `$ ${line} ${files.join(" ")}（${phase}のコード。終了コード ${r.status}）`;
+    return { status: r.status, text: `${title}\n${r.stdout}${r.stderr}` };
+  });
 }
