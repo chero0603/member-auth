@@ -535,16 +535,39 @@ test("公開画像の関連付けでD1が失敗したときは一時画像も公
   assert.equal((await tab.upload("/signup", { ...FORM, icon: photo })).location, "/mypage?done=registered-icon-failed");
   assert.equal(app.icons.size, 0);
 });
-test("入力修正中の不備で変更後の画像だけが確認済みの入力に混ざらない", async (t) => {
-  const { app, tab } = await signingUp(t, { ...LINE, username: "前" });
-  await toCode(tab);
-  const otp = lastCode(app);
-  assert.equal(
-    (await tab.upload("/signup", { ...FORM, email: NEW, username: "後", phone: "", icon: photo })).status,
-    400,
+for (const [username, expected] of [
+  [" 後 ", "後"],
+  ["", ""],
+  ["<不正>", "前"],
+] as const) {
+  test(
+    "入力修正中の不備で以前の確認画面から登録できず、画像と有効な公開名を保持する " + JSON.stringify(username),
+    async (t) => {
+      const { app, tab } = await signingUp(t, { ...LINE, username: "前" });
+      await toCode(tab);
+      const otp = lastCode(app);
+      assert.equal(
+        (await tab.upload("/signup", { ...FORM, email: NEW, username, phone: "", icon: photo })).status,
+        400,
+      );
+      assert.equal((await tab.post("/signup/verify", { otp })).location, "/signup");
+      assert.deepEqual(rows(app, "user", "username"), []);
+      const back = await tab.get("/signup");
+      assert.equal(screen(back).values["username"], expected);
+      assert.match(back.text, /src="\/signup\/icon"/);
+      assert.equal((await tab.get("/signup/icon")).status, 200);
+    },
   );
-  assert.equal((await tab.post("/signup/verify", { otp })).location, "/signup");
-  assert.deepEqual(rows(app, "user", "username"), []);
+}
+test("ユーザーネームだけを修正しても選択済みの画像を維持する", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  await tab.upload("/signup", { ...FORM, email: NEW, username: "前", icon: photo });
+  const keys = [...app.icons.keys()];
+  assert.equal(keys.length, 1);
+  assert.equal((await tab.post("/signup", { ...FORM, email: NEW, username: "後", phone: "" })).status, 400);
+  assert.equal(screen(await tab.get("/signup")).values["username"], "後");
+  assert.deepEqual([...app.icons.keys()], keys);
+  assert.equal((await tab.get("/signup/icon")).status, 200);
 });
 test("解除と画像が同時に届けば解除を優先する", async (t) => {
   const { app, tab } = await signingUp(t, { email: NEW, picture: PICTURES.google });

@@ -268,8 +268,8 @@ signup.post(
     const errors = await signUpErrors(c, values, needEmail);
     const fields = memberFields(values);
     errors.push(...name.errors);
-    if (icon || removeIcon) {
-      const failure = await changeDraft(c, s, icon);
+    if (icon || removeIcon || username !== undefined) {
+      const failure = await changeDraft(c, s, name, icon, removeIcon);
       if (failure)
         return signUpPage(
           c,
@@ -281,8 +281,6 @@ signup.post(
     }
     if (errors.length || !fields)
       return signUpPage(c, { ...s.data, username: name.username }, shownValues(values), errors);
-    if (name.username) s.data.username = name.username;
-    else delete s.data.username;
     if (s.data.email) return complete(c, s, s.data.email, fields);
 
     // メールアドレスをコードで確かめる（LINE など）。入力を直して送り直したとき、送り先が同じで、前のコードがまだ使えるなら
@@ -425,17 +423,27 @@ async function finishIcon(c: C, s: Active, res: Response) {
   return iconFailed;
 }
 
-async function changeDraft(c: C, s: Active, icon: File | undefined) {
+async function changeDraft(
+  c: C,
+  s: Active,
+  name: ReturnType<typeof publicName>,
+  icon: File | undefined,
+  removeIcon: string | undefined,
+) {
+  const previous = s.data.username;
+  if (!name.errors.length) s.data.username = name.username || undefined;
+  if (!icon && !removeIcon && previous === s.data.username) return null;
   const old = s.data.draftIcon;
   const saved = icon ? await uploadIcon(c, icon, "signup-icon:" + s.tokenHash, true) : null;
   if (saved && "message" in saved) return saved;
-  // 画像の変更と前回の確認コード画面からの送信が重なっても、以前の入力に新しい画像だけを混ぜない。
-  // 有効な再送情報はこのリクエスト内で使い、検査済みの全項目が揃ったときに一緒に保存する。
-  delete s.data.picture;
-  if (saved) s.data.draftIcon = saved.key;
-  else delete s.data.draftIcon;
+  if (saved || removeIcon) {
+    delete s.data.picture;
+    s.data.draftIcon = saved?.key;
+  }
+  // 入力を直している間は公開名と画像を一緒に保持し、前の確認画面からの登録を止める。
+  // 同じ宛先への再送判定にはこのリクエスト内でだけ前の入力を使う。
   const { entered: _entered, ...pending } = s.data;
   await saveSignUp(c, s.tokenHash, pending);
-  if (old) await c.var.icons.remove(old, true);
+  if (old && old !== s.data.draftIcon) await c.var.icons.remove(old, true);
   return null;
 }
