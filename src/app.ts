@@ -25,7 +25,7 @@ import type { AppEnv, Services } from "./http/context.ts";
 import { sealedCookies } from "./http/cookies.ts";
 import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { getSession } from "./http/session.ts";
-import { layout } from "./http/views/layout.ts";
+import { layout } from "./http/render.ts";
 import { messageBody } from "./http/views/pages.ts";
 import { createAuth } from "./infra/auth.ts";
 import { sendMail } from "./infra/mail.ts";

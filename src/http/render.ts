@@ -1,6 +1,11 @@
 import type { C } from "./context.ts";
 import { CSP_PASSKEY, CSP_SCRIPT, CSP_TURNSTILE } from "./headers.ts";
-import { layout, type Page } from "./views/layout.ts";
+import { pageHtml, type Page } from "./views/layout.ts";
+import { CSS } from "./views/css.ts";
+import { sha256 } from "../domain/hash.ts";
+
+/** 以前の CSS がキャッシュに残っていても、HTML と同じ版を読み込む。 */
+export const layout = async (page: Page) => pageHtml({ ...page, cssVersion: await sha256(CSS) });
 
 /** 画面を返す。使うスクリプトに合わせて CSP を選ぶ */
 export function render(
