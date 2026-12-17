@@ -154,7 +154,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 5. デプロイ
 
-「[公開前に Cloudflare の防御を確かめる](#公開前に-cloudflare-の防御を確かめる)」の検証を済ませます。
+[認証から独立した公開案内](public-guide.md)のリンク確認と「[公開前に Cloudflare の防御を確かめる](#公開前に-cloudflare-の防御を確かめる)」の検証を済ませます。
 
 ```bash
 npm run deploy
