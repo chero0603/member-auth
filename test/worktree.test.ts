@@ -289,11 +289,11 @@ function finish(
   verified?: string | null,
 ) {
   const origin = join(base, "origin.git");
-  const main = verified === undefined ? git(origin, "rev-parse", "main^").trim() : verified;
+  const main = verified === undefined ? git(base, "--git-dir", origin, "rev-parse", "main^").trim() : verified;
   const statuses = main
     ? [{ context: "local-test", state: "success", description: localTestDescription(main) }]
     : undefined;
-  const mergeCommit = { oid: git(origin, "rev-parse", "main").trim() };
+  const mergeCommit = { oid: git(base, "--git-dir", origin, "rev-parse", "main").trim() };
   return withGh(base, dir, { ...pr, mergeCommit, statuses }, FINISH, "7");
 }
 
