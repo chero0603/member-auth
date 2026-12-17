@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { decision as test } from "./decision.ts";
+import { httpStatus, iconKey, isLogEvent, logOperations } from "../src/domain/log.ts";
 import { createLogger } from "../src/infra/log.ts";
 import { iconStore } from "../src/infra/icons.ts";
 import { memoryR2, fakeImages } from "./icons.ts";
@@ -108,4 +109,29 @@ test("R2 で削除できない下書きのキーは形式が正しくても出�
   assert.equal(await icons.remove(key, true), false);
   assert.match(lines.join(""), /icon\.draft_delete_failed/);
   assert.ok(!lines.join("").includes(key));
+});
+
+test("HTTP の状態コードは 100〜599 の整数だけを記録する", () => {
+  assert.deepEqual([100, 503, 599].map(httpStatus), [100, 503, 599]);
+  assert.deepEqual([99, 600, 500.5, Number.NaN].map(httpStatus), [undefined, undefined, undefined, undefined]);
+});
+
+test("公開画像の復旧キーは 43 文字の URL 安全な文字のときだけ残す", () => {
+  const key = "aZ09_-".repeat(7) + "x";
+  assert.equal(iconKey(key), key);
+  for (const bad of [key.slice(1), key + "x", "+".repeat(43), "a".repeat(42) + "/", "会員@example.jp"]) {
+    assert.equal(iconKey(bad), undefined);
+  }
+});
+
+test("記録するのは定めたイベントだけで、どれも処理名を持つ", () => {
+  assert.equal(isLogEvent("code.send_failed"), true);
+  for (const bad of ["toString", "__proto__", "hasOwnProperty", "code.send", ""]) {
+    assert.equal(isLogEvent(bad), false);
+  }
+  for (const [event, operation] of Object.entries(logOperations)) {
+    assert.match(operation, /^[a-z]+(\.[a-z_]+)?$/, event);
+    const area = event.split(".")[0] ?? "";
+    if (!["http", "config", "cleanup"].includes(area)) assert.ok(operation.startsWith(`${area}.`), event);
+  }
 });
