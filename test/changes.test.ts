@@ -130,10 +130,11 @@ test("メールアドレスの変更: 前のアドレスへの知らせを送れ
   assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
   assert.equal(rows(app, "mailOutbox", "id").length, 2, "旧・新アドレスの通知を再試行できるよう残す");
   assert.equal(errors.mock.calls.length, 2);
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /notification\.retry/);
+  assert.match(String(errors.mock.calls[1]?.arguments[0]), /log\.summary.*"suppressed":1/);
   for (const call of errors.mock.calls) {
-    assert.equal(call.arguments[0], "通知メールの送信に失敗しました。再試行します");
-    assert.match(String(call.arguments[1]), /^[0-9a-f-]{36}$/);
-    assert.equal(call.arguments[2], "Error");
+    assert.equal(call.arguments.length, 1);
+    assert.doesNotMatch(String(call.arguments[0]), /送信の障害|@/);
   }
 });
 

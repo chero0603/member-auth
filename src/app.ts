@@ -1,5 +1,6 @@
 // アプリの合成。外部との接続（D1・R2・Images・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
 // 秘密の値と D1 そのものは Hono に渡さない（handle）。features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
+import { createLogger, type Logger } from "./infra/log.ts";
 import { previewIcon } from "./usecases/import-icon.ts";
 import { connect } from "cloudflare:sockets";
 import { Hono, type MiddlewareHandler } from "hono";
@@ -39,16 +40,17 @@ type CreateServices = (req: Request, executionCtx: Pick<ExecutionContext, "waitU
 
 /** 秘密と D1 を閉じ込めた関数（Services）を、リクエストごとに作る関数を返す */
 const servicesFor =
-  ({ DB, ICONS, IMAGES, config, secrets }: Bindings): CreateServices =>
+  ({ DB, ICONS, IMAGES, config, secrets }: Bindings, log: Logger): CreateServices =>
   (req, executionCtx) => ({
-    auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon),
+    auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon, log),
     store: createStore(DB),
     queueMail: notificationQueue(
       DB,
       (mail) => sendMail(config, secrets, mail, connect),
       (task) => executionCtx.waitUntil(task),
+      log,
     ),
-    icons: iconStore(ICONS, IMAGES),
+    icons: iconStore(ICONS, IMAGES, log),
     cookies: sealedCookies(secrets.authSecret),
     verifyTurnstile: (token) =>
       verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
@@ -56,12 +58,13 @@ const servicesFor =
   });
 
 /** Hono が受け取る値。秘密の値と D1 そのものは含めず、それを閉じ込めた関数を作る関数だけを渡す */
-type AppBindings = { config: AppConfig; createServices: CreateServices };
+type AppBindings = { config: AppConfig; log: Logger; createServices: CreateServices };
 
 const app = new Hono<{ Bindings: AppBindings; Variables: AppEnv["Variables"] }>();
 
 app.use("*", async (c, next) => {
   const { config } = c.env;
+  c.set("emit", c.env.log.emit);
   // Hono の中で作る（ここで出た例外も app.onError が受ける）
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
@@ -156,7 +159,7 @@ app.onError((err, c) => {
       err.status,
     );
   }
-  console.error(err);
+  c.env.log.emit({ event: "http.failed", http_status: 500 });
   return c.html(
     layout({
       title: "エラー",
@@ -173,5 +176,17 @@ app.onError((err, c) => {
 });
 
 /** Workers の入口（src/index.ts）から呼ぶ。Hono には設定と、秘密と D1 を閉じ込めた関数を作る関数だけを渡す */
-export const handle = (req: Request, bindings: Bindings, executionCtx: ExecutionContext) =>
-  app.fetch(req, { config: bindings.config, createServices: servicesFor(bindings) }, executionCtx);
+export const handle = async (
+  req: Request,
+  bindings: Bindings,
+  executionCtx: ExecutionContext,
+  log = createLogger("http"),
+) => {
+  const response = await app.fetch(
+    req,
+    { log, config: bindings.config, createServices: servicesFor(bindings, log) },
+    executionCtx,
+  );
+  log.finish(response.status);
+  return response;
+};

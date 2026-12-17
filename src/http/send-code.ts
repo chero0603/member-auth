@@ -19,7 +19,7 @@ export const sendLoginCode = (c: C, email: string, to: Destination) =>
       c.var.auth.sendCode(() =>
         c.var.auth.api.sendVerificationOTP({ body: { email, type: "sign-in" }, headers: c.req.raw.headers }),
       ),
-    "コード送信に失敗しました",
+    c.var.emit,
     to,
   );
 
@@ -34,7 +34,7 @@ export const sendChangeCode = (c: C, newEmail: string, to: Destination) =>
       c.var.auth.sendCode(() =>
         c.var.auth.api.requestEmailChangeEmailOTP({ body: { newEmail }, headers: c.req.raw.headers }),
       ),
-    "確認コードの送信に失敗しました",
+    c.var.emit,
     to,
   );
 
@@ -56,7 +56,7 @@ export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "G
       await c.var.auth.api.createVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE } });
       await c.var.sendMail(signUpTakenMail(c.env.config, email, provider));
     },
-    "会員登録のお知らせの送信に失敗しました",
+    c.var.emit,
     to,
   );
 

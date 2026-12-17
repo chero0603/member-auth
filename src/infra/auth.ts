@@ -1,4 +1,5 @@
 // 認証設定（Better Auth）。リクエストごとに作る。
+import { createLogger, type Logger } from "./log.ts";
 import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx, isAPIError } from "better-auth/api";
@@ -15,10 +16,10 @@ import { signUpGate } from "../domain/signup.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
 import { userStore } from "./db/users.ts";
-import { activateMail, prepareMail, sendPendingMails } from "./notification-outbox.ts";
+import { activateMail, prepareMail, dispatch } from "./notification-outbox.ts";
 import { throttleStore } from "./db/throttle.ts";
 import { DISABLED_PATHS } from "./disabled-paths.ts";
-import { iconStore } from "./icons.ts";
+import { iconStore, type IconStore } from "./icons.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
 import { appTables } from "./schema.ts";
 import { signUpCompletion } from "./signup-completion.ts";
@@ -86,6 +87,7 @@ function authHooks(
   { DB, config, secrets }: Pick<Bindings, "DB" | "config" | "secrets">,
   activateAndDispatch: (id: string) => Promise<void>,
   pendingPasskeyMails: Map<string, string>,
+  log: Logger,
 ) {
   return {
     before: createAuthMiddleware(async (ctx) => {
@@ -136,7 +138,15 @@ function authHooks(
       // Cloudflare の位置情報。画面側（Hono）から呼んだ場合はヘッダーで受け取る
       const region =
         regionLabel(ctx.request?.cf) ?? (ctx.request ? null : decodeRegion(ctx.headers?.get("x-app-region")));
-      await trackDeviceLogin({ DB, config, secrets }, user, hash, label, region, (p) => ctx.context.runInBackground(p));
+      await trackDeviceLogin(
+        { DB, config, secrets },
+        user,
+        hash,
+        label,
+        region,
+        (p) => ctx.context.runInBackground(p),
+        log,
+      );
     }),
   };
 }
@@ -152,6 +162,7 @@ async function trackDeviceLogin(
   label: string,
   region: string | null,
   runInBackground: (p: Promise<unknown>) => void,
+  log: Logger,
 ) {
   const devices = deviceStore(DB);
   const now = new Date();
@@ -165,6 +176,7 @@ async function trackDeviceLogin(
     user,
     newDeviceMail(config, user.email, formatJst(now), label, region),
     runInBackground,
+    log,
   );
 }
 
@@ -174,12 +186,16 @@ async function notifyNewDevice(
   user: { id: string; email: string; emailVerified: boolean },
   mail: Mail,
   runInBackground: (p: Promise<unknown>) => void,
+  log: Logger,
 ) {
   if (!mailEnabled(config) || !user.emailVerified || isPlaceholderEmail(user.email)) return;
   const allowed = await throttleStore(DB).take([{ key: `notify:${user.id}`, limit: { windowSec: 3600, max: 3 } }]);
   if (!allowed.ok) return;
+  const child = log.background();
   runInBackground(
-    sendMail(config, secrets, mail, connect).catch((e) => console.error("通知メールの送信に失敗しました", e)),
+    sendMail(config, secrets, mail, connect)
+      .catch(() => child.emit({ event: "notification.send_failed" }))
+      .finally(() => child.finish()),
   );
 }
 
@@ -232,6 +248,7 @@ function userOptions(
   DB: D1Database,
   ICONS: R2Bucket,
   IMAGES: ImagesBinding,
+  log: Logger,
   previewIcon: PreviewIcon,
   config: Bindings["config"],
   pendingDeletionMails: Map<string, string>,
@@ -243,7 +260,14 @@ function userOptions(
   ) => {
     const verdict = signUpGate(source);
     if (verdict && source.method === "oauth" && source.oauth) {
-      await startSocialSignUp(DB, config, ctx, { user, oauth: source.oauth }, iconStore(ICONS, IMAGES), previewIcon);
+      await startSocialSignUp(
+        DB,
+        config,
+        ctx,
+        { user, oauth: source.oauth },
+        iconStore(ICONS, IMAGES, log),
+        previewIcon,
+      );
     }
     return verdict;
   };
@@ -266,7 +290,7 @@ function userOptions(
           await activateAndDispatch(pending);
           pendingDeletionMails.delete(user.id);
         }
-        if (iconKey) await iconStore(ICONS, IMAGES).remove(iconKey);
+        if (iconKey) await iconStore(ICONS, IMAGES, log).remove(iconKey);
       },
     },
     // 会員を作るのは新規登録の完了の処理だけ。Better Auth が自分で作る経路（メールのコード、LINE・Google のコールバック）は
@@ -280,23 +304,20 @@ function betterAuthFor(
   previewIcon: PreviewIcon,
   trackCode: TrackCode,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
+  log: Logger,
 ) {
   const send = (mail: Mail) => sendMail(config, secrets, mail, connect);
-  const processOutbox = () =>
-    sendPendingMails(DB, send).catch((error) => {
-      const reason = error instanceof Error ? error.name : "UnknownError";
-      console.error("送信待ち通知の処理に失敗しました", reason);
-    });
   const pendingAccountMails = new Map<string, string>();
   const pendingPasskeyMails = new Map<string, string>();
   const pendingDeletionMails = new Map<string, string>();
 
   const activateAndDispatch = async (id: string) => {
     await activateMail(DB, id);
-    executionCtx.waitUntil(processOutbox());
+    executionCtx.waitUntil(dispatch(DB, send, log.background()));
   };
 
   return betterAuth({
+    logger: { disabled: true },
     appName: config.appName,
     baseURL: config.baseUrl,
     secret: secrets.authSecret,
@@ -328,10 +349,12 @@ function betterAuthFor(
       freshAge: FRESH_AGE_SEC,
     },
 
-    user: userOptions(DB, ICONS, IMAGES, previewIcon, config, pendingDeletionMails, activateAndDispatch),
+    user: userOptions(DB, ICONS, IMAGES, log, previewIcon, config, pendingDeletionMails, activateAndDispatch),
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
-    onAPIError: { errorURL: `${config.baseUrl}/` },
+    // better-call は APIError を応答に変換するが、その他の例外はそのまま console に出す。
+    // 後者だけを handler で受け、応答の 500 は HTTP の共通処理で記録する。
+    onAPIError: { errorURL: `${config.baseUrl}/`, throw: true },
 
     rateLimit: {
       enabled: true,
@@ -349,7 +372,7 @@ function betterAuthFor(
       backgroundTasks: { handler: (p: Promise<unknown>) => executionCtx.waitUntil(p) },
     },
 
-    hooks: authHooks({ DB, config, secrets }, activateAndDispatch, pendingPasskeyMails),
+    hooks: authHooks({ DB, config, secrets }, activateAndDispatch, pendingPasskeyMails, log),
 
     plugins: [
       emailOTP({
@@ -381,21 +404,29 @@ function betterAuthFor(
 export function createAuth(
   bindings: Bindings,
   executionCtx: Pick<ExecutionContext, "waitUntil">,
-  previewIcon: PreviewIcon,
+  previewIcon: (icons: IconStore, url: string, emit: Logger["emit"]) => Promise<string | null>,
+  log = createLogger("http"),
 ) {
   const sending: Promise<void>[] = [];
   const { api, handler } = betterAuthFor(
     bindings,
-    previewIcon,
+    (icons, url) => previewIcon(icons, url, log.emit),
     (p) => {
       sending.push(p);
       return p;
     },
     executionCtx,
+    log,
   );
   return {
     api,
-    handler,
+    handler: async (request: Request) => {
+      try {
+        return await handler(request);
+      } catch {
+        return new Response(null, { status: 500, statusText: "Internal Server Error" });
+      }
+    },
     /**
      * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP）を call で呼び、
      * コードの送信が終わるまで待つ。送れなければ、送信の例外を投げる。

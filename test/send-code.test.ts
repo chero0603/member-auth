@@ -1,4 +1,5 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」）。回数の記録（D1）と送信（メール）、時刻を差し替える
+import { createLogger } from "../src/infra/log.ts";
 import assert from "node:assert/strict";
 import { type DecisionContext, decision as test } from "./decision.ts";
 import { emailWait, resendNotice, sendEmailCode, sendError } from "../src/usecases/send-code.ts";
@@ -26,11 +27,11 @@ const IP = "203.0.113.1";
 
 test("最初は送る。送ったばかりで押し直したときは送らず、前のコードを使ってもらう（赤いエラーにしない）", async (t) => {
   const { store, outbox, send } = setup(t);
-  const first = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
+  const first = await sendEmailCode(store, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered");
   assert.deepEqual(first, { kind: "sent" });
   assert.equal(resendNotice(first), "コードを再送しました。");
 
-  const again = await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
+  const again = await sendEmailCode(store, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered");
   assert.deepEqual(again, { kind: "recent" });
   assert.equal(sendError(again), null);
   assert.match(resendNotice(again) ?? "", /少し前に送ったコードがまだ使えます/);
@@ -39,7 +40,7 @@ test("最初は送る。送ったばかりで押し直したときは送らず�
 
 test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 秒", async (t) => {
   const { store, outbox, send, at } = setup(t);
-  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered");
   await sendNow();
   const steps: [number, "recent" | "sent"][] = [
     [29, "recent"],
@@ -60,7 +61,7 @@ test("再送の間隔は 30 秒 → 60 秒 → 120 秒と延び、以降は 120 
 
 test("同じメールアドレスへは 1 時間に 5 回まで。上限に達したら再開できる時刻を案内する", async (t) => {
   const { store, outbox, send, at } = setup(t);
-  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
+  const sendNow = () => sendEmailCode(store, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered");
   for (const sec of FIVE_SENDS) {
     at(sec);
     assert.equal((await sendNow())?.kind, "sent");
@@ -79,14 +80,29 @@ test("同じ IP アドレスからは、宛先を変えても 1 時間に 30 回
   const { store, outbox, send } = setup(t);
   for (let i = 0; i < 30; i++) {
     const to = `user${i}@example.jp`;
-    assert.equal((await sendEmailCode(store, to, IP, send(to), "失敗", "entered"))?.kind, "sent");
+    assert.equal((await sendEmailCode(store, to, IP, send(to), createLogger("http").emit, "entered"))?.kind, "sent");
   }
-  const over = await sendEmailCode(store, "user30@example.jp", IP, send("user30@example.jp"), "失敗", "entered");
+  const over = await sendEmailCode(
+    store,
+    "user30@example.jp",
+    IP,
+    send("user30@example.jp"),
+    createLogger("http").emit,
+    "entered",
+  );
   assert.equal(over?.kind, "error");
   assert.equal(outbox.length, 30);
   assert.equal(
-    (await sendEmailCode(store, "user30@example.jp", "203.0.113.2", send("user30@example.jp"), "失敗", "entered"))
-      ?.kind,
+    (
+      await sendEmailCode(
+        store,
+        "user30@example.jp",
+        "203.0.113.2",
+        send("user30@example.jp"),
+        createLogger("http").emit,
+        "entered",
+      )
+    )?.kind,
     "sent",
   );
 });
@@ -101,11 +117,11 @@ test("メールを送れなかったら、画面で知らせ、渡された見�
     async () => {
       throw new Error("SES が応答しない");
     },
-    "コード送信に失敗しました",
+    createLogger("http").emit,
     "entered",
   );
   assert.equal(sendError(r), "コードを送れませんでした。メールアドレスを確かめて、もう一度お試しください。");
-  assert.equal(log.mock.calls[0]?.arguments[0], "コード送信に失敗しました");
+  assert.ok(String(log.mock.calls[0]?.arguments[0]).includes("code.send_failed"));
 });
 
 test("登録済みの宛先（本人確認など）や再送で送れなかったら、宛先は確かめなくてよいので、時間をおいてもらう", async (t) => {
@@ -114,14 +130,14 @@ test("登録済みの宛先（本人確認など）や再送で送れなかっ�
   const fail = async () => {
     throw new Error("送信サービスが応答しない");
   };
-  const mail = await sendEmailCode(store, EMAIL, IP, fail, "コード送信に失敗しました", "known");
+  const mail = await sendEmailCode(store, EMAIL, IP, fail, createLogger("http").emit, "known");
   assert.equal(sendError(mail), "コードを送れませんでした。時間をおいて、もう一度お試しください。");
 });
 
 test("再送ボタンには、次に送れるまでの秒数を出す", async (t) => {
   const { store, send, at } = setup(t);
   assert.equal(await emailWait(store, EMAIL), 0);
-  await sendEmailCode(store, EMAIL, IP, send(EMAIL), "失敗", "entered");
+  await sendEmailCode(store, EMAIL, IP, send(EMAIL), createLogger("http").emit, "entered");
   assert.equal(await emailWait(store, EMAIL), 30);
   at(10);
   assert.equal(await emailWait(store, EMAIL), 20);

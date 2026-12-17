@@ -1,3 +1,4 @@
+import { createLogger, type Logger } from "./log.ts";
 import type { Mail } from "../domain/mail.ts";
 import { mailOutboxStore } from "./db/mail-outbox.ts";
 
@@ -17,23 +18,45 @@ export const activateMail = (db: D1Database, id: string, now = new Date()) => ma
 type BackgroundTask = (task: Promise<unknown>) => void;
 
 /** メールを送信待ちに保存し、すぐ送れる分をバックグラウンドで処理する */
-export function notificationQueue(db: D1Database, send: (mail: Mail) => Promise<void>, waitUntil: BackgroundTask) {
+export function notificationQueue(
+  db: D1Database,
+  send: (mail: Mail) => Promise<void>,
+  waitUntil: BackgroundTask,
+  log: Logger,
+) {
   return async (mail: Mail) => {
-    await enqueueMail(db, mail);
-    waitUntil(
-      sendPendingMails(db, send).catch((error) => {
-        const reason = error instanceof Error ? error.name : "UnknownError";
-        console.error("送信待ち通知の処理に失敗しました", reason);
-      }),
-    );
+    const child = log.background();
+    try {
+      await enqueueMail(db, mail);
+    } catch {
+      child.emit({ event: "notification.enqueue_failed" });
+      child.finish();
+      return;
+    }
+    waitUntil(dispatch(db, send, child));
   };
+}
+
+export async function dispatch(db: D1Database, send: (mail: Mail) => Promise<void>, log: Logger) {
+  try {
+    await sendPendingMails(db, send, new Date(), log);
+  } catch {
+    log.emit({ event: "notification.dispatch_failed" });
+  } finally {
+    log.finish();
+  }
 }
 
 /**
  * 送信待ちの通知を最大10通処理する。失敗した通知は間隔を延ばして再試行する。
  * 送信中の行はリースで確保し、Cron とリクエストが重なっても二重送信しない。
  */
-export async function sendPendingMails(db: D1Database, send: (mail: Mail) => Promise<void>, now = new Date()) {
+export async function sendPendingMails(
+  db: D1Database,
+  send: (mail: Mail) => Promise<void>,
+  now = new Date(),
+  log = createLogger("cron"),
+) {
   const store = mailOutboxStore(db);
   const lockedUntil = new Date(now.getTime() + LEASE_MS);
   const messages = await store.claimDue(now, lockedUntil, BATCH_SIZE);
@@ -41,11 +64,10 @@ export async function sendPendingMails(db: D1Database, send: (mail: Mail) => Pro
     try {
       await send({ to: message.to, subject: message.subject, text: message.text });
       await store.markSent(message.id, lockedUntil);
-    } catch (error) {
+    } catch {
       const delaySec = Math.min(60 * 2 ** (message.attempts - 1), 3600);
       await store.retry(message.id, lockedUntil, new Date(now.getTime() + delaySec * 1000));
-      const reason = error instanceof Error ? error.name : "UnknownError";
-      console.error("通知メールの送信に失敗しました。再試行します", message.id, reason);
+      log.emit({ event: "notification.retry" });
     }
   }
 }

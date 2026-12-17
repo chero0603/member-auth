@@ -34,7 +34,7 @@ account.post("/account/delete", async (c) => {
   if (s instanceof Response) return s;
   const res = await c.get("auth").api.deleteUser({ body: {}, headers: c.req.raw.headers, asResponse: true });
   if (!res.ok) {
-    console.error("退会に失敗しました", res.status, await res.text());
+    c.var.emit({ event: "account.delete_failed", upstream_status: res.status });
     return c.redirect("/mypage?error=delete_failed");
   }
   clearCookie(c, deviceCookieName(c.env.config));

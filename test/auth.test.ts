@@ -518,6 +518,53 @@ test("端末の Cookie: 形の正しくない値は使わず、作り直す。ht
   }
 });
 
+test("認証 API はコールバックの誤りも端末記録の例外も標準ログに漏らさない", async (t) => {
+  const app = startAt(t);
+  addMember(app, "1", TARO);
+  app.db
+    .prepare(
+      'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+    )
+    .run("a1", "U-1", "line", "1", at(0), at(0));
+  answerAs(t, { sub: "U-1", name: "太郎" });
+  const errors = t.mock.method(console, "error", () => {});
+  const warnings = t.mock.method(console, "warn", () => {});
+  const logs = t.mock.method(console, "log", () => {});
+  const tab = app.browser();
+  const invalid = await tab.get("/api/auth/callback/line?code=123456");
+  assert.equal(invalid.status, 302);
+  assert.equal(invalid.location, "/?error=state_not_found");
+  let failed = false;
+  app.hook.before = (sql) => {
+    if (sql.includes('FROM "knownDevice"')) {
+      failed = true;
+      throw new Error("dummy@example.jp https://example.invalid/secret?code=123456");
+    }
+  };
+  const res = await signInWith(tab, "line");
+  await app.settle();
+  assert.ok(failed);
+  assert.deepEqual([res.status, res.location, res.text], [500, null, ""]);
+  assert.deepEqual([warnings.mock.callCount(), logs.mock.callCount(), errors.mock.callCount()], [0, 0, 1]);
+  const args = errors.mock.calls[0]?.arguments ?? [];
+  assert.equal(args.length, 1);
+  const line = String(args[0]);
+  const id = /"operation_id":"([0-9a-f-]{36})"/.exec(line)?.[1];
+  assert.ok(id);
+  assert.deepEqual(JSON.parse(line), {
+    schema_version: 1,
+    timestamp: at(0),
+    operation_id: id,
+    severity: "ERROR",
+    service: "member-auth",
+    phase: "http",
+    event: "http.failed",
+    operation: "unknown",
+    reason: "unexpected",
+    http_status: 500,
+  });
+});
+
 test("新しい端末の知らせ: メールアドレスが未確認か、内部用か、送れない設定なら送らない。会員ごとに 1 時間 3 通まで", async (t) => {
   const start = (config?: Parameters<typeof startApp>[1]) => {
     const app = startApp(t, config);
@@ -575,8 +622,9 @@ test("新しい端末の知らせ: メールアドレスが未確認か、内部
     config: { mail: { transport: "ses", region: "ap-northeast-1", from: "no-reply@example.jp" } },
   });
   await loginOnce(broken);
-  assert.equal(failed.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました");
-  assert.match(String(failed.mock.calls[0]?.arguments[1]), /メール送信が設定されていません/);
+  assert.match(String(failed.mock.calls[0]?.arguments[0]), /notification\.send_failed/);
+  assert.match(String(failed.mock.calls[0]?.arguments[0]), /"phase":"background"/);
+  assert.doesNotMatch(JSON.stringify(failed.mock.calls[0]?.arguments), /メール送信が設定されていません/);
 });
 
 test("新しい端末の知らせの地域: 画面から渡されたヘッダーの値を読む。読めなければ地域を入れない", async (t) => {
@@ -823,5 +871,5 @@ test("新規登録のお知らせを送れなければ、画面で知らせ、�
   });
   const res = await tab.post("/signup", { ...FORM, email: TARO });
   assert.equal(res.status, 400);
-  assert.ok(errors.mock.calls.some((c) => c.arguments[0] === "会員登録のお知らせの送信に失敗しました"));
+  assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes("code.send_failed")));
 });

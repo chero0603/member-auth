@@ -425,9 +425,8 @@ test("会員登録完了の通知を送れなくても、登録は済ませて�
   assert.deepEqual(rows(app, "user", "email"), [[NEW]]);
   assert.equal(rows(app, "mailOutbox", "id").length, 1);
   assert.equal(errors.mock.calls.length, 1);
-  assert.equal(errors.mock.calls[0]?.arguments[0], "通知メールの送信に失敗しました。再試行します");
-  assert.match(String(errors.mock.calls[0]?.arguments[1]), /^[0-9a-f-]{36}$/);
-  assert.equal(errors.mock.calls[0]?.arguments[2], "Error");
+  assert.ok(String(errors.mock.calls[0]?.arguments[0]).includes("notification.retry"));
+  assert.equal(errors.mock.calls[0]?.arguments.length, 1);
 });
 
 test("会員を作れずに失敗したら、エラーにして、理由をログに出す", async (t) => {

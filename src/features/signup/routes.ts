@@ -171,8 +171,8 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   const release = (data: SignUpData) => signUps.release(s.tokenHash, data, new Date(), s.expiresAt);
   /** 受け取った印を済んだ印にする。会員はもうできているので、書き換えられなくても登録は完了とする（印は処理中のまま残る） */
   const finish = () =>
-    signUps.finish(s.tokenHash).catch((e: unknown) => {
-      console.error("登録が済んだ印を付けられませんでした", e);
+    signUps.finish(s.tokenHash).catch(() => {
+      c.var.emit({ event: "signup.finish_failed" });
     });
   /**
    * 思いがけない失敗。会員ができていない（調べて確かめられた）ときだけ、途中の情報を戻す。会員ができた後の失敗（ログイン状態を
@@ -183,7 +183,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
       await release(s.data);
       throw error;
     }
-    console.error("会員を作った後の処理に失敗しました", error);
+    c.var.emit({ event: "signup.complete_failed" });
     await finish();
     return c.redirect("/?error=signup_registered");
   };
@@ -417,12 +417,12 @@ async function finishIcon(c: C, s: Active, res: Response) {
           }
         }
       } catch {
-        console.error("登録後のアイコンの保存に失敗しました");
+        c.var.emit({ event: "icon.publish_failed" });
       }
       await c.var.icons.remove(draft, true);
       iconFailed = !attached;
     } else if (done.success && s.data.picture) {
-      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture);
+      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture, c.var.emit);
     }
   }
   return iconFailed;
