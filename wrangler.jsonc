@@ -27,12 +27,12 @@
   "vars": {
     "APP_NAME": "会員サービス",
     "BASE_URL": "https://example.jp",
-    "MAIL_TRANSPORT": "ses",
+    "MAIL_TRANSPORT": "smtp",
     "MAIL_FROM": "",
     "SES_REGION": "ap-northeast-1",
-    // MAIL_TRANSPORT を smtp にするときの送り先（ユーザーとパスワードは秘密として登録する。docs/production.md「本番環境に出す」）
+    // 契約先の SMTP ホスト名を指定する（ユーザーとパスワードは秘密として登録する。docs/production.md「本番環境に出す」）
     "SMTP_HOST": "",
-    "SMTP_PORT": "",
+    "SMTP_PORT": "465",
     "TURNSTILE_SITE_KEY": "",
     // ログイン画面からリンクする利用規約・プライバシーポリシー
     "TERMS_URL": "",

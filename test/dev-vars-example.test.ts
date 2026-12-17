@@ -28,3 +28,9 @@ test("src/env.ts の環境変数は、すべて見本（dev.vars.example）に�
     "見本に無い環境変数がある。dev.vars.example に足す（値を書かずに既定の値を使うなら # で始まる行にする）",
   );
 });
+
+test("本番の初期設定は SMTP の 465 番で送る", () => {
+  const settings = read("../wrangler.jsonc");
+  assert.match(settings, /^\s*"MAIL_TRANSPORT":\s*"smtp"/m);
+  assert.match(settings, /^\s*"SMTP_PORT":\s*"465"/m);
+});
