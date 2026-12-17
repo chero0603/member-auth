@@ -37,6 +37,7 @@ const RETURN_PATHS = [
   /^\/email\/change$/,
   /^\/phone\/change$/,
   /^\/profile$/,
+  /^\/mypage\?edit=customer#customer$/,
   /^\/onboarding$/,
   /^\/account\/delete$/,
 ];

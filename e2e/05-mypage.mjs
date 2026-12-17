@@ -1,4 +1,5 @@
 // e2e の項目: マイページの操作（メールアドレス・電話番号・お名前の変更、ほかの端末のログアウト、案内のページ、ユーザーネームとアイコン）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+import { changeCustomer, cancelCustomer, rejectDuplicate } from "./customer.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -79,7 +80,7 @@ await step(
     assert.equal(page.status, 200);
     assert.match(page.text, /<h1>メールアドレスが使えなくなった方<\/h1>/);
     assert.match(page.text, /顔・指紋（パスキー）・LINE・Google/);
-    assert.match(page.text, /マイページの「ログイン方法」で、メールアドレスの「変更」を押し/);
+    assert.match(page.text, /マイページの「お客様情報」で、メールアドレスの「変更」を押し/);
     assert.match(page.text, /<a href="mailto:support@example\.jp">お問い合わせ<\/a>ください/);
     assert.match(page.text, /電話番号はログインには使いません。ログインして、マイページで電話番号を変更してください。/);
   },
@@ -122,7 +123,7 @@ await step("電話番号を変える（確認コードは送らず、入力す�
   assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
   assert.ok(form.text.includes(`今の電話番号は ${PHONE_A.stored} です`));
   assert.doesNotMatch(form.text, /SMS|コードを送る/);
-  await A.registerPhone(PHONE_A2.input);
+  await changeCustomer();
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber, PHONE_A2.stored);
   assert.ok((await A.get("/mypage?done=phone")).text.includes(PHONE_A2.stored));
   const mail = await waitMail((m) => m.to === NEW_EMAIL && /電話番号を変更しました/.test(m.subject), mark);
@@ -153,6 +154,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   // ほかの番号なら登録できる
   await J.signUp("鈴木", "次郎", "スズキ", "ジロウ", "090-3333-1111");
   const mark2 = log.length;
+  await rejectDuplicate(J, names, TAKEN);
   const change = await J.post("/phone/change", { phone: PHONE_A2.input });
   assert.equal(change.status, 400);
   assert.match(change.text, TAKEN);
@@ -181,7 +183,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
 
 await step("本人確認の画面に SMS は出さない（メールのコードで確認する）", async () => {
   ageSessions(userId(NEW_EMAIL));
-  assert.equal((await A.get("/profile")).location, "/reauth");
+  assert.equal((await A.get("/mypage?edit=customer")).location, "/reauth");
   const page = await A.get("/reauth");
   assert.doesNotMatch(page.text, /SMS/);
   assert.equal((await A.post("/reauth/phone")).status, 404);
@@ -191,8 +193,8 @@ await step("本人確認の画面に SMS は出さない（メールのコード
   const mail = await waitMail((m) => m.to === NEW_EMAIL && /ログインコード/.test(m.subject), mark);
   const done = await A.post("/reauth/email/verify", { otp: codeOf(mail) });
   assert.equal(done.location, "/reauth/done");
-  assert.equal((await A.get("/reauth/done")).location, "/profile");
-  assert.equal((await A.get("/profile")).status, 200);
+  assert.equal((await A.get("/reauth/done")).location, "/mypage?edit=customer#customer");
+  assert.match((await A.get("/mypage?edit=customer")).text, /action="\/mypage\/customer"/);
 });
 
 await step("お名前の変更でセイ・メイも変えられ、カナの無い会員は次に開いたときに求められる", async () => {
@@ -220,6 +222,8 @@ await step("お名前の変更でセイ・メイも変えられ、カナの無�
   assert.equal(fixed.location, "/mypage?done=registered");
   assert.equal((await A.get("/mypage")).status, 200);
 });
+
+await step("スマホのマイページでお客様情報の編集をキャンセルし、メール変更へ進む", cancelCustomer);
 
 await step("公開プロフィールで本人確認なしにユーザーネームを登録・変更・削除する", async () => {
   const username = async () => JSON.parse((await A.get("/api/me")).text).username;

@@ -29,11 +29,20 @@ export async function registerPhone(
 ): Promise<"saved" | "taken"> {
   const now = new Date();
   if (!(await users.savePhone(user.id, phone, now))) return "taken";
+  notifyPhoneChange({ config, notify }, user, phone, now);
+  return "saved";
+}
+
+export function notifyPhoneChange(
+  { config, notify }: Pick<Deps, "config" | "notify">,
+  user: Member,
+  phone: string,
+  now: Date,
+) {
   if (canUseEmailLogin(config, user)) {
     notify(
       phoneChangedMail(config, user.email, formatJst(now), maskPhone(phone), !phoneOf(user)),
       "電話番号の変更通知",
     );
   }
-  return "saved";
 }

@@ -1,6 +1,13 @@
 import { publicFields } from "../../http/views/public-profile.ts";
-import { errorSummary } from "../../http/views/fields.ts";
-import type { FieldError } from "../../http/fields.ts";
+import {
+  errorSummary,
+  nameFields,
+  kanaFields,
+  textField,
+  type NameValues,
+  type KanaValues,
+} from "../../http/views/fields.ts";
+import { type FieldError, FIELDS } from "../../http/fields.ts";
 import { html } from "hono/html";
 import { iconImage } from "../../http/views/icon.ts";
 import { alert, type Html, postButton } from "../../http/views/layout.ts";
@@ -19,6 +26,8 @@ export type MypageView = {
   iconKey: string | null;
   username: string;
   edit?: { username: string; errors: FieldError[] } | undefined;
+  customer?: { values: NameValues & KanaValues & { phone: string }; errors: FieldError[] } | undefined;
+  mailEnabled: boolean;
   name: string;
   /** お名前の読み（セイ メイ）。未登録なら null */
   kana: string | null;
@@ -52,21 +61,7 @@ ${postButton("/sessions/revoke-others", "ほかの端末をログアウト", "bt
 }
 
 ${profileSection(v)}
-<section>
-<h2>お客さま情報</h2>
-<dl>
-<dt>お名前</dt><dd>${v.name || "未設定"}</dd>
-<dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>
-<dt>メールアドレス</dt><dd>${v.email ?? "未登録"}</dd>
-<dt>電話番号</dt><dd>${v.phone ?? "未登録"}</dd>
-<dt>登録日</dt><dd>${v.createdAt}</dd>
-</dl>
-<div class="pair">
-
-<a class="btn btn-small" href="/profile">お名前を変更</a>
-<a class="btn btn-small" href="/phone/change">電話番号を${v.phone ? "変更" : "登録"}</a>
-</div>
-</section>
+${customerSection(v)}
 
 <section>
 <h2>ログイン方法</h2>
@@ -121,4 +116,31 @@ ${publicFields({ username: v.edit?.username ?? v.username, iconKey: v.iconKey, e
 </details>
 </section>
 `;
+}
+
+function customerSection(v: MypageView): Html {
+  const edit = v.customer;
+  return html`<section id="customer">
+<div class="customer-row"><h2>お客様情報</h2>
+${edit ? "" : html`<a class="btn btn-small" href="/mypage?edit=customer#customer">編集</a>`}</div>
+${
+  edit
+    ? html`<form method="post" action="/mypage/customer" class="stack editor" novalidate>
+${errorSummary(edit.errors)}
+${nameFields(edit.values, edit.errors)}
+${kanaFields(edit.values, edit.errors)}
+${textField(FIELDS.phone, edit.values.phone, edit.errors)}
+<div class="pair"><a class="btn btn-plain" href="/mypage#customer">キャンセル</a><button class="btn" type="submit">保存</button></div>
+</form>`
+    : html`<dl>
+<dt>お名前</dt><dd>${v.name || "未設定"}</dd>
+<dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>
+<dt>電話番号</dt><dd>${v.phone ?? "未登録"}</dd>
+</dl>`
+}
+<dl><dt class="customer-row">メールアドレス
+${v.mailEnabled ? html`<a class="btn btn-small" href="/email/change">${v.email ? "変更" : "登録する"}</a>` : ""}
+</dt><dd>${v.email ?? "未登録"}</dd>
+<dt>登録日</dt><dd>${v.createdAt}</dd></dl>
+</section>`;
 }
