@@ -527,3 +527,27 @@ test("Google の確認済みメールで登録する場合も画像を差し替�
   assert.equal(app.icons.size, 1);
   assert.match([...app.icons.keys()].join(), /^icons\//);
 });
+
+test("公開画像の関連付けでD1が失敗したときは一時画像も公開画像も消す", async (t) => {
+  const { app, tab } = await signingUp(t, { email: NEW });
+  t.mock.method(console, "error", () => {});
+  app.db.exec(`CREATE TRIGGER failIcon BEFORE UPDATE OF iconKey ON user BEGIN SELECT RAISE(ABORT,'D1'); END`);
+  assert.equal((await tab.upload("/signup", { ...FORM, icon: photo })).location, "/mypage?done=registered-icon-failed");
+  assert.equal(app.icons.size, 0);
+});
+test("入力修正中の不備で変更後の画像だけが確認済みの入力に混ざらない", async (t) => {
+  const { app, tab } = await signingUp(t, { ...LINE, username: "前" });
+  await toCode(tab);
+  const otp = lastCode(app);
+  assert.equal(
+    (await tab.upload("/signup", { ...FORM, email: NEW, username: "後", phone: "", icon: photo })).status,
+    400,
+  );
+  assert.equal((await tab.post("/signup/verify", { otp })).location, "/signup");
+  assert.deepEqual(rows(app, "user", "username"), []);
+});
+test("解除と画像が同時に届けば解除を優先する", async (t) => {
+  const { app, tab } = await signingUp(t, { email: NEW, picture: PICTURES.google });
+  assert.equal((await tab.upload("/signup", { ...FORM, icon: photo, removeIcon: "1" })).location, DONE);
+  assert.equal(app.icons.size, 0);
+});

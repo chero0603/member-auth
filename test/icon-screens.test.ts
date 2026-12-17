@@ -195,7 +195,8 @@ test("R2 の画像を消せないとき、削除は会員の情報を変えず�
   await upload(tab, PNG);
   const first = iconPath(app);
   app.iconFaults.delete = true;
-  const refused = await tab.post("/mypage/public-profile", { removeIcon: "1" });
+  const refused = await tab.post("/mypage/public-profile", { removeIcon: "1", username: "新しい名前" });
+  assert.deepEqual(rows(app, "user", "username"), [[null]]);
   assert.equal(refused.status, 503);
   assert.equal(
     iconError(refused.text),
@@ -321,4 +322,17 @@ test("公開名と画像をまとめて更新し、片方が不正・保存不�
   assert.equal((await tab.post(path, { username: "", removeIcon: "1" })).status, 302);
   assert.deepEqual(rows(app, "user", "username", "iconKey"), [[null, null]]);
   assert.equal(app.icons.size, 0);
+});
+
+test("一括削除のD1更新に失敗しても画像と公開名が残る", async (t) => {
+  const { app, tab } = await signedIn(t);
+  t.mock.method(console, "error", () => {});
+  await upload(tab, PNG);
+  const before = iconPath(app);
+  app.db.exec(`CREATE TRIGGER failIcon BEFORE UPDATE OF iconKey ON user BEGIN SELECT RAISE(ABORT,'D1'); END`);
+  const res = await tab.post("/mypage/public-profile", { username: "犬", removeIcon: "1" });
+  assert.equal(res.status, 503);
+  assert.equal(iconPath(app), before);
+  assert.equal((await tab.get(before ?? "")).status, 200);
+  assert.deepEqual(rows(app, "user", "username"), [[null]]);
 });

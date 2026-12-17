@@ -39,7 +39,7 @@ export function signUpBody(v: SignUpView): Html {
 <h1>会員情報の登録</h1>
 <p>あと少しで登録が完了します。${sendsCode ? "入力したメールアドレスに、確認コードを送ります。" : "お名前と電話番号を入力してください。"}</p>
 ${errorSummary(errors)}
-<form method="post" action="/signup" class="stack" novalidate enctype="multipart/form-data" data-icon-form>
+<form method="post" action="/signup" class="stack" enctype="multipart/form-data" data-icon-form novalidate>
 <section class="stack editor">
 <h2>公開プロフィール <span class="tag">任意</span></h2>
 ${v.iconFrom ? html`<p>${v.iconFrom} のアイコンを使います。ほかの会員に見えます。あとで変更・削除できます。</p>` : html`<p class="hint">ほかの会員に表示されます。あとから変更・削除できます。</p>`}

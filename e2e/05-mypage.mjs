@@ -434,7 +434,7 @@ await step(
         out.colors.every((c) => near(c, RED)),
         JSON.stringify(out.colors),
       );
-      assert.ok(await page.locator(`img.icon[src="${await iconPathOf(A)}"]`).isVisible());
+      assert.ok(await page.locator(`summary img.icon[src="${await iconPathOf(A)}"]`).isVisible());
       assert.deepEqual(problems, [], "ブラウザのエラー（CSP 違反を含む）がない");
     } finally {
       await browser.close();

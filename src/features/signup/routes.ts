@@ -409,7 +409,7 @@ async function finishIcon(c: C, s: Active, res: Response) {
         if (done.success) {
           const key = await c.var.icons.publish(draft);
           if (key) {
-            attached = !!(await c.var.store.users.swapIcon(done.data.userId, key));
+            attached = !!(await c.var.store.users.swapIcon(done.data.userId, key).catch(() => null));
             if (!attached) await c.var.icons.remove(key);
           }
         }
@@ -429,10 +429,13 @@ async function changeDraft(c: C, s: Active, icon: File | undefined) {
   const old = s.data.draftIcon;
   const saved = icon ? await uploadIcon(c, icon, "signup-icon:" + s.tokenHash, true) : null;
   if (saved && "message" in saved) return saved;
+  // 画像の変更と前回の確認コード画面からの送信が重なっても、以前の入力に新しい画像だけを混ぜない。
+  // 有効な再送情報はこのリクエスト内で使い、検査済みの全項目が揃ったときに一緒に保存する。
   delete s.data.picture;
   if (saved) s.data.draftIcon = saved.key;
   else delete s.data.draftIcon;
-  await saveSignUp(c, s.tokenHash, s.data);
+  const { entered: _entered, ...pending } = s.data;
+  await saveSignUp(c, s.tokenHash, pending);
   if (old) await c.var.icons.remove(old, true);
   return null;
 }

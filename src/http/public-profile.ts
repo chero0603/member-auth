@@ -14,14 +14,16 @@ import { checkFields, FIELDS } from "./fields.ts";
 import { normalizeField } from "../domain/fields.ts";
 export const profileLimit = ICON_MAX_BYTES + 64 * 1024;
 export const tooBig = "画像が大きすぎます。10MB 以下の画像を選んでください。";
-export const publicForm = z.object({
-  username: z.string().optional(),
-  removeIcon: z.literal("1").optional(),
-  icon: z
-    .union([z.instanceof(File), z.literal("")])
-    .optional()
-    .transform((f) => (f && (f.name || f.size) ? f : undefined)),
-});
+export const publicForm = z
+  .object({
+    username: z.string().optional(),
+    removeIcon: z.literal("1").optional(),
+    icon: z
+      .union([z.instanceof(File), z.literal("")])
+      .optional()
+      .transform((f) => (f && (f.name || f.size) ? f : undefined)),
+  })
+  .transform((v) => ({ ...v, icon: v.removeIcon ? undefined : v.icon }));
 export function publicName(raw: string | undefined, current: string | null | undefined) {
   const username = normalizeField("username", raw ?? current ?? "");
   return { username, errors: username ? checkFields([FIELDS.username], { username }) : [] };

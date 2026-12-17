@@ -152,6 +152,7 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
     email: "taro@example.jp",
     account: { providerId: "google", accountId: "g-123" },
     draft: { familyName: "高橋", givenName: "花子" },
+    draftIcon: "a".repeat(43),
     picture: "https://lh3.googleusercontent.com/a/x=s96-c",
     entered: {
       familyName: "高橋",
@@ -173,6 +174,9 @@ test("D1 に置いた登録の途中の情報は、すべての項目を読み�
     { draft: {} },
     { entered: {} },
     { picture: 1 },
+    { draftIcon: "!" + "b".repeat(43) },
+    { draftIcon: "b".repeat(43) + "!" },
+    { draftIcon: "b".repeat(42) },
   ]) {
     assert.equal(signUpDataSchema.safeParse(bad).success, false, JSON.stringify(bad));
   }

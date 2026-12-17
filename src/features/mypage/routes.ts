@@ -1,6 +1,6 @@
 // マイページ
 import { bodyLimit } from "hono/body-limit";
-import { ICON_DELETE_UNAVAILABLE } from "../../domain/icon.ts";
+import { ICON_DELETE_UNAVAILABLE, ICON_UNAVAILABLE } from "../../domain/icon.ts";
 import { publicForm, publicName, profileLimit, tooBig, uploadIcon } from "../../http/public-profile.ts";
 import type { C, Session } from "../../http/context.ts";
 import type { MypageView } from "./views.ts";
@@ -172,14 +172,20 @@ async function updateIcon(c: C, s: Session, icon: File | undefined, username: st
   const { users } = c.var.store;
   const saved = icon ? await uploadIcon(c, icon, "icon:" + userId, false) : null;
   if (saved && "message" in saved) return iconError(c, s, saved.message, saved.status, username);
-  const current = s.user.iconKey;
-  if (!saved && current && !(await c.var.icons.remove(current)))
-    return iconError(c, s, ICON_DELETE_UNAVAILABLE, 503, username);
-  const swapped = await users.swapIcon(userId, saved?.key ?? null, username === "" ? null : username);
+  const key = saved?.key ?? null;
+  const name = username === "" ? null : username;
+  const swapped = await users.swapIcon(userId, key, name).catch(() => undefined);
   if (!swapped) {
-    if (saved) await c.var.icons.remove(saved.key);
-    return c.redirect("/");
+    if (key) await c.var.icons.remove(key);
+    return swapped === null ? c.redirect("/") : iconError(c, s, ICON_UNAVAILABLE, 503, username);
   }
-  if (swapped.previous && (saved || current !== swapped.previous)) await c.var.icons.remove(swapped.previous);
+  if (swapped.previous) {
+    const removed = await c.var.icons.remove(swapped.previous);
+    if (!removed && !key) return undoRemoval(c, s, swapped.previous, swapped.previousName, name);
+  }
   return c.redirect("/mypage?done=public-profile#public-profile");
+}
+async function undoRemoval(c: C, s: Session, key: string, previous: string | null, name: string | null | undefined) {
+  await c.var.store.users.undoRemoval(s.user.id, key, previous, name === undefined ? previous : name);
+  return iconError(c, s, ICON_DELETE_UNAVAILABLE, 503, name === undefined ? (previous ?? "") : (name ?? ""));
 }
