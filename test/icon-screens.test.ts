@@ -276,6 +276,32 @@ test("以前の会員情報に残っている Google・LINE の画像の URL は
   }
 });
 
+for (const action of ["変更", "退会"] as const)
+  test(`${action}時の画像削除と通知が両方失敗しても、HTTP と非同期で同じ処理 ID を使う`, async (t) => {
+    const { app, tab } = await signedIn(t);
+    await upload(tab, PNG);
+    // 送信待ちへの保存と、その中から waitUntil に渡す送信を順に待つ。
+    await app.settle();
+    await app.settle();
+    app.iconFaults.delete = true;
+    const errors = t.mock.method(console, "error", () => {});
+    t.mock.method(console, "log", () => {
+      throw new Error("送信の障害");
+    });
+    if (action === "変更") await upload(tab, PNG);
+    else await tab.post("/account/delete");
+    await app.settle();
+    await app.settle();
+    const lines = errors.mock.calls.map((call) => String(call.arguments[0]));
+    const id = (line: string) => /"operation_id":"([0-9a-f-]{36})"/.exec(line)?.[1];
+    const http = lines.find((line) => line.includes("icon.delete_failed")) ?? "";
+    const background = lines.find((line) => line.includes("notification.retry")) ?? "";
+    assert.match(http, /"phase":"http"/);
+    assert.match(background, /"phase":"background"/);
+    assert.ok(id(http));
+    assert.equal(id(background), id(http));
+  });
+
 for (const how of ["画面", "/api/auth/delete-user"] as const)
   test(`退会すると、アイコンの画像も消える（${how}から）`, async (t) => {
     const { app, tab } = await signedIn(t);

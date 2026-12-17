@@ -32,6 +32,7 @@
 
 どのルートにも共通すること:
 
+- 表の「ログ」はルート固有の項目です。「なし」でも、5xx 応答は共通の `http.failed`（原因を記録済みなら重複させない）、通知の失敗は通知処理のイベントで記録します。`/api/auth/*` の例外は better-call の標準エラー出力に渡さず、API 固有の応答と転送は維持します。
 - HTML と JSON の応答には `Cache-Control: no-store`、すべての応答にセキュリティのヘッダー（CSP・`X-Frame-Options`・`Referrer-Policy` など。`src/http/headers.ts`）を付けます
 - POST は、ほかのサイトからの送信を拒否します（`hono/csrf`。`src/app.ts`）
 - 診断ログは固定イベントの JSON（UTF-8 で 1 KiB 以内）。HTTP と cron ごとにサーバーで `operation_id` を作り、非同期処理は親と同じ ID で `phase` を `background` に分けます。処理ごとに先着4種類を各1回、抑えた追加分を `log.summary` にまとめます。公開画像の削除失敗だけは毎回、復旧用の `icon_key` を残します（`docs/production.md`「不適切なアイコンを消すとき」）。下書きキー、URL、宛先、本文、秘密、例外の詳細は記録しません。Better Auth の標準ログは無効です。ローカルのダミー送信 `[mail]` は別です。ログ障害でも処理を続けるので監査証跡には使えません。基盤側の付加情報・自動ログは別に公開前の確認が必要です
@@ -78,7 +79,7 @@
 | `GET` `POST` `/unlink/:provider{line\|google}` | なし | 確認の画面、`/mypage?done=unlinked` | 解除成功後に会員情報変更通知 | なし | `reauth_intent` |
 | `GET` `/passkeys/add` | なし | パスキーの登録の画面（登録は `/api/auth/passkey/*`） | なし | なし | `reauth_intent` |
 | `GET` `POST` `/passkeys/:id{[A-Za-z0-9_-]+}/delete` | パスキーの id（本人のものだけ） | 確認の画面、`/mypage?done=passkey-deleted` | 削除成功後に会員情報変更通知 | なし | `reauth_intent` |
-| `GET` `POST` `/account/delete` | なし | 確認の画面、`/?done=deleted` | 退会成功後、削除前の確認済みアドレスへ退会完了通知 | 退会の失敗（状態と Better Auth の応答） | セッションを消す |
+| `GET` `POST` `/account/delete` | なし | 確認の画面、`/?done=deleted` | 退会成功後、削除前の確認済みアドレスへ退会完了通知 | 退会失敗は `account.delete_failed` と `upstream_status`（応答本文は記録しない） | セッションを消す |
 | `GET` `/help/recovery` | なし | 案内のページ（会員の情報は出さない） | なし | なし | なし |
 | `GET` `/api/me` | なし | ログイン中の本人の情報（JSON）。未ログインは 401 | なし | なし | なし |
 | `GET` `POST` `/api/auth/*` | Better Auth の API（下の表） | Better Auth の応答 | 新しい端末の通知（ログインのとき） | なし（5xx は共通の診断ログ） | セッション・端末・登録の途中・Better Auth の state など |

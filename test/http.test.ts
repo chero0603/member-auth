@@ -548,6 +548,13 @@ test("入口: 5 分ごとの処理は、送信待ち通知を再試行する", a
     [[TARO, mail.subject]],
   );
   assert.equal(app.db.prepare('SELECT "id" FROM "mailOutbox"').all().length, 0);
+  const errors = t.mock.method(console, "error", () => {});
+  app.hook.before = (sql) => {
+    if (sql.includes("mailOutbox")) throw new Error("D1");
+  };
+  worker.scheduled({ scheduledTime: 0, cron: "*/5 * * * *", noRetry: () => {} }, env, app.context);
+  await app.settle();
+  assert.match(String(errors.mock.calls[0]?.arguments[0]), /"phase":"cron".*"event":"notification\.dispatch_failed"/);
 });
 
 test("入力欄の定義: ラベル・決まり・自動入力・キーボードの種類・長さと、書き方の例", async () => {

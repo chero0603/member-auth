@@ -352,7 +352,9 @@ function betterAuthFor(
     user: userOptions(DB, ICONS, IMAGES, log, previewIcon, config, pendingDeletionMails, activateAndDispatch),
 
     // OAuth の途中で失敗したときの戻り先（errorCallbackURL がない場合）
-    onAPIError: { errorURL: `${config.baseUrl}/` },
+    // better-call は APIError を応答に変換するが、その他の例外はそのまま console に出す。
+    // 後者だけを handler で受け、応答の 500 は HTTP の共通処理で記録する。
+    onAPIError: { errorURL: `${config.baseUrl}/`, throw: true },
 
     rateLimit: {
       enabled: true,
@@ -418,7 +420,13 @@ export function createAuth(
   );
   return {
     api,
-    handler,
+    handler: async (request: Request) => {
+      try {
+        return await handler(request);
+      } catch {
+        return new Response(null, { status: 500, statusText: "Internal Server Error" });
+      }
+    },
     /**
      * 確認コードを送る API（sendVerificationOTP・requestEmailChangeEmailOTP）を call で呼び、
      * コードの送信が終わるまで待つ。送れなければ、送信の例外を投げる。
