@@ -2,21 +2,38 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { A, PHONE_A2 } from "./helpers.mjs";
 import { B } from "./harness.mjs";
+async function revision(client) {
+  const page = await client.get("/mypage?edit=customer");
+  const match = page.text.match(/name="revision" value="([a-f0-9]+)"/);
+  assert.ok(match);
+  return match[1];
+}
+
 export async function changeCustomer() {
   const values = {
+    revision: await revision(A),
     familyName: "山田",
     givenName: "春",
     familyNameKana: "やまだ",
     givenNameKana: "はる",
     phone: PHONE_A2.input,
   };
+  const before = (await A.get("/api/me")).text;
   const invalid = await A.post("/mypage/customer", { ...values, phone: "123" });
+  assert.equal((await A.get("/api/me")).text, before);
   assert.equal(invalid.status, 400);
   assert.match(invalid.text, /value="春"/);
   assert.equal((await A.post("/mypage/customer", values)).location, "/mypage?done=customer#customer");
   assert.match((await A.get("/mypage")).text, /ヤマダ ハル/);
   assert.equal(
-    (await A.post("/mypage/customer", { ...values, givenName: "太郎", givenNameKana: "タロウ" })).status,
+    (
+      await A.post("/mypage/customer", {
+        ...values,
+        revision: await revision(A),
+        givenName: "太郎",
+        givenNameKana: "タロウ",
+      })
+    ).status,
     302,
   );
   assert.match((await A.get("/mypage")).text, /山田 太郎/);
@@ -43,7 +60,14 @@ export async function cancelCustomer() {
 }
 
 export async function rejectDuplicate(J, names, TAKEN) {
-  const rejected = await J.post("/mypage/customer", { ...names, familyName: "佐藤", phone: PHONE_A2.input });
+  const before = (await J.get("/api/me")).text;
+  const rejected = await J.post("/mypage/customer", {
+    ...names,
+    revision: await revision(J),
+    familyName: "佐藤",
+    phone: PHONE_A2.input,
+  });
+  assert.equal((await J.get("/api/me")).text, before);
   assert.equal(rejected.status, 400);
   assert.match(rejected.text, TAKEN);
   assert.match((await J.get("/mypage")).text, /鈴木 次郎/);

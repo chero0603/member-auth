@@ -1,7 +1,8 @@
 // マイページ
+import { sha256 } from "../../domain/hash.ts";
 import { normalizeField } from "../../domain/fields.ts";
-import { nameForm, kanaForm, phoneForm, readForm, phoneTakenError } from "../../http/forms.ts";
-import { checkFields, FIELDS, errorOn, type FieldError } from "../../http/fields.ts";
+import { field, nameForm, kanaForm, phoneForm, readForm, phoneTakenError } from "../../http/forms.ts";
+import { checkFields, FIELDS, errorOn, pageError, type FieldError } from "../../http/fields.ts";
 import { notifyPhoneChange } from "../../usecases/register-phone.ts";
 import { bodyLimit } from "hono/body-limit";
 import { ICON_DELETE_UNAVAILABLE, ICON_UNAVAILABLE } from "../../domain/icon.ts";
@@ -76,12 +77,32 @@ function methodRows(config: AppConfig, user: Member, accounts: LinkedAccount[]):
 
 const customerEdit = "/mypage?edit=customer#customer";
 const freshCustomer = (c: C) => requireFresh(c, customerEdit, "お客様情報の変更");
-const customerForm = nameForm.extend(kanaForm.shape).extend(phoneForm.shape);
+const customerForm = nameForm.extend(kanaForm.shape).extend(phoneForm.shape).extend({ revision: field });
+
+function customerValues(user: Member) {
+  return {
+    familyName: user.familyName ?? "",
+    givenName: user.givenName ?? "",
+    familyNameKana: user.familyNameKana ?? "",
+    givenNameKana: user.givenNameKana ?? "",
+    phone: phoneOf(user) ?? "",
+  };
+}
+// 別の画面からの変更を、古い入力で上書きしない。本人確認にはセッションを使う。
+const revisionOf = (user: Member) => sha256(JSON.stringify([user.id, customerValues(user)]));
 
 mypage.post("/mypage/customer", async (c) => {
   const s = await freshCustomer(c);
   if (s instanceof Response) return s;
   const raw = await readForm(c, customerForm);
+  const revision = await revisionOf(s.user);
+  if (raw.revision !== revision) {
+    return showPage(c, s, undefined, 400, {
+      revision,
+      values: customerValues(s.user),
+      errors: pageError("登録情報が変わりました。最新の内容を確認して、もう一度入力してください。"),
+    });
+  }
   const errors = checkFields(
     [FIELDS.familyName, FIELDS.givenName, FIELDS.familyNameKana, FIELDS.givenNameKana, FIELDS.phone],
     raw,
@@ -93,7 +114,7 @@ mypage.post("/mypage/customer", async (c) => {
     givenNameKana: normalizeField("kana", raw.givenNameKana),
     phone: normalizeField("phone", raw.phone),
   };
-  const invalid = (errors: FieldError[]) => showPage(c, s, undefined, 400, { values, errors });
+  const invalid = (errors: FieldError[]) => showPage(c, s, undefined, 400, { revision, values, errors });
   if (errors.length) return invalid(errors);
   const previous = phoneOf(s.user);
   const changed = previous !== values.phone;
@@ -102,7 +123,7 @@ mypage.post("/mypage/customer", async (c) => {
     if (limited) return invalid(errorOn("phone", limited));
   }
   const now = new Date();
-  if (!(await c.var.store.users.saveCustomer(s.user.id, previous, values, now))) {
+  if (!(await c.var.store.users.saveCustomer(s.user.id, customerValues(s.user), values, now))) {
     return invalid(
       changed && (await c.var.store.users.phoneTaken(values.phone, s.user.id))
         ? phoneTakenError(c.env.config)
@@ -119,13 +140,8 @@ mypage.get("/mypage", async (c) => {
     if (s instanceof Response) return s;
     const { user } = s;
     return showPage(c, s, undefined, 200, {
-      values: {
-        familyName: user.familyName ?? "",
-        givenName: user.givenName ?? "",
-        familyNameKana: user.familyNameKana ?? "",
-        givenNameKana: user.givenNameKana ?? "",
-        phone: phoneOf(user) ?? "",
-      },
+      revision: await revisionOf(user),
+      values: customerValues(user),
       errors: [],
     });
   }

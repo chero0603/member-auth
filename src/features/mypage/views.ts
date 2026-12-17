@@ -26,7 +26,9 @@ export type MypageView = {
   iconKey: string | null;
   username: string;
   edit?: { username: string; errors: FieldError[] } | undefined;
-  customer?: { values: NameValues & KanaValues & { phone: string }; errors: FieldError[] } | undefined;
+  customer?:
+    | { revision: string; values: NameValues & KanaValues & { phone: string }; errors: FieldError[] }
+    | undefined;
   mailEnabled: boolean;
   name: string;
   /** お名前の読み（セイ メイ）。未登録なら null */
@@ -126,6 +128,7 @@ ${edit ? "" : html`<a class="btn btn-small" href="/mypage?edit=customer#customer
 ${
   edit
     ? html`<form method="post" action="/mypage/customer" class="stack editor" novalidate>
+<input id="revision" type="hidden" name="revision" value="${edit.revision}">
 ${errorSummary(edit.errors)}
 ${nameFields(edit.values, edit.errors)}
 ${kanaFields(edit.values, edit.errors)}

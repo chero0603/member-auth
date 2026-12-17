@@ -471,7 +471,9 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
   assert.match(page.text, /action="\/mypage\/customer"/);
   assert.match(page.text, /value="09011112222"/);
   assert.ok(screen(page).links.includes("/mypage#customer キャンセル"));
+  const before = details((await tab.get("/mypage")).text);
   const input = {
+    revision: screen(page).values["revision"] ?? "",
     familyName: "佐藤",
     givenName: "春",
     familyNameKana: "さとう",
@@ -485,7 +487,7 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
     const failed = await tab.post(path, { ...input, ...bad });
     assert.equal(failed.status, 400);
     assert.match(failed.text, /value="佐藤"/);
-    assert.equal(details((await tab.get("/mypage")).text)["お名前"], "山田 太郎");
+    assert.deepEqual(details((await tab.get("/mypage")).text), before);
   }
   assert.equal((await tab.post(path, input)).location, "/mypage?done=customer#customer");
   assert.deepEqual(details((await tab.get("/mypage")).text), {
@@ -495,6 +497,11 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
     メールアドレス: "taro@example.jp",
     登録日: "2026年12月11日",
   });
+  const stale = await tab.post(path, { ...input, phone: "09011112222", givenName: "夏" });
+  assert.equal(stale.status, 400);
+  assert.match(stale.text, /登録情報が変わりました/);
+  assert.equal(details((await tab.get("/mypage")).text)["電話番号"], "08012345678");
+  input.revision = screen(await tab.get(edit)).values["revision"] ?? "";
   app.db.exec(`UPDATE "throttle" SET "count"=30 WHERE "key" LIKE 'taken:ip:%'`);
   const limited = await tab.post(path, { ...input, phone: "09012345555" });
   assert.match(limited.text, /確認の回数の上限/);
