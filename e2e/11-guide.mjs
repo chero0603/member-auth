@@ -56,6 +56,7 @@ await step("ログインと回復案内から公開案内へ移り、認証停�
       if (new URL(request.url()).origin !== local) return route.abort();
       await route.continue();
     });
+    const sample = JSON.parse(readFileSync("guide/example.json", "utf8"));
     for (const [path, title] of Object.entries({
       terms: "利用規約",
       privacy: "プライバシーポリシー",
@@ -71,11 +72,11 @@ await step("ログインと回復案内から公開案内へ移り、認証停�
       assert.equal(await response.headerValue("referrer-policy"), "no-referrer");
       assert.equal(await page.locator("aside").count(), 1);
       assert.equal(await page.locator("h1").innerText(), title);
+      if (path !== "status") assert.equal(await page.locator("main p").innerText(), sample[path]);
       for (const path of ["faq", "status"]) assert.equal(await page.locator(`nav a[href="/${path}"]`).count(), 1);
       assert.equal(await page.locator("script,form,iframe").count(), 0);
     }
     assert.deepEqual(await page.locator("dt").allTextContents(), ["更新日時", "影響", "次回更新予定"]);
-    const sample = JSON.parse(readFileSync("guide/example.json", "utf8"));
     assert.deepEqual(await page.locator("dd").allTextContents(), [
       sample.status.updated,
       sample.status.impact,
