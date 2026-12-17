@@ -77,6 +77,8 @@ export const signUpDataSchema = z.object({
   picture: z.string().optional(),
   /** メールアドレスのコードを送ったときの入力 */
   entered: enteredSchema.optional(),
+  /** 入力を修正中。送信履歴を残し、前の入力での登録は止める */
+  editing: z.boolean().optional(),
 });
 export type SignUpData = z.infer<typeof signUpDataSchema>;
 

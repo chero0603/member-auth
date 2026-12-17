@@ -89,18 +89,24 @@ await step(
     const page = await L.get("/signup/verify");
     assertField(page.text, "otp", HINT.code, CODE_ATTRS);
     assert.match(page.text, /に6桁のコードを送りました/);
-    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark));
+    await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark);
     assert.deepEqual(counts(), before, "コードを確かめるまで会員を作らない");
     // 「入力した内容を直す」で戻ると前の入力が残り、送り先を変えずに送り直しても、新しいコードは送らない（届いたコードが使える）
     const mark2 = log.length;
+    rewindThrottle(throttleKey("otp:email:", LINE_EMAIL), 600);
+    assert.equal((await L.post("/signup/resend")).status, 200);
+    const mail = codeOf(await waitMail((m) => m.to === LINE_EMAIL && /ログインコード/.test(m.subject), mark2));
+    const afterResend = log.length;
     const back = await L.get("/signup");
     assert.match(back.text, /name="username"[^>]*value="こねこ"/);
     assert.equal((await L.get("/signup/icon")).status, 200);
     assert.match(back.text, /value="line\.user@example\.com"/, "前の入力を残す");
     assert.match(back.text, /id="phone"[^>]*value="07012340000"/, "入力した電話番号を残す");
-    assert.equal((await L.post("/signup", entered)).location, "/signup/verify");
+    const version = /name="iconVersion" value="([a-f0-9]{64})"/.exec(back.text)?.[1];
+    assert.ok(version);
+    assert.equal((await L.post("/signup", { ...entered, iconVersion: version })).location, "/signup/verify");
     await sleep(300);
-    assert.equal(mails(mark2).length, 0, "送り直していない");
+    assert.equal(mails(afterResend).length, 0, "送り直していない");
     // コードを間違えたら、入力し直す（入力した内容は残す）
     const wrong = await L.post("/signup/verify", { otp: mail === "000000" ? "111111" : "000000" });
     assert.equal(wrong.status, 400);

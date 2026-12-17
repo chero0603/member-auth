@@ -19,7 +19,7 @@ export type SignUpView = {
   verifiedEmail: string | null;
   values: NameValues & KanaValues & { email?: string | undefined; phone?: string | undefined };
   username: string;
-  draftIcon: boolean;
+  iconVersion: string | undefined;
   /** アイコンを取り込む LINE・Google（画像を受け取れなかったときは null） */
   iconFrom: "LINE" | "Google" | null;
   /** お名前を Google から下書きしたか */
@@ -41,9 +41,10 @@ export function signUpBody(v: SignUpView): Html {
 ${errorSummary(errors)}
 <form method="post" action="/signup" class="stack" enctype="multipart/form-data" data-icon-form novalidate>
 <section class="stack editor">
+${v.iconVersion ? html`<input type="hidden" name="iconVersion" value="${v.iconVersion}">` : ""}
 <h2>公開プロフィール <span class="tag">任意</span></h2>
 ${v.iconFrom ? html`<p>${v.iconFrom} のアイコンを使います。ほかの会員に見えます。あとで変更・削除できます。</p>` : html`<p class="hint">ほかの会員に表示されます。あとから変更・削除できます。</p>`}
-${publicFields({ username: v.username, draft: v.draftIcon, removable: !!v.iconFrom, errors })}
+${publicFields({ username: v.username, draft: !!v.iconVersion, removable: !!v.iconFrom, errors })}
 </section>
 <h2>会員情報</h2>
 ${v.prefilled ? html`<p class="hint">Google に登録されたお名前を入れています。違う場合は直してください。</p>` : ""}

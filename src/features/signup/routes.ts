@@ -7,6 +7,7 @@ import { bodyLimit } from "hono/body-limit";
 import { profileLimit, publicForm, publicName, tooBig, uploadIcon } from "../../http/public-profile.ts";
 import { Hono } from "hono";
 import { z } from "zod";
+import { sha256 } from "../../domain/hash.ts";
 import { maskEmail } from "../../domain/email.ts";
 import { normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
@@ -78,7 +79,9 @@ async function activeSignUp(c: C): Promise<Active | Response> {
 /** 登録を始めた方法（お知らせのメールに書く） */
 const providerLabel = (data: SignUpData) => (data.account?.providerId === "google" ? "Google" : "LINE");
 
-function signUpPage(
+const iconVersion = async (data: SignUpData) => (data.draftIcon ? sha256(data.draftIcon) : undefined);
+
+async function signUpPage(
   c: C,
   data: SignUpData,
   values: SignUpView["values"],
@@ -91,7 +94,7 @@ function signUpPage(
     "会員情報の登録",
     signUpBody({
       username: data.username ?? "",
-      draftIcon: !!data.draftIcon,
+      iconVersion: await iconVersion(data),
       iconFrom: data.picture ? providerLabel(data) : null,
       verifiedEmail: data.email ?? null,
       values,
@@ -268,17 +271,15 @@ signup.post(
     const errors = await signUpErrors(c, values, needEmail);
     const fields = memberFields(values);
     errors.push(...name.errors);
-    if (icon || removeIcon || username !== undefined) {
-      const failure = await changeDraft(c, s, name, icon, removeIcon);
-      if (failure)
-        return signUpPage(
-          c,
-          { ...s.data, username: name.username },
-          shownValues(values),
-          [...errors, ...errorOn("icon", failure.message)],
-          failure.status,
-        );
-    }
+    const failure = await changeDraft(c, s, name, icon, removeIcon, raw["iconVersion"]);
+    if (failure)
+      return signUpPage(
+        c,
+        { ...s.data, username: name.username },
+        shownValues(values),
+        [...errors, ...errorOn("icon", failure.message)],
+        failure.status,
+      );
     if (errors.length || !fields)
       return signUpPage(c, { ...s.data, username: name.username }, shownValues(values), errors);
     if (s.data.email) return complete(c, s, s.data.email, fields);
@@ -297,7 +298,7 @@ signup.post(
       sent = { sentAt: Date.now(), notified };
     }
     const entered = { ...fields, email: values.email, sentAt: sent.sentAt, notified: sent.notified };
-    await saveSignUp(c, s.tokenHash, { ...s.data, entered });
+    await saveSignUp(c, s.tokenHash, { ...s.data, editing: undefined, entered });
     return c.redirect("/signup/verify");
   },
 );
@@ -315,7 +316,7 @@ async function verifyPage(c: C, entered: SignUpEntered, state: CodeState = {}) {
 async function enteredSignUp(c: C): Promise<(Active & { entered: SignUpEntered }) | Response> {
   const s = await activeSignUp(c);
   if (s instanceof Response) return s;
-  return s.data.entered ? { ...s, entered: s.data.entered } : c.redirect("/signup");
+  return s.data.entered && !s.data.editing ? { ...s, entered: s.data.entered } : c.redirect("/signup");
 }
 
 signup.get("/signup/verify", async (c) => {
@@ -429,21 +430,28 @@ async function changeDraft(
   name: ReturnType<typeof publicName>,
   icon: File | undefined,
   removeIcon: string | undefined,
+  shownIcon: unknown,
 ) {
+  // 選択・解除がなければ、その画面で確認した一時画像だけを引き継ぐ。
+  const keepIcon = !icon && !removeIcon;
+  if (keepIcon && shownIcon !== (await iconVersion(s.data)))
+    return {
+      message: "別の画面でアイコンが変更されました。画像を確認してもう一度送信してください。",
+      status: 400 as const,
+    };
   const previous = s.data.username;
   if (!name.errors.length) s.data.username = name.username || undefined;
-  if (!icon && !removeIcon && previous === s.data.username) return null;
+  if (keepIcon && previous === s.data.username) return null;
   const old = s.data.draftIcon;
   const saved = icon ? await uploadIcon(c, icon, "signup-icon:" + s.tokenHash, true) : null;
   if (saved && "message" in saved) return saved;
-  if (saved || removeIcon) {
+  if (!keepIcon) {
     delete s.data.picture;
     s.data.draftIcon = saved?.key;
   }
   // 入力を直している間は公開名と画像を一緒に保持し、前の確認画面からの登録を止める。
-  // 同じ宛先への再送判定にはこのリクエスト内でだけ前の入力を使う。
-  const { entered: _entered, ...pending } = s.data;
-  await saveSignUp(c, s.tokenHash, pending);
+  // 同じ宛先に4分以内なら再送しないよう、前回の入力と送信時刻は残す。
+  await saveSignUp(c, s.tokenHash, { ...s.data, editing: true });
   if (old && old !== s.data.draftIcon) await c.var.icons.remove(old, true);
   return null;
 }
