@@ -6,6 +6,7 @@ import type { GenericEndpointContext } from "better-auth";
 import type { AppConfig } from "../config.ts";
 import { randomToken, sha256 } from "../domain/hash.ts";
 import { SIGNUP_COOKIE_MAX_AGE_SEC, signUpCookieName, signUpExpiresAt, socialSignUpData } from "../domain/signup.ts";
+import type { IconStore } from "./icons.ts";
 import { signUpStore } from "./db/signups.ts";
 
 /** validateUserInfo が受け取る会員の情報と、プロバイダーのプロフィール */
@@ -14,7 +15,16 @@ type Incoming = {
   oauth: { providerId: string; profile?: Record<string, unknown> | undefined };
 };
 
-export async function startSocialSignUp(db: D1Database, config: AppConfig, ctx: GenericEndpointContext, v: Incoming) {
+export type PreviewIcon = (icons: IconStore, url: string) => Promise<string | undefined>;
+
+export async function startSocialSignUp(
+  db: D1Database,
+  config: AppConfig,
+  ctx: GenericEndpointContext,
+  v: Incoming,
+  icons: IconStore,
+  previewIcon: PreviewIcon,
+) {
   const provider = ctx.context.socialProviders.find((p) => p.id === v.oauth.providerId);
   if (!provider || !v.oauth.profile) return;
   // 識別子は Better Auth と同じ関数（accountSubject）で、確かめたトークンのプロフィールから作る。
@@ -27,6 +37,11 @@ export async function startSocialSignUp(db: D1Database, config: AppConfig, ctx: 
     profile: v.oauth.profile,
   });
   if (!data) return;
+  if (data.picture) {
+    data.draftIcon = await previewIcon(icons, data.picture);
+    delete data.picture;
+    if (data.draftIcon) data.socialIcon = true;
+  }
   const token = randomToken();
   const now = new Date();
   await signUpStore(db).start(await sha256(token), data, now, signUpExpiresAt(now));

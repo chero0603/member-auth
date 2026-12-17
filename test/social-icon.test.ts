@@ -53,9 +53,28 @@ function answerWith(t: TestContext, profile: object, image: (r: ImageRequest) =>
 const png = () => new Response(PNG, { headers: { "content-type": "image/png" } });
 
 /** LINE・Google で始めて、新規登録を終える（メールのコードで確かめる） */
-async function signUpWith(app: App, tab: Tab, provider: Provider) {
+async function signUpWith(app: App, tab: Tab, provider: Provider, preview = false) {
   await comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
-  assert.equal((await tab.post("/signup", { ...FORM, email: "hanako@example.jp" })).location, "/signup/verify");
+  const form = await tab.get("/signup");
+  const version = /name="iconVersion" value="([a-f0-9]{64})"/.exec(form.text)?.[1];
+  if (preview) {
+    assert.ok(version, "登録画面にプレビューの版がある");
+    assert.match(form.text, /src="\/signup\/icon"/);
+    assert.match(form.text, /のアイコンを使います/);
+    assert.ok(!form.text.includes(PICTURE[provider]));
+    assert.ok(!JSON.stringify(rows(app, "verification", "value")).includes(PICTURE[provider]));
+    const image = await tab.get("/signup/icon");
+    assert.equal(image.status, 200);
+    assert.equal(image.headers.get("cache-control"), "private, no-store");
+    assert.equal(image.text, "webp:" + new TextDecoder().decode(PNG));
+    assert.equal((await app.browser().get("/signup/icon")).status, 404);
+    assert.equal(app.icons.size, 1);
+    assert.match([...app.icons.keys()].join(), /^drafts\//);
+  } else {
+    assert.doesNotMatch(form.text, /のアイコンを使います|src="\/signup\/icon"/);
+  }
+  const values = { ...FORM, email: "hanako@example.jp", ...(version ? { iconVersion: version } : {}) };
+  assert.equal((await tab.post("/signup", values)).location, "/signup/verify");
   return tab.post("/signup/verify", { otp: lastCode(app) });
 }
 
@@ -67,7 +86,7 @@ for (const provider of ["line", "google"] as const) {
     const app = startApp(t);
     const tab = app.browser();
     const images = answerWith(t, PROFILE[provider], png);
-    const done = await signUpWith(app, tab, provider);
+    const done = await signUpWith(app, tab, provider, true);
     assert.equal(done.location, "/mypage?done=registered");
     assert.deepEqual(
       images.map((r) => [r.url, r.redirect, r.signal instanceof AbortSignal]),
@@ -147,17 +166,28 @@ test("R2 に置けないときも、新規登録は終わり、アイコンは�
   assert.ok(errors.mock.calls.length > 0, "運営が気付けるようにログに出す");
 });
 
-test("取り込むあいだに会員がいなくなったら、置いた画像を消す", async (t) => {
-  const app = startApp(t);
-  const tab = app.browser();
-  answerWith(t, PROFILE.google, () => {
-    // 画像を取りに行ったあいだに、退会した（会員の行が消えた）
-    if (rows(app, "user", "id").length) app.db.prepare('DELETE FROM "user"').run();
-    return png();
+for (const remove of [true, false]) {
+  test("プレビューを" + (remove ? "解除" : "変更") + "すると元の一時画像が消え、選択どおりに登録できる", async (t) => {
+    const app = startApp(t);
+    const tab = app.browser();
+    const images = answerWith(t, PROFILE.google, png);
+    await comeBack(tab, "google", (await tab.post("/login/google")).location);
+    const old = [...app.icons.keys()][0];
+    assert.ok(old);
+    const fields = { ...FORM, email: "hanako@example.jp" };
+    const sent = remove
+      ? await tab.post("/signup", { ...fields, removeIcon: "1" })
+      : await tab.upload("/signup", { ...fields, icon: new File([PNG, "new"], "new.png") });
+    assert.equal(sent.location, "/signup/verify");
+    assert.ok(!app.icons.has(old));
+    assert.doesNotMatch((await tab.get("/signup")).text, /のアイコンを使います/);
+    assert.equal((await tab.post("/signup/verify", { otp: lastCode(app) })).location, "/mypage?done=registered");
+    assert.equal(images.length, 1);
+    assert.equal(app.icons.size, remove ? 0 : 1);
+    if (remove) assert.deepEqual(iconOf(app), [[null, null]]);
+    else assert.match(new TextDecoder().decode([...app.icons.values()][0]), /new$/);
   });
-  await signUpWith(app, tab, "google");
-  assert.deepEqual([rows(app, "user", "id"), app.icons.size, app.conversions.length], [[], 0, 1]);
-});
+}
 
 for (const [name, error] of [
   ["Images が使えない", imagesError(9422)],
@@ -234,14 +264,15 @@ test("配信元が 3 秒以内に応えないときは打ち切り、新規登�
   assert.deepEqual(iconOf(app), [[null, null]]);
 });
 
-test("途中で「登録をやめる」を押した人の画像は取り込まない", async (t) => {
+test("途中で「登録をやめる」を押すと一時画像を消す", async (t) => {
   const app = startApp(t);
   const tab = app.browser();
   const images = answerWith(t, PROFILE.line, png);
   await comeBack(tab, "line", (await tab.post("/login/line")).location);
   assert.match((await tab.get("/signup")).text, /LINE のアイコンを使います/);
+  assert.equal(app.icons.size, 1);
   assert.equal((await tab.post("/signup/cancel")).location, "/?done=signup_cancelled");
-  assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [0, [], 0]);
+  assert.deepEqual([images.length, rows(app, "user", "id"), app.icons.size], [1, [], 0]);
 });
 
 for (const provider of ["line", "google"] as const) {
