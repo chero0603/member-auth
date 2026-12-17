@@ -7,7 +7,7 @@ import { cleanKana } from "../../domain/kana.ts";
 import { canUseEmailLogin, cleanName, missing, onboarded, phoneOf } from "../../domain/member.ts";
 import { reusableAt } from "../../domain/signup.ts";
 import { normalizePhone } from "../../domain/phone.ts";
-import { apiError, otpError } from "../../http/auth-response.ts";
+import { checkCode, otpError } from "../../http/auth-response.ts";
 import { clearCookie, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C, Session } from "../../http/context.ts";
 import { code, emailForm, kanaForm, nameForm, phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
@@ -272,16 +272,17 @@ onboarding.post("/onboarding/resend", async (c) => {
 
 /** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
 async function confirmEmail(c: C, email: string, otp: string): Promise<string | null> {
-  const res = await c.get("auth").api.changeEmailEmailOTP({
-    body: { newEmail: email, otp },
-    headers: c.req.raw.headers,
-    asResponse: true,
-  });
+  const { res, err } = await checkCode(c, () =>
+    c.get("auth").api.changeEmailEmailOTP({
+      body: { newEmail: email, otp },
+      headers: c.req.raw.headers,
+      asResponse: true,
+    }),
+  );
   if (res.ok) {
     for (const cookie of res.headers.getSetCookie()) c.header("set-cookie", cookie, { append: true });
     return null;
   }
-  const err = await apiError(res);
   return err.message === "Email already in use"
     ? "このメールアドレスは、すでに別の会員情報で使われています。"
     : otpError(err.code);

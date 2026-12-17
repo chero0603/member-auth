@@ -1,6 +1,7 @@
 // 確認コードの送信と回数制限（docs/rules.md「確認コードの再送」「送信回数の上限」）。
 // 外部（回数の記録と実際の送信）は引数で受け取る。画面からの呼び出しは src/http/send-code.ts
 import type { Emit } from "../domain/log.ts";
+import type { Count } from "../domain/code-outcome.ts";
 import { sha256 } from "../domain/hash.ts";
 import type { Limit, Verdict } from "../domain/throttle.ts";
 import { resumeTime } from "../domain/ua.ts";
@@ -67,7 +68,7 @@ const sendFailed = (to: Destination): SendResult => ({
 
 /**
  * メールで確認コードを送る。回数制限はメールアドレスごと・IPアドレスごと。
- * to は送り先の種類（送れなかったときの画面の文が変わる）
+ * to は送り先の種類（送れなかったときの画面の文が変わる）。結果は count で匿名に数える（成功も数え、率の分母にする）
  */
 export async function sendEmailCode(
   store: ThrottleStore,
@@ -76,18 +77,29 @@ export async function sendEmailCode(
   send: () => Promise<unknown>,
   emit: Emit,
   to: Destination,
+  count: Count,
 ): Promise<SendResult> {
-  const limited = await throttle(store, [
+  const checks = [
     { key: await emailKey(email), limit: OTP_EMAIL_LIMIT },
     { key: `otp:ip:${ip}`, limit: OTP_IP_LIMIT },
-  ]);
-  if (limited.kind !== "sent") return limited;
+  ];
+  // 回数の記録（D1）が障害なら、依存先の障害として数えてから投げ直す
+  const limited = await throttle(store, checks).catch((error: unknown) => {
+    count({ operation: "code.send", outcome: "failed" });
+    throw error;
+  });
+  if (limited.kind !== "sent") {
+    count({ operation: "code.send", outcome: limited.kind === "recent" ? "recent" : "limited" });
+    return limited;
+  }
   try {
     await send();
   } catch {
     emit({ event: "code.send_failed" });
+    count({ operation: "code.send", outcome: "failed" });
     return sendFailed(to);
   }
+  count({ operation: "code.send", outcome: "sent" });
   return SENT;
 }
 

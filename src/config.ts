@@ -73,6 +73,8 @@ export type Bindings = {
   ICONS: R2Bucket;
   /** 画像の変換（Cloudflare Images） */
   IMAGES: ImagesBinding;
+  /** 確認コードの送信と照合の匿名集計（Workers Analytics Engine）。無ければ数えない */
+  METRICS: AnalyticsEngineDataset | undefined;
   config: AppConfig;
   secrets: Secrets;
 };
@@ -199,6 +201,7 @@ export function loadBindings(req: Request, env: Env): { ok: true; bindings: Bind
     DB: env.DB,
     ICONS: env.ICONS,
     IMAGES: env.IMAGES,
+    METRICS: env.METRICS,
     config: {
       appName: e.APP_NAME,
       baseUrl,

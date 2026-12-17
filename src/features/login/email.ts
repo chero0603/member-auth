@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { maskEmail } from "../../domain/email.ts";
 import { mailEnabled } from "../../domain/member.ts";
 import { SIGNUP_REQUIRED } from "../../domain/signup.ts";
-import { apiError, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { checkCode, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, otpForm, readForm } from "../../http/forms.ts";
@@ -86,11 +86,13 @@ emailLogin.post("/login/email/verify", async (c) => {
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
   if (invalid.length) return loginCodePage(c, email, { errors: invalid, otp });
-  const res = await c
-    .get("auth")
-    .api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true });
+  const {
+    res,
+    err: { code },
+  } = await checkCode(c, () =>
+    c.get("auth").api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true }),
+  );
   if (!res.ok) {
-    const { code } = await apiError(res);
     // コードは正しく、そのアドレスの会員がいない（Better Auth が会員の作成を止めた）。会員を作らずに新規登録へ進む
     if (code === SIGNUP_REQUIRED) {
       clearCookie(c, OTP_COOKIE);

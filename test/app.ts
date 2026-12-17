@@ -47,10 +47,18 @@ export function startApp(
   const images = fakeImages(over.images);
   const printed: string[] = [];
   t.mock.method(console, "log", (line: unknown) => printed.push(String(line)));
+  const points: AnalyticsEngineDataPoint[] = [];
+  const metricFaults = { write: false };
   const bindings: Bindings = {
     DB: binding,
     ICONS: r2.binding,
     IMAGES: images.binding,
+    METRICS: z.custom<AnalyticsEngineDataset>().parse({
+      writeDataPoint: (point: AnalyticsEngineDataPoint) => {
+        if (metricFaults.write) throw new Error("計測の障害");
+        points.push(point);
+      },
+    }),
     config: appConfig({ baseUrl: ORIGIN, secure: false, mail: { transport: "console" }, ...over.config }),
     secrets: {
       authSecret: randomBytes(32).toString("base64"),
@@ -76,6 +84,10 @@ export function startApp(
     iconFaults: r2.faults,
     /** 画像の変換を頼んだ内容 */
     conversions: images.calls,
+    /** Analytics Engine に書いた点（古いものが前） */
+    points,
+    /** Analytics Engine の障害（write を true にすると、書き込みが例外になる） */
+    metricFaults,
     bindings,
     context,
     /** 送ったメール（新しいものが後ろ） */

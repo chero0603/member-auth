@@ -4,7 +4,7 @@ import { maskEmail } from "../../domain/email.ts";
 import { emailChangedMail } from "../../domain/mail.ts";
 import { canUseEmailLogin, mailEnabled } from "../../domain/member.ts";
 import { formatJst } from "../../domain/ua.ts";
-import { apiError, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { checkCode, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailForm, otpForm, readForm } from "../../http/forms.ts";
@@ -92,11 +92,10 @@ emailChange.post("/email/change/verify", async (c) => {
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
   if (invalid.length) return emailChangeCode(c, newEmail, { errors: invalid, otp });
-  const res = await c
-    .get("auth")
-    .api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true });
+  const { res, err } = await checkCode(c, () =>
+    c.get("auth").api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true }),
+  );
   if (!res.ok) {
-    const err = await apiError(res);
     const message =
       err.message === "Email already in use"
         ? "このメールアドレスは、すでに別の会員情報で使われています。"
