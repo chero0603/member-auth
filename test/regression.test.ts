@@ -115,6 +115,23 @@ test("新規テストだけ、または既存テストとの混在なら追加�
   }
 });
 
+test("既存テストの変更にテスト以外の変更か削除が混ざれば、直したテストを修正前のコードで流す従来の判定をする", (t) => {
+  const addTest = `import assert from "node:assert/strict";
+import { add } from "../src/add.ts";
+assert.equal(add(1, 2), 3);
+`;
+  const mixed = check(t, { "src/add.ts": FIXED, "test/fixture.test.ts": addTest });
+  assert.equal(mixed.status, 0, mixed.stderr);
+  assert.match(mixed.stdout, /-1 !== 3/);
+  assert.doesNotMatch(mixed.stdout, /修正後のコード|fixture failure/);
+  assert.deepEqual([mixed.dirty, mixed.add], ["", FIXED]);
+  const removed = check(t, { "test/fixture.test.ts": "export {};\n", "test/pass.test.ts": null });
+  assert.equal(removed.status, 1);
+  assert.match(removed.stderr, /修正前のコードでも通りました/);
+  assert.doesNotMatch(removed.stderr, /修正後のコード|fixture failure/);
+  assert.equal(removed.dirty, "");
+});
+
 test("既存テストだけの変更は修正前の失敗と修正後の成功を両方確かめて復元する", (t) => {
   const r = check(t, { "test/fixture.test.ts": "export {};\n" });
   assert.equal(r.status, 0, r.stderr);
