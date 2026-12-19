@@ -4,12 +4,13 @@
 // 中身を検索する道具（Grep）は、起点がリポジトリの外の拒否の対象を含むディレクトリ（ホームなど）なら止める。リポジトリの中の
 // 対象は .gitignore にあり、Claude Code と Copilot の検索（ripgrep）は .gitignore の対象と隠しファイルを読まない（Copilot は
 // 読ませる設定も持たない。2026-12-19 に確かめた）ので、リポジトリ全体の検索は止めない。ただし glob を付けると、その除外より
-// 強い（-g '*' も対象を読む）ので、起点の下にある対象に当たる glob は止める。シンボリックリンクはリンクの先でも、~ から
-// 始まるパスはホームに展開しても確かめる。
+// 強い（-g '*' も対象を読む）ので、起点の下に対象が今あれば、除く指定（!）以外の glob の付いた検索を止める（ripgrep の glob の
+// 文法はまねると違いが抜け道になるので、当たるかは解釈しない）。シンボリックリンクはリンクの先でも、~ から始まるパスはホームに
+// 展開しても確かめる。
 // 入力が読めないときも止める。シェルから開くものは merge-gate.mjs が止める
 import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deny, readInput, toolFiles } from "./agent-io.mjs";
 
@@ -21,25 +22,21 @@ const {
   permissions: { deny: rules },
 } = JSON.parse(readFileSync(new URL("../settings.json", import.meta.url), "utf8"));
 
-/**
- * glob（** はどの深さでも、* と ? は / をまたがず、. で始まる名前にも当たる。{a,b} はどれか、[abc]・[!abc] は 1 文字）を
- * 正規表現の文字列にする
- */
+/** deny の規則の glob（** はどの深さでも、* と ? は / をまたがない）を正規表現の文字列にする */
 const glob = (text) =>
   text
-    .split(/(\*\*\/|\*\*|\*|\?|\{[^{}]*\}|\[[^\]]+\])/)
-    .map((part) => {
-      if (part === "**/") return "(?:.*/)?";
-      if (part === "**") return ".*";
-      if (part === "*") return "[^/]*";
-      if (part === "?") return "[^/]";
-      if (/^\{.*\}$/.test(part)) return `(?:${part.slice(1, -1).split(",").map(glob).join("|")})`;
-      if (/^\[.+\]$/.test(part)) {
-        const negated = /^\[[!^]/.test(part);
-        return `[${negated ? "^" : ""}${part.slice(negated ? 2 : 1, -1).replace(/[\\\]]/g, "\\$&")}]`;
-      }
-      return RegExp.escape(part);
-    })
+    .split(/(\*\*\/|\*\*|\*|\?)/)
+    .map((part) =>
+      part === "**/"
+        ? "(?:.*/)?"
+        : part === "**"
+          ? ".*"
+          : part === "*"
+            ? "[^/]*"
+            : part === "?"
+              ? "[^/]"
+              : RegExp.escape(part),
+    )
     .join("");
 
 /** Mac は大文字と小文字を区別せずに同じファイルを開くので、パスはどれも区別せずに比べる */
@@ -103,6 +100,8 @@ const real = (path) => {
 const input = readInput();
 const files = toolFiles(input);
 if (files === null) deny(unreadable);
+// ファイルを指さずに使える（起点が cwd になる）のは検索の道具だけ。ほかで 1 つも無ければ、知らない形の入力
+if (!files.length && input.tool_name !== "Grep" && input.tool_name !== "Glob") deny(unreadable);
 const cwd = typeof input.cwd === "string" ? input.cwd : process.cwd();
 /** 道具が開く場所（書いたままと、~ をホームに展開したものと、それぞれのリンクを辿った先） */
 const targets = (list) =>
@@ -116,12 +115,10 @@ if (targets(files).some((path) => privateRules.some((rule) => rule.regexp.test(p
 if (input.tool_name === "Grep") {
   const roots = targets(files.length ? files : ["."]);
   if (roots.some((dir) => outside.some((fixed) => within(fixed, dir)))) deny(reason);
-  // glob（! で始まるものは除く指定）は、起点からの相対のパスか、名前に当たれば、その対象を読ませる
+  // glob（! で始まるものは除く指定）があれば、起点の下に対象があるだけで止める
   const value = input.tool_input.glob;
   const globs = value === undefined ? [] : Array.isArray(value) ? value : [value];
   if (!globs.every((g) => typeof g === "string")) deny(unreadable);
-  const including = globs.filter((g) => !g.startsWith("!")).map((g) => new RegExp(`^(?:${glob(g)})$`, "i"));
-  const hit = (dir, file) =>
-    within(file, dir) && including.some((re) => re.test(relative(dir, file)) || re.test(basename(file)));
-  if (roots.some((dir) => existing.some((file) => hit(dir, file) || hit(dir, real(file))))) deny(reason);
+  const under = (dir) => existing.some((file) => within(file, dir) || within(real(file), dir));
+  if (globs.some((g) => !g.startsWith("!")) && roots.some(under)) deny(reason);
 }

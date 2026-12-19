@@ -107,7 +107,7 @@ test("~ から始まるパスは、ホームに展開したパスでも確かめ
   }
 });
 
-test("中身の検索に glob を付けると .gitignore と隠しファイルの除外より強いので、起点の下にある拒否の対象に当たる glob は止める（当たらない glob は通す）", (t) => {
+test("中身の検索に glob を付けると .gitignore と隠しファイルの除外より強いので、起点の下に拒否の対象があれば、glob を解釈せずに止める（除く指定だけなら通す）", (t) => {
   // フックと deny の一覧と、拒否の対象の試しのファイル（中身は空）を置いた一時的なプロジェクト
   const project = mkdtempSync(join(tmpdir(), "private-files-glob-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
@@ -127,11 +127,13 @@ test("中身の検索に glob を付けると .gitignore と隠しファイル�
     });
     return denied(r);
   };
-  for (const glob of ["*", "**", ".*", "*.local", ".env*", "{.dev,x}.vars", "[.]dev.vars", "**/.dev.vars"]) {
-    assert.match(grep({ glob }) ?? "", /秘密の値のファイル/, glob);
-    assert.match(grep({ glob, path: project }) ?? "", /秘密の値のファイル/, glob);
+  // ripgrep の glob の文法（先頭の / で起点に固定、{} の中の [,]、\ など）は、まねると違いが抜け道になるので解釈しない
+  for (const glob of ["*", "*.ts", "/.dev.vars", "{.dev,x}.vars", "[.]dev.vars", "\\.dev.vars", ["!*.md", "*"]]) {
+    assert.match(grep({ glob }) ?? "", /秘密の値のファイル/, String(glob));
+    assert.match(grep({ glob, path: project }) ?? "", /秘密の値のファイル/, String(glob));
   }
-  for (const glob of ["*.ts", "src/**", "{a,b}.md", "[!.]*.json"]) assert.equal(grep({ glob }), null, glob);
+  assert.equal(grep({ glob: "!*.md" }), null);
+  assert.equal(grep({ glob: ["!.dev.vars", "!*.ts"] }), null);
   // glob が無ければ、検索は .gitignore と隠しファイルを読まないので通す。起点の外の対象は関係しない
   assert.equal(grep({}), null);
   assert.equal(grep({ glob: "*", path: join(project, "src") }), null);
@@ -175,6 +177,10 @@ test("入力が読めなければ、秘密の値のファイルかを確かめ�
     { tool_name: "Read", tool_input: { file_path: 1 } },
     { tool_name: "Grep", tool_input: { paths: [secret, null] } },
     { tool_name: "apply_patch", tool_input: { patch: "x" } },
+    // 知っているキーが無い（CLI の更新で名前が変わったなど）。ファイルを指さずに使える Grep・Glob 以外
+    { tool_name: "Read", tool_input: { filePath: secret } },
+    { tool_name: "Write", tool_input: { file: "x", content: "y" } },
+    { tool_name: "apply_patch", tool_input: { command: "*** Begin Patch\n*** End Patch" } },
   ]) {
     assert.match(denied(run("private-files.mjs", input)) ?? "", /確かめられない/, JSON.stringify(input));
   }
