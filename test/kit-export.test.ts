@@ -641,6 +641,36 @@ test("--update は、今の版のひな形で足した securityReviewPaths が�
   });
 });
 
+test("検査だけで書き出した先の .kit-version に github を足して --update すると、github の審査の対象（.github/）がコピー先に無いことを挙げて 1 で終える", () => {
+  withTemp((dir) => {
+    const dest = join(dir, "project");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(exportTo(dest).status, 0);
+    const version = readFileSync(join(dest, ".kit-version"), "utf8").split("\n");
+    assert.equal(version[1], "presets:");
+    write(dest, ".kit-version", [version[0], "presets: github", ...version.slice(2)].join("\n"));
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "github を足す");
+    const r = exportTo(dest, "--update");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(
+      r.stdout,
+      /securityReviewPaths に、今の版で足した次のパスがありません[^\n]*\n(?:\s+\S+\n)*\s+\.github\/\n/,
+    );
+
+    const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+    assert.ok(isRecord(config));
+    const paths = [...reviewPaths(JSON.stringify(config)), ".github/"];
+    write(dest, "kit.config.json", `${JSON.stringify({ ...config, securityReviewPaths: paths }, null, 2)}\n`);
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "審査の対象に .github/ を足す");
+    const again = exportTo(dest, "--update");
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.doesNotMatch(again.stdout, /securityReviewPaths/);
+  });
+});
+
 /** 中核が docs/ と Issue のテンプレート、プリセット p が preset/・.npmrc、q が other/ の元と、p で書き出してコミットしたコピー先 */
 const updatable = (dir: string) => {
   const source = kitSource(dir, {

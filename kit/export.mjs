@@ -452,10 +452,10 @@ if (mode === "export") {
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
-/** m（manifest）の、選んだプリセットでの kit.config.json のひな形（read で元のファイルを読む。無いか読めなければ null） */
-const configTemplate = (m, read) => {
+/** m（manifest）の、chosen（プリセットの名前）での kit.config.json のひな形（read で元のファイルを読む。無いか読めなければ null） */
+const configTemplate = (m, chosen, read) => {
   try {
-    return JSON.parse(createdFiles(m, presets, read)["kit.config.json"] ?? "null");
+    return JSON.parse(createdFiles(m, chosen, read)["kit.config.json"] ?? "null");
   } catch {
     return null;
   }
@@ -469,12 +469,13 @@ const destConfig = () => {
   }
 };
 // kit.config.json はコピー先のものなので書き換えない。今の版で審査の対象に足したパス（移したファイルの場所など）が無ければ、
-// そこを変えた PR がセキュリティの審査にかからないので、挙げて 1 で終える
+// そこを変えた PR がセキュリティの審査にかからないので、挙げて 1 で終える。前の版は中核だけのひな形と比べる（.kit-version に
+// 後から足したプリセットの審査の対象を「前からあった」とみなさないように。中核のパスをコピー先で外したときは挙げない）
 const missingReview =
   mode === "update"
     ? addedReviewPaths(
-        configTemplate(baseManifest, (file) => show(kitVersion.commit, file)?.toString("utf8") ?? null),
-        configTemplate(manifest, readSource),
+        configTemplate(baseManifest, [], (file) => show(kitVersion.commit, file)?.toString("utf8") ?? null),
+        configTemplate(manifest, presets, readSource),
         destConfig(),
       )
     : [];
