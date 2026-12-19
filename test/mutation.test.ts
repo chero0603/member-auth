@@ -530,9 +530,12 @@ function record(base: string, dir: string, args: string[] = [], verdict = true, 
             ...(evidence
               ? [
                   "審査環境 claude 設定",
-                  "要件 合格 kit/gate.ts:1 変更した判定を確認",
-                  "正しさ 合格 kit/gate.ts:1 返り値を確認",
-                  "セキュリティ 合格 pr-9.diff 1件 kit/gate.ts:1 既存の制約を確認",
+                  "要件 合格",
+                  "要件根拠 kit/gate.ts:1",
+                  "正しさ 合格",
+                  "正しさ根拠 kit/gate.ts:1",
+                  "セキュリティ 合格 pr-9.diff 1件",
+                  "セキュリティ根拠 kit/gate.ts:1",
                 ]
               : []),
             existsSync(join(dir, ".git", "agent-review", "pr-9-head.txt"))

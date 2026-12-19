@@ -35,14 +35,15 @@ type Review = Target & {
 export function reviewProblem(body: string, current: Review): string | null {
   const lines = body.trimEnd().split(/\r?\n/);
   if (lines.pop() !== reviewVerdict(current)) return "判定行のコミット・審査対象・差分が一致しません";
-  // 過去の問題の説明は判定の外。今回の報告は環境行から判定行直前までの連続した行に限る。
+  // 説明欄は見出しと出典付きの箇条書きだけ。どの節でも独立した判定行は混在させない。
+  if (!/^## 審査の結果（[1-9]\d* 回目）$/.test(lines.shift() ?? "")) return "審査の見出しがありません";
   const start = lines.findIndex((line) => line.startsWith("審査環境 "));
   if (start < 0) return "審査環境がありません";
-  const incomplete = /審査できません|審査できない|審査不能|不合格|未審査|対応できません|確認できません|未確認|根拠不足/;
-  let previous = false;
+  let section = false;
   for (const line of lines.slice(0, start)) {
-    if (/^#+ /.test(line)) previous = /^#+ 以前からの問題/.test(line);
-    if (!previous && incomplete.test(line)) return "完了していない審査があります";
+    if (!line.trim()) continue;
+    if (line === "## 以前からの問題" || line === "## 確認内容") section = true;
+    else if (!section || !/^- .+:[1-9]\d* \S/.test(line)) return "説明欄に判定行または未対応の行があります";
   }
   const reports = lines.slice(start);
   const [, cli = "", method] = /^審査環境 (\S+) (設定|終了3|未設定)$/.exec(reports.shift() ?? "") ?? [];
@@ -52,26 +53,13 @@ export function reviewProblem(body: string, current: Review): string | null {
   const roles = ["要件", "正しさ"];
   if (current.security) roles.push("セキュリティ");
   for (const role of roles) {
-    const scope = role === "セキュリティ" ? `pr-${current.number}.diff ${current.files}件 ` : "";
-    const prefix = `${role} 合格 ${scope}`;
-    const line = reports.shift();
-    if (!line?.startsWith(prefix)) return `${role}の合格または対象を確認できません`;
-    const match = /^(.+?):([1-9]\d*) (\S.*)$/.exec(line.slice(prefix.length));
-    const detail = match?.[3]?.trim() ?? "";
-    // 拒否や停止を確かめたテスト名と、審査役自身が出した判定を区別する。
-    const result = detail.replace(
-      /(根拠不足|審査不能|不合格|未確認)(?=(?:を|で|時に|なら)(?:停止|拒否|失敗|検出|防止).*(?:確認|照合|検証))/g,
-      "",
-    );
-    if (
-      !match ||
-      !match[1] ||
-      !current.changed.includes(match[1]) ||
-      !current.lineExists(match[1], Number(match[2])) ||
-      incomplete.test(result) ||
-      /^(なし|未確認|不明|合格|OK|確認済み|[-ー]+)[。.]?$/i.test(detail)
-    )
-      return `${role}の根拠に変更ファイル:行と確認内容が必要です`;
+    const scope = role === "セキュリティ" ? ` pr-${current.number}.diff ${current.files}件` : "";
+    if (reports.shift() !== `${role} 合格${scope}`) return `${role}の合格または対象を確認できません`;
+    const evidence = reports.shift() ?? "";
+    const prefix = `${role}根拠 `;
+    const match = evidence.startsWith(prefix) ? /^(.+):([1-9]\d*)$/.exec(evidence.slice(prefix.length)) : null;
+    if (!match?.[1] || !current.changed.includes(match[1]) || !current.lineExists(match[1], Number(match[2])))
+      return `${role}の根拠に変更ファイル:行が必要です`;
   }
   return reports.length ? "余分な審査結果があります" : null;
 }
