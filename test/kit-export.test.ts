@@ -319,14 +319,20 @@ test("書き出した .claude/settings.json は、Issue からマージまでの
   });
 });
 
+/** 書き出した先のフックの答え（止めたら deny、通したら allow、それ以外は終了コード） */
+const hookAt = (dest: string, script: string, input: unknown) => {
+  const r = spawnSync("node", [join(dest, ".claude/hooks", script)], {
+    input: JSON.stringify(input),
+    encoding: "utf8",
+  });
+  return r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? "deny" : "allow";
+};
+
 test("書き出したフックも確かめを飛ばすコミットだけを止める", () => {
   withTemp((dest) => {
     exportTo(dest);
     const allow = permissionsOf(dest, "allow");
-    const hook = (command: string) =>
-      spawnSync("node", [join(dest, ".claude/hooks/merge-gate.mjs")], {
-        input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
-      }).status;
+    const hook = (command: string) => hookAt(dest, "merge-gate.mjs", { tool_name: "Bash", tool_input: { command } });
     for (const command of [
       "git commit -n -m x",
       "git commit -q -n -F -",
@@ -337,11 +343,25 @@ test("書き出したフックも確かめを飛ばすコミットだけを止�
         allow.some((r) => matchesRule(r, command)),
         `${command} は git commit * にも当たる`,
       );
-      assert.equal(hook(command), 2, command);
+      assert.equal(hook(command), "deny", command);
     }
-    assert.equal(hook("git commit -q -F -"), 0);
-    assert.equal(hook("git commit -m '説明 --no-verify' | head -n 5"), 0);
-    assert.equal(hook("cat .env"), 2);
+    assert.equal(hook("git commit -q -F -"), "allow");
+    assert.equal(hook("git commit -m '説明 --no-verify' | head -n 5"), "allow");
+    assert.equal(hook("cat .env"), "deny");
+  });
+});
+
+test("書き出した先でも、Codex のフックの配線（.codex/hooks.json）ができ、秘密の値のファイルの拒否はコピー先の deny の一覧で効く", () => {
+  withTemp((dest) => {
+    exportTo(dest);
+    assert.equal(
+      readFileSync(join(dest, ".codex/hooks.json"), "utf8"),
+      readFileSync(join(ROOT, ".codex/hooks.json"), "utf8"),
+    );
+    const open = (file: string) =>
+      hookAt(dest, "private-files.mjs", { tool_name: "Read", tool_input: { path: join(dest, file) } });
+    assert.equal(open(".env"), "deny");
+    assert.equal(open("README.md"), "allow");
   });
 });
 

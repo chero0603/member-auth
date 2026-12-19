@@ -1,13 +1,10 @@
-// Claude Code と Codex の PreToolUse。合否の検査はフックに依存しない kit/merge.mjs で行う。
+// Claude Code・Codex・Copilot の PreToolUse。合否の検査はフックに依存しない kit/merge.mjs で行う。
 import { readFileSync } from "node:fs";
+import { deny as block, readInput } from "./agent-io.mjs";
 import { inspectShell, isShell } from "./shell-commands.mjs";
 import { ghApiBlocker } from "../../kit/gate.ts";
-const block = (reason) => {
-  console.error(reason);
-  process.exit(2);
-};
 process.on("uncaughtException", (e) => block(`関門を実行できません（${e.message}）。`));
-const { tool_input: input, tool_name: tool = "" } = JSON.parse(readFileSync(0, "utf8"));
+const { tool_input: input, tool_name: tool = "" } = readInput();
 const guide = "直接マージはできません。審査と検査後に node kit/merge.mjs <PR 番号> <審査した SHA> を使ってください。";
 if (/^mcp__.*github/i.test(tool)) {
   if (/merge|create_commit_status|update_ref/i.test(tool)) block(guide);

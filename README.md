@@ -41,7 +41,7 @@ PR の `decisions` ジョブで重要な判定に変異を当てます。手元�
 
 ## AI からのマージ
 
-AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` でマージします（手順は `/pr-merge` のスキル。指示は `AGENTS.md`）。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末だけで働きます。GitHub の画面などからの操作で守れる範囲と限界は、`docs/dev-process.md` の「`main` を守っているものと、その限界」に書いています。
+AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` でマージします（手順は `/pr-merge` のスキル。指示は `AGENTS.md`）。Codex CLI と Copilot CLI でフックを効かせる最初の準備（信頼）は `docs/setup.md` にあります。直接マージの禁止はフックが有効な端末だけで働きます。GitHub の画面などからの操作で守れる範囲と限界は、`docs/dev-process.md` の「`main` を守っているものと、その限界」に書いています。
 
 ## 文書
 

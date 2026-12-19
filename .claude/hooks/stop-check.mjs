@@ -1,17 +1,19 @@
-// Stop: 変更が残っているときに検査（kit.config.json の commands.fast または commands.check）を実行し、失敗したら作業を続けさせる（終了コード 2）。
+// Stop: 変更が残っているときに検査（kit.config.json の commands.fast または commands.check）を実行し、失敗したら作業を続けさせる
+// （3 つの CLI が従う {"decision":"block","reason"} で答える。終了コード 2 では、Copilot は理由を出すだけで作業を続けない）。
 // 再現テストの途中（kit/mutation.ts の MUTATION_MARKER）は、作業ツリーが修正前の中身なので検査しない。
 // kit.config.json を読めない（壊れている・項目が足りない、kit/ の読み込み自体が失敗する）ときも、理由を出して止める
-// （終了コード 2 以外は止めないので、例外で終わると検査を動かさずに作業を終えられてしまう）。
+// （例外で終わると止められず、検査を動かさずに作業を終えられてしまう）。
 // 直せないまま止まり続けないよう、同じセッションで続けて止めるのは 3 回まで。
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { keepWorking, readInput } from "./agent-io.mjs";
 
 const MAX_BLOCKS = 3;
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-const input = JSON.parse(readFileSync(0, "utf8"));
+const input = readInput();
 const counter = join(tmpdir(), `kit-stop-${String(input.session_id ?? "unknown").replace(/[^\w-]/g, "")}`);
 
 const changed = spawnSync("git", ["status", "--porcelain"], { cwd: root, encoding: "utf8" }).stdout.trim();
@@ -80,5 +82,4 @@ if (blocks >= MAX_BLOCKS) {
   process.exit(0);
 }
 writeFileSync(counter, String(blocks + 1));
-console.error(failure);
-process.exit(2);
+keepWorking(failure);

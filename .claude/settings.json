@@ -85,12 +85,23 @@
       "Bash(gh issue edit * --add-assignee @me)"
     ]
   },
+  "statusLine": { "type": "command", "command": "node \"$(git rev-parse --show-toplevel)/.claude/statusline.mjs\"" },
   "hooks": {
     "PreToolUse": [
       {
         "matcher": "Bash|mcp__.*github.*",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/merge-gate.mjs\"", "timeout": 30 }
+        ]
+      },
+      {
+        "matcher": "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/private-files.mjs\"",
+            "timeout": 30
+          }
         ]
       }
     ],
@@ -99,6 +110,26 @@
         "matcher": "Edit|Write",
         "hooks": [
           { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs\"", "timeout": 30 }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ja-reminder.mjs\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ja-reminder.mjs\"",
+            "timeout": 30
+          }
         ]
       }
     ],

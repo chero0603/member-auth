@@ -1,0 +1,179 @@
+// Claude Code・Codex CLI・Copilot CLI から呼ぶフック（.claude/hooks/）を、それぞれの CLI が渡す形の入力で実行し、
+// 3 つが読める形で答えるかを確かめる。入力の形は 2026-12-19 に 3 つの CLI を動かして記録したもの（Codex の apply_patch は
+// 公式の資料）
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../", import.meta.url));
+const hookPath = (name: string) => join(ROOT, ".claude/hooks", name);
+
+/**
+ * フックを実行する。env は足す環境変数。COPILOT_PROJECT_DIR は、テストを Copilot から流しても残らないよう env -u で消す
+ * （env は Linux と Mac のどちらにもある。テストの型では process が any になるので、ここでは環境を組み立てない）
+ */
+const run = (name: string, input: unknown, env: Record<string, string> = {}) =>
+  spawnSync(
+    "env",
+    ["-u", "COPILOT_PROJECT_DIR", ...Object.entries(env).map(([k, v]) => `${k}=${v}`), "node", hookPath(name)],
+    { input: typeof input === "string" ? input : JSON.stringify(input), encoding: "utf8" },
+  );
+
+/** PreToolUse の答え（止めたなら理由、通したなら null）。答えの形は 3 つの CLI が読む hookSpecificOutput */
+const denied = (r: ReturnType<typeof run>) => {
+  assert.equal(r.status, 0, r.stderr);
+  if (!r.stdout.trim()) return null;
+  const out: unknown = JSON.parse(r.stdout);
+  assert.ok(typeof out === "object" && out !== null && "hookSpecificOutput" in out, r.stdout);
+  const specific = out.hookSpecificOutput;
+  assert.ok(typeof specific === "object" && specific !== null);
+  assert.ok("hookEventName" in specific && specific.hookEventName === "PreToolUse", r.stdout);
+  assert.ok("permissionDecision" in specific && specific.permissionDecision === "deny", r.stdout);
+  assert.ok("permissionDecisionReason" in specific && typeof specific.permissionDecisionReason === "string");
+  return specific.permissionDecisionReason;
+};
+
+const secret = join(ROOT, ".dev.vars");
+const patch = (...lines: string[]) => ["*** Begin Patch", ...lines, "*** End Patch"].join("\n");
+
+test("秘密の値のファイル（.claude/settings.json の deny の対象）は、どの CLI の読む・書く・探す道具でも開かせず、理由を返す", () => {
+  const inputs = [
+    // Claude Code
+    { tool_name: "Read", tool_input: { file_path: secret } },
+    { tool_name: "Edit", tool_input: { file_path: join(ROOT, ".env"), old_string: "a", new_string: "b" } },
+    { tool_name: "Write", tool_input: { file_path: join(ROOT, ".env.local"), content: "x" } },
+    { tool_name: "NotebookEdit", tool_input: { notebook_path: join(ROOT, ".dev.vars.prod"), new_source: "x" } },
+    { tool_name: "Grep", tool_input: { pattern: "KEY", path: secret } },
+    { tool_name: "Read", tool_input: { file_path: join(homedir(), ".config/member-auth/dev.vars") } },
+    // ディレクトリそのもの（中の名前の一覧）も
+    { tool_name: "Read", tool_input: { file_path: join(homedir(), ".config/member-auth") } },
+    // 相対のパスは入力の cwd から。.. を挟んでも同じファイル
+    { tool_name: "Read", tool_input: { file_path: "kit/../.dev.vars" }, cwd: ROOT },
+    // Copilot（path・paths）
+    { tool_name: "Read", tool_input: { path: secret } },
+    { tool_name: "Edit", tool_input: { path: secret, old_str: "a", new_str: "b" } },
+    { tool_name: "Write", tool_input: { path: secret, file_text: "x" } },
+    { tool_name: "Grep", tool_input: { pattern: "KEY", paths: secret } },
+    { tool_name: "Grep", tool_input: { pattern: "KEY", paths: [join(ROOT, "README.md"), secret] } },
+    // Codex の apply_patch（パッチの中のファイル。cwd から）
+    {
+      tool_name: "apply_patch",
+      tool_input: { command: patch("*** Update File: .dev.vars", "@@", "-a", "+b") },
+      cwd: ROOT,
+    },
+    { tool_name: "apply_patch", tool_input: { command: patch("*** Add File: .env", "+X=1") }, cwd: ROOT },
+    { tool_name: "apply_patch", tool_input: { command: patch("*** Delete File: .dev.vars") }, cwd: ROOT },
+    {
+      tool_name: "apply_patch",
+      tool_input: { command: patch("*** Update File: README.md", "*** Move to: .env", "@@", "-a", "+b") },
+      cwd: ROOT,
+    },
+  ];
+  for (const input of inputs) {
+    assert.match(denied(run("private-files.mjs", input)) ?? "", /秘密の値のファイル/, JSON.stringify(input));
+  }
+});
+
+test("秘密の値のファイルでなければ通す（見本の dev.vars.example、ファイルを指さない道具）", () => {
+  const inputs = [
+    { tool_name: "Read", tool_input: { file_path: join(ROOT, "dev.vars.example") } },
+    { tool_name: "Read", tool_input: { path: join(ROOT, "src") } },
+    { tool_name: "Edit", tool_input: { path: join(ROOT, "README.md"), old_str: "a", new_str: "b" } },
+    { tool_name: "Read", tool_input: { file_path: join(homedir(), ".config/other/dev.vars") } },
+    { tool_name: "Glob", tool_input: { pattern: "**/*.ts" } },
+    { tool_name: "Grep", tool_input: { pattern: "dev.vars" } },
+    { tool_name: "apply_patch", tool_input: { command: patch("*** Add File: docs/env.md", "+x") }, cwd: ROOT },
+  ];
+  for (const input of inputs) assert.equal(denied(run("private-files.mjs", input)), null, JSON.stringify(input));
+});
+
+test("入力が読めなければ、秘密の値のファイルかを確かめられないので止める", () => {
+  for (const input of [
+    "読めない入力",
+    { tool_name: "Read" },
+    { tool_name: "Read", tool_input: { file_path: 1 } },
+    { tool_name: "Grep", tool_input: { paths: [secret, null] } },
+    { tool_name: "apply_patch", tool_input: { patch: "x" } },
+  ]) {
+    assert.match(denied(run("private-files.mjs", input)) ?? "", /確かめられない/, JSON.stringify(input));
+  }
+});
+
+test("マージの関門は、止めるとき 3 つの CLI が理由を出せる形で答える", () => {
+  const reason = denied(
+    run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command: "gh pr merge 9 --squash" } }),
+  );
+  assert.match(reason ?? "", /node kit\/merge\.mjs/);
+  assert.equal(denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command: "git status" } })), null);
+});
+
+const REMINDER = /ユーザー向けの進捗報告・要約は日本語で書くこと/;
+
+test("日本語のリマインダーは、Claude Code と Codex には hookSpecificOutput で、出来事の名前を添えて返す", () => {
+  for (const event of ["PostToolUse", "PostToolUseFailure"]) {
+    const r = run("ja-reminder.mjs", { hook_event_name: event, tool_name: "Bash", tool_input: { command: "ls" } });
+    assert.equal(r.status, 0, r.stderr);
+    const out: unknown = JSON.parse(r.stdout);
+    // Codex は知らない欄がある出力を失敗にするので、ほかの欄を足さない
+    assert.ok(typeof out === "object" && out !== null && Object.keys(out).join() === "hookSpecificOutput", r.stdout);
+    assert.ok("hookSpecificOutput" in out);
+    const specific = out.hookSpecificOutput;
+    assert.ok(typeof specific === "object" && specific !== null);
+    assert.deepEqual(Object.keys(specific).sort(), ["additionalContext", "hookEventName"]);
+    assert.ok("hookEventName" in specific && specific.hookEventName === event, r.stdout);
+    assert.match(r.stdout, REMINDER);
+  }
+});
+
+test("日本語のリマインダーは、Copilot（COPILOT_PROJECT_DIR がある）には一番外の additionalContext で返す", () => {
+  const r = run(
+    "ja-reminder.mjs",
+    { hook_event_name: "PostToolUse", tool_name: "Bash" },
+    { COPILOT_PROJECT_DIR: ROOT },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const out: unknown = JSON.parse(r.stdout);
+  assert.ok(typeof out === "object" && out !== null && "additionalContext" in out, r.stdout);
+  assert.match(String(out.additionalContext), REMINDER);
+});
+
+test("整形のフックは、Copilot の path と Codex の apply_patch のファイルも整形する（kit.config.json の formatExtensions だけ）", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "format-hook-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // 整形のコマンドの代わりに、受け取った引数を書き留めるスクリプトを置く
+  const recorder = join(dir, "record.mjs");
+  const log = join(dir, "formatted.txt");
+  writeFileSync(
+    recorder,
+    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");\n`,
+  );
+  const config: unknown = JSON.parse(readFileSync(join(ROOT, "kit.config.json"), "utf8"));
+  assert.ok(typeof config === "object" && config !== null && "commands" in config);
+  const commands = config.commands;
+  assert.ok(typeof commands === "object" && commands !== null);
+  writeFileSync(
+    join(dir, "kit.config.json"),
+    JSON.stringify({
+      ...config,
+      commands: { ...commands, format: `node ${recorder}` },
+      formatExtensions: [".ts"],
+    }),
+  );
+  const format = (input: unknown) => run("format.mjs", input, { CLAUDE_PROJECT_DIR: dir });
+  assert.equal(format({ tool_name: "Edit", tool_input: { path: join(dir, "a.ts") } }).status, 0);
+  assert.equal(format({ tool_name: "Write", tool_input: { file_path: join(dir, "b.ts") } }).status, 0);
+  assert.equal(
+    format({
+      tool_name: "apply_patch",
+      tool_input: { command: patch("*** Update File: c.ts", "@@", "-a", "+b", "*** Add File: d.md", "+x") },
+      cwd: dir,
+    }).status,
+    0,
+  );
+  assert.equal(format({ tool_name: "Edit", tool_input: { path: join(dir, "e.md") } }).status, 0);
+  assert.equal(readFileSync(log, "utf8"), "a.ts\nb.ts\nc.ts\n");
+});

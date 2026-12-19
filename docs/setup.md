@@ -16,6 +16,8 @@ git に入らないものを、PC ごとに用意します。
 | パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
 | gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を AI エージェントが扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
 | Claude Code（使うとき） | v2.1.277 以上（`claude --version`）。それより前の版は指示の `AGENTS.md` を読まない | Mac と同じ |
+| Copilot CLI（使うとき） | 最初の起動で出るフォルダの信頼の確認で「Yes, and remember this folder」を選ぶ。信頼するまで、`.claude/settings.json` のフック（直接マージ・秘密の値の拒否、終えるときの検査）が動かない。読み込んだフックは `/env` で見られる | Mac と同じ |
+| Codex CLI（作業に使うとき） | プロジェクトを信頼し（最初の起動の確認か `codex exec --trust`）、`/hooks` で `.codex/hooks.json` のフックの中身を見て信頼する。信頼はフックの中身に紐づき、`.codex/hooks.json` が変わったフックは信頼し直すまで動かない（`codex exec` では知らせずに飛ばす）。worktree で動かしても、元のリポジトリの `.codex/hooks.json` を読む | Mac と同じ |
 | Claude Code の手元の設定 | `.claude/settings.local.example.json` を `.claude/settings.local.json` に写し、`env.GH_CONFIG_DIR` を、このリポジトリを読める gh のアカウントの設定フォルダの絶対パスに直す（作るときは `GH_CONFIG_DIR=<フォルダ> gh auth login` と `GH_CONFIG_DIR=<フォルダ> gh auth refresh -s project`）。Claude Code は値の `~`・`$HOME` を展開しないので、`/Users/` から書く。既定のアカウントで読めるなら `env` ごと消す。worktree には `node kit/worktree-setup.mjs` が写す | Mac と同じ（`/home/` から書く） |
 | Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |

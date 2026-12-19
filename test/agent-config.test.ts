@@ -1,6 +1,8 @@
 // 3 つの CLI（Claude Code・Codex CLI・Copilot CLI）が同じスキルを読む置き方（#291）。スキルの本体は .agents/skills/（Codex と
 // Copilot が読む）に置き、Claude Code が読む .claude/skills はそこを指すリンクにする。人が打ったときだけ使うスキルは、Claude Code と
-// Copilot が読む frontmatter の disable-model-invocation と、Codex が読む agents/openai.yaml の両方で指定する
+// Copilot が読む frontmatter の disable-model-invocation と、Codex が読む agents/openai.yaml の両方で指定する。
+// フックは、Claude Code と Copilot が .claude/settings.json から、Codex が .codex/hooks.json から読む（#292）。どちらも同じ
+// .claude/hooks/ のスクリプトを同じ出来事で呼ぶ
 import assert from "node:assert/strict";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -48,4 +50,54 @@ test("人が打ったときだけ使うスキルは、disable-model-invocation �
       `${name}: Claude Code・Copilot 向けと Codex 向けの指定が違う`,
     );
   }
+});
+
+type Wiring = Map<string, { matcher: string; scripts: string[] }[]>;
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
+/** フックの設定（hooks の欄）を、出来事ごとの matcher と呼ぶスクリプト（.claude/hooks/ の名前）の一覧にする */
+const wiring = (file: string): Wiring => {
+  const json: unknown = JSON.parse(readFileSync(join(ROOT, file), "utf8"));
+  assert.ok(isRecord(json) && isRecord(json["hooks"]), `${file} に hooks が無い`);
+  const result: Wiring = new Map();
+  for (const [event, groups] of Object.entries(json["hooks"])) {
+    assert.ok(Array.isArray(groups), `${file} の ${event}`);
+    result.set(
+      event,
+      listOf(groups).map((group) => {
+        assert.ok(isRecord(group), `${file} の ${event}`);
+        const commands = listOf(group["hooks"]).map((hook) => (isRecord(hook) ? String(hook["command"]) : ""));
+        return {
+          matcher: typeof group["matcher"] === "string" ? group["matcher"] : "",
+          scripts: commands.map((command) => /\.claude\/hooks\/([\w-]+\.mjs)/.exec(command)?.[1] ?? command),
+        };
+      }),
+    );
+  }
+  return result;
+};
+const scriptsOf = (w: Wiring, event: string) => [...new Set((w.get(event) ?? []).flatMap((g) => g.scripts))].sort();
+/** その出来事で script を呼ぶまとまりの matcher（無ければ undefined） */
+const matcherOf = (w: Wiring, event: string, script: string) =>
+  w.get(event)?.find((g) => g.scripts.includes(script))?.matcher;
+
+/** Codex に無い出来事（公式の資料の一覧に無い）。Codex では、道具の失敗も PostToolUse で届く */
+const NOT_IN_CODEX = new Set(["PostToolUseFailure"]);
+
+test("フックは、.claude/settings.json（Claude Code・Copilot）と .codex/hooks.json（Codex）で、同じ出来事に同じスクリプトを呼ぶ", () => {
+  const claude = wiring(".claude/settings.json");
+  const codex = wiring(".codex/hooks.json");
+  for (const event of new Set([...claude.keys(), ...codex.keys()])) {
+    if (NOT_IN_CODEX.has(event))
+      assert.ok(!codex.has(event), `Codex に無い出来事 ${event} を .codex/hooks.json に書いている`);
+    else assert.deepEqual(scriptsOf(codex, event), scriptsOf(claude, event), `${event} で呼ぶスクリプトが違う`);
+  }
+  // 日本語のリマインダーは、道具を使った後（失敗も）に毎回
+  for (const event of ["PostToolUse", "PostToolUseFailure"])
+    assert.equal(matcherOf(claude, event, "ja-reminder.mjs"), "");
+  assert.equal(matcherOf(codex, "PostToolUse", "ja-reminder.mjs"), "");
+  // 秘密の値のファイルの拒否は、ファイルを開く道具に当てる（Copilot は matcher を名前全体に当てる正規表現として読む）
+  const files = new RegExp(`^(?:${matcherOf(claude, "PreToolUse", "private-files.mjs")})$`);
+  for (const tool of ["Read", "Edit", "Write", "Grep", "Glob"]) assert.match(tool, files);
+  assert.match("apply_patch", new RegExp(matcherOf(codex, "PreToolUse", "private-files.mjs") ?? "(?!)"));
 });
