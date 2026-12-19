@@ -40,7 +40,7 @@ function docs(files: Record<string, string>): string {
 const check = (dir: string) => spawnSync("node", [SCRIPT], { cwd: dir, encoding: "utf8" });
 
 /** AI エージェント向けの文書（AGENTS.md と、.agents/skills/・.claude/ の Markdown）の 1 ファイルの上限 */
-const AGENT_FILE_LIMIT = 3000;
+const AGENT_FILE_LIMIT = 3100;
 
 test("AGENTS.md は AI エージェント向けの文書として、1 ファイルの上限の対象になる", (t) => {
   const within = docs({ "AGENTS.md": `# 決まり\n${"あ".repeat(AGENT_FILE_LIMIT - 10)}\n` });
