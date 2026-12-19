@@ -1,0 +1,15 @@
+{
+  "env": {
+    "GH_CONFIG_DIR": "<このリポジトリを読める gh アカウントの設定フォルダの絶対パス。docs/setup.md の「最初の準備」>"
+  },
+  "permissions": {
+    "allow": ["Bash(npm ls *)"]
+  },
+  "enabledPlugins": {
+    "frontend-design@claude-plugins-official": false,
+    "playwright@claude-plugins-official": false,
+    "typescript-lsp@claude-plugins-official": false,
+    "rust-analyzer-lsp@claude-plugins-official": false,
+    "php-lsp@claude-plugins-official": false
+  }
+}

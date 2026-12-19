@@ -15,6 +15,7 @@ git に入らないものを、PC ごとに用意します。
 | Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
 | パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
 | gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| Claude Code の手元の設定 | `.claude/settings.local.example.json` を `.claude/settings.local.json` に写し、`env.GH_CONFIG_DIR` を、このリポジトリを読める gh のアカウントの設定フォルダの絶対パスに直す（作るときは `GH_CONFIG_DIR=<フォルダ> gh auth login` と `GH_CONFIG_DIR=<フォルダ> gh auth refresh -s project`）。Claude Code は値の `~`・`$HOME` を展開しないので、`/Users/` から書く。既定のアカウントで読めるなら `env` ごと消す。worktree には `node kit/worktree-setup.mjs` が写す | Mac と同じ（`/home/` から書く） |
 | Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
 | Playwright の Chromium | `npm test` が最初に自動で入れる | Mac と同じ。起動しないときは、OS のライブラリを入れる（下の「確認」） |
