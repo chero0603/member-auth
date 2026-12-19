@@ -19,6 +19,7 @@
     "AGENTS.md",
     ".agents/",
     ".claude/",
+    ".codex/",
     ".githooks/",
     ".github/",
     "kit/",
