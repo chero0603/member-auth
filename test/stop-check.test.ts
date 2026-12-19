@@ -1,5 +1,5 @@
 // Stop フック（.claude/hooks/stop-check.mjs）が、変更が残っているときに kit.config.json の commands.fast を動かし、
-// 設定を読めないときも止めるか。再現テストの途中は検査しないか。一時的な git リポジトリを CLAUDE_PROJECT_DIR にして、
+// 失敗したら作業を続けさせるか（3 つの CLI が従う {"decision":"block","reason"} の JSON で答える）。設定を読めないときも止めるか。再現テストの途中は検査しないか。一時的な git リポジトリを CLAUDE_PROJECT_DIR にして、
 // フックを実行する
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -51,28 +51,36 @@ const stop = (dir: string) => {
   }
 };
 
+/** 作業を続けさせた理由（{"decision":"block","reason"}）。続けさせないなら null */
+const kept = (r: ReturnType<typeof stop>) => {
+  assert.equal(r.status, 0, r.stderr);
+  const out: unknown = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+  assert.ok(typeof out === "object" && out !== null);
+  if (!("decision" in out)) return null;
+  assert.equal(out.decision, "block", r.stdout);
+  assert.ok("reason" in out && typeof out.reason === "string", r.stdout);
+  return out.reason;
+};
+
 test("変更が残っていて検査が通れば、止めない", (t) => {
   // 検査のコマンドは node で書く（sh にも Windows の cmd にもある書き方）
   const dir = repo('node -e "process.exit(0)"');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  assert.equal(stop(dir).status, 0);
+  assert.equal(kept(stop(dir)), null);
 });
 
-test("変更が残っていて検査が失敗すれば、出力を添えて止める（終了コード 2）", (t) => {
+test("変更が残っていて検査が失敗すれば、出力を添えて作業を続けさせる", (t) => {
   const dir = repo(`node -e "console.log('検査の出力'); process.exit(1)"`);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const r = stop(dir);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /が失敗しています/);
-  assert.match(r.stderr, /検査の出力/);
+  const reason = kept(stop(dir));
+  assert.match(reason ?? "", /が失敗しています/);
+  assert.match(reason ?? "", /検査の出力/);
 });
 
-test("kit.config.json を読めないときも、検査を動かさずに終わらせず、理由を出して止める（終了コード 2）", (t) => {
+test("kit.config.json を読めないときも、検査を動かさずに終わらせず、理由を出して作業を続けさせる", (t) => {
   const dir = repo(null);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const r = stop(dir);
-  assert.equal(r.status, 2);
-  assert.match(r.stderr, /kit\.config\.json から読めない/);
+  assert.match(kept(stop(dir)) ?? "", /kit\.config\.json から読めない/);
 });
 
 test("再現テストの途中（目印のプロセスが動いている）は、作業ツリーを検査せずに止めない。目印のプロセスが終わっていれば検査する", (t) => {
@@ -84,14 +92,13 @@ test("再現テストの途中（目印のプロセスが動いている）は�
   t.after(() => running.kill());
   writeFileSync(marker, String(running.pid));
   const during = stop(dir);
-  assert.equal(during.status, 0, during.stderr);
+  assert.equal(kept(during), null);
   assert.match(during.stdout, /再現テストの途中なので、検査を飛ばしました/);
 
   const ended = spawnSync("node", ["-e", ""]);
   writeFileSync(marker, String(ended.pid));
-  const after = stop(dir);
-  assert.equal(after.status, 2, "途中で切れて目印が残っても、検査は止まったままにしない");
-  assert.match(after.stderr, /検査の出力/);
+  // 途中で切れて目印が残っても、検査は止まったままにしない
+  assert.match(kept(stop(dir)) ?? "", /検査の出力/);
 });
 
 test("変更が残っていなければ、設定を読まずに止めない", (t) => {
@@ -102,5 +109,5 @@ test("変更が残っていなければ、設定を読まずに止めない", (t
   execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", "commit", "-q", "-m", "init"], {
     cwd: dir,
   });
-  assert.equal(stop(dir).status, 0);
+  assert.equal(kept(stop(dir)), null);
 });

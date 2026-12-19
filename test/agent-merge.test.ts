@@ -19,12 +19,18 @@ test("拒否設定に前方ワイルドカードを置かない", () => {
     assert.doesNotMatch(readFileSync(join(root, path), "utf8"), /"Bash\(\*/);
 });
 
+/** フックの答え。止めたら deny（3 つの CLI が理由を出せる JSON）、通したら allow、それ以外は終了コード */
+const decide = (r: { status: number | null; stdout: string }) =>
+  r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? "deny" : "allow";
+
 test("AI のフックは直接マージ・合格の手書き・本番操作を止め、共通コマンドは通す", () => {
   const hook = (command: string, tool = "Bash") =>
-    spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
-      input: JSON.stringify({ tool_name: tool, tool_input: { command } }),
-      encoding: "utf8",
-    }).status;
+    decide(
+      spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
+        input: JSON.stringify({ tool_name: tool, tool_input: { command } }),
+        encoding: "utf8",
+      }),
+    );
   for (const cmd of [
     "gh pr merge 9 --squash --match-head-commit " + head,
     "gh pr -R o/r merge 9",
@@ -103,19 +109,22 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "git commit -m 'ok' && git push origin main",
     "git commit -F - <<EOF\nx\nEOF\ngit commit -n",
   ])
-    assert.equal(hook(cmd), 2, cmd);
-  assert.equal(hook("", "mcp__github__merge_pull_request"), 2);
-  const raw = (payload: object) =>
-    spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
-      input: JSON.stringify(payload),
-      encoding: "utf8",
-    }).status;
-  assert.equal(raw({ tool_name: "TaskStop", tool_input: { task_id: "b1" } }), 0);
-  assert.equal(raw({ tool_name: "Bash", tool_input: {} }), 2);
-  assert.equal(hook("node kit/merge.mjs 9 " + head), 0);
-  assert.equal(hook("git status"), 0);
-  assert.equal(hook("gh pr view 9 --json mergeable,mergeCommit"), 0);
-  assert.equal(hook("gh pr list --search merge"), 0);
+    assert.equal(hook(cmd), "deny", cmd);
+  assert.equal(hook("", "mcp__github__merge_pull_request"), "deny");
+  const raw = (payload: object | string) =>
+    decide(
+      spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
+        input: typeof payload === "string" ? payload : JSON.stringify(payload),
+        encoding: "utf8",
+      }),
+    );
+  assert.equal(raw({ tool_name: "TaskStop", tool_input: { task_id: "b1" } }), "allow");
+  assert.equal(raw({ tool_name: "Bash", tool_input: {} }), "deny");
+  assert.equal(raw("読めない入力"), "deny");
+  assert.equal(hook("node kit/merge.mjs 9 " + head), "allow");
+  assert.equal(hook("git status"), "allow");
+  assert.equal(hook("gh pr view 9 --json mergeable,mergeCommit"), "allow");
+  assert.equal(hook("gh pr list --search merge"), "allow");
   for (const cmd of [
     "git commit -F - <<'END'\nwrangler dev\nwrangler d1 delete\nEND",
     "python <<'PY'\nprint('gh pr merge --no-verify')\nPY",
@@ -140,7 +149,7 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "node -p 'process.env.NODE_ENV'",
     "npm run dev:isolated",
   ])
-    assert.equal(hook(cmd), 0, cmd);
+    assert.equal(hook(cmd), "allow", cmd);
 });
 
 // git・gh の呼び出しをすべて差し替え、マージまで到達した場合だけ引数を出力する。
