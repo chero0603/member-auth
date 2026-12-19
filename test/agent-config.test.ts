@@ -6,7 +6,19 @@
 // 審査役は .claude/agents/ の 1 か所に置き、Claude Code と Copilot がサブエージェントとして、Codex が scripts/codex-review.mjs の
 // --agent で同じ本文を動かす（#293）
 import assert from "node:assert/strict";
-import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  readlinkSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -116,6 +128,188 @@ test("審査役は .claude/agents/ の 1 か所にだけ置き（Copilot も同�
     // Copilot は .github/agents/ を先に読むので、同じ名前の写しがあると、そちらが使われる
     for (const copy of [`.github/agents/${name}.md`, `.github/agents/${name}.agent.md`, `.codex/agents/${name}.toml`]) {
       assert.ok(!existsSync(join(ROOT, copy)), `${copy} がある`);
+    }
+  }
+});
+
+// 権限と終了時の検査は、CLI ごとの入出力（.claude/hooks/agent-io.mjs）と共通の判定（.claude/hooks/agent-policy.mjs）に分けて
+// いる（#306）。ここでは、各 CLI の設定に書いたままのフックのコマンドを、その CLI の模擬入力と環境で動かして照合する
+type Cli = "claude" | "copilot" | "codex";
+const CLIS: Cli[] = ["claude", "copilot", "codex"];
+/** CLI がフックに渡す環境（Claude Code は CLAUDE_PROJECT_DIR、Copilot はさらに COPILOT_PROJECT_DIR、Codex はどちらも無い） */
+const cliEnv = (cli: Cli, dir: string) =>
+  cli === "claude"
+    ? [`CLAUDE_PROJECT_DIR=${dir}`]
+    : cli === "copilot"
+      ? [`CLAUDE_PROJECT_DIR=${dir}`, `COPILOT_PROJECT_DIR=${dir}`]
+      : [];
+const settingsFile = (cli: Cli) => (cli === "codex" ? ".codex/hooks.json" : ".claude/settings.json");
+
+/** その CLI の設定で、event の tool_name に当たるフックのコマンド（matcher は名前全体に当てる） */
+const commandsFor = (cli: Cli, event: string, tool: string) => {
+  const json: unknown = JSON.parse(readFileSync(join(ROOT, settingsFile(cli)), "utf8"));
+  assert.ok(isRecord(json) && isRecord(json["hooks"]));
+  return listOf(json["hooks"][event]).flatMap((group) => {
+    if (!isRecord(group)) return [];
+    const matcher = typeof group["matcher"] === "string" && group["matcher"] ? group["matcher"] : ".*";
+    if (!new RegExp(`^(?:${matcher})$`).test(tool)) return [];
+    return listOf(group["hooks"]).flatMap((hook) =>
+      isRecord(hook) && typeof hook["command"] === "string" ? [hook["command"]] : [],
+    );
+  });
+};
+
+/** 設定に書いたままのコマンドを、CLI の環境で sh から動かす（テストを動かす CLI の環境変数は消す） */
+const runHook = (cli: Cli, command: string, input: unknown, dir = ROOT) =>
+  spawnSync(
+    "env",
+    ["-u", "COPILOT_PROJECT_DIR", "-u", "CLAUDE_PROJECT_DIR", ...cliEnv(cli, dir), "sh", "-c", command],
+    { cwd: dir, input: JSON.stringify(input), encoding: "utf8" },
+  );
+
+type Decision = { decision: "deny" | "ask" | "allow"; reason: string };
+/** PreToolUse のフックの答え。何も返さなければ、CLI 自身の権限の判定に任せる（allow） */
+const decide = (cli: Cli, input: { tool_name: string }): Decision => {
+  const commands = commandsFor(cli, "PreToolUse", input.tool_name);
+  assert.ok(commands.length, `${cli} に ${input.tool_name} のフックが無い`);
+  for (const command of commands) {
+    const r = runHook(cli, command, input);
+    assert.equal(r.status, 0, r.stderr);
+    if (!r.stdout.trim()) continue;
+    const out: unknown = JSON.parse(r.stdout);
+    assert.ok(isRecord(out), r.stdout);
+    const specific = isRecord(out["hookSpecificOutput"]) ? out["hookSpecificOutput"] : out;
+    const decision = specific["permissionDecision"];
+    const reason = specific["permissionDecisionReason"];
+    assert.ok((decision === "deny" || decision === "ask") && typeof reason === "string", r.stdout);
+    return { decision, reason };
+  }
+  return { decision: "allow", reason: "" };
+};
+
+const permissions = () => {
+  const json: unknown = JSON.parse(readFileSync(join(ROOT, ".claude/settings.json"), "utf8"));
+  assert.ok(isRecord(json) && isRecord(json["permissions"]));
+  return json["permissions"];
+};
+const codexPatch = (file: string) => ({
+  tool_name: "apply_patch",
+  tool_input: {
+    command: ["*** Begin Patch", `*** Update File: ${file}`, "@@", "-a", "+b", "*** End Patch"].join("\n"),
+  },
+  cwd: ROOT,
+});
+const editInput = (cli: Cli, file: string) =>
+  cli === "codex"
+    ? codexPatch(file)
+    : {
+        tool_name: "Edit",
+        tool_input:
+          cli === "claude"
+            ? { file_path: join(ROOT, file), old_string: "a", new_string: "b" }
+            : { path: join(ROOT, file), old_str: "a", new_str: "b" },
+      };
+const shellInput = (command: string) => ({ tool_name: "Bash", tool_input: { command }, cwd: ROOT });
+
+test("保護対象（秘密の値のファイル・本番への操作・直接マージ）は、3 つの CLI のどれでも拒否する", () => {
+  for (const cli of CLIS) {
+    for (const input of [
+      editInput(cli, ".dev.vars"),
+      shellInput("npx wrangler deploy"),
+      shellInput("cat .dev.vars"),
+      shellInput("gh pr merge 1 --squash"),
+    ]) {
+      assert.equal(decide(cli, input).decision, "deny", `${cli}: ${JSON.stringify(input)}`);
+    }
+  }
+});
+
+test("依存の変更は、Claude Code は permissions.ask で、Copilot はフックの ask で人に尋ね、ask を返せない Codex では止めて人に頼ませる", () => {
+  const ask = listOf(permissions()["ask"]);
+  for (const rule of ["Bash(npm install*)", "Edit(/package.json)", "Edit(/package-lock.json)"])
+    assert.ok(ask.includes(rule), `permissions.ask に ${rule} が無い`);
+  for (const input of [
+    shellInput("npm install zod"),
+    shellInput("cd kit && npm i zod"),
+    shellInput("npm uninstall zod"),
+    shellInput("npm update"),
+  ]) {
+    // Claude Code は自分の permissions.ask で尋ねるので、フックは答えない（同じ確認を 2 回出さない）
+    assert.equal(decide("claude", input).decision, "allow", input.tool_input.command);
+    const copilot = decide("copilot", input);
+    assert.equal(copilot.decision, "ask", input.tool_input.command);
+    assert.match(copilot.reason, /依存/);
+    const codex = decide("codex", input);
+    assert.equal(codex.decision, "deny", input.tool_input.command);
+    assert.match(codex.reason, /人の承認が要る/);
+    assert.match(codex.reason, /Codex/);
+  }
+  for (const file of ["package.json", "package-lock.json"]) {
+    assert.equal(decide("claude", editInput("claude", file)).decision, "allow", file);
+    assert.equal(decide("copilot", editInput("copilot", file)).decision, "ask", file);
+    assert.equal(decide("codex", editInput("codex", file)).decision, "deny", file);
+  }
+});
+
+test("通常の編集とコマンド（依存を読むだけのものを含む）は、どの CLI でもフックが答えず、CLI 自身の権限の判定に任せる", () => {
+  for (const cli of CLIS) {
+    for (const input of [
+      editInput(cli, "src/app.ts"),
+      editInput(cli, "docs/package.json.md"),
+      shellInput("git status"),
+      shellInput("npm run check"),
+      shellInput("npm ls zod"),
+      shellInput("echo npm install"),
+    ]) {
+      assert.deepEqual(decide(cli, input), { decision: "allow", reason: "" }, `${cli}: ${JSON.stringify(input)}`);
+    }
+  }
+});
+
+/** 検査が必ず失敗する、変更の残った git リポジトリ（kit.config.json は、このリポジトリのものの commands.fast だけを替える） */
+const failingRepo = () => {
+  const dir = mkdtempSync(join(tmpdir(), "agent-stop-"));
+  execFileSync("git", ["init", "-q"], { cwd: dir });
+  const config: unknown = JSON.parse(readFileSync(join(ROOT, "kit.config.json"), "utf8"));
+  assert.ok(isRecord(config) && isRecord(config["commands"]));
+  const commands = { ...config["commands"], fast: `node -e "console.log('検査の出力'); process.exit(1)"` };
+  writeFileSync(join(dir, "kit.config.json"), JSON.stringify({ ...config, commands }));
+  // 設定に書いたままのコマンドが呼ぶ .claude/hooks/ は、このリポジトリのもの
+  symlinkSync(join(ROOT, ".claude"), join(dir, ".claude"));
+  return dir;
+};
+
+test("終了時の検査が失敗し続けても、続けて止めるのは 3 回までで、上限に達したことを合格のように黙って終えない（CLI ごと）", (t) => {
+  for (const cli of CLIS) {
+    const dir = failingRepo();
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const [command] = commandsFor(cli, "Stop", "");
+    assert.ok(command, `${cli} に Stop のフックが無い`);
+    const session = `agent-config-${cli}-${dir.slice(-6)}`;
+    const outputs: Record<string, unknown>[] = [];
+    let active = false;
+    for (let turn = 0; turn < 8; turn++) {
+      const r = runHook(cli, command, { session_id: session, stop_hook_active: active, hook_event_name: "Stop" }, dir);
+      assert.equal(r.status, 0, r.stderr);
+      const out: unknown = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+      assert.ok(isRecord(out), r.stdout);
+      outputs.push(out);
+      if (out["decision"] !== "block") break;
+      active = true;
+    }
+    const retries = outputs.filter((o) => o["decision"] === "block" && String(o["reason"]).endsWith("\n\n検査の出力"));
+    assert.equal(retries.length, 3, `${cli}: ${JSON.stringify(outputs)}`);
+    const last = outputs.at(-1) ?? {};
+    assert.notEqual(last["decision"], "block", `${cli}: 止め続けている`);
+    if (cli === "copilot") {
+      // Copilot は Stop の systemMessage を人に出さないので、もう 1 回だけ続けさせ、失敗したままであることを報告させる
+      const report = outputs.at(-2) ?? {};
+      assert.equal(report["decision"], "block", JSON.stringify(outputs));
+      assert.match(String(report["reason"]), /失敗したまま/);
+      assert.match(String(report["reason"]), /報告/);
+    } else {
+      assert.equal(outputs.length, 4, `${cli}: ${JSON.stringify(outputs)}`);
+      assert.match(String(last["systemMessage"]), /3 回続けて失敗したまま/);
     }
   }
 });

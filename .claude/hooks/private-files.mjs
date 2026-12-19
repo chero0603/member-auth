@@ -7,20 +7,19 @@
 // 強い（-g '*' も対象を読む）ので、起点の下に対象が今あれば、除く指定（!）以外の glob の付いた検索を止める（ripgrep の glob の
 // 文法はまねると違いが抜け道になるので、当たるかは解釈しない）。シンボリックリンクはリンクの先でも、~ から始まるパスはホームに
 // 展開しても確かめる。
+// permissions.ask の Edit・Write の対象（依存のファイル）を書き換える道具は、人に尋ねる（答え方は agent-policy.mjs）。
 // 入力が読めないときも止める。シェルから開くものは merge-gate.mjs が止める
-import { readdirSync, readFileSync, realpathSync } from "node:fs";
+import { readdirSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { deny, readInput, toolFiles } from "./agent-io.mjs";
+import { askHuman, askRules, denyRules, rulesOf } from "./agent-policy.mjs";
 
 const unreadable = "入力を読めず、秘密の値のファイルかを確かめられないので止めました。";
 process.on("uncaughtException", () => deny(unreadable));
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
-const {
-  permissions: { deny: rules },
-} = JSON.parse(readFileSync(new URL("../settings.json", import.meta.url), "utf8"));
 
 /** deny の規則の glob（** はどの深さでも、* と ? は / をまたがない）を正規表現の文字列にする */
 const glob = (text) =>
@@ -67,10 +66,9 @@ const toRule = (pattern) => {
   };
 };
 
-const privateRules = rules
-  .map((rule) => /^(?:Read|Edit|Write)\((.+)\)$/.exec(rule)?.[1])
-  .filter((pattern) => pattern !== undefined)
-  .map(toRule);
+const privateRules = rulesOf(denyRules(), "Read", "Edit", "Write").map(toRule);
+/** 書き換えに人の承認が要るファイル（依存のファイル。permissions.ask の Edit・Write） */
+const approvalRules = rulesOf(askRules(), "Edit", "Write").map(toRule);
 /** リポジトリの外にある対象の決まった場所（そこを含むディレクトリを起点に、中身を検索させない） */
 const outside = privateRules.map((rule) => rule.fixed).filter((fixed) => fixed !== null && !within(fixed, root));
 
@@ -122,3 +120,10 @@ if (input.tool_name === "Grep") {
   const under = (dir) => existing.some((file) => within(file, dir) || within(real(file), dir));
   if (globs.some((g) => !g.startsWith("!")) && roots.some(under)) deny(reason);
 }
+// 書き換える道具で、人の承認が要るファイルを開くなら尋ねる（尋ねられない CLI では止める）
+const WRITE_TOOLS = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
+if (
+  WRITE_TOOLS.includes(input.tool_name) &&
+  targets(files).some((path) => approvalRules.some((r) => r.regexp.test(path)))
+)
+  askHuman();

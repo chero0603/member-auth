@@ -1,6 +1,7 @@
 // Claude Code・Codex・Copilot の PreToolUse。合否の検査はフックに依存しない kit/merge.mjs で行う。
-import { readFileSync } from "node:fs";
+// シェルのコマンドは、permissions の deny の Bash で止め、ask の Bash（依存の変更）は人に尋ねる（判定は agent-policy.mjs）。
 import { deny as block, readInput } from "./agent-io.mjs";
+import { askHuman, denyRules, rulesOf, shellDecision } from "./agent-policy.mjs";
 import { inspectShell, isShell } from "./shell-commands.mjs";
 import { ghApiBlocker } from "../../kit/gate.ts";
 process.on("uncaughtException", (e) => block(`関門を実行できません（${e.message}）。`));
@@ -15,29 +16,11 @@ if (tool && tool !== "Bash") process.exit(0);
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
 
-const {
-  permissions: { deny },
-} = JSON.parse(readFileSync(new URL("../settings.json", import.meta.url), "utf8"));
-const rules = deny
-  .filter((rule) => rule.startsWith("Bash("))
-  .map((rule) => {
-    const pattern = rule
-      .slice(5, -1)
-      .split("*")
-      .map((part) => RegExp.escape(part))
-      .join(".*");
-    return new RegExp("^(?:" + pattern + ")$");
-  });
 // Read の対象をシェルから読む場合も止める。見本は実値を持たない。
-const privatePaths = deny
-  .filter((rule) => rule.startsWith("Read("))
-  .map((rule) => {
-    const path = rule
-      .slice(5, -1)
-      .replace(/^~?\//, "")
-      .replace(/\/?\*+$/, "");
-    return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}`);
-  });
+const privatePaths = rulesOf(denyRules(), "Read").map((rule) => {
+  const path = rule.replace(/^~?\//, "").replace(/\/?\*+$/, "");
+  return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}`);
+});
 function checkPath(arg) {
   if (privatePaths.some((path) => path.test(arg.replace(/(^|\/)\.dev\.vars\.example$/, "$1"))))
     block("秘密の値のファイルは扱えません。");
@@ -133,7 +116,12 @@ function check(words, files) {
     )
       block("main への直接 push やフックの迂回はできません。");
   }
-  if (rules.some((rule) => rule.test(plain))) block("拒否設定に該当するコマンドです。");
+  const decision = shellDecision(plain);
+  if (decision === "deny") block("拒否設定に該当するコマンドです。");
+  if (decision === "ask") needsApproval = true;
   return isShell(cmd);
 }
+/** 要承認の規則に当たる単純コマンドがあったか（拒否を先に確かめるため、全体を見てから尋ねる） */
+let needsApproval = false;
 inspectShell(command, check);
+if (needsApproval) askHuman();
