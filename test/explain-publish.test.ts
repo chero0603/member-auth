@@ -246,13 +246,13 @@ test("コメント済みとみなすのは同じ URL があるときだけで、
     comments: [`300 ${comment}`],
   });
   // 後ろに英数字か / が続くのは別の URL なので、まだコメントしていない
-  for (const other of [`資料: ${url}0`, `資料: ${url}/files`]) {
+  for (const other of [`資料: ${url}0`, `資料: ${url}a`, `資料: ${url}Z`, `資料: ${url}/files`]) {
     const r = run(state(other), ["<解説>", "300"]);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.after.comments, [`300 ${other}`, `300 ${NAME}: ${url}`], other);
   }
-  // 同じ URL の後ろに、リンクの括弧や句点が続くのはコメント済み
-  for (const same of [`[解説](${url})`, `解説は ${url}。`]) {
+  // 同じ URL をリンクや強調で囲んだ場合も、句点が続く場合もコメント済み
+  for (const same of [`[解説](${url})`, `_${url}_`, `解説は ${url}。`]) {
     const r = run(state(same), ["<解説>", "300"]);
     assert.equal(r.status, 0, r.stderr);
     assert.deepEqual(r.after.comments, [`300 ${same}`], same);
