@@ -14,7 +14,7 @@ git に入らないものを、PC ごとに用意します。
 | --- | --- | --- |
 | Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
 | パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
-| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を AI エージェントが扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| gh CLI | `brew install gh` で入れ（2.103.0 以上。人向けの解説を Issue の artifact に出すため。古ければ `brew upgrade gh`）、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を AI エージェントが扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ（古ければ `sudo apt update && sudo apt install --only-upgrade gh`）、あとは Mac と同じ |
 | Claude Code（使うとき） | v2.1.277 以上（`claude --version`）。それより前の版は指示の `AGENTS.md` を読まない | Mac と同じ |
 | Copilot CLI（使うとき） | 最初の起動で出るフォルダの信頼の確認で「Yes, and remember this folder」を選ぶ。信頼するまで、`.claude/settings.json` のフック（直接マージ・秘密の値の拒否、終えるときの検査）が動かない。読み込んだフックは `/env` で見られる | Mac と同じ |
 | Codex CLI（作業に使うとき） | プロジェクトを信頼し（最初の起動の確認か `codex exec --trust`）、`/hooks` で `.codex/hooks.json` のフックの中身を見て信頼する。信頼はフックの中身に紐づき、`.codex/hooks.json` が変わったフックは信頼し直すまで動かない（`codex exec` では知らせずに飛ばす）。worktree で動かしても、元のリポジトリの `.codex/hooks.json` を読む | Mac と同じ |

@@ -72,8 +72,9 @@
       "settings": "kit/upkeep.settings.json"
     },
     "explain": {
-      "description": "マージした変更の、人向けの解説（Claude の Artifacts に公開できる環境だけ）",
-      "files": [".agents/skills/explain-changes/"]
+      "description": "マージした変更の、人向けの解説（PR が閉じた Issue の artifact に出す。gh 2.103.0 以上）",
+      "files": [".agents/skills/explain-changes/", "kit/explain-publish.mjs", "kit/explain.settings.json"],
+      "settings": "kit/explain.settings.json"
     }
   }
 }
