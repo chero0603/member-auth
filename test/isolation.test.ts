@@ -450,6 +450,8 @@ type Scenario = {
   running?: string[];
   bundle?: string;
   report?: string;
+  /** この名前の準備の工程（clone・issue・install）を失敗させる */
+  failStep?: string;
 };
 
 /**
@@ -476,7 +478,7 @@ if (cmd === "network" && sub === "inspect") { out([{ Internal: scenario.internal
 if (cmd === "network") process.exit(0);
 if (cmd === "volume" && sub === "inspect") process.exit(volumes.includes(args[2]) ? 0 : 1);
 if (cmd === "volume" && sub === "create") { saveVolumes([...volumes, args[2]]); process.exit(0); }
-if (cmd === "volume" && sub === "rm") { saveVolumes(volumes.filter((v) => v !== args[2])); process.exit(0); }
+if (cmd === "volume" && sub === "rm") { saveVolumes(volumes.filter((v) => v !== args.at(-1))); process.exit(0); }
 if (cmd === "run" || cmd === "rm" || cmd === "stop") process.exit(0);
 const values = ["--name", "--network", "--tmpfs", "--cap-drop", "--cap-add", "--security-opt", "--user", "--mount", "--workdir", "--env", "-v", "--volume", "--env-file"];
 if (cmd === "create") {
@@ -517,7 +519,7 @@ if (cmd === "start") {
   if (name.endsWith("-status")) process.exit(scenario.loggedIn === false ? 1 : 0);
   if (name.endsWith("-fetch")) { if (!scenario.bundle) process.exit(3); process.stdout.write(fs.readFileSync(scenario.bundle)); process.exit(0); }
   if (name.endsWith("-report")) { out(scenario.report || ""); process.exit(scenario.report ? 0 : 1); }
-  if (/-(clone|issue|install|run)$/.test(name)) process.exit(0);
+  if (/-(clone|issue|install|run)$/.test(name)) process.exit(scenario.failStep && name.endsWith("-" + scenario.failStep) ? 1 : 0);
   fs.writeFileSync(state + "/agent-ran", JSON.stringify(command));
   out("エージェントの出力\\u001b]0;title\\u0007\\n");
   process.exit(0);
@@ -609,6 +611,14 @@ const agentRan = (p: Place) => {
   }
 };
 const work = sandboxNames("member-auth", 7).work;
+/** 偽の docker にある今のボリューム */
+const volumesOf = (p: Place): unknown => {
+  try {
+    return JSON.parse(readFileSync(join(p.state, "volumes"), "utf8"));
+  } catch {
+    return [];
+  }
+};
 
 test("ダミー値の隔離: start は、ホストの環境変数・ファイル・origin の URL のダミーの秘密をコンテナに渡さず、ホストのパスをマウントせず、確かめてからエージェントを動かす", async () => {
   await withPlace(async (p) => {
@@ -616,6 +626,7 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
     assert.equal(r.status, 0, r.stderr);
     const ran = agentRan(p);
     assert.ok(ran?.includes("claude") && ran.includes("Issue #7"), "最初の指示でエージェントを動かす");
+    assert.deepEqual(volumesOf(p), [work], "エージェントを動かしたら、作業ツリーは残す（resume・fetch で使う）");
     const all = calls(p);
     for (const call of all) {
       assert.ok(!call.args.join(" ").includes(DUMMY), `引数にダミーの秘密を渡さない: ${call.args.join(" ")}`);
@@ -674,6 +685,8 @@ test("隔離不能時の停止: Docker が無い・動かない、ネットワ�
     ],
     ["確かめが NG", { probeExit: 1 }, "隔離を確かめられないので、動かさずに止めました"],
     ["ログインが無い", { loggedIn: false }, "node kit/sandbox.mjs login"],
+    ["複製できない", { failStep: "clone" }, "作業ツリーを用意できませんでした（clone）"],
+    ["依存を入れられない", { failStep: "install" }, "隔離環境で依存を入れられませんでした"],
   ];
   for (const [what, scenario, message, noDocker] of cases) {
     await withPlace(async (p) => {
@@ -683,6 +696,7 @@ test("隔離不能時の停止: Docker が無い・動かない、ネットワ�
       assert.ok(r.stderr.includes(message), `${what}: ${r.stderr}`);
       assert.equal(agentRan(p), null, `${what}: エージェントを動かさない`);
       assert.ok(!calls(p).some((c) => c.args[0] === "start" && c.args.at(-1) === "kit-sandbox-member-auth-7"), what);
+      assert.deepEqual(volumesOf(p), [], `${what}: 作った作業ツリーは消す（直してから、そのまま start し直せる）`);
     });
   }
   await withPlace((p) => {
@@ -703,6 +717,7 @@ test("start は、Issue のブランチでない・コミットしていない�
     assert.match(sandbox(p, ["start", "7"], { volumes: [work] }).stderr, /すでにあります/);
     const running = sandbox(p, ["start", "7"], { running: ["kit-sandbox-member-auth-7"] });
     assert.match(running.stderr, /コンテナが残っています/);
+    assert.deepEqual(volumesOf(p), [], "残ったコンテナがあれば、作業ツリーを作る前に止まる");
     assert.equal(agentRan(p), null);
   });
 });

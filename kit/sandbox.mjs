@@ -271,12 +271,18 @@ function requireBranch() {
   return branch;
 }
 
-/** エージェントを動かす。止めたら（stop）、作業ツリーと会話は残る */
-async function runAgent(args) {
-  if (exists("container", names.agent))
+/** 前のエージェントのコンテナが残っていないこと */
+function requireNoAgent() {
+  if (exists("container", names.agent)) {
     fail(
       `Issue #${issue} のエージェントのコンテナが残っています（止めて片付けるなら node kit/sandbox.mjs stop ${issue}）。`,
     );
+  }
+}
+
+/** エージェントを動かす。止めたら（stop）、作業ツリーと会話は残る */
+async function runAgent(args) {
+  requireNoAgent();
   const result = await contained(names.agent, args);
   console.error(
     `エージェントが終わりました（終了コード ${result.status}）。` +
@@ -315,6 +321,7 @@ if (action === "clean") {
 
 if (action === "start") {
   const branch = requireBranch();
+  requireNoAgent();
   if (exists("volume", names.work)) {
     fail(
       `Issue #${issue} の作業ツリーがすでにあります。続けるなら resume、作り直すなら clean のあと start してください。`,
@@ -337,6 +344,12 @@ if (action === "start") {
   ensureImage();
   ensureNetwork();
   if (!ok(docker("volume", "create", names.work))) fail("作業ツリーのボリュームを作れませんでした。");
+  // エージェントを動かす前に止まったら（隔離の確かめ、ログイン、複製、依存）、作った作業ツリーを消す（直してから、そのまま
+  // start し直せるように）。fail はどこからでも process.exit するので、終わるときに見る
+  let handedOver = false;
+  process.on("exit", () => {
+    if (!handedOver) docker("volume", "rm", names.work);
+  });
   await probe(true);
   await requireLogin();
   const clone = [
@@ -357,6 +370,7 @@ if (action === "start") {
   if (!ok(await contained(`${names.agent}-install`, ["node", "kit/run.mjs", "ciInstall"]))) {
     fail("隔離環境で依存を入れられませんでした（上の出力。許可リストの通信先が足りないかもしれません）。");
   }
+  handedOver = true;
   await runAgent([...sandbox.agent.run, agentPrompt(issue)]);
 }
 
