@@ -12,11 +12,13 @@
 // 再現テスト（kit.config.json の regressionTests。判定は kit/regression.ts）: バグ修正（fix/）の PR では、はじめに、足した・
 // 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
 import { loadConfig } from "./load-config.mjs";
+import { reviewPlan, reviewVerdict } from "./review-adapter.ts";
+import { diffFingerprint } from "./review-fingerprint.mjs";
 import { runRegression } from "./run-regression.mjs";
 
 const fail = (message) => {
@@ -91,9 +93,8 @@ const write = (name, text) => {
 if (since) {
   write(`pr-${number}-delta.diff`, run("git", ["diff", `${since}..HEAD`]));
   write(`pr-${number}-blocking.md`, blocking);
-} else {
-  write(`pr-${number}.diff`, diff);
 }
+write(`pr-${number}.diff`, diff);
 if (regression !== null) write(`pr-${number}-regression.txt`, regression);
 
 if (pr.author.login === "app/dependabot") {
@@ -133,7 +134,14 @@ console.error(
     ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
     : "セキュリティの審査: 要らない",
 );
-const verdict = `判定 ${head} 要件合格 正しさ合格 セキュリティ${sensitive.length ? "合格" : "対象外"}`;
+const fingerprint = diffFingerprint("origin/main", head);
+if (!fingerprint) fail("審査する差分の指紋を作れません。");
+const verdict = reviewVerdict({ head, fingerprint, security: sensitive.length > 0 });
+console.error("審査は各役を別文脈・読み取り専用で起動。利用できない場合は停止。");
+for (const cli of ["claude", "copilot", "codex"]) {
+  const plan = reviewPlan(cli, process.platform === "linux" && existsSync("scripts/codex-review.mjs"));
+  console.error(`${cli}: ${plan?.agent ?? "停止"} / 正しさの代替（未設定・終了3）: ${plan?.fallback ?? "停止"}`);
+}
 writeFileSync(join(dir, `pr-${number}-head.txt`), verdict);
 console.error(`全審査に合格した場合だけ、審査結果コメントの末尾に次の行を付けてください。\n${verdict}`);
 console.log(paths.join("\n"));

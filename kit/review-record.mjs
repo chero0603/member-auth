@@ -9,14 +9,15 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { agentReviewBlocker, agentReviewDescription } from "./gate.ts";
-import { repoName } from "./load-config.mjs";
+import { reviewProblem, reviewVerdict } from "./review-adapter.ts";
+import { loadConfig, repoName } from "./load-config.mjs";
 import { diffFingerprint } from "./review-fingerprint.mjs";
 
 const REPO = repoName();
 
 /** git・gh を実行し、出力を受け取る。シェルを通さない */
 const capture = (cmd, args) => {
-  const r = spawnSync(cmd, args, { encoding: "utf8" });
+  const r = spawnSync(cmd, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: (r.stdout ?? "").trim(), err: (r.stderr ?? "").trim() };
 };
 const stop = (message) => {
@@ -58,12 +59,42 @@ if (flag === "--carry") {
   const verdict = existsSync(file) ? readFileSync(file, "utf8") : "";
   if (!verdict.startsWith(`判定 ${head} `))
     stop("今のコミットの審査入力がありません。node kit/review-input.mjs からやり直してください。");
+  const security = verdict.includes("セキュリティ合格");
+  const target = { head, fingerprint, security };
+  if (verdict !== reviewVerdict(target)) stop("審査後に差分が変わりました。審査入力からやり直してください。");
   const me = capture("gh", ["api", "user", "--jq", ".login"]);
   const latest = comments?.findLast((c) => c.author?.login === me.out && c.body.startsWith("## 審査の結果（"));
   if (!me.ok || !me.out || latest?.body.trimEnd().split("\n").at(-1) !== verdict)
     stop(
       "今のコミットの審査結果コメントを確認できません。合格した場合だけ、審査入力で示した判定行を末尾に付けてください。",
     );
+  const changes = capture("git", ["diff", "--name-status", "-z", "--no-renames", `origin/main...${head}`]);
+  const diff = capture("git", ["diff", `origin/main...${head}`]);
+  if (!changes.ok || !diff.ok) stop("審査対象を読めません。");
+  const base = capture("git", ["merge-base", "origin/main", head]);
+  if (!base.ok) stop("差分の分岐点を読めません。");
+  const revisions = new Map();
+  const fields = changes.out.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    revisions.set(fields[i + 1], fields[i] === "D" ? base.out : head);
+  }
+  const problem = reviewProblem(latest.body, {
+    ...target,
+    number,
+    files: diff.out.match(/^diff --git /gm)?.length ?? 0,
+    changed: [...revisions.keys()],
+    lineExists: (path, line) => {
+      // 削除したファイルの根拠だけは分岐点を参照する。作業ツリーのリンク先は読まない。
+      const source = spawnSync("git", ["cat-file", "blob", `${revisions.get(path)}:${path}`], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      });
+      return source.status === 0 && Boolean(source.stdout.split("\n")[line - 1]?.trim());
+    },
+    configured: Boolean(loadConfig().codeReview),
+    codexAvailable: process.platform === "linux" && existsSync("scripts/codex-review.mjs"),
+  });
+  if (problem) stop(problem);
 }
 
 const posted = capture("gh", [
