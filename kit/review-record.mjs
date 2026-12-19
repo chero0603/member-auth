@@ -68,22 +68,27 @@ if (flag === "--carry") {
     stop(
       "今のコミットの審査結果コメントを確認できません。合格した場合だけ、審査入力で示した判定行を末尾に付けてください。",
     );
-  const changed = capture("git", ["diff", "--name-only", "-z", "--no-renames", `origin/main...${head}`]);
+  const changes = capture("git", ["diff", "--name-status", "-z", "--no-renames", `origin/main...${head}`]);
   const diff = capture("git", ["diff", `origin/main...${head}`]);
-  if (!changed.ok || !diff.ok) stop("審査対象を読めません。");
+  if (!changes.ok || !diff.ok) stop("審査対象を読めません。");
   const base = capture("git", ["merge-base", "origin/main", head]);
   if (!base.ok) stop("差分の分岐点を読めません。");
+  const revisions = new Map();
+  const fields = changes.out.split("\0");
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    revisions.set(fields[i + 1], fields[i] === "D" ? base.out : head);
+  }
   const problem = reviewProblem(latest.body, {
     ...target,
     number,
     files: diff.out.match(/^diff --git /gm)?.length ?? 0,
-    changed: changed.out.split("\0"),
+    changed: [...revisions.keys()],
     lineExists: (path, line) => {
       // 削除したファイルの根拠だけは分岐点を参照する。作業ツリーのリンク先は読まない。
-      const blob = (rev) =>
-        spawnSync("git", ["cat-file", "blob", `${rev}:${path}`], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
-      const after = blob(head);
-      const source = after.status === 0 ? after : blob(base.out);
+      const source = spawnSync("git", ["cat-file", "blob", `${revisions.get(path)}:${path}`], {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      });
       return source.status === 0 && Boolean(source.stdout.split("\n")[line - 1]?.trim());
     },
     configured: Boolean(loadConfig().codeReview),

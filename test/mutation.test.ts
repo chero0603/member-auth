@@ -497,6 +497,9 @@ const path = require("node:path");
 const { syncBuiltinESMExports } = require("node:module");
 const real = cp.spawnSync;
 cp.spawnSync = (command, args, options) => {
+  if (command === "git" && args[0] === "cat-file" && fs.existsSync(path.join(__dirname, "unreadable")) &&
+      args[2] === real("git", ["rev-parse", "HEAD"], options).stdout.trim() + ":kit/gate.ts")
+    return { status: 1, stdout: "", stderr: "読み取り失敗" };
   if (command !== "gh") return real(command, args, options);
   const ok = (stdout) => ({ status: 0, stdout, stderr: "" });
   if (args[0] === "pr") return ok(fs.readFileSync(path.join(__dirname, "pr.json"), "utf8"));
@@ -546,6 +549,19 @@ function record(base: string, dir: string, args: string[] = [], verdict = true, 
   });
   return { ...r, posted: existsSync(posted) };
 }
+
+test("合格の記録は削除時だけ分岐点を参照し、変更後の読み取り失敗なら止まる", (t) => {
+  const { base, dir } = repo(t);
+  commit(dir, { "kit/gate.ts": "export const value = 1;\n" });
+  assert.equal(reviewInput(base, dir, ["9"]).status, 0);
+  writeFileSync(join(base, "unreadable"), "");
+  assert.equal(record(base, dir).posted, false);
+  git(dir, "rm", "kit/gate.ts");
+  git(dir, "commit", "-qm", "削除");
+  assert.equal(reviewInput(base, dir, ["9"]).status, 0);
+  const deleted = record(base, dir);
+  assert.ok(deleted.posted, deleted.stderr);
+});
 
 test("合格の記録は変異の結果によらず審査入力のコミットを確認する", (t) => {
   const { base, dir } = repo(t);

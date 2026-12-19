@@ -77,3 +77,21 @@ test("未対応・審査不能・不合格・根拠不足・差分違いでは�
   assert.ok(reviewProblem(approval, { ...current, codexAvailable: false }));
   assert.ok(reviewProblem(approval, { ...current, fingerprint: "e".repeat(64) }));
 });
+
+test("理由を伴う審査不能はどの役の根拠行にあっても止める", () => {
+  for (const detail of ["不足時の停止をテスト", "未設定時に停止することを確認", "拒否の判定とテストを照合"]) {
+    for (const reason of [
+      "根拠不足のため審査できません",
+      "テスト未確認のため審査できません。",
+      "資料がなく根拠不足です",
+      "差分が空のため審査不能",
+    ]) {
+      assert.ok(reviewProblem(approval.replace(detail, reason), current), reason);
+    }
+  }
+});
+
+test("以前からの問題の説明を今回の判定と混同しない", () => {
+  const body = approval.replace("審査環境", "## 以前からの問題\n- 根拠不足でも記録される\n\n審査環境");
+  assert.equal(reviewProblem(body, current), null);
+});
