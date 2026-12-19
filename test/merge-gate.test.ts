@@ -217,6 +217,13 @@ test("コードブロックに貼った出力の中の「## Decisions」は節�
   assert.equal(decisionsBlocker("chore/184-x", bodyWith("\n```\n決めた形\n```\n")), null, "節の中身がコードブロック");
 });
 
+test("前の節の文中に 3 つのバッククォートがあっても、あとのコードブロックと組にせず、Decisions の節を通す", () => {
+  const body =
+    "Closes #318\n\n## What changed\n\n文中の ``` を数えない\n\n## Decisions\n\n- 行の頭のものだけ組にする\n\n" +
+    "## Verification\n\n```\n$ npm test\n```\n";
+  assert.equal(decisionsBlocker("fix/318-x", body), null);
+});
+
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
   assert.equal(
