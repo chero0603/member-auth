@@ -1203,3 +1203,65 @@ for (const preset of [[], ["--preset", "node"]]) {
     });
   });
 }
+
+for (const args of [[], ["--preset", "node"]]) {
+  const edition = args[1] ?? "中核";
+  const hooks = ".codex/hooks.json";
+  test(`${edition} の新規導入で Codex のフックと既存のガードを審査する`, () => {
+    withTemp((dest) => {
+      const result = exportTo(dest, ...args);
+      assert.equal(result.status, 0, result.stderr);
+      assert.ok(existsSync(join(dest, hooks)));
+      const paths = reviewPaths(readFileSync(join(dest, "kit.config.json"), "utf8"));
+      const guards = [
+        hooks,
+        ".claude/settings.json",
+        ".githooks/pre-push",
+        ".github/workflows/ci.yml",
+        "kit/merge.mjs",
+      ];
+      assert.deepEqual(securityReviewFiles(guards, paths), guards);
+    });
+  });
+
+  test(`${edition} の旧版を更新すると Codex の審査指定の不足を知らせ、移植先の設定を保つ`, () => {
+    withTemp((dir) => {
+      const parsed = parseManifest(json("kit/manifest.json"));
+      assert.ok("manifest" in parsed);
+      const { manifest } = parsed;
+      const { src, commit, runAt } = kitSource(dir, manifest);
+      for (const file of ["settings.json", "gitignore.template", "oxlintrc.template.json", "kit.config.template.json"])
+        write(src, "kit/node/" + file, read("kit/node/" + file));
+      write(src, hooks, read(hooks));
+      const template = "kit/node/kit.config.template.json";
+      const current = args.length ? json(template) : manifest.core.create["kit.config.json"];
+      assert.ok(isRecord(current));
+      const old = {
+        ...current,
+        securityReviewPaths: reviewPaths(JSON.stringify(current)).filter((p) => p !== ".codex/"),
+      };
+      if (args.length) write(src, template, JSON.stringify(old));
+      else {
+        manifest.core.create["kit.config.json"] = old;
+        write(src, "kit/manifest.json", JSON.stringify(manifest));
+      }
+      commit("旧版");
+      const dest = join(dir, "dest");
+      mkdirSync(dest);
+      gitIn(dest, "init", "-q");
+      const first = runAt(dest, ...args);
+      assert.equal(first.status, 0, first.stderr);
+      const custom = JSON.stringify({ ...old, securityReviewPaths: [...old.securityReviewPaths, "private/"] });
+      write(dest, "kit.config.json", custom);
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-qm", "独自の審査対象を追加");
+      write(src, "kit/manifest.json", read("kit/manifest.json"));
+      write(src, template, read(template));
+      commit("新版");
+      const result = runAt(dest, "--update");
+      assert.equal(result.status, 1, result.stdout + result.stderr);
+      assert.match(result.stdout, /securityReviewPaths[^\n]*\n\s+\.codex\//);
+      assert.equal(readFileSync(join(dest, "kit.config.json"), "utf8"), custom);
+    });
+  });
+}
