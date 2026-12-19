@@ -37,6 +37,8 @@ const SCRIPT = /^[\w.-]+(?:\/[\w.-]+)+\.(?:mjs|cjs|js|ts|sh|py)$/;
 const SCRIPT_LIKE = /\.(?:mjs|cjs|js|ts|sh|py)$/;
 /** リポジトリの直下を指す書き方（取り除くと、直下からの相対パスになる） */
 const ROOT_PREFIX = /(?:\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR|\$\(git rev-parse --show-toplevel\))\//g;
+/** 出してよい語（パスの文字だけでできている。URL・代入など、秘密を含みうる語を除く） */
+const PATH_CHARS = /^[\w./~-]+$/;
 
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
@@ -149,18 +151,26 @@ const checkConfigPaths = (probe: Probe, raw: unknown, f: Findings) => {
 
 /**
  * フックの設定が呼ぶスクリプト。リポジトリの直下からの相対パス（直下を指す変数の後ろを含む）だけを確かめ、絶対パス・~・
- * ほかの変数の後ろのものは、この診断では場所が決まらないので実機確認待ちに回す
+ * ほかの変数の後ろのものは、この診断では場所が決まらないので実機確認待ちに回す。URL など、パスの文字だけでできていない語は
+ * 秘密を含みうるので、件数だけを出す
  */
 const checkHookScripts = (probe: Probe, f: Findings) => {
   for (const file of [".claude/settings.json", ".codex/hooks.json"]) {
     const words = commandsIn(parseJson(probe.read(file))).flatMap((command) =>
       command.replace(ROOT_PREFIX, "").split(/[\s"';&|]+/),
     );
+    let hidden = 0;
     for (const word of new Set(words.filter((w) => SCRIPT_LIKE.test(w)))) {
-      if (!SCRIPT.test(word))
+      if (SCRIPT.test(word)) {
+        if (!probe.exists(word)) f.broken.push(`${file} のフックが呼ぶ ${word} がありません`);
+      } else if (PATH_CHARS.test(word))
         f.manual.push(`${file} のフックが呼ぶ ${word} があるか（リポジトリの外を指すので確かめていません）`);
-      else if (!probe.exists(word)) f.broken.push(`${file} のフックが呼ぶ ${word} がありません`);
+      else hidden++;
     }
+    if (hidden > 0)
+      f.manual.push(
+        `${file} のフックが呼ぶ、ほかに ${hidden} 件のスクリプトがあるか（パスの形でないので値を伏せています）`,
+      );
   }
 };
 
