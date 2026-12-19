@@ -305,6 +305,8 @@ const QUEUE: Issues = {
 test("--ready --next は、着手できる Issue から、一度任せたものを除いて次の 1 件を出す（逐次。/issue-loop が読む）", () => {
   assert.equal(run(QUEUE, "--ready", "--next").stdout, "#11 high 題 11\n");
   assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "11").stdout, "#14 high 題 14\n");
+  // 最初の回は一度任せた番号が無い（--assigned の値が空）
+  assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "").stdout, "#11 high 題 11\n");
   assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "11,14,10").stdout, "任せられる Issue はありません。\n");
   // $ARGUMENTS で番号を選んだときは、そのうちの着手できるものだけ（着手できない #12 は出さない）
   assert.equal(run(QUEUE, "--ready", "--next", "--only", "10,12").stdout, "#10 low 題 10\n");
@@ -315,6 +317,10 @@ test("--ready --next --parallel は、作業中が 3 本になるまでの空き
   assert.equal(
     run(QUEUE, "--ready", "--next", "--parallel", "--assigned", "11,12", "--running", "11,12").stdout,
     "#14 high 題 14\n",
+  );
+  assert.equal(
+    run(QUEUE, "--ready", "--next", "--parallel", "--assigned", "", "--running", "").stdout,
+    "#11 high 題 11\n#14 high 題 14\n#10 low 題 10\n",
   );
   assert.equal(
     run(QUEUE, "--ready", "--next", "--parallel", "--running", "1,2,3").stdout,

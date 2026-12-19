@@ -370,6 +370,12 @@ test("/issue-run の最後で、解説と振り返りのスキルのファイル
     "9. `.agents/skills/` に explain-changes/SKILL.md、process-review/SKILL.md があれば、この順に読んで行う",
   );
   assert.ok(skill("issue-loop").some((line) => line.includes("`/issue-run` の 9 を行う")));
+  // 逐次でも、各 Issue は /issue-run の 1〜8 を関門ごと行い、マージしても止まっても 3（次の番号を取る）へ戻り、止まった理由を最後に報告する
+  const step = (n: number) => skill("issue-loop").find((line) => line.startsWith(`${n}. `)) ?? "";
+  assert.ok(step(4).includes("`.agents/skills/issue-run/SKILL.md` の 1〜8 のとおり進める（関門も同じ）"), step(4));
+  assert.ok(step(4).includes("マージしたら 3 へ"), step(4));
+  assert.match(step(4), /止まったら、理由.*を記録し、.*3 へ$/);
+  assert.ok(step(5).includes("止まった Issue と理由"), step(5));
   const review = skill("process-review");
   const condition = review.indexOf(
     "ほかのスキルから読んだら、`node kit/project.mjs --review-due` が 0 のときだけ行う。",

@@ -22,12 +22,14 @@ export function nextAssignments(ready: number[], state: LoopState, limit: number
 /** --ready --next の引数の読み取り結果。only は、人が番号を選んだときだけ（その中から選ぶ） */
 export type NextOptions = LoopState & { limit: number; only: number[] | null };
 
-/** 「1,2,3」の形の番号の並び。形が違えば null */
-const numbers = (value: string | undefined) =>
-  value !== undefined && /^\d+(,\d+)*$/.test(value) ? value.split(",").map(Number) : null;
+/** 「1,2,3」の形の番号の並び。空（最初の回の --assigned など）は、allowEmpty なら空の並び。形が違えば null */
+const numbers = (value: string | undefined, allowEmpty: boolean) => {
+  if (value === "" && allowEmpty) return [];
+  return value !== undefined && /^\d+(,\d+)*$/.test(value) ? value.split(",").map(Number) : null;
+};
 
 /**
- * kit/project-status.mjs --ready --next に続く引数（[--parallel] [--assigned <番号,…>] [--running <番号,…>] [--only <番号,…>]）。
+ * kit/project-status.mjs --ready --next に続く引数（[--parallel] [--assigned <番号,…>] [--running <番号,…>] [--only <番号,…>]。--assigned と --running は空でもよい）。
  * 知らない引数、同じ引数の繰り返し、番号の並びでない値があれば null
  */
 export function parseNextArgs(args: string[]): NextOptions | null {
@@ -39,7 +41,8 @@ export function parseNextArgs(args: string[]): NextOptions | null {
       parallel = true;
       continue;
     }
-    const list = numbers(args[i + 1]);
+    // --only の空は、どれも選ばないことになり意味が無いので、誤りにする
+    const list = numbers(args[i + 1], arg !== "--only");
     if (arg === undefined || !["--assigned", "--running", "--only"].includes(arg) || lists.has(arg) || !list)
       return null;
     lists.set(arg, list);
