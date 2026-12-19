@@ -14,7 +14,7 @@ lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を
 
 ## 人だけが行う操作
 
-本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、permissions で拒否している（一覧は `.claude/settings.json` の `deny`）。必要になったら、何をしてほしいかを人に伝える。拒否している語を書いただけのコマンド（コミットの件名など）も止まるので、本文はファイルで渡す。
+本番（Cloudflare）に届く操作と、実際の秘密の値（リポジトリの外の `~/.config/member-auth/dev.vars`。直下に `.dev.vars` が残っていれば、それも）を読むこと・それを使う起動（`npm run dev`、`wrangler dev`）は、`.claude/settings.json` の `deny` と共通フックで拒否している。必要になったら、何をしてほしいかを人に伝える。
 
 依存の追加・更新（`npm install` など、`package.json`・`package-lock.json` の編集）は、その場で人の承認が要る。ほかのガードの設定とマイグレーションの追加に承認は要らないが、変えたことを PR の説明に書く（審査で見る）。ガード（lint、permissions、フック、マージの関門）は、うっかりを止める柵として置いている。柵を迂回しない。抜け道は、事故で書いてしまう形のときだけ問題として扱う。
 

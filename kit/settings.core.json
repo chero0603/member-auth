@@ -7,17 +7,10 @@
     "deny": [
       "Read(/.env)",
       "Read(/.env.*)",
-      "Bash(* .env*)",
-      "Bash(*/.env*)",
-      "Bash(*--no-verify*)",
       "Bash(git commit -n*)",
-      "Bash(git commit * -n*)",
+      "Bash(git commit --no-verify*)",
       "Bash(git push --force*)",
-      "Bash(git push * --force*)",
-      "Bash(git push -f*)",
-      "Bash(git push * -f*)",
-      "Bash(git push * +*)",
-      "Bash(*core.hooksPath*)"
+      "Bash(git push -f*)"
     ],
     "allow": [
       "Bash(node kit/verify.mjs)",

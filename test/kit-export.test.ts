@@ -299,11 +299,14 @@ test("書き出した .claude/settings.json は、Issue からマージまでの
   });
 });
 
-test("git commit * を許しても、確かめを飛ばすコミット（-n・--no-verify）は deny に当たる（Claude Code は deny を allow より先に見る）", () => {
+test("書き出したフックも確かめを飛ばすコミットだけを止める", () => {
   withTemp((dest) => {
     exportTo(dest);
     const allow = permissionsOf(dest, "allow");
-    const deny = permissionsOf(dest, "deny");
+    const hook = (command: string) =>
+      spawnSync("node", [join(dest, ".claude/hooks/merge-gate.mjs")], {
+        input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+      }).status;
     for (const command of [
       "git commit -n -m x",
       "git commit -q -n -F -",
@@ -314,12 +317,11 @@ test("git commit * を許しても、確かめを飛ばすコミット（-n・--
         allow.some((r) => matchesRule(r, command)),
         `${command} は git commit * にも当たる`,
       );
-      assert.ok(
-        deny.some((r) => matchesRule(r, command)),
-        `${command} は deny に当たる`,
-      );
+      assert.equal(hook(command), 2, command);
     }
-    assert.ok(!deny.some((r) => matchesRule(r, "git commit -q -F -")), "ふつうのコミットは止めない");
+    assert.equal(hook("git commit -q -F -"), 0);
+    assert.equal(hook("git commit -m '説明 --no-verify' | head -n 5"), 0);
+    assert.equal(hook("cat .env"), 2);
   });
 });
 
@@ -355,7 +357,7 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
       "enabledPlugins.code-review@claude-plugins-official: false",
     ]);
     assert.equal(text.split('"Bash(node kit/verify.mjs)"').length, 2, "すでにある規則は重ねない");
-    assert.match(r.stdout, /足しました[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)/);
+    assert.match(r.stdout, /足しました[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(git commit -n\*\)/);
     assert.match(
       r.stdout,
       /hooks\.PreToolUse（Bash\|mcp__\.\*github\.\*）: node "\$\{CLAUDE_PROJECT_DIR\}\/\.claude\/hooks\/merge-gate\.mjs"/,
@@ -635,7 +637,7 @@ test("コピー先の .claude/settings.json がシンボリックリンクなら
     symlinkSync(shared, join(dest, ".claude/settings.json"), "junction");
     const r = exportTo(dest);
     assert.equal(r.status, 0, "ふつうの書き出しは 0");
-    assert.match(r.stdout, /手で足してください:\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)\n/);
+    assert.match(r.stdout, /手で足してください:\n(?:.*\n)*?\s+permissions\.deny: Bash\(git commit -n\*\)\n/);
     assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
   });
   if (platform() === "win32") return;
@@ -811,7 +813,7 @@ test("--diff は、コピー先で変えたファイル・無いファイル・�
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /kit\/verify\.mjs[^\n]*\n(?:.*\n)*?-\/\/ 足した行/);
     assert.match(r.stdout, /無い: \.githooks\/pre-push/);
-    assert.match(r.stdout, /\.claude\/settings\.json[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(\*--no-verify\*\)/);
+    assert.match(r.stdout, /\.claude\/settings\.json[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(git commit -n\*\)/);
     assert.doesNotMatch(r.stdout, /kit\/gate\.ts/);
   });
 });

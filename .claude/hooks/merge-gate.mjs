@@ -1,5 +1,7 @@
 // Claude Code と Codex の PreToolUse。合否の検査はフックに依存しない kit/merge.mjs で行う。
 import { readFileSync } from "node:fs";
+import { inspectShell, isShell } from "./shell-commands.mjs";
+import { ghApiBlocker } from "../../kit/gate.ts";
 const block = (reason) => {
   console.error(reason);
   process.exit(2);
@@ -15,28 +17,91 @@ if (/^mcp__.*github/i.test(tool)) {
 if (tool && tool !== "Bash") process.exit(0);
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
-const plain = command.replace(/["'\\]/g, "");
-// gh pr -R o/r merge のように、pr と merge のあいだにフラグがある書き方も止める
-if (/\bpr(?:\s+-[^\s;&|]*(?:\s+[^-\s;&|][^\s;&|]*)?)*\s+merge\b/.test(plain)) block(guide);
-if (/\bgh\s+api\b|api\.github\.com/.test(plain)) {
-  const { ghApiBlocker } = await import("../../kit/gate.ts");
-  const reason = ghApiBlocker(command);
+
+const {
+  permissions: { deny },
+} = JSON.parse(readFileSync(new URL("../settings.json", import.meta.url), "utf8"));
+const rules = deny
+  .filter((rule) => rule.startsWith("Bash("))
+  .map((rule) => {
+    const pattern = rule
+      .slice(5, -1)
+      .split("*")
+      .map((part) => RegExp.escape(part))
+      .join(".*");
+    return new RegExp("^(?:" + pattern + ")$");
+  });
+// Read の対象をシェルから読む場合も止める。見本は実値を持たない。
+const privatePaths = deny
+  .filter((rule) => rule.startsWith("Read("))
+  .map((rule) => {
+    const path = rule
+      .slice(5, -1)
+      .replace(/^~?\//, "")
+      .replace(/\/?\*+$/, "");
+    return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}`);
+  });
+function checkPath(arg) {
+  if (privatePaths.some((path) => path.test(arg.replace(/(^|\/)\.dev\.vars\.example$/, "$1"))))
+    block("秘密の値のファイルは扱えません。");
+}
+
+function check(words, files) {
+  files.forEach(checkPath);
+  // 環境変数、制御語、実行を委ねるコマンドの後から判定する。
+  while (
+    words.length &&
+    /^(?:\w+=|(?:if|then|else|elif|while|until|do|!|\{|env|command|exec|sudo|time|npx|xargs)$)/.test(words[0])
+  ) {
+    const prefix = words.shift();
+    if (prefix.includes("=")) checkPath(prefix);
+    else while (words[0]?.startsWith("-")) words.shift();
+  }
+  if (words[1] === "exec" && words[2] === "--") return check(words.slice(3), []);
+  if (!words.length) return;
+  const cmd = words[0].split("/").at(-1);
+  words[0] = cmd;
+  if (isShell(cmd)) {
+    const flag = words.findIndex((w) => /^-[a-zA-Z]*c/.test(w));
+    if (flag >= 0 && words[flag + 1]) {
+      inspectShell(words[flag + 1], check);
+      words[flag + 1] = "";
+    }
+  }
+  if (cmd === "echo" || cmd === "printf") return;
+  // 文を受け取る位置だけを除く。引用されたファイル名・オプションは残す。
+  if ((cmd === "git" && words.includes("commit")) || (cmd === "gh" && ["issue", "pr"].includes(words[1]))) {
+    const textOption = cmd === "git" ? /^(?:-[aqv]*m|--message)$/ : /^(?:--body|--title|-t|-b)$/;
+    for (let i = 1; i < words.length; i++) {
+      if (textOption.test(words[i])) {
+        if (i + 1 < words.length) words[++i] = "";
+      } else if (/^(?:--message|--body|--title)=/.test(words[i])) words[i] = "";
+    }
+  }
+  if (/^(?:[ef]?grep|rg)$/.test(cmd)) {
+    const explicit = words.some((w) => /^-(?:[ef]|-(?:regexp|file)(?:=|$))/.test(w));
+    if (explicit) {
+      for (let i = 1; i < words.length; i++)
+        if (["-e", "--regexp"].includes(words[i]) && i + 1 < words.length) words[++i] = "";
+    } else {
+      const pattern = words.findIndex((w, i) => i > 0 && !w.startsWith("-"));
+      if (pattern > 0) words[pattern] = "";
+    }
+  }
+  words.forEach(checkPath);
+  const plain = words.join(" ");
+  if (cmd === "gh" && /\bpr(?:\s+-[^\s]*(?:\s+[^-\s][^\s]*)?)*\s+merge\b/.test(plain)) block(guide);
+  const reason = ghApiBlocker(plain);
   if (reason) block(reason);
+  if (cmd === "git") {
+    const push = words.indexOf("push");
+    if (
+      words.some((w) => /^--no-verify$|core\.hooksPath/i.test(w)) ||
+      (words.includes("commit") && words.some((w) => /^-[aqv]*n/.test(w))) ||
+      (push >= 0 && words.slice(push + 1).some((w) => /^(?:--force|-f|\+)|(?:^|:)(?:refs\/heads\/)?main$/.test(w)))
+    )
+      block("main への直接 push やフックの迂回はできません。");
+  }
+  if (rules.some((rule) => rule.test(plain))) block("拒否設定に該当するコマンドです。");
 }
-if (
-  /\bgit\b[^;&|\n]*\bpush\b[^;&|\n]*(?:\s|:)(?:refs\/heads\/)?main(?:\s|$|[;|&])|--no-verify|\bcore\.hooksPath\s*=/i.test(
-    plain,
-  )
-)
-  block("main への直接 push やフックの迂回はできません。");
-// Codex でも Claude Code の Bash 拒否規則を照合する（このプロジェクトの * 形式）。
-const settings = JSON.parse(readFileSync(new URL("../settings.json", import.meta.url), "utf8"));
-for (const rule of settings.permissions.deny ?? []) {
-  if (!rule.startsWith("Bash(") || !rule.endsWith(")")) continue;
-  const pattern = rule
-    .slice(5, -1)
-    .split("*")
-    .map((part) => RegExp.escape(part))
-    .join(".*");
-  if (new RegExp(`(?:^|[;&|\\n]\\s*)${pattern}(?:$|[;&|\\n])`).test(plain)) block(`実行できません（${rule}）。`);
-}
+inspectShell(command, check);
