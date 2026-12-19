@@ -357,6 +357,21 @@ const hookAt = (dest: string, script: string, input: unknown) => {
   return r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? "deny" : "allow";
 };
 
+test("書き出したフックは、強制 push とフックの迂回をどの構成でも止め、直接マージと main への push は GitHub の流れを入れた先でだけ止める", () => {
+  for (const github of [false, true])
+    withTemp((dest) => {
+      assert.equal(exportTo(dest, ...(github ? ["--preset", "github"] : [])).status, 0);
+      const bash = (command: string) => hookAt(dest, "merge-gate.mjs", { tool_name: "Bash", tool_input: { command } });
+      for (const command of ["git push --force origin x", "git push origin +x", "git commit --no-verify -m x"])
+        assert.equal(bash(command), "deny", `${command}（github: ${github}）`);
+      const flow = github ? "deny" : "allow";
+      for (const command of ["gh pr merge 1", "git push origin main", "gh api repos/o/r/statuses/" + "a".repeat(40)])
+        assert.equal(bash(command), flow, `${command}（github: ${github}）`);
+      const mcp = hookAt(dest, "merge-gate.mjs", { tool_name: "mcp__github__merge_pull_request", tool_input: {} });
+      assert.equal(mcp, flow, `MCP のマージ（github: ${github}）`);
+    });
+});
+
 test("書き出したフックも確かめを飛ばすコミットだけを止める", () => {
   withTemp((dest) => {
     exportTo(dest);
@@ -1308,121 +1323,205 @@ for (const args of [[], ["--preset", "node"], ["--preset", "github"]]) {
 const GITHUB_FILES = [
   ".github/workflows/ci.yml",
   ".github/pull_request_template.md",
+  ".github/ISSUE_TEMPLATE/task.yml",
   ".githooks/pre-push",
   ".agents/skills/issue-run/SKILL.md",
+  ".agents/skills/pr-merge/SKILL.md",
   ".claude/agents/reviewer.md",
+  ".claude/skills",
   "kit/merge.mjs",
   "kit/verify.mjs",
   "docs/dev-process.md",
 ];
+/** Node のプリセットのファイル */
+const NODE_FILES = ["kit/npm.ts", "kit/npm-install.mjs", "kit/node/mutate.mjs", ".npmrc", "biome.json"];
+/** node と github を両方選んだときだけ写すファイル（npm の依存を GitHub で更新する設定） */
+const NODE_WITH_GITHUB = [".github/dependabot.yml"];
+/** 選ばない任意のプリセット（upkeep・explain）のファイル */
+const OPTIONAL_FILES = ["kit/metrics.mjs", "docs/upkeep.md", ".agents/skills/explain-changes/SKILL.md"];
 
-/** dir に、Node を使わない最小のプロジェクト（Python と標準の unittest）を作り、git の管理下に置く */
-const pythonProject = (dir: string) => {
-  write(dir, "app.py", "def add(a, b):\n    return a + b\n");
-  write(
-    dir,
-    "test_app.py",
-    "import unittest\n\nfrom app import add\n\n\nclass AddTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n",
-  );
-  write(dir, "requirements.txt", "");
-  write(dir, ".gitignore", "__pycache__/\n.claude/settings.local.json\n");
-  gitIn(dir, "init", "-q");
+/** 最小の例。files はテストが通る中身、broken はわざと失敗させる中身、command は検査のコマンド */
+type Example = {
+  files: Record<string, string>;
+  broken: Record<string, string>;
+  command: string;
+  extensions: string[];
+  /** 本体・テスト・依存の一覧のファイル（kit.config.json の mutation・regressionTests・dependencyFiles に書く） */
+  source: string;
+  testFile: string;
+  dependency: string;
+};
+const PYTHON: Example = {
+  files: {
+    "app.py": "def add(a, b):\n    return a + b\n",
+    "test_app.py":
+      "import unittest\n\nfrom app import add\n\n\nclass AddTest(unittest.TestCase):\n    def test_add(self):\n        self.assertEqual(add(1, 2), 3)\n",
+    "requirements.txt": "",
+    ".gitignore": "__pycache__/\n.claude/settings.local.json\n",
+  },
+  // Python は大きさと時刻が同じなら古いバイトコードを使うので、大きさを変える
+  broken: { "app.py": "def add(a, b):\n    return a + b + 1\n" },
+  command: "python3 -m unittest",
+  extensions: [".py"],
+  source: "app.py",
+  testFile: "test_app.py",
+  dependency: "requirements.txt",
+};
+// 依存を入れずに動くように、テストは node:assert だけを使う（node --test は、外側のテストの実行から
+// NODE_TEST_CONTEXT を受け継ぐと、失敗しても終了コード 0 で親へ報告するため使わない）
+const NODE: Example = {
+  files: {
+    "package.json": '{ "name": "example", "private": true, "type": "module" }\n',
+    "add.js": "export const add = (a, b) => a + b;\n",
+    "add.test.js":
+      'import assert from "node:assert/strict";\nimport { add } from "./add.js";\n\nassert.equal(add(1, 2), 3);\n',
+  },
+  broken: { "add.js": "export const add = (a, b) => a - b;\n" },
+  command: "node add.test.js",
+  extensions: [".js"],
+  source: "add.js",
+  testFile: "add.test.js",
+  dependency: "package.json",
 };
 
-/** 書き出した Python の例の kit.config.json を、python3 のコマンドで埋める（ほかの項目はひな形のまま） */
-const fillPython = (dir: string) => {
+/** 書き出した例の kit.config.json を、例の検査のコマンドで埋める（ほかの項目はひな形のまま） */
+const fillConfig = (dir: string, example: Example) => {
   const config: unknown = JSON.parse(readFileSync(join(dir, "kit.config.json"), "utf8"));
   assert.ok(isRecord(config) && isRecord(config["docs"]));
-  const unittest = "python3 -m unittest";
+  const { source, testFile } = example;
   const filled = {
     ...config,
     ...("project" in config ? { project: { owner: "example", number: 1 } } : {}),
     commands: {
       ...(isRecord(config["commands"]) ? config["commands"] : {}),
-      install: "python3 --version",
-      fast: unittest,
-      check: unittest,
-      test: unittest,
-      secrets: "python3 -c pass",
-      format: "python3 -c pass",
+      install: "git --version",
+      fast: example.command,
+      check: example.command,
+      test: example.command,
+      secrets: "git --version",
+      format: "git --version",
     },
-    formatExtensions: [".py"],
-    dependencyFiles: ["requirements.txt"],
+    formatExtensions: example.extensions,
+    dependencyFiles: [example.dependency],
     docs: { ...config["docs"], rules: "docs/rules.md" },
-    bypass: { extensions: [".py"], patterns: [{ pattern: "noqa", why: "lint の抑止コメント" }] },
+    // node のひな形は src/ と test/ を指すので、例のファイルに合わせる
+    ...(isRecord(config["mutation"])
+      ? { mutation: { ...config["mutation"], paths: [source], extensions: example.extensions } }
+      : {}),
+    ...("regressionTests" in config
+      ? { regressionTests: [{ paths: [testFile], extensions: example.extensions, command: example.command }] }
+      : {}),
+    bypass: { extensions: example.extensions, patterns: [{ pattern: "noqa", why: "lint の抑止コメント" }] },
   };
   writeFileSync(join(dir, "kit.config.json"), `${JSON.stringify(filled, null, 2)}\n`);
   write(dir, "docs/rules.md", "# 業務ルール\n");
 };
 
-test("Node を使わないプロジェクト（Python）に検査だけを入れると、検査のコマンドとコミット前のフックが、テストの成否で通る・止まる。GitHub のファイルは無く、AGENTS.md のひな形があり、文書の検査と診断が（gh なしで）通る", () => {
-  withTemp((dir) => {
-    const dest = join(dir, "project");
-    mkdirSync(dest);
-    pythonProject(dest);
-    const r = exportTo(dest);
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(
-      GITHUB_FILES.filter((file) => existsSync(join(dest, file))),
-      [],
-      "GitHub の流れのファイルを写さない",
-    );
-    assert.ok(!existsSync(join(dest, ".claude/skills")), "スキルが無いので、そこを指すリンクも作らない");
-    assert.equal(readFileSync(join(dest, "AGENTS.md"), "utf8"), read("kit/agents.template.md"));
-    fillPython(dest);
-    gitIn(dest, "config", "core.hooksPath", ".githooks");
-    const node = (...args: string[]) => spawnSync("node", args, { cwd: dest, encoding: "utf8" });
-    const fast = node("kit/run.mjs", "fast");
-    assert.equal(fast.status, 0, fast.stdout + fast.stderr);
-    assert.match(fast.stderr, /Ran 1 test/);
-    const commit = () =>
-      spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
-        cwd: dest,
-        encoding: "utf8",
-      });
-    gitIn(dest, "add", "-A");
-    const passed = commit();
-    assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+for (const [label, example, presets] of [
+  ["Python 検査だけ", PYTHON, []],
+  ["Python＋github", PYTHON, ["github"]],
+  ["Node 検査だけ", NODE, ["node"]],
+  ["Node＋github", NODE, ["node", "github"]],
+] as const) {
+  const github = presets.some((p) => p === "github");
+  const node = presets.some((p) => p === "node");
+  test(`${label}: 書き出し、直後の --diff に違いが無く、検査とコミット前のフックがテストの成否で通る・止まり、選んでいないプリセットのファイルが無く、--update で選んだプリセットとコピー先の設定が残る`, () => {
+    withTemp((dir) => {
+      const dest = join(dir, "project");
+      mkdirSync(dest);
+      for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
+      gitIn(dest, "init", "-q");
+      const args = presets.flatMap((p) => ["--preset", p]);
+      const r = exportTo(dest, ...args);
+      assert.equal(r.status, 0, r.stderr);
+      const exists = (file: string) =>
+        existsSync(join(dest, file)) || lstatSync(join(dest, file), { throwIfNoEntry: false });
+      const absent = [
+        ...(github ? [] : GITHUB_FILES),
+        ...(node ? [] : NODE_FILES),
+        ...(github && node ? [] : NODE_WITH_GITHUB),
+        ...OPTIONAL_FILES,
+      ];
+      const present = [
+        ...(github ? GITHUB_FILES : []),
+        ...(node ? NODE_FILES : []),
+        ...(github && node ? NODE_WITH_GITHUB : []),
+      ];
+      assert.deepEqual(absent.filter(exists), [], "選んでいないプリセットのファイルは無い");
+      assert.deepEqual(
+        present.filter((file) => !exists(file)),
+        [],
+        "選んだプリセットのファイルはある",
+      );
+      const template = github ? "kit/github/agents.template.md" : "kit/agents.template.md";
+      assert.equal(readFileSync(join(dest, "AGENTS.md"), "utf8"), read(template), "AGENTS.md のひな形");
 
-    // テストをわざと失敗させる（Python は大きさと時刻が同じなら古いバイトコードを使うので、大きさを変える）
-    write(dest, "app.py", "def add(a, b):\n    return a + b + 1\n");
-    assert.notEqual(node("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
-    gitIn(dest, "add", "-A");
-    assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
-    write(dest, "app.py", "def add(a, b):\n    return a + b\n");
+      const diff = exportTo(dest, ...args, "--diff");
+      assert.equal(diff.status, 0, diff.stderr);
+      assert.doesNotMatch(diff.stdout, /違う:|無い:|規則がありません/, diff.stdout);
 
-    const docs = node("kit/check-docs.mjs");
-    assert.equal(docs.status, 0, docs.stdout + docs.stderr);
-    // PATH には git と node だけを置く（gh が無くても、GitHub の流れを選ばなければ必須の不足にしない）
-    const bin = join(dir, "bin");
-    mkdirSync(bin);
-    for (const name of ["git", "node"]) {
-      const found = execFileSync("which", [name], { encoding: "utf8" }).trim();
-      symlinkSync(found, join(bin, name));
-    }
-    const doctor = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8", env: { PATH: bin } });
-    assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
-    assert.doesNotMatch(doctor.stdout, /設定不足|参照切れ|Item added to project/);
+      fillConfig(dest, example);
+      gitIn(dest, "config", "core.hooksPath", ".githooks");
+      const run = (...a: string[]) => spawnSync("node", a, { cwd: dest, encoding: "utf8" });
+      const fast = run("kit/run.mjs", "fast");
+      assert.equal(fast.status, 0, fast.stdout + fast.stderr);
+      const commit = () =>
+        spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
+          cwd: dest,
+          encoding: "utf8",
+        });
+      gitIn(dest, "add", "-A");
+      const passed = commit();
+      assert.equal(passed.status, 0, passed.stdout + passed.stderr);
+      const docs = run("kit/check-docs.mjs");
+      assert.equal(docs.status, 0, docs.stdout + docs.stderr);
+
+      // テストをわざと失敗させる
+      for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
+      assert.notEqual(run("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
+      gitIn(dest, "add", "-A");
+      assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
+      for (const file of Object.keys(example.broken)) write(dest, file, example.files[file] ?? "");
+
+      if (!github) {
+        // PATH には git と node だけを置く（gh が無くても、GitHub の流れを選ばなければ必須の不足にしない）
+        const bin = join(dir, "bin");
+        mkdirSync(bin);
+        for (const name of ["git", "node"])
+          symlinkSync(execFileSync("which", [name], { encoding: "utf8" }).trim(), join(bin, name));
+        const doctor = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8", env: { PATH: bin } });
+        assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+        assert.doesNotMatch(doctor.stdout, /設定不足|参照切れ|Item added to project/);
+      }
+
+      // コピー先の設定を変えてコミットし、今の版へ --update する
+      const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+      assert.ok(isRecord(settings) && isRecord(settings["permissions"]));
+      const deny: unknown = settings["permissions"]["deny"];
+      assert.ok(Array.isArray(deny));
+      const rule = "Bash(example-deploy *)";
+      const own = {
+        ...settings,
+        permissions: { ...settings["permissions"], deny: [...deny.map(String), rule] },
+      };
+      write(dest, ".claude/settings.json", `${JSON.stringify(own, null, 2)}\n`);
+      const config = readFileSync(join(dest, "kit.config.json"), "utf8");
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-qm", "設定を変えた");
+      const version = readFileSync(join(dest, ".kit-version"), "utf8");
+      const updated = exportTo(dest, "--update");
+      assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+      assert.equal(
+        readFileSync(join(dest, ".kit-version"), "utf8").split("\n")[1],
+        version.split("\n")[1],
+        "プリセット",
+      );
+      assert.equal(readFileSync(join(dest, "kit.config.json"), "utf8"), config, "コピー先の kit.config.json");
+      assert.ok(permissionsOf(dest, "deny").includes(rule), "コピー先で足した規則");
+      assert.deepEqual(absent.filter(exists), [], "--update も、選んでいないプリセットのファイルを写さない");
+    });
   });
-});
-
-test("同じ Python のプロジェクトに github を足すと、GitHub の流れのファイルと、作業の流れを足した AGENTS.md のひな形を書き、文書の検査が通る", () => {
-  withTemp((dest) => {
-    pythonProject(dest);
-    const r = exportTo(dest, "--preset", "github");
-    assert.equal(r.status, 0, r.stderr);
-    assert.deepEqual(
-      GITHUB_FILES.filter((file) => !existsSync(join(dest, file))),
-      [],
-    );
-    const agents = readFileSync(join(dest, "AGENTS.md"), "utf8");
-    assert.equal(agents, read("kit/github/agents.template.md"));
-    assert.match(agents, /node kit\/merge\.mjs/);
-    fillPython(dest);
-    const docs = spawnSync("node", ["kit/check-docs.mjs"], { cwd: dest, encoding: "utf8" });
-    assert.equal(docs.status, 0, docs.stdout + docs.stderr);
-  });
-});
+}
 
 test("Node の最小例で node と github を一緒に選ぶと、kit.config.json のひな形は両方の断片を持つ（node だけなら GitHub の項目は無い）", () => {
   const configOf = (...args: string[]) => {
@@ -1447,17 +1546,6 @@ test("Node の最小例で node と github を一緒に選ぶと、kit.config.js
   assert.equal(both.docs["devProcess"], "docs/dev-process.md", "github の断片");
   for (const path of [".github/", ".npmrc", "kit/", ".codex/"])
     assert.ok(both.paths.includes(path), `審査の対象に ${path}`);
-});
-
-test("検査だけでも github 付きでも、書き出した直後の --diff は違いを出さない", () => {
-  for (const args of [[], ["--preset", "github"]])
-    withTemp((dest) => {
-      gitIn(dest, "init", "-q");
-      assert.equal(exportTo(dest, ...args).status, 0);
-      const diff = exportTo(dest, ...args, "--diff");
-      assert.equal(diff.status, 0, diff.stderr);
-      assert.doesNotMatch(diff.stdout, /違う:|無い:|規則がありません/, `${args.join(" ")}\n${diff.stdout}`);
-    });
 });
 
 /** 中核（core/ と、kit.config.json・AGENTS.md のひな形）と、github（gh/ と、その規則・ひな形の断片）、github を要る extra の元 */

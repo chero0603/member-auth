@@ -9,8 +9,11 @@ type Create = Record<string, string | Record<string, unknown> | unknown[]>;
  * .claude/settings.json に入れる権限とフックの規則のファイル（中核とプリセットのものを足し合わせる）
  */
 type Part = { files: string[]; create: Create; settings?: string };
-/** プリセット。requires は、一緒に選ぶ必要のあるプリセットの名前 */
-type Preset = Part & { description: string; requires: string[] };
+/**
+ * プリセット。requires は、一緒に選ぶ必要のあるプリセットの名前。with は、ほかのプリセットの名前から、そのプリセットも選んだ
+ * ときだけ写すファイル（node と github の両方で要る .github/dependabot.yml など）
+ */
+type Preset = Part & { description: string; requires: string[]; with: Record<string, string[]> };
 /** kit/manifest.json の中身 */
 export type Manifest = { core: Part; presets: Record<string, Preset> };
 
@@ -48,10 +51,16 @@ export function parseManifest(raw: unknown): { manifest: Manifest } | { problems
     if (!isText(description)) problems.push(`presets.${name}.description（文字列）`);
     const known = Array.isArray(requires) && requires.every((r) => isText(r) && r !== name && names.includes(r));
     if (!known) problems.push(`presets.${name}.requires（ほかのプリセットの名前の配列）`);
+    const rawWith = (isRecord(value) ? value["with"] : undefined) ?? {};
+    const withOk =
+      isRecord(rawWith) &&
+      Object.entries(rawWith).every(([n, files]) => n !== name && names.includes(n) && isTexts(files));
+    if (!withOk) problems.push(`presets.${name}.with（ほかのプリセットの名前から、1 つ以上のパスの配列への対応）`);
     presets[name] = {
       ...part(`presets.${name}`, value),
       description: isText(description) ? description : "",
       requires: known ? requires.filter(isText) : [],
+      with: withOk ? Object.fromEntries(Object.entries(rawWith).flatMap(([n, f]) => (isTexts(f) ? [[n, f]] : []))) : {},
     };
   }
   return problems.length ? { problems } : { manifest: { core, presets } };
@@ -66,11 +75,23 @@ const inAny = (entries: string[], file: string) => entries.some((e) => under(e, 
  * ものと、選んだプリセットの一覧に入るもの。プリセットに書いたファイルは、中核のディレクトリの中にあっても中核に入れない
  */
 export function exportedFiles(manifest: Manifest, presets: string[], listed: string[]): string[] {
-  const allPresets = Object.values(manifest.presets).flatMap((p) => p.files);
-  const chosen = presets.flatMap((name) => manifest.presets[name]?.files ?? []);
+  const allPresets = Object.values(manifest.presets).flatMap((p) => [...p.files, ...Object.values(p.with).flat()]);
+  const chosen = presetEntries(manifest, presets);
   return listed
     .filter((f) => (inAny(manifest.core.files, f) && !inAny(allPresets, f)) || inAny(chosen, f))
     .sort((a, b) => a.localeCompare(b));
+}
+
+/** 選んだプリセットの一覧（files と、with のうち相手のプリセットも選んだもの） */
+export function presetEntries(manifest: Manifest, presets: string[]): string[] {
+  return presets.flatMap((name) => {
+    const preset = manifest.presets[name];
+    if (!preset) return [];
+    return [
+      ...preset.files,
+      ...Object.entries(preset.with).flatMap(([other, f]) => (presets.includes(other) ? f : [])),
+    ];
+  });
 }
 
 /** presets（選んだプリセット）のうち、requires に書いたプリセットが選ばれていないもの（「名前（要るもの）」の形） */

@@ -41,6 +41,25 @@ test("kit/manifest.json の形の違いは、項目の名前と求める形で�
   }
 });
 
+test("with は、ほかの存在するプリセットの名前から 1 つ以上のパスへの対応だけを受け付け、相手も選んだときだけ写す", () => {
+  const preset = (w: unknown) => ({ description: "d", files: ["a"], with: w });
+  for (const w of [["x"], { gone: ["x"] }, { a: ["x"] }, { b: [] }, { b: "x" }]) {
+    assert.deepEqual(
+      parseManifest({ core: { files: ["k/"] }, presets: { a: preset(w), b: { description: "d", files: ["b"] } } }),
+      { problems: ["presets.a.with（ほかのプリセットの名前から、1 つ以上のパスの配列への対応）"] },
+      JSON.stringify(w),
+    );
+  }
+  const parsed = parseManifest({
+    core: { files: ["k/"] },
+    presets: { a: preset({ b: ["k/both.yml"] }), b: { description: "d", files: ["b"] } },
+  });
+  assert.ok("manifest" in parsed);
+  const files = ["a", "b", "k/both.yml", "k/x"];
+  assert.deepEqual(exportedFiles(parsed.manifest, ["a"], files), ["a", "k/x"], "相手を選ばなければ中核にも入らない");
+  assert.deepEqual(exportedFiles(parsed.manifest, ["a", "b"], files), files);
+});
+
 test("requires に書いたプリセットを一緒に選んでいないプリセットを挙げる", () => {
   const parsed = parseManifest({
     core: { files: ["a"] },
@@ -127,7 +146,9 @@ test("合わせた JSON は、整形（biome の既定）と同じ形で書く�
 
 const manifest: Manifest = {
   core: { files: ["kit/", "docs/a.md"], create: { "a.json": {} }, settings: "core.json" },
-  presets: { node: { description: "Node", files: ["biome.json"], create: {}, settings: "node.json", requires: [] } },
+  presets: {
+    node: { description: "Node", files: ["biome.json"], create: {}, settings: "node.json", requires: [], with: {} },
+  },
 };
 
 test("ファイルの名前で書いた項目は、その名前で始まるほかのファイルには当たらない", () => {

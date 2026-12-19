@@ -418,9 +418,12 @@ if (mode === "update") {
     `${dest} を ${kitVersion.version} から ${version} に上げました（プリセット: ${presetNames}）。変えたファイル ${updated.length} 件、新しく書いたファイル ${written.length} 件。違いは、コピー先の git diff で確かめてください。`,
   );
   report("手元の変更とぶつかったファイル（<<<<<<< の印のところを直してください）:", conflicts);
-  // 選んでいないプリセットに移ったファイルには、その名前を添える
+  // 選んでいないプリセットに移ったファイルには、その名前（with のファイルは、一緒に選ぶプリセットとの組）を添える
   const movedTo = (file) =>
-    Object.keys(manifest.presets).find((name) => exportedFiles(manifest, [name], listed).includes(file));
+    Object.entries(manifest.presets)
+      .flatMap(([name, preset]) => [[name], ...Object.keys(preset.with).map((other) => [name, other])])
+      .find((names) => exportedFiles(manifest, names, listed).includes(file))
+      ?.join(" と ");
   report(
     "今の版で無くなったファイル（古いまま残っているので、消してください。プリセットに移ったものを使い続けるなら、消したあと、.kit-version の presets: の行にその名前を足してコミットし、もう一度 --update を実行してください）:",
     baseFiles

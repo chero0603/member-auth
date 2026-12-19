@@ -9,6 +9,7 @@ import {
   missingSettings,
   parseKitVersion,
   parseManifest,
+  presetEntries,
   settingsFiles,
   type Manifest,
 } from "./export.ts";
@@ -79,11 +80,7 @@ const presetsOf = (probe: Probe, missing: string[]): string[] | null => {
 
 /** 書き出したはずのファイル（中核・選んだプリセット・ひな形）。リンクの先が無ければ参照切れ、無ければ設定不足 */
 const checkFiles = (probe: Probe, manifest: Manifest, presets: string[], f: Findings) => {
-  const entries = [
-    ...manifest.core.files,
-    ...presets.flatMap((name) => manifest.presets[name]?.files ?? []),
-    ...createdPaths(manifest, presets),
-  ];
+  const entries = [...manifest.core.files, ...presetEntries(manifest, presets), ...createdPaths(manifest, presets)];
   for (const entry of new Set(entries)) {
     const path = entry.replace(/\/$/, "");
     if (probe.exists(path)) continue;
