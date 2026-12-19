@@ -3,15 +3,15 @@
 // 再現テストの途中（kit/mutation.ts の MUTATION_MARKER）は、作業ツリーが修正前の中身なので検査しない。
 // kit.config.json を読めない（壊れている・項目が足りない、kit/ の読み込み自体が失敗する）ときも、理由を出して止める
 // （例外で終わると止められず、検査を動かさずに作業を終えられてしまう）。
-// 直せないまま止まり続けないよう、同じセッションで続けて止めるのは 3 回まで。
+// 直せないまま止まり続けないよう、同じセッションで続けて止めるのは 3 回まで（上限の扱いは agent-policy.mjs の stopAction）。
 import { spawnSync } from "node:child_process";
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import { keepWorking, readInput } from "./agent-io.mjs";
+import { MAX_STOP_BLOCKS, stopAction } from "./agent-policy.mjs";
 
-const MAX_BLOCKS = 3;
 const root = process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const input = readInput();
 const counter = join(tmpdir(), `kit-stop-${String(input.session_id ?? "unknown").replace(/[^\w-]/g, "")}`);
@@ -76,10 +76,15 @@ let blocks = 0;
 try {
   blocks = input.stop_hook_active ? Number(readFileSync(counter, "utf8")) || 0 : 0;
 } catch {}
-if (blocks >= MAX_BLOCKS) {
+const action = stopAction(blocks);
+if (action === "notify") {
   rmSync(counter, { force: true });
-  console.log(JSON.stringify({ systemMessage: `${label} が ${MAX_BLOCKS} 回続けて失敗したまま終わりました。` }));
+  console.log(JSON.stringify({ systemMessage: `${label} が ${MAX_STOP_BLOCKS} 回続けて失敗したまま終わりました。` }));
   process.exit(0);
 }
 writeFileSync(counter, String(blocks + 1));
-keepWorking(failure);
+keepWorking(
+  action === "report"
+    ? `${label} が ${MAX_STOP_BLOCKS} 回続けて失敗しました。これ以上は直さず、検査が失敗したままであることと、その理由を報告に書いて終えてください。`
+    : failure,
+);

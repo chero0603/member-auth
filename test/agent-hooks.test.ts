@@ -112,7 +112,7 @@ test("中身の検索に glob を付けると .gitignore と隠しファイル�
   const project = mkdtempSync(join(tmpdir(), "private-files-glob-"));
   t.after(() => rmSync(project, { recursive: true, force: true }));
   mkdirSync(join(project, ".claude/hooks"), { recursive: true });
-  for (const name of ["private-files.mjs", "agent-io.mjs"])
+  for (const name of ["private-files.mjs", "agent-io.mjs", "agent-policy.mjs"])
     copyFileSync(hookPath(name), join(project, ".claude/hooks", name));
   writeFileSync(
     join(project, ".claude/settings.json"),
