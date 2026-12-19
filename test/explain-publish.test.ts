@@ -32,10 +32,15 @@ const answer = (args) => {
   save();
   const key = args.slice(0, 3).join(" ");
   if (args[0] === "--version") return "gh version " + state.version + " (2026-12-16)\\nhttps://github.com/cli/cli/releases/tag/v" + state.version + "\\n";
-  if (key.startsWith("pr view ") && value("--json") === "closingIssuesReferences") {
+  if (key.startsWith("pr view ")) {
     const issues = state.prs[args[2]];
     if (!issues) throw new Error("no pull requests found");
-    return JSON.stringify({ closingIssuesReferences: issues.map((n) => ({ number: n, url: "https://github.com/o/r/issues/" + n })) });
+    // 頼まれた欄（--json）だけを返す。PR のコメントは、comments の「<PR> <本文>」のうち、その PR のもの
+    const fields = {
+      closingIssuesReferences: issues.map((n) => ({ number: n, url: "https://github.com/o/r/issues/" + n })),
+      comments: state.comments.filter((c) => c.startsWith(args[2] + " ")).map((c) => ({ body: c.slice(args[2].length + 1) })),
+    };
+    return JSON.stringify(Object.fromEntries(value("--json").split(",").map((f) => [f, fields[f]])));
   }
   if (key === "issue artifact list" && value("--json") === "number,name,url")
     return JSON.stringify((state.artifacts[args[3]] ?? []).map(({ number, name, url }) => ({ number, name, url })));
@@ -99,7 +104,7 @@ const isState = (value: unknown): value is State =>
 
 /** state で、スクリプトを args で実行する（"<解説>" は、中身が body の一時的な Markdown のファイルのパスに置き換える） */
 const run = (
-  state: Omit<State, "calls" | "comments">,
+  state: Omit<State, "calls" | "comments"> & { comments?: string[] },
   args: string[],
   body = "# 解説\n\n```mermaid\nflowchart LR\n  a --> b\n```\n",
 ) => {
@@ -108,7 +113,7 @@ const run = (
     const fake = join(dir, "fake-gh.cjs");
     writeFileSync(fake, FAKE_GH);
     const statePath = join(dir, "state.json");
-    writeFileSync(statePath, JSON.stringify({ ...state, comments: [], calls: [] }));
+    writeFileSync(statePath, JSON.stringify({ comments: [], ...state, calls: [] }));
     const doc = join(dir, "explain.md");
     writeFileSync(doc, body);
     const r = spawnSync("node", ["--require", fake, SCRIPT, ...args.map((a) => (a === "<解説>" ? doc : a))], {
@@ -142,12 +147,13 @@ test("初めて出すときは、PR が閉じた Issue に「変更の解説」�
   assert.match(r.stdout, new RegExp(`${url}$`, "m"));
 });
 
-test("同じ名前の artifact があれば、作らずに中身を置き換え（版が重なる）、PR にはもうコメントしない", () => {
+test("同じ名前の artifact があれば、作らずに中身を置き換え（版が重なる）、URL をもうコメントした PR にはコメントしない", () => {
   const existing = [
     { number: 1, name: "ほかの資料", url: `${issueUrl(294)}/artifacts/1`, body: "x", versions: 1 },
     { number: 2, name: NAME, url: `${issueUrl(294)}/artifacts/2`, body: "前の解説", versions: 1 },
   ];
-  const r = run({ version: "2.108.0", prs: { 300: [294] }, artifacts: { [issueUrl(294)]: existing } }, [
+  const comments = [`300 ${NAME}: ${issueUrl(294)}/artifacts/2`];
+  const r = run({ version: "2.108.0", prs: { 300: [294] }, artifacts: { [issueUrl(294)]: existing }, comments }, [
     "<解説>",
     "300",
   ]);
@@ -157,7 +163,7 @@ test("同じ名前の artifact があれば、作らずに中身を置き換え�
   assert.deepEqual(other, existing[0], "ほかの名前のものは触らない");
   assert.equal(explain?.versions, 2);
   assert.match(explain?.body ?? "", /^# 解説/);
-  assert.deepEqual(r.after.comments, []);
+  assert.deepEqual(r.after.comments, comments);
   assert.match(r.stdout, /artifacts\/2$/m);
 });
 
@@ -212,4 +218,21 @@ test("図（```mermaid のブロック）が 1 つも無い解説は、gh を呼
     assert.match(r.stderr, /mermaid/);
     assert.deepEqual(r.after.calls, []);
   }
+});
+
+test("作った後に PR へのコメントが途中で失敗しても、もう一度出せば、URL のコメントがまだ無い PR にだけコメントする", () => {
+  // 1 回目: #294 に作り、#300 にはコメントできたが、#301 へのコメントで失敗した後の状態
+  const url = `${issueUrl(294)}/artifacts/1`;
+  const r = run(
+    {
+      version: "2.108.0",
+      prs: { 300: [294], 301: [294] },
+      artifacts: { [issueUrl(294)]: [{ number: 1, name: NAME, url, body: "前の解説", versions: 1 }] },
+      comments: [`300 ${NAME}: ${url}`],
+    },
+    ["<解説>", "300", "301"],
+  );
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(on(r.after, 294).length, 1, "作らずに置き換える");
+  assert.deepEqual(r.after.comments, [`300 ${NAME}: ${url}`, `301 ${NAME}: ${url}`]);
 });

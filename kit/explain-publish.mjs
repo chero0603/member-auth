@@ -1,8 +1,9 @@
 // 人向けの解説（/explain-changes が書く Markdown）を、PR が閉じた Issue の artifact に出す（#294）。
 // 使い方: node kit/explain-publish.mjs <Markdown のファイル> <PR 番号>...
-// Issue ごとに、名前が「変更の解説」の artifact を 1 つ持つ。あれば中身を置き換え（GitHub が版の履歴を残す）、無ければ作って、
-// その Issue を閉じる PR に URL をコメントする（置き換えたときは URL が変わらないので、コメントしない）。gh の
-// `gh issue artifact` を使うので、どの AI エージェントでも同じに出せる。gh が 2.103.0 より古ければ、何も書かずに 1 で止まる
+// Issue ごとに、名前が「変更の解説」の artifact を 1 つ持つ。あれば中身を置き換え（GitHub が版の履歴を残す）、無ければ作る。
+// その Issue を閉じる PR のうち、URL をまだコメントしていない PR にだけコメントする（作った後にコメントが失敗しても、もう一度
+// 出せば貼られる）。gh の `gh issue artifact` を使うので、どの AI エージェントでも同じに出せる。gh が 2.103.0 より古ければ、
+// 何も書かずに 1 で止まる
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
 
@@ -41,27 +42,32 @@ if (!version || older(version))
 
 // Issue（URL）ごとに、それを閉じる PR を集める。PR が Issue を閉じなければ、どこにも書かずに止まる
 const closers = new Map();
+const commented = new Map();
 for (const pr of prs) {
-  const { closingIssuesReferences: issues } = JSON.parse(gh("pr", "view", pr, "--json", "closingIssuesReferences"));
+  const { closingIssuesReferences: issues, comments } = JSON.parse(
+    gh("pr", "view", pr, "--json", "closingIssuesReferences,comments"),
+  );
   if (!issues.length)
     stop(`PR #${pr} が閉じる Issue がありません（本文の Closes #<番号>）。解説の出し先が決まらないので止めます。`);
   for (const { url } of issues) closers.set(url, [...(closers.get(url) ?? []), pr]);
+  commented.set(
+    pr,
+    comments.map((comment) => comment.body),
+  );
 }
 
+const artifactOf = (issue) =>
+  JSON.parse(gh("issue", "artifact", "list", issue, "--json", "number,name,url")).find(
+    (artifact) => artifact.name === NAME,
+  );
 for (const [issue, closing] of closers) {
-  const found = JSON.parse(gh("issue", "artifact", "list", issue, "--json", "number,name,url")).find(
-    (artifact) => artifact.name === NAME,
-  );
-  if (found) {
-    gh("issue", "artifact", "edit", issue, String(found.number), "--body-file", file);
-    console.log(`${issue} の「${NAME}」を置き換えました（前の版は履歴に残ります）: ${found.url}`);
-    continue;
-  }
-  gh("issue", "artifact", "create", issue, "--body-file", file, "--name", NAME);
-  const created = JSON.parse(gh("issue", "artifact", "list", issue, "--json", "number,name,url")).find(
-    (artifact) => artifact.name === NAME,
-  );
-  if (!created) stop(`${issue} に「${NAME}」を作りましたが、一覧に見つかりません。`);
-  for (const pr of closing) gh("pr", "comment", pr, "--body", `${NAME}: ${created.url}`);
-  console.log(`${issue} に「${NAME}」を作り、PR #${closing.join("・#")} に URL をコメントしました: ${created.url}`);
+  const found = artifactOf(issue);
+  if (found) gh("issue", "artifact", "edit", issue, String(found.number), "--body-file", file);
+  else gh("issue", "artifact", "create", issue, "--body-file", file, "--name", NAME);
+  const { url } = found ?? artifactOf(issue) ?? stop(`${issue} に「${NAME}」を作りましたが、一覧に見つかりません。`);
+  const missing = closing.filter((pr) => !commented.get(pr).some((body) => body.includes(url)));
+  for (const pr of missing) gh("pr", "comment", pr, "--body", `${NAME}: ${url}`);
+  const action = found ? "置き換えました（前の版は履歴に残ります）" : "作りました";
+  const notice = missing.length ? `。PR #${missing.join("・#")} に URL をコメントしました` : "";
+  console.log(`${issue} の「${NAME}」を${action}${notice}: ${url}`);
 }
