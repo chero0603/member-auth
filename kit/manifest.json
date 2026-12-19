@@ -51,6 +51,7 @@
       "settings": "kit/node/settings.json",
       "create": {
         "kit.config.json": "kit/node/kit.config.template.json",
+        ".gitignore": "kit/node/gitignore.template",
         "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },
         ".oxlintrc.json": "kit/node/oxlintrc.template.json"
       }

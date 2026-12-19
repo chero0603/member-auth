@@ -1,0 +1,2 @@
+# npm ci・npm install が作る（git が無視しないと、変異の計測と手元の確かめが未コミットの変更として止まる）
+node_modules/

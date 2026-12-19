@@ -1170,9 +1170,19 @@ for (const preset of [[], ["--preset", "node"]]) {
             bypass: { extensions: [".js"], patterns: [{ pattern: "ignore", why: "抑止" }] },
           }),
         );
+      // Node 版の ciInstall の代役は、npm ci と同じく node_modules にファイルを作る（git が無視しなければ、計測が止まる）
       writeFileSync(
         join(dest, "probe.mjs"),
-        'console.log(process.argv[2]); if(process.argv[2]==="fail") process.exit(7);',
+        [
+          'import { mkdirSync, writeFileSync } from "node:fs";',
+          "const [name] = process.argv.slice(2);",
+          "console.log(name);",
+          'if (name === "fail") process.exit(7);',
+          'if (name === "ciInstall") {',
+          '  mkdirSync("node_modules/dep", { recursive: true });',
+          '  writeFileSync("node_modules/dep/index.js", "");',
+          "}",
+        ].join("\n"),
       );
       write(dest, "src/rule.js", "export const valid = n => n > 0;");
       write(dest, "measure.mjs", 'if (process.argv[2] !== "src/rule.js:1-1") process.exit(1);');
