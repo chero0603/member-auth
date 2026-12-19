@@ -318,3 +318,35 @@ test("設定に書いた秘密の値を出さない（壊れた設定を指摘�
     assert.ok(!r.output.includes(DUMMY), r.output);
   });
 });
+
+test("フックのスクリプトは、リポジトリの直下を指す形だけを確かめ、外を指すものは実機確認待ちに回す", () => {
+  withInstalled((setup) => {
+    editJson(join(setup.dest, ".claude/settings.json"), (s) => {
+      const hooks = record(s["hooks"]);
+      hooks["Stop"] = [
+        ...list(hooks["Stop"]),
+        {
+          hooks: [
+            { type: "command", command: "node $CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.mjs" },
+            { type: "command", command: "python3 /opt/tools/lint.py" },
+            { type: "command", command: "bash ~/bin/notify.sh" },
+          ],
+        },
+      ];
+    });
+    const ok = doctor(setup);
+    assert.equal(ok.status, 0, ok.output);
+    assert.equal(ok.sections["参照切れ"], undefined, ok.output);
+    assert.ok(has(ok.sections["実機確認待ち"], "/opt/tools/lint.py"), ok.output);
+    assert.ok(has(ok.sections["実機確認待ち"], "~/bin/notify.sh"), ok.output);
+
+    editJson(join(setup.dest, ".claude/settings.json"), (s) => {
+      const hooks = record(s["hooks"]);
+      hooks["Stop"] = [{ hooks: [{ type: "command", command: "node $CLAUDE_PROJECT_DIR/.claude/hooks/gone.mjs" }] }];
+    });
+    const broken = doctor(setup);
+    assert.equal(broken.status, 1, broken.output);
+    assert.ok(has(broken.sections["参照切れ"], ".claude/hooks/gone.mjs"), broken.output);
+    assert.ok(!has(broken.sections["参照切れ"], "CLAUDE_PROJECT_DIR"), broken.output);
+  });
+});

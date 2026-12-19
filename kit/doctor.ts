@@ -31,8 +31,12 @@ export type Findings = { missing: string[]; broken: string[]; unsupported: strin
 
 const AGENT_CLIS = ["claude", "codex", "copilot"];
 const REQUIRED_TOOLS = ["git", "gh"];
-/** フックのコマンドの中の、スクリプトのパス（変数や $(...) の後ろの / からではなく、名前から始まるもの） */
-const SCRIPT = /[\w.-]+(?:\/[\w.-]+)+\.(?:mjs|cjs|js|ts|sh|py)\b/g;
+/** スクリプトのパスの形（リポジトリの直下からの相対パス） */
+const SCRIPT = /^[\w.-]+(?:\/[\w.-]+)+\.(?:mjs|cjs|js|ts|sh|py)$/;
+/** スクリプトの形の語（先頭に何が付いていてもよい） */
+const SCRIPT_LIKE = /\.(?:mjs|cjs|js|ts|sh|py)$/;
+/** リポジトリの直下を指す書き方（取り除くと、直下からの相対パスになる） */
+const ROOT_PREFIX = /(?:\$\{CLAUDE_PROJECT_DIR\}|\$CLAUDE_PROJECT_DIR|\$\(git rev-parse --show-toplevel\))\//g;
 
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const texts = (v: unknown): string[] => (Array.isArray(v) ? v.filter(isText) : []);
@@ -143,12 +147,20 @@ const checkConfigPaths = (probe: Probe, raw: unknown, f: Findings) => {
     );
 };
 
-/** フックの設定が呼ぶスクリプト */
+/**
+ * フックの設定が呼ぶスクリプト。リポジトリの直下からの相対パス（直下を指す変数の後ろを含む）だけを確かめ、絶対パス・~・
+ * ほかの変数の後ろのものは、この診断では場所が決まらないので実機確認待ちに回す
+ */
 const checkHookScripts = (probe: Probe, f: Findings) => {
   for (const file of [".claude/settings.json", ".codex/hooks.json"]) {
-    const scripts = commandsIn(parseJson(probe.read(file))).flatMap((command) => command.match(SCRIPT) ?? []);
-    for (const script of new Set(scripts))
-      if (!probe.exists(script)) f.broken.push(`${file} のフックが呼ぶ ${script} がありません`);
+    const words = commandsIn(parseJson(probe.read(file))).flatMap((command) =>
+      command.replace(ROOT_PREFIX, "").split(/[\s"';&|]+/),
+    );
+    for (const word of new Set(words.filter((w) => SCRIPT_LIKE.test(w)))) {
+      if (!SCRIPT.test(word))
+        f.manual.push(`${file} のフックが呼ぶ ${word} があるか（リポジトリの外を指すので確かめていません）`);
+      else if (!probe.exists(word)) f.broken.push(`${file} のフックが呼ぶ ${word} がありません`);
+    }
   }
 };
 
