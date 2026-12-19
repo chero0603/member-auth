@@ -14,7 +14,8 @@ git に入らないものを、PC ごとに用意します。
 | --- | --- | --- |
 | Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
 | パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
-| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を AI エージェントが扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| Claude Code（使うとき） | v2.1.277 以上（`claude --version`）。それより前の版は指示の `AGENTS.md` を読まない | Mac と同じ |
 | Claude Code の手元の設定 | `.claude/settings.local.example.json` を `.claude/settings.local.json` に写し、`env.GH_CONFIG_DIR` を、このリポジトリを読める gh のアカウントの設定フォルダの絶対パスに直す（作るときは `GH_CONFIG_DIR=<フォルダ> gh auth login` と `GH_CONFIG_DIR=<フォルダ> gh auth refresh -s project`）。Claude Code は値の `~`・`$HOME` を展開しないので、`/Users/` から書く。既定のアカウントで読めるなら `env` ごと消す。worktree には `node kit/worktree-setup.mjs` が写す | Mac と同じ（`/home/` から書く） |
 | Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
@@ -138,7 +139,7 @@ npm test
 | 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（lint・型検査の抑止コメント） | `kit/check-bypass.mjs` |
-| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
+| 5 | AI エージェント向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
 | 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
 | 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
 | 8 | 単体テストと、`src/domain`・`src/usecases` のカバレッジ（行・分岐・関数のどれかが下限を下回ると失敗。テストが読み込まないファイルも数える）。飛ばした（skip・todo）テストがあっても失敗 | `node --test`（`test/**/*.test.ts`。下限は `package.json` の `check`）、`kit/node/no-skip.mjs` |

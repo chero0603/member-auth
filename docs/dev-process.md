@@ -1,12 +1,12 @@
 # 開発の流れと守り
 
-人と Claude Code の分担、`main` と秘密の値の守りとその限界、Issue の優先度、ほかのプロジェクトへの書き出し方です。この文書はほかのプロジェクトへも写すので、このリポジトリに固有の値は `kit.config.json` に、固有の守り（秘密の値の置き場所、本番の操作）は `CLAUDE.md` から辿れる文書に書きます。
+人と AI エージェントの分担、`main` と秘密の値の守りとその限界、Issue の優先度、ほかのプロジェクトへの書き出し方です。この文書はほかのプロジェクトへも写すので、このリポジトリに固有の値は `kit.config.json` に、固有の守り（秘密の値の置き場所、本番の操作）は `AGENTS.md` から辿れる文書に書きます。
 
 ## 開発の進め方
 
-人は要件を決め、Claude Code が実装・品質・セキュリティを担います（2026-12-12 に決定、#80）。Claude Code の公式ベストプラクティスを大筋とし、pstack の考え方（実際に動かして確かめる、書いた者が判定しない、規則は文章より構造に入れる）を借りています。
+人は要件を決め、AI エージェントが実装・品質・セキュリティを担います（2026-12-12 に決定、#80）。AI エージェントは Claude Code・Codex CLI・Copilot CLI のどれでもよく、同じ指示（`AGENTS.md`）・手順・守り・審査で作業します（2026-12-19 に決定、#289）。Claude Code の公式ベストプラクティスを大筋とし、pstack の考え方（実際に動かして確かめる、書いた者が判定しない、規則は文章より構造に入れる）を借りています。
 
-| | 人 | Claude Code |
+| | 人 | AI エージェント |
 | --- | --- | --- |
 | 要件 | やりたいことを伝え、Issue の完了条件・範囲外と、判断の要る点を決めて承認する | 今の振る舞いを調べ、完了条件ごとに確かめるテストを決めた Issue を書く |
 | 実装と品質 | — | テストを先に書いて実装し、PR を出し、審査を通してマージする |
@@ -15,7 +15,7 @@
 
 作業は GitHub の Issue と Project（`kit.config.json` の `project`）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
 
-- `/issue-new <やりたいこと>`: Claude Code が Issue の下書きを作り、人が会話で承認すると Todo にして、そのまま着手します。承認したことは Issue のコメントに残ります。
+- `/issue-new <やりたいこと>`: AI エージェントが Issue の下書きを作り、人が会話で承認すると Todo にして、そのまま着手します。承認したことは Issue のコメントに残ります。
 - `/issue-run <Issue 番号>`: 着手から PR、審査、マージまでを、人を待たずに進めます。止まるのは、人の判断が要る点に当たったときと、審査で決着がつかないときだけです。人が Backlog から Todo にした Issue や、止まった Issue の続きにも使います。人を待たずに決めたこと（選ばなかった案と理由）は PR の `## Decisions` に残し、最後の報告で伝えます。空のままではマージの関門が止めます（2026-12-14 に決定、#184）。プリセット `explain` を選んだプロジェクトでは、最後に、マージした変更の人向けの解説を作り、Claude の Artifacts に公開します（人は審査をしないので、変更を追えるように。リポジトリには残さない。2026-12-14 に決定、#185）。
 - `/pr-merge <PR 番号>`: 審査とマージです。`/issue-run` が続けて行います。Dependabot の PR には、これを直接使います。
 
@@ -25,7 +25,7 @@ AI・人共通の `node kit/merge.mjs <PR> <SHA>` は、PR の ci と decisions�
 
 Dependabot が毎週（月曜の朝）作る依存の更新の PR（設定は .github/dependabot.yml。Node のプリセットにある）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md` と、このリポジトリに固有の観点 `kit.config.json` の `docs.dependencyReview`）で審査し、合格すれば Claude Code がマージします。メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
-Claude Code 向けの文書（`CLAUDE.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には Claude がコードから分からないことだけを 1 か所に書きます。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
+AI エージェント向けの文書（`AGENTS.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には AI エージェントがコードから分からないことだけを 1 か所に書きます。指示は `AGENTS.md` の 1 つだけにし、CLAUDE.md・.claude/CLAUDE.md・CLAUDE.local.md は置きません（どれかがあると Claude Code が `AGENTS.md` を読まないため。検査が止めます）。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
 
 既存の実行対象テストだけを変更した `fix/` PR では、同じファイルを分岐点と HEAD で実行し、修正前の失敗と修正後の成功の両方を審査に渡します。追加・削除やテスト以外の変更を含む場合は通常の再現判定を使います。
 
@@ -58,7 +58,7 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 ### 秘密の値とガードの設定を守っているものと、その限界
 
-実際の秘密の値は、リポジトリ（Claude Code の作業ディレクトリ）の外に置き、それを読むことは Claude Code の permissions でも止めます（deny）。置き場所と拒否の一覧は、このリポジトリに固有のことなので、`CLAUDE.md` から辿れる文書に書きます。ガードの設定（`.claude/` など）の編集は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（依存を入れるコマンドと、依存のファイルの編集）だけは、その場で人の承認が要ります（`.claude/settings.json` の `permissions.ask`）。Node のプリセットの依存の入れ方（kit/npm-install.mjs と、依存を足すときと CI の入れ方が読む `.npmrc`）は、インストール時のスクリプトを、依存のファイルで許したパッケージのものだけ動かします。断ったパッケージのものは動かさずに入れ、許すとも断るとも書いていないパッケージが持っていれば、どれも動かさずに止めます（許すか断るかは、依存のファイルの編集なので人が決める。#155・#160）。
+実際の秘密の値は、リポジトリ（AI エージェントの作業ディレクトリ）の外に置き、それを読むことは Claude Code の permissions でも止めます（deny）。置き場所と拒否の一覧は、このリポジトリに固有のことなので、`AGENTS.md` から辿れる文書に書きます。ガードの設定（`.claude/` など）の編集は止めず、PR の審査で見ます（2026-12-13 に決定、#98。人を待たずに進める作業が、編集の承認で止まらないようにするため）。依存の追加・更新（依存を入れるコマンドと、依存のファイルの編集）だけは、その場で人の承認が要ります（`.claude/settings.json` の `permissions.ask`）。Node のプリセットの依存の入れ方（kit/npm-install.mjs と、依存を足すときと CI の入れ方が読む `.npmrc`）は、インストール時のスクリプトを、依存のファイルで許したパッケージのものだけ動かします。断ったパッケージのものは動かさずに入れ、許すとも断るとも書いていないパッケージが持っていれば、どれも動かさずに止めます（許すか断るかは、依存のファイルの編集なので人が決める。#155・#160）。
 
 限界:
 
@@ -69,11 +69,11 @@ GitHub の ruleset とブランチ保護は使っていません（非公開リ�
 
 ### ガードの目的
 
-lint の層の規則、permissions、フック、マージの関門は、人や Claude のうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
+lint の層の規則、permissions、フック、マージの関門は、人や AI エージェントのうっかりを止める柵として置いています。意図的にすり抜ける書き方（`../../src/` を経由する import、`core.hookspath` のような大文字小文字の違い、gh のエイリアスなど）までは追いません。文字列の照合と lint では原理的に防ぎきれず、塞ぐたびにレビューで別の書き方が見つかって、Issue が増え続けたためです（2026-12-12 に決定）。抜け道は、事故で書いてしまう形のときだけ問題として扱います。
 
-ガードのファイルは、`kit.config.json` の `securityReviewPaths` に書いたもの（`CLAUDE.md`・`.claude/`・`.githooks/`・`.github/`・`kit/`・`kit.config.json`・依存のファイル・lint と型と整形の設定など。アプリのコードも同じく見る）です。これらを変えた PR は、`kit/review-input.mjs` が `セキュリティの審査: 要る` と出し、`/pr-merge` がセキュリティの審査でも見ます。編集に人の承認が要るのは、依存のファイル（`dependencyFiles`）だけです（#98）。
+ガードのファイルは、`kit.config.json` の `securityReviewPaths` に書いたもの（`AGENTS.md`・`.claude/`・`.githooks/`・`.github/`・`kit/`・`kit.config.json`・依存のファイル・lint と型と整形の設定など。アプリのコードも同じく見る）です。これらを変えた PR は、`kit/review-input.mjs` が `セキュリティの審査: 要る` と出し、`/pr-merge` がセキュリティの審査でも見ます。編集に人の承認が要るのは、依存のファイル（`dependencyFiles`）だけです（#98）。
 
-破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。このリポジトリでの置き場所と、拒否しているコマンドの一覧は、`CLAUDE.md` から辿れる文書に書きます。
+破られると取り返しがつかない次のものは、柵に頼らず、置き場所と権限で守ります。このリポジトリでの置き場所と、拒否しているコマンドの一覧は、`AGENTS.md` から辿れる文書に書きます。
 
 | 守るもの | 守り方 |
 | --- | --- |
@@ -83,7 +83,7 @@ lint の層の規則、permissions、フック、マージの関門は、人や 
 
 ### Issue の優先度
 
-作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを Claude Code が起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです（下の「起票の手順」）。Priority を見直して Todo に動かすのは人です。`/issue-new` で起票する Issue も、下書きの承認のときに人が Priority を決め、起票と同時に付けます（#102）。
+作業中や審査で見つけた範囲外の問題は、以前からのバグも含めて、下の表で high 以上（critical・high）に当たるものを AI エージェントが起票し、Priority を付けて Backlog に置きます。middle・low は起票せず、PR に 1 行で記録するだけです（下の「起票の手順」）。Priority を見直して Todo に動かすのは人です。`/issue-new` で起票する Issue も、下書きの承認のときに人が Priority を決め、起票と同時に付けます（#102）。
 
 Priority は Project の「Priority」欄の 4 段階で、色でも見分けられます。
 
@@ -94,7 +94,7 @@ Priority は Project の「Priority」欄の 4 段階で、色でも見分けら
 | middle | 黄 | 会員への影響が小さい不具合、開発環境の不具合 | 計画して |
 | low | 青 | 表示・文言の小さな改善、念のための整備、閉じてよいもの | 余裕があるときに |
 
-起票の手順（Claude Code が行う。その PR では直さない）:
+起票の手順（AI エージェントが行う。その PR では直さない）:
 
 1. `gh issue list --state open --search "<語>"` で重複を探す。あればその Issue にコメントを足して終える
 2. 種類に合う `.github/ISSUE_TEMPLATE/` のファイルの `label` を見出しにして本文を書き、先頭に見つけた経緯と、その作業が持ち込んだか以前からかを書く。`gh issue create --type <Bug|Feature|Task>` で起票する
@@ -114,6 +114,6 @@ node kit/export.mjs <コピー先> [--preset node] --diff     # 違いを見る
 
 - 書き出すと、コピー先に無いファイルだけを写し、`kit.config.json` のひな形、`.claude/settings.json`（`kit/settings.core.json` と、選んだプリセットの規則を足し合わせたもの。Node のプリセットは、依存の追加・更新を `permissions.ask` に入れる）、写した元のコミットと選んだプリセット（`.kit-version`）を書きます。すでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出します。`.claude/settings.json` がすでにあれば（既存の開発環境）、足りない規則（allow・ask・deny・フック・プラグイン）だけを足し、既存の規則と値は残します。リンクをたどるとコピー先の外になる場所には書きません。Issue のテンプレートの `projects` は、コピー先の `kit.config.json` の Project にします（まだひな形なら、その行を消します）。
 - `--update` は、`.kit-version` に記録した版・コピー先・今の版を、ファイルごとに git の 3 方向マージ（`git merge-file`）で合わせ、`.claude/settings.json` に足りない規則を足して、`.kit-version` を今のコミットにします。プリセットは `.kit-version` の記録を使います。手元の変更は残り、ぶつかったところには `<<<<<<<` の印が付くので、そのファイルの一覧を見て直します（1 で終える）。今の版で無くなったファイルと、選んでいないプリセットに移ったファイルは、消さずに一覧を出します（古いまま残るので、一覧の案内のとおり消すか、そのプリセットを足す）。結果を確かめるのも、途中で止まったときに戻すのも、コピー先の git で行います。そのため、コピー先に未コミットの変更があるときと、書けない場所（リンクの先など）や git が管理していないファイルがあるときは、何も変えずに止まります（2026-12-14 に決定、#166）。元のリポジトリに `.kit-version` のコミットが要ります。
-- コピー先では、人が次を行います: GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（下の「Issue の優先度」）の欄を用意する。Project の Settings の Workflows で、組み込みのワークフロー「Item added to project」（Status を Backlog に）と「Item closed」（Status を Done に）を有効にする（gh で作った Project では無効のままで、API では有効にできない）。`kit.config.json` を埋める（書き出したときに埋める項目が出る）。業務ルールの文書と `CLAUDE.md` を用意する。`kit.config.json` の `commands` と `mutation` が呼ぶコマンドを用意する（Node のプリセットの `mutation` が使う道具は、kit/node/mutate.mjs を見る。ほかの言語では `mutation` を書き足す）（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る。Node のプリセットでは、飛ばしたテストで検査が落ちるように、単体テストの reporter に kit/node/no-skip.mjs を付ける。付け方はそのファイルの先頭）。プリセットを使わないときは、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す。git の `core.hooksPath` を `.githooks` にする。
+- コピー先では、人が次を行います: GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（下の「Issue の優先度」）の欄を用意する。Project の Settings の Workflows で、組み込みのワークフロー「Item added to project」（Status を Backlog に）と「Item closed」（Status を Done に）を有効にする（gh で作った Project では無効のままで、API では有効にできない）。`kit.config.json` を埋める（書き出したときに埋める項目が出る）。業務ルールの文書と `AGENTS.md` を用意する。`kit.config.json` の `commands` と `mutation` が呼ぶコマンドを用意する（Node のプリセットの `mutation` が使う道具は、kit/node/mutate.mjs を見る。ほかの言語では `mutation` を書き足す）（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る。Node のプリセットでは、飛ばしたテストで検査が落ちるように、単体テストの reporter に kit/node/no-skip.mjs を付ける。付け方はそのファイルの先頭）。プリセットを使わないときは、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す。git の `core.hooksPath` を `.githooks` にする。
 - `--diff` は、コピー先のファイルと今の中核（と選んだプリセット）の違いを、ファイルごとに出します。`.claude/settings.json` は、`kit/settings.core.json`（と選んだプリセット）の規則のうち、コピー先に無いものを出します。秘密の値（認証のトークンなど）を書くことのある `.npmrc` は、違いの行を出さずに違うことだけを知らせます（画面と Claude Code の会話に値が入らないように）。
 - 中核に、このリポジトリの名前・owner やアプリの道具の名前が混ざると、コピー先で動きません。このリポジトリの単体テスト（test/kit-export.test.ts）が、一時的なディレクトリへ書き出して止めます。中核の文書には中核のファイルのパスだけを書きます（書き出した先で `kit/check-docs.mjs` が通ることも、同じテストで確かめます）。

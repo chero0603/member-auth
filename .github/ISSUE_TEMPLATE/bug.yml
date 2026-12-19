@@ -7,7 +7,7 @@ body:
     id: steps
     attributes:
       label: 再現手順
-      description: どの画面で何をしたか。手元で動かして再現できるなら、その手順（動かし方は CLAUDE.md）
+      description: どの画面で何をしたか。手元で動かして再現できるなら、その手順（動かし方は AGENTS.md）
       value: |
         1. 
     validations:

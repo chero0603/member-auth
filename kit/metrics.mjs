@@ -7,7 +7,7 @@
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方・CI の工程ごとの所要時間）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { charCount, claudeDocs, sharedDocs } from "./docs.mjs";
+import { agentDocs, charCount, sharedDocs } from "./docs.mjs";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
 import { ciStepLines, fileSurvivors, median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
 import { runMutation } from "./run-mutation.mjs";
@@ -107,7 +107,7 @@ const oldest = dependabot.toSorted((a, b) => Date.parse(a.createdAt) - Date.pars
 // ---------- リポジトリ ----------
 
 const sum = (files) => files.reduce((total, file) => total + charCount(file), 0);
-const claude = claudeDocs();
+const agents = agentDocs();
 const shared = sharedDocs(config.docs.shared);
 
 const SETTINGS = ".claude/settings.json";
@@ -137,7 +137,7 @@ console.log(
     `- main の CI（${CI_WORKFLOW}）の失敗: ${failures} / ${runs.length} 回`,
     ...ciStepLines(stepRuns, CI_JOB, CHECK_TARGET),
     `- 開いている Dependabot の PR の最も古いもの: ${oldest ? `${Math.floor((now - Date.parse(oldest.createdAt)) / DAY)} 日（#${oldest.number}）` : "なし"}`,
-    `- Claude Code 向けの文書: ${number(sum(claude))} 字（${claude.length} ファイル）`,
+    `- AI エージェント向けの文書: ${number(sum(agents))} 字（${agents.length} ファイル）`,
     `- 人と Claude Code の両方が読む文書（${config.docs.shared.join("・")}）: ${number(sum(shared))} 字（${shared.length} ファイル）`,
     `- permissions の規則: ${allow + ask + deny}（allow ${allow}・ask ${ask}・deny ${deny}）`,
     `- フック: Claude Code ${hooks}・git ${gitHooks}`,

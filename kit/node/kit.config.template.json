@@ -14,7 +14,7 @@
   "dependencyFiles": ["package.json", "package-lock.json"],
   "nodeVersionFile": ".nvmrc",
   "securityReviewPaths": [
-    "CLAUDE.md",
+    "AGENTS.md",
     ".claude/",
     ".githooks/",
     ".github/",
