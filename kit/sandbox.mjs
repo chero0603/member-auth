@@ -409,7 +409,8 @@ const ref = `refs/sandbox/${issue}`;
 const fetched = git("fetch", "-q", file, `+HEAD:${ref}`);
 rmSync(dir, { recursive: true, force: true });
 if (!ok(fetched)) fail(`受け取れませんでした（bundle を読めない）。${printable(fetched.stderr ?? "").trim()}`);
-const shown = ["log --oneline", "diff --stat"].map((sub) => git(...sub.split(" "), `origin/main...${ref}`).stdout);
+// 取り込む分（今のブランチから先）だけを出す
+const shown = [git("log", "--oneline", `HEAD..${ref}`).stdout, git("diff", "--stat", `HEAD...${ref}`).stdout];
 console.log(printable(`${ref} に受け取りました（作業ツリーは変えていません）:\n${shown.join("\n").trimEnd()}`));
 console.log(
   "取り込んだファイル（フック・スクリプト・テスト）は、ホストの権限で動きます。差分を確かめてから、" +

@@ -439,6 +439,19 @@ test("origin の URL から資格情報を除き、gh の Issue を Markdown に
 
 // ---------- 起動の入口（kit/sandbox.mjs） ----------
 
+/** テストの kit.config.json の sandbox（エージェントは偽の名前 agent-cli） */
+const SANDBOX_CONFIG = {
+  allow: ["agent.example", "registry.example"],
+  agent: {
+    install: "true",
+    env: { AGENT_QUIET: "1" },
+    login: ["agent-cli", "login"],
+    status: ["agent-cli", "status"],
+    run: ["agent-cli", "run"],
+    resume: ["agent-cli", "resume"],
+  },
+};
+
 /** 偽の docker の振る舞いを変えるもの */
 type Scenario = {
   daemonDown?: boolean;
@@ -550,7 +563,10 @@ const withPlace = async (fn: (p: Place) => Promise<void> | void) =>
     }
     writeFileSync(join(home, ".config", "app", "dev.vars"), `SECRET=${DUMMY}\n`);
     writeFileSync(join(home, ".claude", ".credentials.json"), JSON.stringify({ token: DUMMY }));
-    writeFileSync(join(repo, "kit.config.json"), readFileSync(join(ROOT, "kit.config.json"), "utf8"));
+    // このリポジトリの設定に、テストの sandbox を重ねる（エージェントのコマンドは、このリポジトリの値に依らない）
+    const config: unknown = JSON.parse(readFileSync(join(ROOT, "kit.config.json"), "utf8"));
+    assert.ok(isRecord(config));
+    writeFileSync(join(repo, "kit.config.json"), JSON.stringify({ ...config, sandbox: SANDBOX_CONFIG }));
     writeFileSync(
       join(repo, ".claude", "settings.json"),
       JSON.stringify({ permissions: { deny: ["Read(~/.config/app/**)", "Read(/.dev.vars)"] } }),
@@ -625,7 +641,7 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
     const r = sandbox(p, ["start", "7"]);
     assert.equal(r.status, 0, r.stderr);
     const ran = agentRan(p);
-    assert.ok(ran?.includes("claude") && ran.includes("Issue #7"), "最初の指示でエージェントを動かす");
+    assert.ok(ran?.startsWith('["agent-cli","run","Issue #7 を'), `最初の指示でエージェントを動かす: ${ran}`);
     assert.deepEqual(volumesOf(p), [work], "エージェントを動かしたら、作業ツリーは残す（resume・fetch で使う）");
     const all = calls(p);
     for (const call of all) {
@@ -732,7 +748,7 @@ test("停止・再開: stop は動いているエージェントだけを止め�
     const resumed = sandbox(p, ["resume", "7"], { volumes: [work] });
     assert.equal(resumed.status, 0, resumed.stderr);
     const ran = agentRan(p) ?? "";
-    assert.ok(ran.includes("--continue") && ran.includes("中断したところから"), ran);
+    assert.ok(ran.startsWith('["agent-cli","resume","中断したところから'), ran);
     const names = calls(p)
       .filter((c) => c.args[0] === "create")
       .map((c) => c.args[c.args.indexOf("--name") + 1]);
@@ -763,6 +779,7 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
   await withPlace(async (p) => {
     await withTemp((dir) => {
       const clone = join(dir, "clone");
+      execFileSync("git", ["commit", "-q", "--allow-empty", "-m", "ホストで先にしたコミット"], { cwd: p.repo });
       execFileSync("git", ["clone", "-q", "-b", "chore/7-x", p.repo, clone]);
       writeFileSync(join(clone, "hook.mjs"), "// 中のエージェントが書いたファイル\n");
       const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, encoding: "utf8" });
@@ -784,6 +801,11 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
       );
       assert.ok(!existsSync(join(p.repo, "hook.mjs")), "受け取ったファイルを作業ツリーに置かない");
       assert.match(r.stdout, /hook\.mjs/, "差分を出す");
+      assert.match(r.stdout, /中の変更/, "受け取ったコミットを出す");
+      assert.ok(
+        !r.stdout.includes("ホストで先にしたコミット"),
+        `取り込む分（今のブランチから先）だけを出す: ${r.stdout}`,
+      );
       assert.match(r.stdout, /git merge --ff-only refs\/sandbox\/7/);
       assert.ok(r.stdout.includes("報告[2Jです") && !r.stdout.includes("\u001b"), r.stdout);
     });
