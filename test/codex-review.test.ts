@@ -267,6 +267,38 @@ test("作業ツリーそのもののパスは、渡しても読み飛ばす（se
   });
 });
 
+test(".claude/agents そのものがリンクなら、実体が作業ツリーの中のときだけ読む（作業ツリーの外のファイルを Codex に渡さない）", () => {
+  withPlace((p) => {
+    fakeCodex(p, PRINT_ARGS_AND_PROMPT);
+    mkdirSync(join(p.worktree, ".claude"));
+    const run = () =>
+      spawnSync(execPath, [SCRIPT, "--agent", "reviewer", p.review], {
+        cwd: p.worktree,
+        encoding: "utf8",
+        env: { HOME: p.home, PATH: withRealBwrap(p) },
+      });
+    // 作業ツリーの外のディレクトリを指すリンク
+    const outsideDir = dirname(p.outside);
+    writeFileSync(join(outsideDir, "reviewer.md"), "---\nname: reviewer\n---\n\n作業ツリーの外の中身\n");
+    symlinkSync(outsideDir, join(p.worktree, ".claude", "agents"));
+    const outside = run();
+    assert.equal(outside.status, 1, `${outside.stdout}${outside.stderr}`);
+    assert.match(outside.stderr, /審査役/);
+    assert.ok(!outside.stdout.includes("作業ツリーの外の中身"));
+    assert.ok(!existsSync(p.marker));
+    // 作業ツリーの中のディレクトリを指すリンク（.claude/skills と同じ置き方）は読む
+    rmSync(join(p.worktree, ".claude", "agents"));
+    mkdirSync(join(p.worktree, ".agents", "defs"), { recursive: true });
+    writeFileSync(join(p.worktree, ".agents", "defs", "reviewer.md"), "---\nname: reviewer\n---\n\n中の審査役の指示\n");
+    symlinkSync("../.agents/defs", join(p.worktree, ".claude", "agents"));
+    const inside = run();
+    inBwrap(p, inside, () => {
+      assert.equal(inside.status, 0, `${inside.stdout}${inside.stderr}`);
+      assert.match(inside.stdout, /中の審査役の指示/);
+    });
+  });
+});
+
 test("審査役の名前が無い・知らない・.claude/agents/ の外を指すときは、Codex を動かさずに止まる（終了コード 1）", () => {
   withPlace((p) => {
     fakeCodex(p, "echo 審査した");

@@ -78,12 +78,18 @@ const inside = (base, path) => {
 
 const worktree = realpath(process.cwd());
 
-// 審査役の指示（.claude/agents/<名前>.md の frontmatter の後ろ）。名前は英小文字・数字・ハイフンだけで、リンクは読まない
-// （ほかの場所のファイルの中身を Codex に渡さない）
+// 審査役の指示（.claude/agents/<名前>.md の frontmatter の後ろ）。名前は英小文字・数字・ハイフンだけ。リンクは、実体が
+// .claude/agents の実体の直下にあり、そこが作業ツリーの中にあるときだけ読む（ほかの場所のファイルの中身を Codex に渡さない）
 const agentPrompt = (() => {
   if (agentName === undefined) return null;
-  const path = join(worktree, ".claude", "agents", `${agentName}.md`);
-  if (!/^[a-z][a-z0-9-]*$/.test(agentName) || !existsSync(path) || !lstatSync(path).isFile()) {
+  const agents = join(worktree, ".claude", "agents");
+  const path = join(agents, `${agentName}.md`);
+  const placed = () => {
+    const dir = realpath(agents);
+    const file = realpath(path);
+    return inside(worktree, dir) && dirname(file) === dir && statSync(file).isFile();
+  };
+  if (!/^[a-z][a-z0-9-]*$/.test(agentName) || !existsSync(path) || !placed()) {
     console.error(`審査役 ${agentName} は .claude/agents/ にありません。`);
     process.exit(1);
   }
