@@ -236,3 +236,25 @@ test("作った後に PR へのコメントが途中で失敗しても、もう�
   assert.equal(on(r.after, 294).length, 1, "作らずに置き換える");
   assert.deepEqual(r.after.comments, [`300 ${NAME}: ${url}`, `301 ${NAME}: ${url}`]);
 });
+
+test("コメント済みとみなすのは同じ URL があるときだけで、/artifacts/1 を /artifacts/10 などの別の URL と取り違えない（#300）", () => {
+  const url = `${issueUrl(294)}/artifacts/1`;
+  const state = (comment: string) => ({
+    version: "2.108.0",
+    prs: { 300: [294] },
+    artifacts: { [issueUrl(294)]: [{ number: 1, name: NAME, url, body: "前の解説", versions: 1 }] },
+    comments: [`300 ${comment}`],
+  });
+  // 後ろに英数字か / が続くのは別の URL なので、まだコメントしていない
+  for (const other of [`資料: ${url}0`, `資料: ${url}a`, `資料: ${url}Z`, `資料: ${url}/files`]) {
+    const r = run(state(other), ["<解説>", "300"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.after.comments, [`300 ${other}`, `300 ${NAME}: ${url}`], other);
+  }
+  // 同じ URL をリンクや強調で囲んだ場合も、句点が続く場合もコメント済み
+  for (const same of [`[解説](${url})`, `_${url}_`, `解説は ${url}。`]) {
+    const r = run(state(same), ["<解説>", "300"]);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(r.after.comments, [`300 ${same}`], same);
+  }
+});

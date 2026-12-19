@@ -65,7 +65,9 @@ for (const [issue, closing] of closers) {
   if (found) gh("issue", "artifact", "edit", issue, String(found.number), "--body-file", file);
   else gh("issue", "artifact", "create", issue, "--body-file", file, "--name", NAME);
   const { url } = found ?? artifactOf(issue) ?? stop(`${issue} に「${NAME}」を作りましたが、一覧に見つかりません。`);
-  const missing = closing.filter((pr) => !commented.get(pr).some((body) => body.includes(url)));
+  // 後ろに英数字か / が続くのは別の URL（/artifacts/1 に対する /artifacts/10 など）なので、コメント済みに数えない（#300）
+  const same = new RegExp(`${RegExp.escape(url)}(?![A-Za-z0-9/])`);
+  const missing = closing.filter((pr) => !commented.get(pr).some((body) => same.test(body)));
   for (const pr of missing) gh("pr", "comment", pr, "--body", `${NAME}: ${url}`);
   const action = found ? "置き換えました（前の版は履歴に残ります）" : "作りました";
   const notice = missing.length ? `。PR #${missing.join("・#")} に URL をコメントしました` : "";
