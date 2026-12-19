@@ -376,6 +376,14 @@ test("/issue-run の最後で、解説と振り返りのスキルのファイル
   assert.ok(step(4).includes("マージしたら 3 へ"), step(4));
   assert.match(step(4), /止まったら、理由.*を記録し、.*3 へ$/);
   assert.ok(step(5).includes("止まった Issue と理由"), step(5));
+  // 並列は任意: --parallel があり、対応する CLI のときだけ parallel.md を読み、ほかは逐次で続ける
+  assert.match(
+    step(2),
+    /^2\. `--parallel` があり、.*CLI.*なら、`parallel\.md` の手順で行う。ほかでは、.*逐次で続ける$/,
+  );
+  // 並列の手順も、--next が候補なしのときに出す文で終わりを決める（出す文と食い違うと、まとめへ進めない）
+  const parallel = readFileSync(new URL("../.agents/skills/issue-loop/parallel.md", import.meta.url), "utf8");
+  assert.ok(parallel.includes("1 が「任せられる Issue はありません。」を出し、作業中も無ければ"), parallel);
   const review = skill("process-review");
   const condition = review.indexOf(
     "ほかのスキルから読んだら、`node kit/project.mjs --review-due` が 0 のときだけ行う。",
