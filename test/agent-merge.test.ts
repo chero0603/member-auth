@@ -14,6 +14,11 @@ const head = "a".repeat(40);
 const base = "b".repeat(40);
 const merged = "c".repeat(40);
 
+test("拒否設定に前方ワイルドカードを置かない", () => {
+  for (const path of [".claude/settings.json", "kit/settings.core.json"])
+    assert.doesNotMatch(readFileSync(join(root, path), "utf8"), /"Bash\(\*/);
+});
+
 test("AI のフックは直接マージ・合格の手書き・本番操作を止め、共通コマンドは通す", () => {
   const hook = (command: string, tool = "Bash") =>
     spawnSync("node", [join(root, ".claude/hooks/merge-gate.mjs")], {
@@ -29,6 +34,74 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "git push origin HEAD:main",
     "git commit --no-verify",
     "npm run deploy",
+    "npm run dev",
+    "npm run dev -- x",
+    "npm run dev:nodocker",
+    "node scripts/dev.mjs",
+    "cd x && wrangler dev",
+    "FOO=1 npx wrangler deploy",
+    'bash -c "npx wrangler deploy"',
+    ...[
+      "deploy",
+      "deployments",
+      "secret",
+      "login",
+      "auth",
+      "versions",
+      "delete",
+      "rollback",
+      "triggers",
+      "preview",
+      "tail",
+      "d1 delete",
+      "d1 time-travel",
+      "r2 bucket",
+      "d1 list --remote",
+      "--remote",
+    ].map((op) => "npx wrangler " + op),
+    "cat .dev.vars",
+    'cat "./.dev.vars"',
+    "grep x ~/.config/member-auth/dev.vars",
+    "cat .env",
+    "grep -efoo .env",
+    "grep -- '-x' .dev.vars",
+    "grep -neTOKEN ~/.config/member-auth/dev.vars",
+    "grep -ne TOKEN .dev.vars",
+    "grep -nf.dev.vars README.md",
+    "grep -A 3 TOKEN .env",
+    "grep .dev.vars -e TOKEN",
+    "npm exec wrangler deploy",
+    "timeout 60 gh pr merge 286 --squash",
+    "timeout 30 npx wrangler deploy",
+    "timeout -s TERM -k 2s -- 30s git push --force",
+    "timeout --signal=TERM 10 bash <<'EOF'\nwrangler deploy\nEOF",
+    "cat <<'EOF' | bash\nwrangler deploy\nEOF",
+    "cat <<< 'wrangler deploy' | sh",
+    "git commit -t .env",
+    "git commit -am 'text' --no-verify",
+    "bash <<'EOF'\nnpx wrangler deploy\nEOF",
+    "bash -lc 'git push --force'",
+    "cat ~/.config/member-auth/.dev.vars.example",
+    "npm exec -- wrangler deploy",
+    "/usr/bin/npm exec -- wrangler deploy",
+    "/usr/bin/env /usr/bin/npm exec wrangler deploy",
+    "/usr/bin/npx wrangler deploy",
+    "git commit -m 'ok' -qn",
+    "cat dir/.env.local",
+    "echo x < .env",
+    "echo $(cat .dev.vars)",
+    "git commit -n -m x",
+    "git commit -q -n",
+    "git push --force",
+    "git push origin --force-with-lease",
+    "git push -f",
+    "git push origin -f",
+    "git push origin +HEAD:x",
+    "git -c core.hooksPath=x commit",
+    "cat <<EOF\n$(cat .dev.vars)\nEOF",
+    "cat <<'END'\nx\nEND\ncat .dev.vars",
+    "git commit -m 'ok' && git push origin main",
+    "git commit -F - <<EOF\nx\nEOF\ngit commit -n",
   ])
     assert.equal(hook(cmd), 2, cmd);
   assert.equal(hook("", "mcp__github__merge_pull_request"), 2);
@@ -43,6 +116,31 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
   assert.equal(hook("git status"), 0);
   assert.equal(hook("gh pr view 9 --json mergeable,mergeCommit"), 0);
   assert.equal(hook("gh pr list --search merge"), 0);
+  for (const cmd of [
+    "git commit -F - <<'END'\nwrangler dev\nwrangler d1 delete\nEND",
+    "python <<'PY'\nprint('gh pr merge --no-verify')\nPY",
+    'git commit -m "wrangler dev" | head -n 5',
+    "git commit -m 'test -n x'",
+    "gh pr create --body 'gh pr merge; cat .dev.vars'",
+    "printf '%s' 'git push --force'",
+    "echo 'cat .env; gh api statuses'",
+    "grep 'wrangler deploy' README.md",
+    "cat .dev.vars.example",
+    "head -n 5",
+    "/usr/bin/npm exec -- node --version",
+    "bash -c \"echo 'cat .dev.vars'\"",
+    "git commit -am '説明 .env'",
+    "grep -e '.env' README.md",
+    "grep -A 2 '.dev.vars' README.md",
+    "grep -A 3 '.dev.vars' README.md",
+    "grep -ne '.dev.vars' README.md",
+    "grep -- '.env' README.md",
+    "grep bash <<'EOF'\nwrangler deploy\nEOF",
+    "grep bash <<< 'wrangler deploy'",
+    "node -p 'process.env.NODE_ENV'",
+    "npm run dev:isolated",
+  ])
+    assert.equal(hook(cmd), 0, cmd);
 });
 
 // git・gh の呼び出しをすべて差し替え、マージまで到達した場合だけ引数を出力する。
