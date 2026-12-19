@@ -98,7 +98,7 @@ if (regression !== null) write(`pr-${number}-regression.txt`, regression);
 
 if (pr.author.login === "app/dependabot") {
   write(`pr-${number}-body.md`, pr.body);
-  paths.push(resolve(".claude/skills/pr-merge/dependency-review.md"));
+  paths.push(resolve(".agents/skills/pr-merge/dependency-review.md"));
   const own = config.docs.dependencyReview;
   if (own) paths.push(resolve(own));
 } else {

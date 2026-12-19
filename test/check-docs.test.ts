@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
@@ -20,7 +20,7 @@ const LIMIT = 20000;
  */
 function docs(files: Record<string, string>): string {
   const dir = mkdtempSync(join(tmpdir(), "check-docs-"));
-  for (const d of [".claude/agents", ".claude/rules", ".claude/skills", "docs", "src"])
+  for (const d of [".agents/skills", ".claude/agents", ".claude/rules", "docs", "src"])
     mkdirSync(join(dir, d), { recursive: true });
   copyFileSync(CONFIG, join(dir, "kit.config.json"));
   writeFileSync(join(dir, "AGENTS.md"), "# 決まり\n");
@@ -28,7 +28,10 @@ function docs(files: Record<string, string>): string {
   writeFileSync(join(dir, "docs/dev-process.md"), "# 開発の進め方\n");
   writeFileSync(join(dir, "docs/dependency-review.md"), "# 依存の更新の観点\n");
   writeFileSync(join(dir, "src/app.ts"), "export {};\n");
-  for (const [name, text] of Object.entries(files)) writeFileSync(join(dir, name), text);
+  for (const [name, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, name)), { recursive: true });
+    writeFileSync(join(dir, name), text);
+  }
   execFileSync("git", ["init", "-q"], { cwd: dir });
   execFileSync("git", ["add", "."], { cwd: dir });
   return dir;
@@ -36,7 +39,7 @@ function docs(files: Record<string, string>): string {
 
 const check = (dir: string) => spawnSync("node", [SCRIPT], { cwd: dir, encoding: "utf8" });
 
-/** AI エージェント向けの文書（AGENTS.md と .claude/ の Markdown）の 1 ファイルの上限 */
+/** AI エージェント向けの文書（AGENTS.md と、.agents/skills/・.claude/ の Markdown）の 1 ファイルの上限 */
 const AGENT_FILE_LIMIT = 3000;
 
 test("AGENTS.md は AI エージェント向けの文書として、1 ファイルの上限の対象になる", (t) => {
@@ -110,4 +113,35 @@ test("まだ git に足していない新しいファイルも、実在するも
   writeFileSync(join(dir, "docs/new.md"), "# 新しい手順\n");
   const r = check(dir);
   assert.equal(r.status, 0, r.stderr);
+});
+
+/** .agents/skills/ の name のスキル（frontmatter の name と description と、本文） */
+const skill = (name: string, body: string, frontName = name) => ({
+  [`.agents/skills/${name}/SKILL.md`]: `---\nname: ${frontName}\ndescription: 例\n---\n\n${body}\n`,
+});
+
+test(".agents/skills/ のスキルの frontmatter を確かめる（name がディレクトリの名前と同じで、description がある）", (t) => {
+  const ok = docs(skill("a", "手順"));
+  t.after(() => rmSync(ok, { recursive: true, force: true }));
+  assert.equal(check(ok).status, 0, check(ok).stderr);
+  const wrong = docs(skill("a", "手順", "b"));
+  t.after(() => rmSync(wrong, { recursive: true, force: true }));
+  const r = check(wrong);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /\.agents\/skills\/a\/SKILL\.md: frontmatter の name を「a」にしてください/);
+});
+
+test("AGENTS.md と .agents/skills/ に Claude Code にしか無い道具の名前があれば止める（Claude Code 専用の /issue-loop は除く）", (t) => {
+  for (const word of ["AskUserQuestion", "run_in_background", "subagent_type"]) {
+    for (const files of [{ "AGENTS.md": `# 決まり\n\n${word} で聞く。\n` }, skill("a", `${word} で聞く。`)]) {
+      const dir = docs(files);
+      t.after(() => rmSync(dir, { recursive: true, force: true }));
+      const r = check(dir);
+      assert.equal(r.status, 1, `${word} ${Object.keys(files).join()}`);
+      assert.match(r.stderr, new RegExp(`(AGENTS\\.md|SKILL\\.md):\\d+: Claude Code にしか無い道具の名前（${word}）`));
+    }
+  }
+  const loop = docs(skill("issue-loop", "Agent に run_in_background: true を付ける。"));
+  t.after(() => rmSync(loop, { recursive: true, force: true }));
+  assert.equal(check(loop).status, 0, check(loop).stderr);
 });

@@ -16,6 +16,7 @@
     "migrations/",
     "wrangler.jsonc",
     "AGENTS.md",
+    ".agents/",
     ".codex/",
     ".claude/",
     ".githooks/",

@@ -30,7 +30,7 @@
 
 ## 作業の流れ
 
-人は要件を決め、AI エージェントが実装・品質・セキュリティを担う（`docs/dev-process.md`）。手順はスキル（`.claude/skills/<名前>/SKILL.md`）にある。スキルとして呼べないエージェントは、人が名前を挙げたら、そのファイルを読んで従う。
+人は要件を決め、AI エージェントが実装・品質・セキュリティを担う（`docs/dev-process.md`）。手順はスキル（`.agents/skills/<名前>/SKILL.md`）にあり、人が `/<名前>`（Codex は `$<名前>`）で呼ぶ。名前で頼まれたときも、そのファイルに従う。`$ARGUMENTS` が置き換わらなければ、名前に続けて書かれたものを使う。
 
 - 要件定義: `/issue-new <やりたいこと>`。人が承認したら、そのまま `/issue-run` の手順で続ける
 - 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイ（本番に出るファイルは `kit.config.json` の `deployPaths`）は人が行う

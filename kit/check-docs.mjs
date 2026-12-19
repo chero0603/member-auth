@@ -1,9 +1,10 @@
-// AI エージェント向けの文書（AGENTS.md と .claude/ の Markdown）と、人と AI エージェントの両方が読む文書（kit.config.json の
+// AI エージェント向けの文書（AGENTS.md と、.agents/skills/・.claude/ の Markdown）と、人と AI エージェントの両方が読む文書（kit.config.json の
 // docs.shared。README.md と docs/ など）が膨らまず、古くならないように確かめる（検査 commands.check の一部）。
 // - 指示は AGENTS.md の 1 つだけ（Codex・Copilot は AGENTS.md を読む。Claude Code は CLAUDE.md・.claude/CLAUDE.md・
 //   CLAUDE.local.md のどれかがあると AGENTS.md を読まないので、それらを置かない）
 // - 文字数の上限（AI エージェント向けは合計と 1 ファイル。docs.shared は 1 ファイル）
 // - 文書に書いたリポジトリのパスが実在すること
+// - AGENTS.md とスキルに、Claude Code にしか無い道具の名前が無いこと（どのエージェントでも同じ手順で動くように。#291）
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）
 // - kit.config.json の docs.rules・docs.devProcess・docs.dependencyReview（書いたとき）が実在すること
 // 上限を上げるにはこのファイルを編集し、PR の説明に理由を書く（審査で見る）。
@@ -46,6 +47,12 @@ const IN_DIR = TOP_DIRS.length ? `(?:${TOP_DIRS.map(escape).join("|")})\\/[\\w./
 const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.nvmrc)$`);
 // <番号>・*.client.js などの書き方の見本は、実在するファイルではないので確かめない
 const PLACEHOLDER = /[<>*…{}$]/;
+
+// Claude Code にしか無い道具の名前。どのエージェントでも分かる書き方（人に選択肢で聞く、裏で実行する、など）にする。
+// /issue-loop は Claude Code 専用（作業者を Agent で動かす。2026-12-19 に人が決めた）なので除く
+const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b/;
+const neutral = (file) =>
+  file === "AGENTS.md" || (file.startsWith(".agents/skills/") && !file.startsWith(".agents/skills/issue-loop/"));
 
 // どの文書を数えるかは kit/docs.mjs
 const docs = agentDocs();
@@ -98,6 +105,15 @@ for (const file of docs) {
   total += length;
   if (length > FILE_LIMIT) problems.push(`${file}: ${length} 文字（1 ファイルの上限 ${FILE_LIMIT}）`);
   checkPaths(file, text);
+  if (neutral(file)) {
+    text.split("\n").forEach((line, i) => {
+      const tool = CLAUDE_ONLY_TOOLS.exec(line)?.[1];
+      if (tool)
+        problems.push(
+          `${file}:${i + 1}: Claude Code にしか無い道具の名前（${tool}）があります。どのエージェントでも分かる書き方にしてください`,
+        );
+    });
+  }
 }
 for (const file of shared) {
   const text = readFileSync(file, "utf8");
@@ -113,7 +129,7 @@ const frontmatter = (file) => {
   return Object.fromEntries(head.split("\n").map((l) => /^([\w-]+):\s*(.*)$/.exec(l)?.slice(1) ?? []));
 };
 const named = [
-  ...readdirSync(".claude/skills").map((d) => [join(".claude/skills", d, "SKILL.md"), d]),
+  ...readdirSync(".agents/skills").map((d) => [join(".agents/skills", d, "SKILL.md"), d]),
   ...readdirSync(".claude/agents")
     .filter((f) => f.endsWith(".md"))
     .map((f) => [join(".claude/agents", f), basename(f, ".md")]),

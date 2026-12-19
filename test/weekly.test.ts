@@ -17,8 +17,8 @@ test("kit/attention.mjs が 2（調べられない）・ほかの値・起動で
 });
 
 test("指示の文は、審査とマージの手順（/pr-merge）と、main の CI が赤のときの手順（/issue-run の手順 1）を読ませる", () => {
-  assert.match(WEEKLY_PROMPT, /`\.claude\/skills\/pr-merge\/SKILL\.md`/);
-  assert.match(WEEKLY_PROMPT, /`\.claude\/skills\/issue-run\/SKILL\.md` の手順 1/);
+  assert.match(WEEKLY_PROMPT, /`\.agents\/skills\/pr-merge\/SKILL\.md`/);
+  assert.match(WEEKLY_PROMPT, /`\.agents\/skills\/issue-run\/SKILL\.md` の手順 1/);
   assert.match(WEEKLY_PROMPT, /Dependabot の PR/);
   assert.match(WEEKLY_PROMPT, /main の CI/);
   assert.match(WEEKLY_PROMPT, /週次の変異テスト/);
@@ -27,11 +27,13 @@ test("指示の文は、審査とマージの手順（/pr-merge）と、main の
 });
 
 test("指示の文に書いたリポジトリのパスは、すべて実在する（名前を変えたら、指示も直す）", () => {
-  // `…` の中の、.claude/ か kit/ で始まる語（コマンドの引数も）
-  const paths = [...WEEKLY_PROMPT.matchAll(/`[^`]*`/g)].flatMap((m) => m[0].match(/(?:\.claude|kit)\/[^`\s]+/g) ?? []);
+  // `…` の中の、.agents/・.claude/・kit/ で始まる語（コマンドの引数も）
+  const paths = [...WEEKLY_PROMPT.matchAll(/`[^`]*`/g)].flatMap(
+    (m) => m[0].match(/(?:\.agents|\.claude|kit)\/[^`\s]+/g) ?? [],
+  );
   assert.deepEqual(
     [...paths].sort(),
-    [".claude/skills/issue-run/SKILL.md", ".claude/skills/pr-merge/SKILL.md", "kit/attention.mjs"],
+    [".agents/skills/issue-run/SKILL.md", ".agents/skills/pr-merge/SKILL.md", "kit/attention.mjs"],
     "指示の文のパスを拾える",
   );
   for (const path of paths) assert.ok(existsSync(path), `${path} が無い`);

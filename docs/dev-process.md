@@ -4,7 +4,7 @@
 
 ## 開発の進め方
 
-人は要件を決め、AI エージェントが実装・品質・セキュリティを担います（2026-12-12 に決定、#80）。AI エージェントは Claude Code・Codex CLI・Copilot CLI のどれでもよく、指示は `AGENTS.md` にまとめています（2026-12-19 に決定、#289）。守りはエージェントごとに違い、効く範囲は下の「`main` を守っているものと、その限界」にあります。Claude Code の公式ベストプラクティスを大筋とし、pstack の考え方（実際に動かして確かめる、書いた者が判定しない、規則は文章より構造に入れる）を借りています。
+人は要件を決め、AI エージェントが実装・品質・セキュリティを担います（2026-12-12 に決定、#80）。AI エージェントは Claude Code・Codex CLI・Copilot CLI のどれでもよく、指示は `AGENTS.md`、手順はスキル（`.agents/skills/`）にまとめています（2026-12-19 に決定、#289）。守りはエージェントごとに違い、効く範囲は下の「`main` を守っているものと、その限界」にあります。Claude Code の公式ベストプラクティスを大筋とし、pstack の考え方（実際に動かして確かめる、書いた者が判定しない、規則は文章より構造に入れる）を借りています。
 
 | | 人 | AI エージェント |
 | --- | --- | --- |
@@ -23,15 +23,15 @@
 
 AI・人共通の `node kit/merge.mjs <PR> <SHA>` は、PR の ci と decisions（Measure decisions）が成功し、レビューしたコミットで手元の確かめ（`local-test`。`node kit/verify.mjs` が記録する）とエージェントレビュー（`agent-review`。`kit/review-record.mjs` が記録する）の両方が合格していること、`local-test` を確かめたときの `main` が今の `main` と同じこと、審査した PR の差分の指紋（変えたファイルごとの、変更前後の blob とモード。`git diff --raw`）が今の差分と同じことを確かめます。審査したのは PR の差分なので、ほかの PR がマージされて `main` が進んだときは、`main` を取り込み、合格を新しいコミットに引き継いで（`node kit/review-record.mjs <PR> --carry <前の SHA>`。PR の差分が同じときだけ引き継げる）、`node kit/verify.mjs` だけをやり直します（審査はやり直さない。#118）。関門を通ってから GitHub がマージするまでの一瞬に別の PR が入ることは防げないので、マージの後始末（`node kit/finish-branch.mjs`）が、確かめたときの `main` と、実際にマージされた直前の `main` を比べ、違えば今の `main` で通しの確かめを流します（落ちたら次の作業より先に直す。#198）。そのあと、マージのコミットの `main` の ci（検査と audit）の成功までを確かめ、失敗なら完了としません。関門は柵で、抜けられる場合があります（下の「`main` を守っているものと、その限界」）。
 
-Dependabot が毎週（月曜の朝）作る依存の更新の PR（設定は .github/dependabot.yml。Node のプリセットにある）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.claude/skills/pr-merge/dependency-review.md` と、このリポジトリに固有の観点 `kit.config.json` の `docs.dependencyReview`）で審査し、合格すれば AI エージェントがマージします。メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
+Dependabot が毎週（月曜の朝）作る依存の更新の PR（設定は .github/dependabot.yml。Node のプリセットにある）には Issue がありません。公開から 7 日たった版だけを PR にし（公開の直後に取り下げられる版を避けるため。セキュリティ更新は待たずに届く）、minor・patch は 1 つの PR に、メジャー版はパッケージごとの PR に分けます（承認を待つメジャー版が、ほかの更新を止めないように。開いておける PR は 10 まで。2026-12-13 に決定、#115）。`/pr-merge` は、コミットがすべて Dependabot の PR に限って、依存の更新の観点（`.agents/skills/pr-merge/dependency-review.md` と、このリポジトリに固有の観点 `kit.config.json` の `docs.dependencyReview`）で審査し、合格すれば AI エージェントがマージします。メジャー版（0.x はマイナー版）の更新、インストール時のスクリプトを許したパッケージの版の変更、インストール時のスクリプトを持つパッケージの追加だけは、人の承認を得てからマージします（2026-12-12 に決定、#80）。直すべき点があれば、Dependabot のブランチには手を入れず、人に判断を求めます。
 
-AI エージェント向けの文書（`AGENTS.md` と `.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には AI エージェントがコードから分からないことだけを 1 か所に書きます。指示は `AGENTS.md` の 1 つだけにし、CLAUDE.md・.claude/CLAUDE.md・CLAUDE.local.md は置きません（どれかがあると Claude Code が `AGENTS.md` を読まないため。検査が止めます）。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
+AI エージェント向けの文書（`AGENTS.md` と、`.agents/skills/`・`.claude/` の Markdown）が膨らまないように、検査（`kit.config.json` の `commands.check`）の `kit/check-docs.mjs` が、文字数の上限・実在しないパス・スキルの frontmatter を確かめます。スキルは 3 つの CLI が読む `.agents/skills/` に置き、`.agents/skills/` を読まない Claude Code のために、`.claude/skills` をそこを指すリンクにします。人が打ったときだけ使うスキルは、frontmatter の `disable-model-invocation`（Claude Code・Copilot が読む）と `agents/openai.yaml` の `policy.allow_implicit_invocation: false`（Codex が読む）の両方で指定します（`test/agent-config.test.ts` が確かめる）。`AGENTS.md` とスキルには Claude Code にしか無い道具の名前（`AskUserQuestion` など）を書かず、検査が止めます（Claude Code 専用の `/issue-loop` を除く。#291）。規則を足すときは、まず型・lint・テスト・フックで止められないかを考え、文書には AI エージェントがコードから分からないことだけを 1 か所に書きます。指示は `AGENTS.md` の 1 つだけにし、CLAUDE.md・.claude/CLAUDE.md・CLAUDE.local.md は置きません（どれかがあると Claude Code が `AGENTS.md` を読まないため。検査が止めます）。上限を上げるときは、PR の説明に理由を書きます（審査で見ます）。
 
 既存の実行対象テストだけを変更した `fix/` PR では、同じファイルを分岐点と HEAD で実行し、修正前の失敗と修正後の成功の両方を審査に渡します。追加・削除やテスト以外の変更を含む場合は通常の再現判定を使います。
 
 ### `main` を守っているものと、その限界
 
-GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 6 つです。通す条件と手順の正本は、表の括弧の中のファイルです（審査と記録の順番は `.claude/skills/pr-merge/SKILL.md`）。
+GitHub の ruleset とブランチ保護は使っていません（非公開リポジトリ × Free プランでは使えないため。2026-12-11 に、有料プランにも公開にもせず、手元の仕組みと CI だけで運用すると決めました）。守っているのは次の 6 つです。通す条件と手順の正本は、表の括弧の中のファイルです（審査と記録の順番は `.agents/skills/pr-merge/SKILL.md`）。
 
 | 守り | すること |
 | --- | --- |

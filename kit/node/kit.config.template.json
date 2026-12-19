@@ -15,6 +15,7 @@
   "nodeVersionFile": ".nvmrc",
   "securityReviewPaths": [
     "AGENTS.md",
+    ".agents/",
     ".claude/",
     ".githooks/",
     ".github/",

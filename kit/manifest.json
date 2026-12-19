@@ -2,9 +2,10 @@
   "core": {
     "files": [
       "kit/",
+      ".agents/skills/",
       ".claude/agents/",
       ".claude/hooks/",
-      ".claude/skills/",
+      ".claude/skills",
       ".githooks/",
       ".github/ISSUE_TEMPLATE/",
       ".github/pull_request_template.md",
@@ -17,7 +18,15 @@
         "commands": { "install": "", "check": "", "test": "", "secrets": "", "format": "" },
         "formatExtensions": [],
         "dependencyFiles": [],
-        "securityReviewPaths": ["AGENTS.md", ".claude/", ".githooks/", ".github/", "kit/", "kit.config.json"],
+        "securityReviewPaths": [
+          "AGENTS.md",
+          ".agents/",
+          ".claude/",
+          ".githooks/",
+          ".github/",
+          "kit/",
+          "kit.config.json"
+        ],
         "docs": { "rules": "", "devProcess": "docs/dev-process.md", "shared": ["docs"] },
         "bypass": { "extensions": [], "patterns": [] }
       },
@@ -47,7 +56,7 @@
     "upkeep": {
       "description": "開発の仕組みの手入れ（直近 30 日の計測と振り返り、依存の更新と main の CI の赤、週次の変異テストを見る週 1 回の定期の起動）",
       "files": [
-        ".claude/skills/process-review/",
+        ".agents/skills/process-review/",
         "docs/upkeep.md",
         "kit/attention.mjs",
         "kit/attention.ts",
@@ -63,7 +72,7 @@
     },
     "explain": {
       "description": "マージした変更の、人向けの解説（Claude の Artifacts に公開できる環境だけ）",
-      "files": [".claude/skills/explain-changes/"]
+      "files": [".agents/skills/explain-changes/"]
     }
   }
 }

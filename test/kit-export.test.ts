@@ -8,10 +8,12 @@ import {
   chmodSync,
   copyFileSync,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
+  readlinkSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -22,6 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  addedReviewPaths,
   addSettings,
   exportedFiles,
   formatKitVersion,
@@ -83,7 +86,7 @@ test("中核だけを書き出すと、どのファイルにもこのリポジ�
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(join(dest, "kit/verify.mjs")), "kit/ を写す");
-    assert.ok(existsSync(join(dest, ".claude/skills/issue-run/SKILL.md")), "スキルを写す");
+    assert.ok(existsSync(join(dest, ".agents/skills/issue-run/SKILL.md")), "スキルを写す");
     for (const agent of ["reviewer", "security-reviewer"]) {
       assert.ok(existsSync(join(dest, `.claude/agents/${agent}.md`)), `/pr-merge が呼ぶ審査役 ${agent} を写す`);
     }
@@ -99,7 +102,7 @@ test("中核のファイルには、ミューテーションテストの道具�
   const tracked = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8" }).split("\0").filter(Boolean);
   const core = exportedFiles(parsed.manifest, [], tracked);
   assert.ok(
-    core.includes("kit/review-input.mjs") && core.includes(".claude/skills/pr-merge/SKILL.md"),
+    core.includes("kit/review-input.mjs") && core.includes(".agents/skills/pr-merge/SKILL.md"),
     "中核を選べている",
   );
   // 書き出した先ではなく git に載せた中身（index）を見る。変異を当てているあいだは、作業ツリーの kit/ のファイルを、道具が
@@ -195,7 +198,7 @@ test("Node のプリセットを選ぶと、.claude/settings.json に依存の�
 
 /** 手入れのプリセット（計測、振り返り、定期の起動）のファイル */
 const UPKEEP = [
-  ".claude/skills/process-review/SKILL.md",
+  ".agents/skills/process-review/SKILL.md",
   "docs/upkeep.md",
   ...["attention", "metrics", "weekly"].flatMap((name) => [`kit/${name}.mjs`, `kit/${name}.ts`]),
   "kit/project.mjs",
@@ -236,7 +239,7 @@ test("計測・振り返り・定期の起動は、中核だけの書き出し�
 });
 
 test("人向けの解説のスキルは、explain を選んだときだけ書き出す（出力先の Artifacts が無い環境があるため）", () => {
-  const skill = ".claude/skills/explain-changes/SKILL.md";
+  const skill = ".agents/skills/explain-changes/SKILL.md";
   withTemp((dest) => {
     assert.equal(exportTo(dest).status, 0);
     assert.ok(!existsSync(join(dest, skill)), "中核だけなら写さない");
@@ -246,6 +249,23 @@ test("人向けの解説のスキルは、explain を選んだときだけ書き
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(join(dest, skill)), "選べば写す");
     assert.deepEqual(hits(dest, FORBIDDEN), []);
+  });
+});
+
+test("書き出した先に、.agents/skills/ のスキルと、そこを指す .claude/skills のリンクができる（Claude Code は .claude/skills だけを読む）。もう一度の書き出しと --diff は、同じリンクを同じものと扱う", () => {
+  withTemp((dest) => {
+    const r = exportTo(dest);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(existsSync(join(dest, ".agents/skills/issue-run/SKILL.md")), "スキルの本体を写す");
+    assert.ok(lstatSync(join(dest, ".claude/skills")).isSymbolicLink(), ".claude/skills をリンクにする");
+    assert.equal(readlinkSync(join(dest, ".claude/skills")), "../.agents/skills");
+    assert.ok(existsSync(join(dest, ".claude/skills/issue-run/SKILL.md")), "リンクから読める");
+    const again = exportTo(dest);
+    assert.equal(again.status, 0, again.stderr);
+    assert.doesNotMatch(again.stdout, /\.claude\/skills/);
+    const diff = exportTo(dest, "--diff");
+    assert.equal(diff.status, 0, diff.stderr);
+    assert.doesNotMatch(diff.stdout, /\.claude\/skills/);
   });
 });
 
@@ -431,6 +451,104 @@ test("--update は、中核から選んでいないプリセットに移った�
     assert.equal(again.status, 0, again.stdout + again.stderr);
     assert.equal(readFileSync(join(dest, "docs/moved.md"), "utf8"), "2\n");
     assert.doesNotMatch(again.stdout, /無くなった/);
+  });
+});
+
+test("--update は、ディレクトリだった場所がリンクに変わった版へ上げるとき、まだディレクトリのコピー先では理由を出して止まり、消してコミットすればリンクにする（リンク越しに見えるファイルを、無くなったものとして挙げない）", () => {
+  withTemp((dir) => {
+    const { src, commit, runAt } = kitSource(dir, {
+      core: { files: ["skills/"], settings: "kit/settings.core.json", create: {} },
+      presets: {},
+    });
+    write(src, "skills/a.md", "1\n");
+    commit("1");
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    const save = () => {
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-q", "-m", "x");
+    };
+    save();
+    // 次の版で、本体を real/ に移し、skills を real を指すリンクにした
+    write(
+      src,
+      "kit/manifest.json",
+      JSON.stringify({
+        core: { files: ["real/", "skills"], settings: "kit/settings.core.json", create: {} },
+        presets: {},
+      }),
+    );
+    gitIn(src, "mv", "skills", "real");
+    write(src, "real/a.md", "2\n");
+    symlinkSync("real", join(src, "skills"));
+    commit("2");
+
+    assert.match(runAt(dest, "--diff").stdout, /違う: skills（real を指すシンボリックリンクにします/);
+    const stopped = runAt(dest, "--update");
+    assert.equal(stopped.status, 1, stopped.stdout);
+    assert.match(stopped.stdout, /シンボリックリンクにする場所[^\n]*\n\s+skills（real を指す）\n/);
+    assert.equal(readFileSync(join(dest, "skills/a.md"), "utf8"), "1\n", "何も変えない");
+
+    // 案内のとおり、ディレクトリを消してコミットする
+    rmSync(join(dest, "skills"), { recursive: true });
+    save();
+    const r = runAt(dest, "--update");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(readlinkSync(join(dest, "skills")), "real");
+    assert.equal(readFileSync(join(dest, "real/a.md"), "utf8"), "2\n");
+    assert.doesNotMatch(r.stdout, /無くなった/);
+  });
+});
+
+test("前の版から今の版のひな形で足した securityReviewPaths のうち、コピー先に無いものを挙げる（コピー先で消した前からのパスは挙げない）", () => {
+  const paths = (...p: unknown[]) => ({ securityReviewPaths: p });
+  assert.deepEqual(addedReviewPaths(paths("a/", "x/"), paths("a/", "x/", "b/", "c/"), paths("a/", "c/")), ["b/"]);
+  assert.deepEqual(
+    addedReviewPaths(paths("a/"), paths("a/"), paths()),
+    [],
+    "前の版からあるパスは、コピー先に無くても挙げない",
+  );
+  // 形の違う値は空とみなす（前の版に無い・読めない、コピー先が読めない）
+  assert.deepEqual(addedReviewPaths(null, paths("a/", 1, "b/"), { securityReviewPaths: "a/" }), ["a/", "b/"]);
+  assert.deepEqual(addedReviewPaths("x", { securityReviewPaths: "a/" }, {}), []);
+});
+
+test("--update は、今の版のひな形で足した securityReviewPaths がコピー先の kit.config.json に無ければ、挙げて 1 で終える（コピー先のファイルは書き換えない）", () => {
+  withTemp((dir) => {
+    const manifest = {
+      core: { files: ["docs/"], settings: "kit/settings.core.json", create: { "kit.config.json": "kit/tpl.json" } },
+      presets: {},
+    };
+    const { src, commit, runAt } = kitSource(dir, manifest);
+    write(src, "docs/a.md", "1\n");
+    write(src, "kit/tpl.json", JSON.stringify({ securityReviewPaths: ["a/", "x/"] }));
+    commit("1");
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    // コピー先で x/ を外した
+    write(dest, "kit.config.json", JSON.stringify({ securityReviewPaths: ["a/"] }));
+    const save = () => {
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-q", "-m", "x");
+    };
+    save();
+    write(src, "kit/tpl.json", JSON.stringify({ securityReviewPaths: ["a/", "x/", "b/"] }));
+    commit("2");
+    const r = runAt(dest, "--update");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /securityReviewPaths に、今の版で足した次のパスがありません[^\n]*\n\s+b\/\n/);
+    assert.doesNotMatch(r.stdout, /^\s+x\/$/m, "コピー先で外したパスは挙げない");
+    assert.equal(readFileSync(join(dest, "kit.config.json"), "utf8"), JSON.stringify({ securityReviewPaths: ["a/"] }));
+
+    write(dest, "kit.config.json", JSON.stringify({ securityReviewPaths: ["a/", "b/"] }));
+    save();
+    const again = runAt(dest, "--update");
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.doesNotMatch(again.stdout, /securityReviewPaths/);
   });
 });
 
@@ -957,17 +1075,14 @@ const reviewPaths = (text: string): string[] => {
   return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
 };
 
-test("このリポジトリと、書き出した先（中核のひな形と Node のプリセット）では、AI エージェントへの指示（AGENTS.md）を変えた PR で セキュリティの審査も行う", () => {
-  assert.deepEqual(
-    securityReviewFiles(["AGENTS.md"], reviewPaths(read("kit.config.json"))),
-    ["AGENTS.md"],
-    "このリポジトリ",
-  );
+test("このリポジトリと、書き出した先（中核のひな形と Node のプリセット）では、AI エージェントへの指示（AGENTS.md）と手順（.agents/skills/）を変えた PR で セキュリティの審査も行う", () => {
+  const changed = ["AGENTS.md", ".agents/skills/pr-merge/SKILL.md", ".agents/skills/pr-merge/agents/openai.yaml"];
+  assert.deepEqual(securityReviewFiles(changed, reviewPaths(read("kit.config.json"))), changed, "このリポジトリ");
   for (const args of [[], ["--preset", "node"]]) {
     withTemp((dest) => {
       assert.equal(exportTo(dest, ...args).status, 0);
       const exported = reviewPaths(readFileSync(join(dest, "kit.config.json"), "utf8"));
-      assert.deepEqual(securityReviewFiles(["AGENTS.md"], exported), ["AGENTS.md"], `書き出した先 ${args.join(" ")}`);
+      assert.deepEqual(securityReviewFiles(changed, exported), changed, `書き出した先 ${args.join(" ")}`);
     });
   }
 });
