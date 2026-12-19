@@ -434,6 +434,10 @@ test("origin の URL から資格情報を除き、gh の Issue を Markdown に
   assert.equal(printable("a\u001b[31mb\tc\nd\re\u0007\u009bf\u0000"), "a[31mb\tc\ndef");
   assert.ok(agentPrompt(7).includes("Issue #7") && agentPrompt(7).includes("/work/issue.md"));
   assert.ok(agentPrompt(7).includes("push・PR の作成・Issue の操作・起票はしない"));
+  assert.ok(
+    agentPrompt(7).includes("ブラウザを使う確かめ（e2e・画面写真）はこの環境では動かない"),
+    "ホストで行うものを試させない",
+  );
   assert.ok(resumePrompt(7).includes("Issue #7") && resumePrompt(7).includes("中断したところから"));
 });
 
