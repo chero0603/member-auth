@@ -36,16 +36,21 @@ const ciSteps = (() => {
 })();
 const ciRun = (name: string) => ciSteps.find((s) => s.name === name)?.run ?? assert.fail(`ci.yml に ${name} が無い`);
 
+const ciCommand = (step: string, key: string) => {
+  assert.equal(ciRun(step), "node kit/run.mjs " + key);
+  return text(commands[key], key);
+};
+
 const checkScript = scriptOf(text(commands["check"], "commands.check"));
 const secretsScript = scriptOf(text(commands["secrets"], "commands.secrets"));
 const testScript = scriptOf(text(commands["test"], "commands.test"));
 
 test("CI の検査と秘密の値の検査は、kit.config.json の commands.check・commands.secrets と同じ scripts を呼ぶ", () => {
   assert.ok(checkScript && secretsScript, "commands.check・commands.secrets は npm の scripts を呼ぶ");
-  assert.equal(scriptOf(ciRun("Check code and tests")), checkScript);
-  assert.equal(scriptOf(ciRun("Check secrets")), secretsScript);
+  assert.equal(scriptOf(ciCommand("Check code and tests", "check")), checkScript);
+  assert.equal(scriptOf(ciCommand("Check secrets", "secrets")), secretsScript);
   // CI は依存を lockfile のとおりに入れ直す（手元の commands.install は、要るときだけ npm ci する）
-  assert.equal(ciRun("Install dependencies"), "npm ci");
+  assert.equal(ciCommand("Install dependencies", "ciInstall"), "npm ci");
   assert.deepEqual(
     ciSteps.map((s) => s.name),
     ["Install dependencies", "Check code and tests", "Check secrets"],
@@ -77,7 +82,8 @@ test("PR・週次・手動は同じ判定を毎回すべて測る", () => {
   const ci = read(".github/workflows/ci.yml").split("\n  decisions:")[1]?.split("\n  audit:")[0] ?? "";
   const weekly = read(".github/workflows/mutation.yml");
   assert.match(ci, /if: github.event_name == 'pull_request'/);
-  assert.match(ci, /name: Measure decisions\s+run: node scripts\/measure-decisions.mjs\s+timeout-minutes: 2/);
+  assert.match(ci, /name: Measure decisions\s+run: node kit\/run\.mjs decisions\s+timeout-minutes: 2/);
+  assert.equal(commands["decisions"], "node scripts/measure-decisions.mjs");
   assert.match(weekly, /schedule:\s+- cron: "17 18 \* \* 6"/);
   assert.match(weekly, /workflow_dispatch:/);
   assert.match(weekly, /timeout-minutes: 8/);

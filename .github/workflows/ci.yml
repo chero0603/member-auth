@@ -28,16 +28,14 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # 手元と同じ版（docs/setup.md「ローカルで動かす」）
           node-version-file: .nvmrc
-          cache: npm
       - name: Install dependencies
-        run: npm ci
+        run: node kit/run.mjs ciInstall
       # 整形・lint・型・迂回・文書・未使用・単体テスト
       - name: Check code and tests
-        run: npm run check
+        run: node kit/run.mjs check
       - name: Check secrets
-        run: npm run check:secrets
+        run: node kit/run.mjs secrets
   decisions:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -49,10 +47,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc
-          cache: npm
-      - run: npm ci
+      - run: node kit/run.mjs ciInstall
       - name: Measure decisions
-        run: node scripts/measure-decisions.mjs
+        run: node kit/run.mjs decisions
         timeout-minutes: 2
   audit:
     if: github.event_name == 'push'

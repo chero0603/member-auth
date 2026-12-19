@@ -1,6 +1,6 @@
 // AI と人の共通入口。合格を確認した SHA だけをマージする。--audit は main への push 後の読み取り専用検査。
 import { execFileSync } from "node:child_process";
-import { agentReviewBlocker, closesBlocker, decisionsBlocker, localTestBlocker } from "./gate.ts";
+import { agentReviewBlocker, ciPassed, closesBlocker, decisionsBlocker, localTestBlocker } from "./gate.ts";
 import { repoName } from "./load-config.mjs";
 import { diffFingerprint } from "./review-fingerprint.mjs";
 
@@ -44,15 +44,10 @@ function evidence(repo, number, head, branch, base, tree) {
     }
     if (results.has("ci") && results.has("decisions")) break;
   }
-  const passed = (jobName, steps) => {
-    const job = results.get(jobName);
-    return success(job) && steps.every((name) => job.steps.some((step) => step.name === name && success(step)));
-  };
   check(
-    passed("ci", ["Install dependencies", "Check code and tests", "Check secrets"]),
-    "CI の必須検査に未実行または失敗があります。",
+    ciPassed(results.get("ci"), results.get("decisions")),
+    "CI の必須検査または PR の変異計測が未実行か失敗しています。",
   );
-  check(passed("decisions", ["Measure decisions"]), "PR の変異計測が未実行または失敗しています。");
 }
 
 function merge(number, head) {

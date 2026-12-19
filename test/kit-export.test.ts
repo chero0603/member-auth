@@ -1126,3 +1126,70 @@ test("このリポジトリと、Node のプリセットで書き出した先で
     assert.deepEqual(securityReviewFiles([".npmrc"], exported), [".npmrc"], "書き出した先（ひな形）");
   });
 });
+
+for (const preset of [[], ["--preset", "node"]]) {
+  test(`書き出した CI で移植先の必須検査を起動できる（${preset[1] ?? "中核"}）`, () => {
+    withTemp((dest) => {
+      const result = exportTo(dest, ...preset);
+      assert.equal(result.status, 0, result.stderr);
+      const workflow = readFileSync(join(dest, ".github/workflows/ci.yml"), "utf8");
+      const path = join(dest, "kit.config.json");
+      const config: unknown = JSON.parse(readFileSync(path, "utf8"));
+      assert.ok(isRecord(config) && isRecord(config["commands"]));
+      const commands = config["commands"];
+      assert.equal(commands["decisions"], "node kit/analyze-mutation.mjs --all");
+      const steps = ["Install dependencies", "Check code and tests", "Check secrets", "Measure decisions"];
+      const checks = workflow.split("\n  audit:")[0] ?? "";
+      assert.match(checks, /\n  ci:\n/);
+      assert.match(checks, /\n  decisions:\n/);
+      const runs = [...checks.matchAll(/- name: (.+)\n +run: (.+)/g)];
+      assert.deepEqual(
+        runs.map((m) => m[1]),
+        steps,
+      );
+      const prepare = (fail: boolean) =>
+        writeFileSync(
+          path,
+          JSON.stringify({
+            ...config,
+            project: { owner: "example", number: 1 },
+            commands: {
+              ...commands,
+              install: "node probe.mjs install",
+              ...(preset.length ? { ciInstall: "node probe.mjs ciInstall" } : {}),
+              check: "node probe.mjs check",
+              secrets: "node probe.mjs secrets",
+              test: "node --test",
+              format: "node format.mjs",
+              ...(fail ? { decisions: "node probe.mjs fail" } : {}),
+            },
+            docs: { rules: "rules.md", devProcess: "docs/dev-process.md", shared: ["docs"] },
+            mutation: { paths: ["src/"], extensions: [".js"], command: "node measure.mjs" },
+            dependencyFiles: ["lock"],
+            formatExtensions: [".js"],
+            bypass: { extensions: [".js"], patterns: [{ pattern: "ignore", why: "抑止" }] },
+          }),
+        );
+      writeFileSync(
+        join(dest, "probe.mjs"),
+        'console.log(process.argv[2]); if(process.argv[2]==="fail") process.exit(7);',
+      );
+      write(dest, "src/rule.js", "export const valid = n => n > 0;");
+      write(dest, "measure.mjs", 'if (process.argv[2] !== "src/rule.js:1-1") process.exit(1);');
+      prepare(false);
+      gitIn(dest, "init", "-q");
+      gitIn(dest, "add", ".");
+      gitIn(dest, "commit", "-qm", "最小の移植先");
+      const run = (line: string) => spawnSync(line, { cwd: dest, shell: true, encoding: "utf8" });
+      const outputs = runs.map((m) => {
+        const r = run(m[2] ?? "");
+        assert.equal(r.status, 0, r.stderr);
+        return r.stdout.trim();
+      });
+      assert.deepEqual(outputs.slice(0, 3), [preset.length ? "ciInstall" : "install", "check", "secrets"]);
+      assert.match(outputs[3] ?? "", /計測完了/);
+      prepare(true);
+      assert.equal(run(runs[3]?.[2] ?? "").status, 7);
+    });
+  });
+}

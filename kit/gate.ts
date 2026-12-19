@@ -191,3 +191,19 @@ export const securityReviewFiles = (changed: string[], paths: string[]) =>
   changed.filter(
     (file) => file === "kit.config.json" || paths.some((p) => (p.endsWith("/") ? file.startsWith(p) : file === p)),
   );
+
+type Result = { status: string; conclusion: string | null };
+type Job = Result & { steps: (Result & { name: string })[] };
+
+/** PR のマージ前と main の監査で同じジョブ・工程を照合する。 */
+export function ciPassed(ci: Job | undefined, decisions: Job | undefined): boolean {
+  const success = (item: Result) => item.status === "completed" && item.conclusion === "success";
+  const passed = (job: Job | undefined, names: string[]) =>
+    job !== undefined &&
+    success(job) &&
+    names.every((name) => job.steps.some((step) => step.name === name && success(step)));
+  return (
+    passed(ci, ["Install dependencies", "Check code and tests", "Check secrets"]) &&
+    passed(decisions, ["Measure decisions"])
+  );
+}
