@@ -18,14 +18,23 @@ export function inspectShell(source, check, expansionsOnly = false) {
       files = [];
     const documents = [];
     let redirect = "";
-    function flush() {
-      check(words, files);
+    let pending = [];
+    function flush(pipe = false) {
+      const shell = check(words, files);
+      // パイプでシェルに渡す本文も実行対象に含める。
+      if (shell || !pipe) {
+        for (const doc of pending) {
+          if (doc.delimiter !== undefined) documents.push({ ...doc, shell });
+          else if (shell) inspectShell(doc.text, check);
+        }
+        pending = [];
+      }
       words = [];
       files = [];
       redirect = "";
     }
     function bodies() {
-      for (const { delimiter, strip, quoted } of documents) {
+      for (const { delimiter, strip, quoted, shell } of documents) {
         const start = i;
         while (i < source.length) {
           const newline = source.indexOf("\n", i);
@@ -36,11 +45,10 @@ export function inspectShell(source, check, expansionsOnly = false) {
         const body = source.slice(start, i);
         i += source.slice(i).split("\n", 1)[0].length + 1;
         if (!quoted) inspectShell(body, check, true);
-        if (wordsAreShell) inspectShell(body, check);
+        if (shell) inspectShell(body, check);
       }
       documents.length = 0;
     }
-    let wordsAreShell = false;
     while (i < source.length) {
       const c = source[i];
       if (c === end) {
@@ -51,12 +59,10 @@ export function inspectShell(source, check, expansionsOnly = false) {
         while (i < source.length && source[i] !== "\n") i++;
       } else if (";&|\n()".includes(c)) {
         i++;
-        if (documents.length && words.some(isShell)) wordsAreShell = true;
-        flush();
+        flush(c === "|" && source[i] !== "|");
         if (c === "(") scan(")");
         if (c === "\n") {
           bodies();
-          wordsAreShell = false;
         }
       } else if (/\s/.test(c)) i++;
       else if (c === "<" || c === ">") {
@@ -81,9 +87,9 @@ export function inspectShell(source, check, expansionsOnly = false) {
           i++;
         }
         if (redirect === "<<" || redirect === "<<-")
-          documents.push({ delimiter: word, strip: redirect === "<<-", quoted: source.slice(start, i) !== word });
+          pending.push({ delimiter: word, strip: redirect === "<<-", quoted: source.slice(start, i) !== word });
         else if (redirect === "<<<") {
-          if (words.some(isShell)) inspectShell(word, check);
+          pending.push({ text: word });
         } else if (redirect) files.push(word);
         else if (word || source.slice(start, i) !== "\\\n") words.push(word);
         redirect = "";

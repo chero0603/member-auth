@@ -46,6 +46,39 @@ function checkPath(arg) {
     block("秘密の値のファイルは扱えません。");
 }
 
+// 検索式だけを除く。-e/-f は位置引数の後にも置け、短いオプションは連結できる。
+function omitPatterns(words) {
+  let pattern;
+  let explicit = false;
+  for (let i = 1; i < words.length; i++) {
+    const arg = words[i];
+    if (arg === "--") {
+      pattern ??= i + 1;
+      break;
+    }
+    if (arg === "-" || !arg.startsWith("-")) {
+      pattern ??= i;
+      continue;
+    }
+    const long = /^--(regexp|file)(?:=(.*))?$/s.exec(arg);
+    const short = /^-[^A-Cefmg-]*([ABCefmg])(.*)$/s.exec(arg);
+    const opt = long?.[1] ?? short?.[1];
+    if (opt === "regexp" || opt === "e" || opt === "file" || opt === "f") {
+      explicit = true;
+      const attached = long ? long[2] !== undefined : Boolean(short[2]);
+      const value = attached ? (long ?? short)[2] : words[++i];
+      if (value === undefined) break;
+      if (opt === "file" || opt === "f") checkPath(value);
+      else words[i] = "";
+    } else if (
+      (short && !short[2]) ||
+      /^--(?:after-context|before-context|context|max-count|glob|include|exclude|color-type|type)$/.test(arg)
+    )
+      i++;
+  }
+  if (!explicit && pattern < words.length) words[pattern] = "";
+}
+
 function check(words, files) {
   files.forEach(checkPath);
   // 環境変数、制御語、実行を委ねるコマンドの後から判定する。
@@ -57,7 +90,16 @@ function check(words, files) {
     if (prefix.includes("=")) checkPath(prefix);
     else while (words[0]?.startsWith("-")) words.shift();
   }
-  if (words[1] === "exec" && words[2] === "--") return check(words.slice(3), []);
+  if (words[1] === "exec" && /^(?:npm|pnpm|yarn)$/.test(words[0])) return check(["exec", ...words.slice(2)], []);
+  if (words[0]?.split("/").at(-1) === "timeout") {
+    let i = 1;
+    while (words[i]?.startsWith("-")) {
+      const option = words[i++];
+      if (option === "--") break;
+      if (["-s", "--signal", "-k", "--kill-after"].includes(option)) i++;
+    }
+    return check(words.slice(i + 1), []);
+  }
   if (!words.length) return;
   const cmd = words[0].split("/").at(-1);
   words[0] = cmd;
@@ -78,16 +120,7 @@ function check(words, files) {
       } else if (/^(?:--message|--body|--title)=/.test(words[i])) words[i] = "";
     }
   }
-  if (/^(?:[ef]?grep|rg)$/.test(cmd)) {
-    const explicit = words.some((w) => /^-(?:[ef]|-(?:regexp|file)(?:=|$))/.test(w));
-    if (explicit) {
-      for (let i = 1; i < words.length; i++)
-        if (["-e", "--regexp"].includes(words[i]) && i + 1 < words.length) words[++i] = "";
-    } else {
-      const pattern = words.findIndex((w, i) => i > 0 && !w.startsWith("-"));
-      if (pattern > 0) words[pattern] = "";
-    }
-  }
+  if (/^(?:[ef]?grep|rg)$/.test(cmd)) omitPatterns(words);
   words.forEach(checkPath);
   const plain = words.join(" ");
   if (cmd === "gh" && /\bpr(?:\s+-[^\s]*(?:\s+[^-\s][^\s]*)?)*\s+merge\b/.test(plain)) block(guide);
@@ -103,5 +136,6 @@ function check(words, files) {
       block("main への直接 push やフックの迂回はできません。");
   }
   if (rules.some((rule) => rule.test(plain))) block("拒否設定に該当するコマンドです。");
+  return isShell(cmd);
 }
 inspectShell(command, check);
