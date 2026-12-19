@@ -49,8 +49,9 @@ const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.n
 const PLACEHOLDER = /[<>*…{}$]/;
 
 // Claude Code にしか無い道具の名前。どのエージェントでも分かる書き方（人に選択肢で聞く、裏で実行する、など）にする。
+// /code-review は Claude Code の組み込みの審査（CLI ごとの代わりは docs/dev-process.md の「審査の動かし方」。#293）。
 // /issue-loop は Claude Code 専用（作業者を Agent で動かす。2026-12-19 に人が決めた）なので除く
-const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b/;
+const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b|(\/code-review)\b/;
 const neutral = (file) =>
   file === "AGENTS.md" || (file.startsWith(".agents/skills/") && !file.startsWith(".agents/skills/issue-loop/"));
 
@@ -107,7 +108,8 @@ for (const file of docs) {
   checkPaths(file, text);
   if (neutral(file)) {
     text.split("\n").forEach((line, i) => {
-      const tool = CLAUDE_ONLY_TOOLS.exec(line)?.[1];
+      const match = CLAUDE_ONLY_TOOLS.exec(line);
+      const tool = match?.[1] ?? match?.[2];
       if (tool)
         problems.push(
           `${file}:${i + 1}: Claude Code にしか無い道具の名前（${tool}）があります。どのエージェントでも分かる書き方にしてください`,

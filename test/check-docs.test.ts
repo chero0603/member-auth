@@ -132,7 +132,8 @@ test(".agents/skills/ のスキルの frontmatter を確かめる（name がデ�
 });
 
 test("AGENTS.md と .agents/skills/ に Claude Code にしか無い道具の名前があれば止める（Claude Code 専用の /issue-loop は除く）", (t) => {
-  for (const word of ["AskUserQuestion", "run_in_background", "subagent_type"]) {
+  // /code-review は Claude Code の組み込みの審査（ほかの CLI の代わりは docs/dev-process.md の「審査の動かし方」。#293）
+  for (const word of ["AskUserQuestion", "run_in_background", "subagent_type", "/code-review"]) {
     for (const files of [{ "AGENTS.md": `# 決まり\n\n${word} で聞く。\n` }, skill("a", `${word} で聞く。`)]) {
       const dir = docs(files);
       t.after(() => rmSync(dir, { recursive: true, force: true }));
