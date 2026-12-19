@@ -32,6 +32,7 @@ import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { isRecord, parseKitConfig } from "./config.ts";
 import {
+  addedReviewPaths,
   addSettings,
   createdFiles,
   exportedFiles,
@@ -258,17 +259,24 @@ const write = (file, data, from) => {
   if (wanted !== now) chmodSync(path, wanted);
 };
 
-/** commit（.kit-version に書いてあるもの）の版で、選んだプリセットで書き出したファイル */
-const exportedAt = (commit) => {
+/** commit（.kit-version に書いてあるもの）の版の manifest */
+const manifestAt = (commit) => {
   const old = show(commit, "kit/manifest.json");
   if (!old)
     stop(
       `元のリポジトリで、.kit-version のコミット（${commit}）の kit/manifest.json を読めません。git fetch で取ってから実行してください。`,
     );
-  const tree = git("ls-tree", "-r", "-z", "--name-only", commit).split("\0").filter(Boolean);
-  return exportedFiles(readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`), presets, tree);
+  return readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
 };
-const baseFiles = mode === "update" ? exportedAt(kitVersion.commit) : [];
+const baseManifest = mode === "update" ? manifestAt(kitVersion.commit) : null;
+/** .kit-version の版で、選んだプリセットで書き出したファイル */
+const baseFiles = baseManifest
+  ? exportedFiles(
+      baseManifest,
+      presets,
+      git("ls-tree", "-r", "-z", "--name-only", kitVersion.commit).split("\0").filter(Boolean),
+    )
+  : [];
 
 // .claude/settings.json がリンクなら、書かずに足りない規則を挙げるので、ここでは見ない
 const settingsAt = found(".claude/settings.json");
@@ -401,4 +409,36 @@ if (mode === "export") {
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
-if (blocked.length || conflicts.length || unfinishedSettings) process.exit(1);
+/** m（manifest）の、選んだプリセットでの kit.config.json のひな形（read で元のファイルを読む。無いか読めなければ null） */
+const configTemplate = (m, read) => {
+  const source = createdFiles(m, presets)["kit.config.json"];
+  if (typeof source !== "string") return source ?? null;
+  try {
+    return JSON.parse(read(source).toString("utf8"));
+  } catch {
+    return null;
+  }
+};
+/** コピー先の kit.config.json（読めなければ null） */
+const destConfig = () => {
+  try {
+    return JSON.parse(readFileSync(target("kit.config.json"), "utf8"));
+  } catch {
+    return null;
+  }
+};
+// kit.config.json はコピー先のものなので書き換えない。今の版で審査の対象に足したパス（移したファイルの場所など）が無ければ、
+// そこを変えた PR がセキュリティの審査にかからないので、挙げて 1 で終える
+const missingReview =
+  mode === "update"
+    ? addedReviewPaths(
+        configTemplate(baseManifest, (file) => show(kitVersion.commit, file)),
+        configTemplate(manifest, (file) => readFileSync(join(root, file))),
+        destConfig(),
+      )
+    : [];
+report(
+  "kit.config.json の securityReviewPaths に、今の版で足した次のパスがありません。足してください（無いと、そこを変えた PR がセキュリティの審査にかかりません）:",
+  missingReview,
+);
+if (blocked.length || conflicts.length || unfinishedSettings || missingReview.length) process.exit(1);

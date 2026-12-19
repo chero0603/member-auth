@@ -112,6 +112,21 @@ export function parseKitVersion(text: string): KitVersion | null {
 export const formatKitVersion = (version: string, presets: string[]): string =>
   `${version}\npresets:${presets.map((name) => ` ${name}`).join("")}\n`;
 
+/** kit.config.json の securityReviewPaths（文字列の配列でなければ空。文字列でない要素は除く） */
+const reviewPathsOf = (config: unknown): string[] => {
+  const paths = isRecord(config) ? config["securityReviewPaths"] : undefined;
+  return Array.isArray(paths) ? paths.filter(isText) : [];
+};
+
+/**
+ * 前の版（before）から今の版（after）の kit.config.json のひな形で足された securityReviewPaths のうち、コピー先の kit.config.json
+ * （dest）に無いもの。前の版のひな形にもあったパスは、コピー先で外していても挙げない（コピー先が決めたこととして残す）
+ */
+export function addedReviewPaths(before: unknown, after: unknown, dest: unknown): string[] {
+  const known = new Set([...reviewPathsOf(before), ...reviewPathsOf(dest)]);
+  return reviewPathsOf(after).filter((path) => !known.has(path));
+}
+
 /** 権限とフックの規則のファイル（中核と、選んだプリセットのもの。足し合わせる順） */
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
   [manifest.core.settings, ...presets.map((name) => manifest.presets[name]?.settings)].filter(isText);

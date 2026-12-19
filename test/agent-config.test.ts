@@ -17,8 +17,11 @@ test(".claude/skills は ../.agents/skills を指すシンボリックリンク�
   assert.equal(readlinkSync(link), "../.agents/skills");
 });
 
-test("スキルは、どれも .agents/skills/<名前>/SKILL.md にある", () => {
-  assert.ok(skills().length > 0, "スキルが無い");
+/** #291 で .claude/skills から移したスキル（スキルを足しても、これらは残る） */
+const MOVED = ["explain-changes", "issue-loop", "issue-new", "issue-run", "pr-merge", "process-review"];
+
+test("スキルは、どれも .agents/skills/<名前>/SKILL.md にある（移した 6 つも、そのほかも）", () => {
+  for (const name of MOVED) assert.ok(skills().includes(name), `${name} が .agents/skills に無い`);
   for (const name of skills()) assert.ok(existsSync(join(SKILLS, name, "SKILL.md")), `${name}/SKILL.md が無い`);
 });
 

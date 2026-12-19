@@ -24,6 +24,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  addedReviewPaths,
   addSettings,
   exportedFiles,
   formatKitVersion,
@@ -498,6 +499,56 @@ test("--update は、ディレクトリだった場所がリンクに変わっ�
     assert.equal(readlinkSync(join(dest, "skills")), "real");
     assert.equal(readFileSync(join(dest, "real/a.md"), "utf8"), "2\n");
     assert.doesNotMatch(r.stdout, /無くなった/);
+  });
+});
+
+test("前の版から今の版のひな形で足した securityReviewPaths のうち、コピー先に無いものを挙げる（コピー先で消した前からのパスは挙げない）", () => {
+  const paths = (...p: unknown[]) => ({ securityReviewPaths: p });
+  assert.deepEqual(addedReviewPaths(paths("a/", "x/"), paths("a/", "x/", "b/", "c/"), paths("a/", "c/")), ["b/"]);
+  assert.deepEqual(
+    addedReviewPaths(paths("a/"), paths("a/"), paths()),
+    [],
+    "前の版からあるパスは、コピー先に無くても挙げない",
+  );
+  // 形の違う値は空とみなす（前の版に無い・読めない、コピー先が読めない）
+  assert.deepEqual(addedReviewPaths(null, paths("a/", 1, "b/"), { securityReviewPaths: "a/" }), ["a/", "b/"]);
+  assert.deepEqual(addedReviewPaths("x", { securityReviewPaths: "a/" }, {}), []);
+});
+
+test("--update は、今の版のひな形で足した securityReviewPaths がコピー先の kit.config.json に無ければ、挙げて 1 で終える（コピー先のファイルは書き換えない）", () => {
+  withTemp((dir) => {
+    const manifest = {
+      core: { files: ["docs/"], settings: "kit/settings.core.json", create: { "kit.config.json": "kit/tpl.json" } },
+      presets: {},
+    };
+    const { src, commit, runAt } = kitSource(dir, manifest);
+    write(src, "docs/a.md", "1\n");
+    write(src, "kit/tpl.json", JSON.stringify({ securityReviewPaths: ["a/", "x/"] }));
+    commit("1");
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    // コピー先で x/ を外した
+    write(dest, "kit.config.json", JSON.stringify({ securityReviewPaths: ["a/"] }));
+    const save = () => {
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-q", "-m", "x");
+    };
+    save();
+    write(src, "kit/tpl.json", JSON.stringify({ securityReviewPaths: ["a/", "x/", "b/"] }));
+    commit("2");
+    const r = runAt(dest, "--update");
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /securityReviewPaths に、今の版で足した次のパスがありません[^\n]*\n\s+b\/\n/);
+    assert.doesNotMatch(r.stdout, /^\s+x\/$/m, "コピー先で外したパスは挙げない");
+    assert.equal(readFileSync(join(dest, "kit.config.json"), "utf8"), JSON.stringify({ securityReviewPaths: ["a/"] }));
+
+    write(dest, "kit.config.json", JSON.stringify({ securityReviewPaths: ["a/", "b/"] }));
+    save();
+    const again = runAt(dest, "--update");
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.doesNotMatch(again.stdout, /securityReviewPaths/);
   });
 });
 
