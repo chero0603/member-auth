@@ -1,16 +1,14 @@
 ---
 name: issue-loop
-description: 着手できる Todo の Issue を、worktree ごとの作業者に任せて並列に進め、マージまで見届ける（人が打ったときだけ。Claude Code 専用）。
+description: 着手できる Todo の Issue を、1 件ずつ（--parallel で対応する CLI なら並列に）マージまで進める（人が打ったときだけ）。
 disable-model-invocation: true
-argument-hint: "[--orca] [Issue 番号 ...]"
+argument-hint: "[--parallel] [--orca] [Issue 番号 ...]"
 ---
 
-対象は `node kit/project-status.mjs --ready` が出す Issue（$ARGUMENTS に番号があれば、そのうちのその番号だけ）。作業中は 3 本まで。自分（起動役）は実装も審査もしない。
+対象は着手できる Issue（$ARGUMENTS に番号があれば、そのうちのその番号だけ。下のコマンドに `--only <番号,…>` を足す）。
 
 1. `/issue-run` の手順 1 のとおり、main の CI を確かめる
-2. 対象を上から、作業中が 3 本になるまで作業者に任せる。指示は「`.agents/skills/issue-run/SKILL.md` を読み、Issue #<番号> を手順 8 まで進める。最初に `node kit/worktree-setup.mjs`。一時ファイルの名前には Issue 番号を付ける（置き場所はほかの作業者と共有する）。人の判断が要る点（依存のファイルの編集を含む）は、決めずに問いと推奨案を起動役に返す」
-   - 既定: Agent に `isolation: "worktree"` と `run_in_background: true` を付ける。問いは、止まって返させる
-   - `--orca` で、Orca があるとき（`$ORCA_CLI_COMMAND` がある。無ければ既定にする）: `orca orchestration worker-start --environment local --worktree new-child --base-branch origin/main --name issue-<番号> --agent claude --spec-file <指示のファイル>`（手順は `orca skills get orchestration`）。問いは `orca orchestration ask` で受ける
-3. 問いは、Issue・コメント・文書から答えられるものだけ答えて続けさせる（既定は SendMessage、Orca は `orca orchestration reply`）。ほかはまとめて人に聞く。依存のファイルは、人の承認を得てから自分が作業者の worktree で Edit する
-4. 作業者が終わるたびに、その worktree を `git worktree remove` で片付け（Orca は `orca orchestration worker-release` のあと `orca worktree rm`）、対象を取り直して 2 に戻る。一度任せた番号は、作業中・止まったものとも除く（Status がまだ Todo のことがある）
-5. 対象も作業中のものも無くなったら、マージした PR、止まった Issue と理由、本番へのデプロイが要るか（すべてのマージの後に 1 回、`node kit/deploy-pending.mjs` の出力）をまとめ、`/issue-run` の 9 を行う（explain-changes は、マージした分をまとめて 1 回）
+2. `--parallel` があり、作業者を worktree ごとに裏で動かせる CLI（Claude Code か Orca）なら、`parallel.md` の手順で行う。ほかの CLI では、そう伝えて逐次で続ける
+3. 次の番号を `node kit/project-status.mjs --ready --next --assigned <一度任せた番号,…>` で取る（止まったものも除く。Status がまだ Todo のことがある）。「任せられる Issue はありません。」なら 5 へ
+4. その Issue を、自分で `.agents/skills/issue-run/SKILL.md` の 1〜8 のとおり進める（関門も同じ）。main の CI が落ちていたら 5 へ。ほかで止まったら、理由（人に聞くことは問いと推奨案）を記録し、途中の変更を `git stash push -u -m issue-<番号>` で退けて 3 へ
+5. マージした PR、止まった Issue と理由、本番へのデプロイが要るか（すべてのマージの後に 1 回、`node kit/deploy-pending.mjs` の出力）をまとめ、`/issue-run` の 9 を行う（explain-changes は、マージした分をまとめて 1 回）

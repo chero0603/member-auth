@@ -272,6 +272,44 @@ test("人向けの解説のスキルと、Issue の artifact に出すスクリ�
   });
 });
 
+test("/issue-loop の手順と進行条件は github を選んだときだけ写し、本体の SKILL.md には Claude Code にしか無い道具の名前が無い（並列の手順は別ファイル。書き出した先の文書の検査は、下の check-docs のテスト）", () => {
+  const files = [
+    ".agents/skills/issue-loop/SKILL.md",
+    ".agents/skills/issue-loop/parallel.md",
+    ".agents/skills/issue-loop/agents/openai.yaml",
+    "kit/issue-loop.ts",
+  ];
+  withTemp((dest) => {
+    assert.equal(exportTo(dest).status, 0);
+    assert.deepEqual(
+      files.filter((file) => existsSync(join(dest, file))),
+      [],
+      "検査だけの構成には写さない",
+    );
+  });
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "github");
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(
+      files.filter((file) => !existsSync(join(dest, file))),
+      [],
+    );
+    // kit/check-docs.mjs が止める名前と、Claude Code の作業者の道具（Agent の isolation、SendMessage）と Orca の手順
+    const skill = readFileSync(join(dest, ".agents/skills/issue-loop/SKILL.md"), "utf8");
+    for (const word of [
+      "AskUserQuestion",
+      "run_in_background",
+      "subagent_type",
+      "/code-review",
+      "isolation",
+      "SendMessage",
+      "orca orchestration",
+    ])
+      assert.ok(!skill.includes(word), word);
+    assert.match(readFileSync(join(dest, ".agents/skills/issue-loop/parallel.md"), "utf8"), /run_in_background/);
+  });
+});
+
 test("GitHub の流れを選ぶと、.agents/skills/ のスキルと、そこを指す .claude/skills のリンクができる（Claude Code は .claude/skills だけを読む）。もう一度の書き出しと --diff は、同じリンクを同じものと扱う", () => {
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "github");

@@ -51,6 +51,7 @@
         "kit/deploy-check.mjs",
         "kit/deploy-pending.mjs",
         "kit/finish-branch.mjs",
+        "kit/issue-loop.ts",
         "kit/merge.mjs",
         "kit/mutation-watch.mjs",
         "kit/mutation-watch.ts",

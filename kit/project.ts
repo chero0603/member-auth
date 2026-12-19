@@ -1,5 +1,5 @@
 // GitHub Project の読んだ値からの判定。gh の答えを受け取るだけで、何も読み書きしない。
-// 着手できる Issue（kit/project-status.mjs --ready が使い、/issue-loop が読む）。着手してよいかと順序の正本は、GitHub の
+// 着手できる Issue（kit/project-status.mjs --ready が使い、/issue-loop が --ready --next で読む）。着手してよいかと順序の正本は、GitHub の
 // Issue の依存関係（blocked by）と Project（Status・Priority）だけにする
 import { isRecord } from "./config.ts";
 

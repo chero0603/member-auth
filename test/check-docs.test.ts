@@ -131,7 +131,7 @@ test(".agents/skills/ のスキルの frontmatter を確かめる（name がデ�
   assert.match(r.stderr, /\.agents\/skills\/a\/SKILL\.md: frontmatter の name を「a」にしてください/);
 });
 
-test("AGENTS.md と .agents/skills/ に Claude Code にしか無い道具の名前があれば止める（Claude Code 専用の /issue-loop は除く）", (t) => {
+test("AGENTS.md と .agents/skills/ に Claude Code にしか無い道具の名前があれば止める（/issue-loop の並列の手順 parallel.md だけは除く）", (t) => {
   // /code-review は Claude Code の組み込みの審査（ほかの CLI の代わりは docs/dev-process.md の「審査の動かし方」。#293）
   for (const word of ["AskUserQuestion", "run_in_background", "subagent_type", "/code-review"]) {
     for (const files of [{ "AGENTS.md": `# 決まり\n\n${word} で聞く。\n` }, skill("a", `${word} で聞く。`)]) {
@@ -142,7 +142,20 @@ test("AGENTS.md と .agents/skills/ に Claude Code にしか無い道具の名�
       assert.match(r.stderr, new RegExp(`(AGENTS\\.md|SKILL\\.md):\\d+: Claude Code にしか無い道具の名前（${word}）`));
     }
   }
-  const loop = docs(skill("issue-loop", "Agent に run_in_background: true を付ける。"));
+  // 並列の手順は、対応する CLI（Claude Code の Agent か Orca）でだけ読む別ファイルに置く。本体の SKILL.md は、どの CLI でも読む
+  const parallel = ".agents/skills/issue-loop/parallel.md";
+  const loop = docs({ ...skill("issue-loop", "手順"), [parallel]: "Agent に run_in_background: true を付ける。\n" });
   t.after(() => rmSync(loop, { recursive: true, force: true }));
   assert.equal(check(loop).status, 0, check(loop).stderr);
+  for (const files of [
+    skill("issue-loop", "Agent に run_in_background: true を付ける。"),
+    { ...skill("a", "手順"), ".agents/skills/a/parallel.md": "run_in_background で動かす。\n" },
+    { ...skill("issue-loop", "手順"), ".agents/skills/issue-loop/other.md": "run_in_background で動かす。\n" },
+  ]) {
+    const dir = docs(files);
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const r = check(dir);
+    assert.equal(r.status, 1, Object.keys(files).join());
+    assert.match(r.stderr, /\.md:\d+: Claude Code にしか無い道具の名前（run_in_background）/);
+  }
 });
