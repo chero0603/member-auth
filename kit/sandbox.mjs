@@ -2,7 +2,8 @@
 // 同じユーザーのままでは、エージェントとその子プロセスがホストの秘密（~/.ssh、資格情報、秘密の値のファイル）と本番の権限に
 // 届くので、コンテナには次だけを渡す（人が決めた方式。#310 のコメント。判定は kit/sandbox.ts）:
 // - ファイル: ホストのパスは何もマウントしない。作業ツリーは今のブランチを git bundle にしてコンテナ専用のボリュームに複製し、
-//   エージェントのホーム（ログイン）は別のボリュームに置く。成果のコミットは fetch で bundle にして受け取る
+//   エージェントのホーム（ログイン）は別のボリュームに置く。成果のコミットは fetch で bundle にして別の ref に受け取る
+// - 出力: コンテナからの出力は、端末を操る制御文字を除いてから出す
 // - 環境変数: プロキシの指定と kit.config.json の sandbox.agent.env だけ。GitHub と本番の資格情報は渡さない
 // - 通信: 外へ出られない内部ネットワークに置き、許可リスト（sandbox.allow）だけを通すプロキシ（kit/sandbox/proxy.mjs）を通す
 // - 権限: root にならず、権限をすべて外し、ルートのファイルシステムは読み取りだけ
@@ -14,15 +15,15 @@
 //   node kit/sandbox.mjs stop <番号>              … 止める（作業ツリーとエージェントの会話は残る）
 //   node kit/sandbox.mjs resume <番号>            … 止めたところから続けさせる
 //   node kit/sandbox.mjs run <番号> -- <コマンド>…  … 同じ隔離で、作業ツリーでコマンドを動かす（検査など）
-//   node kit/sandbox.mjs fetch <番号>             … コンテナのコミットを今のブランチに取り込み、エージェントの報告を出す
+//   node kit/sandbox.mjs fetch <番号>             … コンテナのコミットを refs/sandbox/<番号> に受け取り、差分とエージェントの報告を出す
+//                                                   （作業ツリーは変えない。取り込んだファイルはホストの権限で動くので、確かめてから取り込む）
 //   node kit/sandbox.mjs clean <番号>             … その Issue のコンテナ・ネットワーク・作業ツリーを消す（ログインとイメージは残す）
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { rulesOf } from "../.claude/hooks/agent-policy.mjs";
 import { loadConfig } from "./load-config.mjs";
 import {
   agentPrompt,
@@ -33,6 +34,8 @@ import {
   isolationArgs,
   issueText,
   PROXY_PORT,
+  printable,
+  privatePatterns,
   probeSpec,
   publicRemote,
   resumePrompt,
@@ -62,7 +65,8 @@ const parse = (result) => {
 
 const [action, rawIssue, ...rest] = process.argv.slice(2);
 const actions = ["start", "stop", "resume", "run", "fetch", "clean"];
-if (action !== "login" && !(actions.includes(action) && /^\d+$/.test(rawIssue ?? ""))) fail(USAGE);
+const valid = action === "login" ? rawIssue === undefined : actions.includes(action) && /^\d+$/.test(rawIssue ?? "");
+if (!valid) fail(USAGE);
 const issue = action === "login" ? null : Number(rawIssue);
 const command = rest[0] === "--" ? rest.slice(1) : rest;
 if ((action === "run") !== command.length > 0) fail(USAGE);
@@ -82,8 +86,7 @@ const git = (...args) => run("git", args);
 const root = git("rev-parse", "--show-toplevel").stdout.trim();
 if (!root) fail("git のリポジトリの中で実行してください。");
 const config = loadConfig(root);
-const sandbox =
-  config.sandbox ?? fail("kit.config.json に sandbox がありません（docs/dev-process.md の「無人実行の隔離環境」）。");
+const sandbox = config.sandbox ?? fail("kit.config.json に sandbox がありません（docs/sandbox.md）。");
 // 作業ツリー（git worktree）が違っても同じプロジェクトにする（ログインとイメージを共有する）
 const project = basename(dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim()));
 const names = sandboxNames(project, issue ?? "login");
@@ -112,11 +115,10 @@ const image = imageTag(
 );
 
 /** 秘密の値の場所（.claude/settings.json の deny の Read・Edit・Write の対象）。確かめで、中から読めないことを示す */
-const privatePatterns = (() => {
-  const path = join(root, ".claude", "settings.json");
-  if (!existsSync(path)) return [];
-  return rulesOf(JSON.parse(readFileSync(path, "utf8")).permissions?.deny ?? [], "Read", "Edit", "Write");
-})();
+const settingsPath = join(root, ".claude", "settings.json");
+const secretPatterns = privatePatterns(
+  existsSync(settingsPath) ? JSON.parse(readFileSync(settingsPath, "utf8")) : null,
+);
 
 // ---------- コンテナ ----------
 
@@ -167,17 +169,17 @@ function ensureNetwork(withProxy = true) {
 }
 
 /**
- * 隔離した 1 つのコンテナで args を動かし、終わるのを待って結果を返す（終わったコンテナは消す）。作ったら docker inspect で隔離を
- * 確かめ、満たさなければ動かさずに消して止まる。input は標準入力に渡す内容、tty は人が操作するとき（ログイン）、capture は
- * 標準出力を受け取るとき（Buffer）
+ * 隔離した 1 つのコンテナで args を動かし、終わるのを待って { status, stdout } を返す（終わったコンテナは消す）。作ったら
+ * docker inspect で隔離を確かめ、満たさなければ動かさずに消して止まる。input は標準入力に渡す内容、tty は人が操作するとき
+ * （ログイン。端末をそのまま渡す）。output は、標準出力を端末に出す（show）か、文字列（text）・Buffer（bytes。bundle）で受け取るか。
+ * 端末に出すものと文字列は、制御文字を除く（中のエージェントが書いた文で、ホストの端末を操らせない）
  */
-function contained(name, args, { work = true, workdir, input, tty = false, capture = false } = {}) {
-  const interactive = input !== undefined || tty;
+async function contained(name, args, { work = true, workdir, input, tty = false, output = "show" } = {}) {
   const created = docker(
     "create",
     "--name",
     name,
-    ...(interactive ? ["-i"] : []),
+    ...(input !== undefined || tty ? ["-i"] : []),
     ...(tty ? ["-t"] : []),
     ...isolationArgs(names, env, work, workdir),
     image,
@@ -185,7 +187,7 @@ function contained(name, args, { work = true, workdir, input, tty = false, captu
   );
   if (!ok(created)) fail(`コンテナを作れませんでした（${created.stderr.trim()}）。`);
   const problems = inspectProblems(
-    parse(docker("inspect", name)),
+    parse(docker("container", "inspect", name)),
     parse(docker("network", "inspect", names.network)),
     parse(docker("image", "inspect", image)),
     { names, volumes: [names.home, ...(work ? [names.work] : [])], env: Object.keys(env) },
@@ -194,20 +196,33 @@ function contained(name, args, { work = true, workdir, input, tty = false, captu
     docker("rm", "-f", name);
     fail(`コンテナが隔離されていないので、動かさずに止めました:\n- ${problems.join("\n- ")}`);
   }
-  const result = spawnSync("docker", ["start", "-a", ...(interactive ? ["-i"] : []), name], {
-    input,
-    stdio: [input !== undefined ? "pipe" : tty ? "inherit" : "ignore", capture ? "pipe" : "inherit", "inherit"],
-    maxBuffer: 1 << 30,
+  if (tty) {
+    const result = spawnSync("docker", ["start", "-a", "-i", name], { stdio: "inherit" });
+    docker("rm", "-f", name);
+    return { status: result.status ?? 1, stdout: "" };
+  }
+  const child = spawn("docker", ["start", "-a", ...(input !== undefined ? ["-i"] : []), name], {
+    stdio: [input !== undefined ? "pipe" : "ignore", "pipe", "pipe"],
   });
+  child.stdin?.end(input);
+  const chunks = [];
+  if (output === "bytes") child.stdout.on("data", (chunk) => chunks.push(chunk));
+  else {
+    child.stdout.setEncoding("utf8");
+    child.stdout.on("data", (t) => (output === "text" ? chunks.push(t) : process.stdout.write(printable(t))));
+  }
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (t) => process.stderr.write(printable(t)));
+  const status = await new Promise((resolve) => child.on("close", (code) => resolve(code ?? 1)));
   docker("rm", "-f", name);
-  return result;
+  return { status, stdout: output === "bytes" ? Buffer.concat(chunks) : printable(chunks.join("")) };
 }
 
 /**
  * 同じ隔離で確かめ（kit/sandbox/probe.mjs）を動かす。ホストの環境変数とファイルにダミーの値を置き、中から見えないことも確かめる。
  * 満たさない項目があれば、エージェントを動かさずに止まる
  */
-function probe(work) {
+async function probe(work) {
   const dir = mkdtempSync(join(tmpdir(), "kit-sandbox-"));
   const canary = `kit-sandbox-dummy-${randomBytes(12).toString("hex")}`;
   const canaryFile = join(dir, "dummy-secret");
@@ -219,24 +234,24 @@ function probe(work) {
     canary,
     canaryFile,
     hostHome: homedir(),
-    privatePatterns,
+    privatePatterns: secretPatterns,
     allow: sandbox.allow,
     work,
   });
-  const result = contained(`${names.agent}-probe`, ["node", "/opt/kit-sandbox/probe.mjs", JSON.stringify(spec)], {
+  const result = await contained(`${names.agent}-probe`, ["node", "/opt/kit-sandbox/probe.mjs", JSON.stringify(spec)], {
     work,
     workdir: work ? WORK : undefined,
-    capture: true,
+    output: "text",
   });
   delete process.env["KIT_SANDBOX_DUMMY_SECRET"];
   rmSync(dir, { recursive: true, force: true });
-  console.error(`隔離の確かめ（コンテナの中で、子プロセスからも試した）:\n${String(result.stdout ?? "").trimEnd()}`);
+  console.error(`隔離の確かめ（コンテナの中で、子プロセスからも試した）:\n${result.stdout.trimEnd()}`);
   if (!ok(result)) fail("隔離を確かめられないので、動かさずに止めました（上の NG の項目）。");
 }
 
 /** エージェントにログインしているか（コンテナのホームに残したログイン）。していなければ止まる */
-function requireLogin() {
-  const status = contained(`${names.agent}-status`, sandbox.agent.status, { work: false, capture: true });
+async function requireLogin() {
+  const status = await contained(`${names.agent}-status`, sandbox.agent.status, { work: false, output: "text" });
   if (!ok(status)) {
     fail(
       "隔離環境のエージェントにログインしていません。人が別の端末で node kit/sandbox.mjs login を実行してから、やり直してください。",
@@ -257,14 +272,17 @@ function requireBranch() {
 }
 
 /** エージェントを動かす。止めたら（stop）、作業ツリーと会話は残る */
-function runAgent(args) {
-  if (exists("container", names.agent)) fail(`Issue #${issue} のエージェントは動いています（止めるなら stop）。`);
-  const result = contained(names.agent, args);
+async function runAgent(args) {
+  if (exists("container", names.agent))
+    fail(
+      `Issue #${issue} のエージェントのコンテナが残っています（止めて片付けるなら node kit/sandbox.mjs stop ${issue}）。`,
+    );
+  const result = await contained(names.agent, args);
   console.error(
-    `エージェントが終わりました（終了コード ${result.status ?? result.signal}）。` +
+    `エージェントが終わりました（終了コード ${result.status}）。` +
       `取り込むなら node kit/sandbox.mjs fetch ${issue}、止めたのなら resume ${issue} で続けます。`,
   );
-  process.exit(result.status ?? 1);
+  process.exit(result.status);
 }
 
 // ---------- 操作 ----------
@@ -272,15 +290,15 @@ function runAgent(args) {
 if (action === "login") {
   ensureImage();
   ensureNetwork();
-  probe(false);
-  const result = contained(`${names.agent}-run`, sandbox.agent.login, { work: false, tty: true });
+  await probe(false);
+  const result = await contained(`${names.agent}-run`, sandbox.agent.login, { work: false, tty: true });
   docker("rm", "-f", names.proxy);
   docker("network", "rm", names.network);
-  process.exit(result.status ?? 1);
+  process.exit(result.status);
 }
 
 if (action === "stop") {
-  if (!exists("container", names.agent)) fail(`Issue #${issue} のエージェントは動いていません。`);
+  if (!exists("container", names.agent)) fail(`Issue #${issue} のエージェントのコンテナはありません。`);
   docker("stop", "--time", "30", names.agent);
   docker("rm", "-f", names.agent);
   console.log(`止めました。作業ツリーと会話は残っています。続けるなら node kit/sandbox.mjs resume ${issue}`);
@@ -319,8 +337,8 @@ if (action === "start") {
   ensureImage();
   ensureNetwork();
   if (!ok(docker("volume", "create", names.work))) fail("作業ツリーのボリュームを作れませんでした。");
-  probe(true);
-  requireLogin();
+  await probe(true);
+  await requireLogin();
   const clone = [
     "set -e",
     `cat > /tmp/repo.bundle`,
@@ -333,13 +351,13 @@ if (action === "start") {
     ["issue", ["sh", "-c", `cat > ${WORK}/issue.md`], issueText(issue, parse(view))],
   ];
   for (const [step, args, input] of steps) {
-    if (!ok(contained(`${names.agent}-${step}`, args, { workdir: WORK, input })))
+    if (!ok(await contained(`${names.agent}-${step}`, args, { workdir: WORK, input })))
       fail(`作業ツリーを用意できませんでした（${step}）。`);
   }
-  if (!ok(contained(`${names.agent}-install`, ["node", "kit/run.mjs", "ciInstall"]))) {
+  if (!ok(await contained(`${names.agent}-install`, ["node", "kit/run.mjs", "ciInstall"]))) {
     fail("隔離環境で依存を入れられませんでした（上の出力。許可リストの通信先が足りないかもしれません）。");
   }
-  runAgent([...sandbox.agent.run, agentPrompt(issue)]);
+  await runAgent([...sandbox.agent.run, agentPrompt(issue)]);
 }
 
 // ここから先は、作業ツリーがあるときだけ
@@ -349,45 +367,44 @@ ensureImage();
 
 if (action === "resume") {
   ensureNetwork();
-  probe(true);
-  requireLogin();
-  runAgent([...sandbox.agent.resume, resumePrompt(issue)]);
+  await probe(true);
+  await requireLogin();
+  await runAgent([...sandbox.agent.resume, resumePrompt(issue)]);
 }
 
 if (action === "run") {
   ensureNetwork();
-  probe(true);
-  process.exit(contained(`${names.agent}-run`, command).status ?? 1);
+  await probe(true);
+  process.exit((await contained(`${names.agent}-run`, command)).status);
 }
 
-// fetch: コンテナのコミットを bundle にして受け取り、今のブランチを進める（早送りだけ）
-const branch = requireBranch();
+// fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
+// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）
 ensureNetwork(false);
-const exported = contained(
+const exported = await contained(
   `${names.agent}-fetch`,
-  [
-    "sh",
-    "-c",
-    'git bundle create /tmp/out.bundle "origin/main..$1" >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle',
-    "_",
-    branch,
-  ],
-  { capture: true },
+  ["sh", "-c", "git bundle create /tmp/out.bundle origin/main..HEAD >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle"],
+  { output: "bytes" },
 );
-if (exported.status === 3) fail("取り込む新しいコミットがありません。");
+if (exported.status === 3) fail("受け取る新しいコミットがありません。");
 if (!ok(exported)) fail("コンテナのコミットを bundle にできませんでした。");
 const dir = mkdtempSync(join(tmpdir(), "kit-sandbox-"));
 const file = join(dir, "out.bundle");
 writeFileSync(file, exported.stdout);
-const fetched = git("fetch", "-q", file, `refs/heads/${branch}`);
-const merged = ok(fetched) && git("merge", "--ff-only", "-q", "FETCH_HEAD");
+const ref = `refs/sandbox/${issue}`;
+const fetched = git("fetch", "-q", file, `+HEAD:${ref}`);
 rmSync(dir, { recursive: true, force: true });
-if (!merged || !ok(merged))
-  fail(`取り込めませんでした（早送りできない、または bundle が読めない）。${(fetched.stderr ?? "").trim()}`);
-console.log(git("log", "--oneline", "origin/main..HEAD").stdout.trimEnd());
-const report = contained(`${names.agent}-report`, ["cat", `${WORK}/report.md`], { workdir: WORK, capture: true });
+if (!ok(fetched)) fail(`受け取れませんでした（bundle を読めない）。${printable(fetched.stderr ?? "").trim()}`);
+const shown = ["log --oneline", "diff --stat"].map((sub) => git(...sub.split(" "), `origin/main...${ref}`).stdout);
+console.log(printable(`${ref} に受け取りました（作業ツリーは変えていません）:\n${shown.join("\n").trimEnd()}`));
 console.log(
-  ok(report)
-    ? `\nエージェントの報告（${WORK}/report.md）:\n${String(report.stdout)}`
-    : "\nエージェントの報告はありません。",
+  "取り込んだファイル（フック・スクリプト・テスト）は、ホストの権限で動きます。差分を確かめてから、" +
+    `Issue のブランチで git merge --ff-only ${ref} で取り込んでください。`,
+);
+const report = await contained(`${names.agent}-report`, ["cat", `${WORK}/report.md`], {
+  workdir: WORK,
+  output: "text",
+});
+console.log(
+  ok(report) ? `\nエージェントの報告（${WORK}/report.md）:\n${report.stdout}` : "\nエージェントの報告はありません。",
 );

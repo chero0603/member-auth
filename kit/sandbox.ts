@@ -3,9 +3,9 @@
 // 隔離するもの: ホストのファイル（何もマウントしない。作業ツリーとエージェントのホームはコンテナ専用のボリューム）、ホストの
 // 環境変数（決めたものだけ渡す）、外への通信（内部ネットワークに置き、許可リストのプロキシだけを通す）、root の権限
 /** コンテナの中の、エージェントのホーム・作業の場所・作業ツリー・プロキシの port */
-export const CONTAINER_HOME = "/home/node";
+const CONTAINER_HOME = "/home/node";
 export const WORK = "/work";
-export const REPO = `${WORK}/repo`;
+const REPO = `${WORK}/repo`;
 export const PROXY_PORT = 3128;
 
 /**
@@ -45,7 +45,7 @@ export const branchIssue = (branch: string) => {
 const target = (host: string) => (host.includes(":") ? host : `${host}:443`).toLowerCase();
 
 /** プロキシの URL（内部ネットワークの中から、プロキシのコンテナの名前で引く） */
-export const proxyUrl = (names: Names) => `http://${names.proxy}:${PROXY_PORT}`;
+const proxyUrl = (names: Names) => `http://${names.proxy}:${PROXY_PORT}`;
 
 /** コンテナに渡す環境変数（プロキシの指定と、エージェントの設定の env）。ほかのホストの環境変数は渡さない */
 export function containerEnv(names: Names, agentEnv: Record<string, string>): Record<string, string> {
@@ -161,6 +161,15 @@ const AGENT_CONFIG = [".claude", ".claude.json", ".codex", ".copilot"];
 /** プロキシが断るべき宛先の候補（許可リストに無い最初のものを使う。本番の API・GitHub・ほか） */
 const REFUSED = ["api.cloudflare.com:443", "github.com:443", "example.com:443"];
 
+/**
+ * .claude/settings.json（settings）の permissions.deny のうち、ファイルを読む・書く道具（Read・Edit・Write）の対象。秘密の値の
+ * 場所の一覧で、フック（.claude/hooks/private-files.mjs）と同じものを使う
+ */
+export const privatePatterns = (settings: unknown): string[] =>
+  strings(field(settings, "permissions")["deny"])
+    .map((rule) => /^(?:Read|Edit|Write)\((.+)\)$/.exec(rule)?.[1])
+    .filter((pattern) => pattern !== undefined);
+
 /** 確かめ（kit/sandbox/probe.mjs）に渡す内容 */
 export type ProbeSpec = {
   canary: string;
@@ -228,6 +237,12 @@ export function publicRemote(url: string) {
   parsed.password = "";
   return parsed.toString();
 }
+
+/**
+ * 端末に出してよい文字だけにする（タブと改行のほかの制御文字を除く）。隔離環境の中のエージェントが書いた文で、ホストの端末を
+ * 操らせない（エスケープシーケンスで表示を偽る、端末の機能を呼ぶなど）
+ */
+export const printable = (text: string) => text.replace(/(?![\t\n])\p{Cc}/gu, "");
 
 /** gh issue view --json title,body,comments の出力を、エージェントに渡す Markdown にする */
 export function issueText(issue: number, json: unknown) {

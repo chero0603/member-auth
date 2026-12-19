@@ -3,7 +3,7 @@
 # コンテナ専用のボリューム（/work と /home/node）に置く。値はどれも kit/sandbox.mjs が kit.config.json の sandbox から渡す。
 #   NODE_VERSION: kit と検査を動かす Node の版。PACKAGES: 検査に要る OS のパッケージ（空白で区切る）。
 #   AGENT_INSTALL: エージェントの CLI を入れるコマンド（版を固定する）
-ARG NODE_VERSION
+ARG NODE_VERSION=lts
 FROM node:${NODE_VERSION}-bookworm-slim
 ARG PACKAGES=""
 RUN apt-get update \

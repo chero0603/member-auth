@@ -112,6 +112,13 @@
       "requires": ["github"],
       "files": [".agents/skills/explain-changes/", "kit/explain-publish.mjs", "kit/explain.settings.json"],
       "settings": "kit/explain.settings.json"
+    },
+    "sandbox": {
+      "requires": ["github"],
+      "description": "無人実行の隔離環境（Docker のコンテナで AI エージェントを確認なしに動かし、Issue を PR の作成の前まで進める。ホストのファイルと資格情報を見せず、許可リストの通信先だけを通す。Docker が要る。使い方と限界は docs/sandbox.md）",
+      "files": ["docs/sandbox.md", "kit/sandbox/", "kit/sandbox.mjs", "kit/sandbox.ts", "kit/sandbox.settings.json"],
+      "settings": "kit/sandbox.settings.json",
+      "create": { "kit.config.json": "kit/sandbox/kit.config.template.json" }
     }
   }
 }
