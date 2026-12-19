@@ -21,6 +21,7 @@
       "Bash(node kit/finish-branch.mjs *)",
       "Bash(node kit/worktree-setup.mjs)",
       "Bash(node kit/deploy-pending.mjs)",
+      "Bash(node kit/doctor.mjs)",
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git push -u origin *)",
