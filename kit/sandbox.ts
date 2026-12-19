@@ -2,17 +2,17 @@
 // 中で先に動かす確かめ（kit/sandbox/probe.mjs）に渡す内容、エージェントへの指示を決める。何も読み書きしない。
 // 隔離するもの: ホストのファイル（何もマウントしない。作業ツリーとエージェントのホームはコンテナ専用のボリューム）、ホストの
 // 環境変数（決めたものだけ渡す）、外への通信（内部ネットワークに置き、許可リストのプロキシだけを通す）、root の権限
-/** コンテナの中の、エージェントのホーム・作業の場所・作業ツリー・プロキシの port */
+/** コンテナの中の、エージェントのホーム・作業の場所（Issue の本文と報告。作業ツリーはこの下）・プロキシの port */
 const CONTAINER_HOME = "/home/node";
 export const WORK = "/work";
-const REPO = `${WORK}/repo`;
 export const PROXY_PORT = 3128;
 
 /**
  * 1 つのプロジェクト（ホーム）と、1 つの範囲（Issue の番号か、ログインの "login"。ほか）のコンテナ・ネットワーク・ボリュームの
- * 名前
+ * 名前と、コンテナの中の作業ツリーの場所（repo）。作業ツリーの場所も Issue ごとに分ける（エージェントは、続ける会話を作業の
+ * 場所で選ぶ（Claude Code の --continue など）。ホームはプロジェクトで 1 つなので、同じ場所だとほかの Issue の会話を続ける）
  */
-export type Names = { home: string; network: string; proxy: string; work: string; agent: string };
+export type Names = { home: string; network: string; proxy: string; work: string; agent: string; repo: string };
 
 /** Docker の名前に使える形にした、プロジェクトの名前（英小文字・数字と . _ -） */
 const slug = (project: string) =>
@@ -29,7 +29,38 @@ export function sandboxNames(project: string, scope: number | "login"): Names {
     proxy: `${base}-${scope}-proxy`,
     work: `${base}-${scope}-work`,
     agent: `${base}-${scope}`,
+    repo: `${WORK}/issue-${scope}`,
   };
+}
+
+/**
+ * Docker の接続先（DOCKER_HOST か、今の context の接続先）が手元のソケット（unix・npipe）か。リモートの Docker（tcp・ssh）では、
+ * 作業ツリー・Issue の本文・ログインがほかのマシンに置かれるので、隔離に使わない（人が決めた方式はローカルの Docker）
+ */
+export const localEndpoint = (endpoint: string) => /^(?:unix|npipe):\/\/./i.test(endpoint);
+
+/** ホストにブリッジのアドレスを付けない指定。付けると、内部ネットワークのコンテナからホストのサービスに届く */
+const HOSTLESS = "com.docker.network.bridge.inhibit_ipv4";
+
+/** 内部ネットワークを作る docker の引数（外へ出られず、ホストにも届かない。プロキシのコンテナだけが外にもつながる） */
+export const networkCreateArgs = (names: Names) => [
+  "network",
+  "create",
+  "--internal",
+  "-o",
+  `${HOSTLESS}=true`,
+  names.network,
+];
+
+/** ネットワーク（docker network inspect）が隔離に使えない点。空なら使える（違えば作り直す） */
+export function networkProblems(network: unknown, names: Names) {
+  const n = first(network);
+  return [
+    ...(n["Internal"] === true ? [] : [`ネットワーク ${names.network} が内部（外へ出られない）でない`]),
+    ...(field(n, "Options")[HOSTLESS] === "true"
+      ? []
+      : [`ネットワーク ${names.network} でホストがアドレスを持つ（コンテナからホストに届く）`]),
+  ];
 }
 
 /** イメージの名前。digest（Dockerfile とスクリプトの中身、ビルドの値の SHA-256 の 16 進）が変われば名前も変わり、作り直す */
@@ -72,7 +103,7 @@ export function isolationArgs(
   names: Names,
   env: Record<string, string>,
   work: boolean,
-  workdir = work ? REPO : CONTAINER_HOME,
+  workdir = work ? names.repo : CONTAINER_HOME,
 ): string[] {
   return [
     "--init",
@@ -117,15 +148,13 @@ const envKeys = (value: unknown) => strings(value).map((entry) => entry.split("=
 export type Expected = { names: Names; volumes: string[]; env: string[] };
 
 /**
- * 作ったコンテナ（docker inspect）が隔離されていない点。ネットワーク（docker network inspect）が内部でない、ホストのパスの
+ * 作ったコンテナ（docker inspect）が隔離されていない点。ネットワーク（docker network inspect）が内部でない・ホストに届く、ホストのパスの
  * マウントがある、権限がある、root で動く、決めていない環境変数がある（イメージの環境変数 imageEnv は除く）。空なら隔離されている
  */
 export function inspectProblems(container: unknown, network: unknown, imageEnv: unknown, expected: Expected) {
-  const problems: string[] = [];
+  const problems = networkProblems(network, expected.names);
   const c = first(container);
   const host = field(c, "HostConfig");
-  if (first(network)["Internal"] !== true)
-    problems.push(`ネットワーク ${expected.names.network} が内部（外へ出られない）でない`);
   if (host["NetworkMode"] !== expected.names.network)
     problems.push(`ネットワークが ${expected.names.network} だけでない`);
   for (const mode of ["PidMode", "IpcMode", "UTSMode", "UsernsMode"]) {
@@ -177,6 +206,7 @@ export type ProbeSpec = {
   readOnly: string[];
   writable: string[];
   direct: string[];
+  unresolvable: string[];
   proxy: string;
   refused: string;
   allowed: string;
@@ -207,7 +237,7 @@ export function probeSpec(o: {
         : p.startsWith("//")
           ? [p.slice(1)]
           : p.startsWith("/")
-            ? [at(REPO, p.slice(1))]
+            ? [at(o.names.repo, p.slice(1))]
             : [],
     );
   const allowed = o.allow.map(target);
@@ -223,11 +253,17 @@ export function probeSpec(o: {
     readOnly: ["/", "/usr", "/opt/kit-sandbox", "/home"],
     writable: [o.work ? WORK : CONTAINER_HOME],
     direct: ["1.1.1.1:443", refused],
+    // 中では外の名前を引けない（名前の問い合わせで外へ持ち出せないように。名前はプロキシが引く）
+    unresolvable: [refused, allowed[0] ?? ""].map((t) => t.replace(/:\d+$/, "")).filter(Boolean),
     proxy: proxyUrl(o.names),
     refused,
     allowed: allowed[0] ?? "",
   };
 }
+
+/** 変わったファイル（changed）のうち、依存のファイル（kit.config.json の dependencyFiles。リポジトリの直下からのパス）のもの */
+export const dependencyChanges = (changed: string[], dependencyFiles: string[]) =>
+  changed.filter((file) => dependencyFiles.includes(file));
 
 /** origin の URL から、利用者名とパスワード（トークン）を除いたもの。隔離環境に資格情報を渡さないため */
 export function publicRemote(url: string) {
@@ -266,6 +302,7 @@ export const agentPrompt = (issue: number) =>
     "AGENTS.md に従い、.agents/skills/issue-run/SKILL.md の手順 4 と 5 だけを行って、今のブランチにコミットしてください。",
     "この環境は GitHub と本番に通信できず、その資格情報もありません。push・PR の作成・Issue の操作・起票はしないでください（このあとホストが行います）。",
     "ブラウザを使う確かめ（e2e・画面写真）はこの環境では動かないので、行わずに、ホストで行うものとして報告に書いてください。",
+    "依存の追加・更新は人の承認が要るので行わず、要るなら報告に書いてください（ここでは承認を求められません）。",
     `人の判断が要る点と、範囲外で見つけた問題は、決めずに報告に書いてください。最後に、行ったこと・検査の結果・人に聞くことを ${WORK}/report.md に日本語で書いて終えてください。`,
   ].join("\n");
 

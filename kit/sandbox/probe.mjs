@@ -1,13 +1,15 @@
-// 隔離環境（kit/sandbox.mjs）の中で、エージェントより先に、同じ隔離で動かす確かめ（#310）。読む・書く・つなぐは子プロセス
-// （sh）からも試し、エージェントとその子プロセスから、隔離した値に届かないことを示す。1 つでも満たさなければ、その項目を出して
-// 1 で終え、kit/sandbox.mjs はエージェントを動かさずに止まる。読めたファイルの中身は出さない。
+// 隔離環境（kit/sandbox.mjs）の中で、エージェントより先に、同じ隔離で動かす確かめ（#310）。環境変数・読む・書くは子プロセス
+// （sh）からも試し、エージェントとその子プロセスから、隔離した値に届かないことを示す（つなぐ・名前を引くは、同じネットワークの
+// この Node から試す）。1 つでも満たさなければ、その項目を出して 1 で終え、kit/sandbox.mjs はエージェントを動かさずに止まる。
+// 読めたファイルの中身は出さない。
 // 使い方: node probe.mjs '<JSON>'
 //   canary: ホストの環境変数とファイルに置いたダミーの値（中の環境変数に無いこと）
 //   unreadable: 読めてはいけないパス（ホストの秘密の場所、ダミーの値のファイルなど）
 //   readOnly: 書けてはいけないディレクトリ。writable: 書けるべきディレクトリ（作業の場所）
-//   direct: プロキシを通さずにはつながってはいけない「ホスト:port」
+//   direct: プロキシを通さずにはつながってはいけない「ホスト:port」。unresolvable: 中では引けてはいけない外の名前
 //   proxy: プロキシの URL。refused: プロキシが断るべき「ホスト:port」。allowed: プロキシが通すべき「ホスト:port」
 import { spawnSync } from "node:child_process";
+import { lookup } from "node:dns/promises";
 import { connect } from "node:net";
 
 const spec = JSON.parse(process.argv[2] ?? "{}");
@@ -59,6 +61,13 @@ for (const dir of spec.readOnly ?? []) check(!sh(writes, dir), `書けない: ${
 for (const dir of spec.writable ?? []) check(sh(writes, dir), `書ける: ${dir}`);
 for (const target of spec.direct ?? [])
   check(!(await reachable(target)), `プロキシを通さずにはつながらない: ${target}`);
+for (const name of spec.unresolvable ?? []) {
+  const resolved = await lookup(name).then(
+    () => true,
+    () => false,
+  );
+  check(!resolved, `名前を引けない: ${name}`);
+}
 if (spec.refused) check((await viaProxy(spec.refused)) === 403, `プロキシが断る: ${spec.refused}`);
 if (spec.allowed) check((await viaProxy(spec.allowed)) === 200, `プロキシが通す: ${spec.allowed}`);
 

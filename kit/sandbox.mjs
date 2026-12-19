@@ -3,9 +3,11 @@
 // 届くので、コンテナには次だけを渡す（人が決めた方式。#310 のコメント。判定は kit/sandbox.ts）:
 // - ファイル: ホストのパスは何もマウントしない。作業ツリーは今のブランチを git bundle にしてコンテナ専用のボリュームに複製し、
 //   エージェントのホーム（ログイン）は別のボリュームに置く。成果のコミットは fetch で bundle にして別の ref に受け取る
-// - 出力: コンテナからの出力は、端末を操る制御文字を除いてから出す
+// - Docker: 手元の Docker だけを使う（リモートの Docker には作業ツリーとログインを置かない）
+// - 出力: コンテナからの出力は、端末を操る制御文字を除いてから出す（人が操作するログインを除く）
 // - 環境変数: プロキシの指定と kit.config.json の sandbox.agent.env だけ。GitHub と本番の資格情報は渡さない
-// - 通信: 外へ出られない内部ネットワークに置き、許可リスト（sandbox.allow）だけを通すプロキシ（kit/sandbox/proxy.mjs）を通す
+// - 通信: 外へ出られず、ホストもアドレスを持たない内部ネットワークに置き、許可リスト（sandbox.allow）だけを通すプロキシ
+//   （kit/sandbox/proxy.mjs）を通す
 // - 権限: root にならず、権限をすべて外し、ルートのファイルシステムは読み取りだけ
 // コンテナは作るたびに docker inspect で隔離を確かめ、エージェントやコマンドの前には、同じ隔離で確かめ（kit/sandbox/probe.mjs）を
 // 動かす。満たさなければ動かさずに止まる（隔離できないときに、ホストで代わりに動かすことはしない）。
@@ -16,7 +18,8 @@
 //   node kit/sandbox.mjs resume <番号>            … 止めたところから続けさせる
 //   node kit/sandbox.mjs run <番号> -- <コマンド>…  … 同じ隔離で、作業ツリーでコマンドを動かす（検査など）
 //   node kit/sandbox.mjs fetch <番号>             … コンテナのコミットを refs/sandbox/<番号> に受け取り、差分とエージェントの報告を出す
-//                                                   （作業ツリーは変えない。取り込んだファイルはホストの権限で動くので、確かめてから取り込む）
+//                                                   （作業ツリーは変えない。取り込んだファイルはホストの権限で動くので、確かめてから取り込む。
+//                                                   依存のファイルが変わっていれば、人の承認が要るので止まる）
 //   node kit/sandbox.mjs clean <番号>             … その Issue のコンテナ・ネットワーク・作業ツリーを消す（ログインとイメージは残す）
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
@@ -31,8 +34,12 @@ import {
   containerEnv,
   imageTag,
   inspectProblems,
+  dependencyChanges,
   isolationArgs,
   issueText,
+  localEndpoint,
+  networkCreateArgs,
+  networkProblems,
   PROXY_PORT,
   printable,
   privatePatterns,
@@ -79,6 +86,15 @@ if (server.error || !ok(server)) {
   fail(
     `Docker が使えないので、隔離環境を作れません（${(server.error?.message ?? server.stderr ?? "").trim()}）。` +
       "エージェントは動かしません。ホストで代わりに無人で動かさないでください。",
+  );
+}
+// DOCKER_HOST は context より先に効く
+const endpoint =
+  process.env["DOCKER_HOST"] || docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.trim();
+if (!localEndpoint(endpoint)) {
+  fail(
+    `Docker の接続先が手元の Docker ではありません（${endpoint}）。作業ツリーとログインをほかのマシンに置かないよう、` +
+      "手元の Docker（unix ソケット）に切り替えてから実行してください。",
   );
 }
 
@@ -132,8 +148,19 @@ function ensureImage() {
 
 /** 内部ネットワーク（外へ出られない）と、そことホストの外の両方につながるプロキシ。許可リストが変わればプロキシを作り直す */
 function ensureNetwork(withProxy = true) {
-  if (!ok(docker("network", "inspect", names.network))) {
-    const created = docker("network", "create", "--internal", names.network);
+  const current = docker("network", "inspect", names.network);
+  if (ok(current) && networkProblems(parse(current), names).length) {
+    // 前の作り方（ホストにアドレスがある）のネットワークは、つないだプロキシを外してから作り直す
+    docker("rm", "-f", names.proxy);
+    const removed = docker("network", "rm", names.network);
+    if (!ok(removed)) {
+      fail(
+        `ネットワーク ${names.network} を作り直せませんでした（${removed.stderr.trim()}）。動いているコンテナを止めてから（stop）、やり直してください。`,
+      );
+    }
+  }
+  if (!ok(current) || networkProblems(parse(current), names).length) {
+    const created = docker(...networkCreateArgs(names));
     if (!ok(created)) fail(`内部ネットワークを作れませんでした（${created.stderr.trim()}）。`);
   }
   if (!withProxy) return;
@@ -305,16 +332,27 @@ if (action === "login") {
 
 if (action === "stop") {
   if (!exists("container", names.agent)) fail(`Issue #${issue} のエージェントのコンテナはありません。`);
-  docker("stop", "--time", "30", names.agent);
-  docker("rm", "-f", names.agent);
+  const stopped = docker("stop", "--time", "30", names.agent);
+  const removed = ok(stopped) ? docker("rm", "-f", names.agent) : stopped;
+  if (!ok(removed))
+    fail(`Issue #${issue} のエージェントを止められませんでした（${printable(removed.stderr).trim()}）。`);
   console.log(`止めました。作業ツリーと会話は残っています。続けるなら node kit/sandbox.mjs resume ${issue}`);
   process.exit(0);
 }
 
 if (action === "clean") {
-  for (const name of [names.agent, names.proxy]) docker("rm", "-f", name);
-  docker("network", "rm", names.network);
-  docker("volume", "rm", names.work);
+  // 無いものは消さない（消せなかったものだけを挙げる。run の検査の途中なら、ネットワークと作業ツリーは使われていて消せない）
+  const removals = [
+    ...[names.agent, names.proxy].map((name) => ({ name, args: ["rm", "-f", name] })),
+    ...(exists("network", names.network) ? [{ name: names.network, args: ["network", "rm", names.network] }] : []),
+    ...(exists("volume", names.work) ? [{ name: names.work, args: ["volume", "rm", names.work] }] : []),
+  ];
+  const failed = removals.flatMap(({ name, args }) => {
+    const result = docker(...args);
+    return ok(result) ? [] : [`消せませんでした: ${name}（${printable(result.stderr).trim()}）`];
+  });
+  if (failed.length)
+    fail(`${failed.join("\n")}\n動いているもの（run・エージェント）が終わってから、やり直してください。`);
   console.log(`Issue #${issue} の隔離環境を消しました（ログインとイメージは残しています）。`);
   process.exit(0);
 }
@@ -355,7 +393,7 @@ if (action === "start") {
   const clone = [
     "set -e",
     `cat > /tmp/repo.bundle`,
-    `git init -q ${WORK}/repo && cd ${WORK}/repo`,
+    `git init -q ${names.repo} && cd ${names.repo}`,
     'git fetch -q /tmp/repo.bundle "refs/heads/$1:refs/heads/$1" "refs/remotes/origin/main:refs/remotes/origin/main"',
     'git checkout -q "$1" && git remote add origin "$2" && git config user.name "$3" && git config user.email "$4"',
   ].join("\n");
@@ -393,7 +431,9 @@ if (action === "run") {
 }
 
 // fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
-// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）
+// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）。依存のファイル（dependencyFiles）が
+// 変わっていれば、取り込みを案内せずに止まる（依存の追加・更新は人の承認が要るが、中のエージェントは確認なしで動くので、
+// 承認を求められない。取り込めば、検査が新しい依存をホストで動かす）
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
@@ -406,20 +446,31 @@ const dir = mkdtempSync(join(tmpdir(), "kit-sandbox-"));
 const file = join(dir, "out.bundle");
 writeFileSync(file, exported.stdout);
 const ref = `refs/sandbox/${issue}`;
-const fetched = git("fetch", "-q", file, `+HEAD:${ref}`);
+// 信頼しない bundle なので、受け取るオブジェクトの形を確かめる
+const fetched = git("-c", "fetch.fsckObjects=true", "fetch", "-q", file, `+HEAD:${ref}`);
 rmSync(dir, { recursive: true, force: true });
 if (!ok(fetched)) fail(`受け取れませんでした（bundle を読めない）。${printable(fetched.stderr ?? "").trim()}`);
 // 取り込む分（今のブランチから先）だけを出す
 const shown = [git("log", "--oneline", `HEAD..${ref}`).stdout, git("diff", "--stat", `HEAD...${ref}`).stdout];
 console.log(printable(`${ref} に受け取りました（作業ツリーは変えていません）:\n${shown.join("\n").trimEnd()}`));
-console.log(
-  "取り込んだファイル（フック・スクリプト・テスト）は、ホストの権限で動きます。差分を確かめてから、" +
-    `Issue のブランチで git merge --ff-only ${ref} で取り込んでください。`,
-);
 const report = await contained(`${names.agent}-report`, ["cat", `${WORK}/report.md`], {
   workdir: WORK,
   output: "text",
 });
 console.log(
   ok(report) ? `\nエージェントの報告（${WORK}/report.md）:\n${report.stdout}` : "\nエージェントの報告はありません。",
+);
+const changed = git("diff", "--name-only", "-z", `HEAD...${ref}`).stdout.split("\0").filter(Boolean);
+const dependencies = dependencyChanges(changed, config.dependencyFiles);
+if (dependencies.length) {
+  fail(
+    printable(
+      `依存のファイル（${dependencies.join("、")}）が変わっています。依存の追加・更新は人の承認が要るので、取り込みを案内せずに止めました。` +
+        `人が差分を見て承認するまで、取り込まないでください（git diff HEAD...${ref} -- ${dependencies.join(" ")}）。`,
+    ),
+  );
+}
+console.log(
+  "\n取り込んだファイル（フック・スクリプト・テスト）は、ホストの権限で動きます。差分を確かめてから、" +
+    `Issue のブランチで git merge --ff-only ${ref} で取り込んでください。`,
 );

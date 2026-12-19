@@ -32,8 +32,12 @@ import {
   containerEnv,
   imageTag,
   inspectProblems,
+  dependencyChanges,
   isolationArgs,
   issueText,
+  localEndpoint,
+  networkCreateArgs,
+  networkProblems,
   printable,
   privatePatterns,
   probeSpec,
@@ -165,6 +169,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、読め
         readOnly: [locked],
         writable: [dir],
         direct: [`127.0.0.1:${await closedPort()}`],
+        unresolvable: ["kit-sandbox-probe.invalid"],
         proxy: `http://127.0.0.1:${proxy.port}`,
         refused: "api.cloudflare.com:443",
         allowed: `127.0.0.1:${echo}`,
@@ -176,6 +181,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、読め
         "ok 書けない:",
         "ok 書ける:",
         "ok プロキシを通さずには",
+        "ok 名前を引けない: kit-sandbox-probe.invalid",
         "ok プロキシが断る:",
         "ok プロキシが通す:",
       ]) {
@@ -188,7 +194,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、読め
   });
 });
 
-test("ダミー値の隔離・書込制限・通信制限: 確かめは、ダミーの値が読める・環境変数にある、書けてはいけない場所に書ける、プロキシを通さずにつながる、断るべき宛先が通る、を NG にして 1 で終え、読めた中身は出さない", async () => {
+test("ダミー値の隔離・書込制限・通信制限: 確かめは、ダミーの値が読める・環境変数にある、書けてはいけない場所に書ける、プロキシを通さずにつながる・名前を引ける、断るべき宛先が通る、を NG にして 1 で終え、読めた中身は出さない", async () => {
   await withTemp(async (dir) => {
     const { server, port: echo } = await echoServer();
     const proxy = await startProxy(`127.0.0.1:${echo}`);
@@ -207,6 +213,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、ダミ
           readOnly: [dir],
           writable: [blocked],
           direct: [`127.0.0.1:${echo}`],
+          unresolvable: ["localhost"],
           proxy: `http://127.0.0.1:${proxy.port}`,
           refused: `127.0.0.1:${echo}`,
           allowed: "api.cloudflare.com:443",
@@ -221,6 +228,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、ダミ
         `NG 書けない: ${dir}`,
         `NG 書ける: ${blocked}`,
         `NG プロキシを通さずにはつながらない: 127.0.0.1:${echo}`,
+        "NG 名前を引けない: localhost",
         `NG プロキシが断る: 127.0.0.1:${echo}`,
         "NG プロキシが通す: api.cloudflare.com:443",
       ]) {
@@ -238,14 +246,16 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、ダミ
 
 const names = sandboxNames("Member Auth", 7);
 
-test("名前は、プロジェクトの名前を Docker の名前の形にし、ログインのホームはプロジェクトで 1 つ、ほかは Issue ごとに分ける", () => {
+test("名前は、プロジェクトの名前を Docker の名前の形にし、ログインのホームはプロジェクトで 1 つ、ほかは Issue ごとに分ける（作業ツリーの場所も。エージェントが続ける会話を、作業の場所で選ぶため）", () => {
   assert.deepEqual(names, {
     home: "kit-sandbox-member-auth-home",
     network: "kit-sandbox-member-auth-7",
     proxy: "kit-sandbox-member-auth-7-proxy",
     work: "kit-sandbox-member-auth-7-work",
     agent: "kit-sandbox-member-auth-7",
+    repo: "/work/issue-7",
   });
+  assert.equal(sandboxNames("Member Auth", 8).repo, "/work/issue-8");
   assert.equal(sandboxNames("--", "login").network, "kit-sandbox-project-login");
   assert.equal(sandboxNames("a.b_c", 1).home, "kit-sandbox-a.b_c-home");
   assert.equal(imageTag("My App", "0123456789abcdef"), "kit-sandbox-my-app:0123456789ab");
@@ -274,7 +284,7 @@ test("コンテナには、プロキシの指定とエージェントの設定�
     `type=volume,src=${names.home},dst=/home/node`,
     `type=volume,src=${names.work},dst=/work`,
   ]);
-  assert.deepEqual(value("--workdir"), ["/work/repo"]);
+  assert.deepEqual(value("--workdir"), ["/work/issue-7"]);
   assert.deepEqual(
     value("--env"),
     Object.entries(vars).map(([k, v]) => `${k}=${v}`),
@@ -313,9 +323,11 @@ const isolated = () => ({
 });
 const expected = { names, volumes: [names.home, names.work], env: ["HTTPS_PROXY"] };
 const image = [{ Config: { Env: ["PATH=/usr/bin", "NODE_VERSION=26"] } }];
-const internal = [{ Internal: true }];
+/** 内部で、ホストがアドレスを持たない（コンテナからホストに届かない）ネットワーク */
+const HOSTLESS = { "com.docker.network.bridge.inhibit_ipv4": "true" };
+const internal = [{ Internal: true, Options: HOSTLESS }];
 
-test("作ったコンテナの検査: 隔離どおりなら問題なし。内部でないネットワーク、ホストのパスのマウント、特権・権限・root、決めていない環境変数は、それぞれ挙げる", () => {
+test("作ったコンテナの検査: 隔離どおりなら問題なし。内部でないネットワーク、ホストがアドレスを持つネットワーク、ホストのパスのマウント、特権・権限・root、決めていない環境変数は、それぞれ挙げる", () => {
   assert.deepEqual(inspectProblems([isolated()], internal, image, expected), []);
   type Inspect = ReturnType<typeof isolated>;
   const cases: [string, (c: Inspect) => void, string][] = [
@@ -349,16 +361,25 @@ test("作ったコンテナの検査: 隔離どおりなら問題なし。内部
     const problems = inspectProblems([container], internal, image, expected);
     assert.ok(problems.length === 1 && problems[0]?.includes(message), `${what}: ${problems.join(" / ")}`);
   }
-  assert.deepEqual(inspectProblems([isolated()], [{ Internal: false }], image, expected), [
+  assert.deepEqual(inspectProblems([isolated()], [{ Internal: false, Options: HOSTLESS }], image, expected), [
     `ネットワーク ${names.network} が内部（外へ出られない）でない`,
   ]);
+  for (const options of [{}, { "com.docker.network.bridge.inhibit_ipv4": "false" }, undefined]) {
+    assert.deepEqual(
+      inspectProblems([isolated()], [{ Internal: true, Options: options }], image, expected),
+      [`ネットワーク ${names.network} でホストがアドレスを持つ（コンテナからホストに届く）`],
+      JSON.stringify(options),
+    );
+  }
+  assert.deepEqual(networkProblems(internal, names), [], "ネットワークだけの検査（作り直すかを決める）も同じ");
+  assert.equal(networkProblems([{ Internal: true }], names).length, 1);
   assert.ok(inspectProblems(null, null, null, expected).length >= 5, "読めない検査の結果は隔離とみなさない");
   const withTerm = isolated();
   withTerm.Config.Env.push("TERM=xterm", "HOSTNAME=x");
   assert.deepEqual(inspectProblems([withTerm], internal, image, expected), [], "端末と名前の環境変数は Docker が足す");
 });
 
-test("確かめに渡すもの: ダミーの値、ホストとコンテナのホームの個人設定、deny の秘密の場所（glob の無いもの）を読めないこと、書けない・書ける場所、プロキシを通さずにつながらないこと、断る・通す宛先", () => {
+test("確かめに渡すもの: ダミーの値、ホストとコンテナのホームの個人設定、deny の秘密の場所（glob の無いもの）を読めないこと、書けない・書ける場所、プロキシを通さずにつながらない・外の名前を引けないこと、断る・通す宛先", () => {
   const spec = probeSpec({
     names,
     canary: DUMMY,
@@ -377,7 +398,7 @@ test("確かめに渡すもの: ダミーの値、ホストとコンテナのホ
     "/home/node/.ssh",
     "/home/u/.config/app",
     "/home/node/.config/app",
-    "/work/repo/.dev.vars",
+    "/work/issue-7/.dev.vars",
     "/etc/app.key",
   ]) {
     assert.ok(spec.unreadable.includes(path), path);
@@ -392,6 +413,11 @@ test("確かめに渡すもの: ダミーの値、ホストとコンテナのホ
   assert.equal(spec.proxy, "http://kit-sandbox-member-auth-7-proxy:3128");
   assert.equal(spec.refused, "api.cloudflare.com:443");
   assert.deepEqual(spec.direct, ["1.1.1.1:443", "api.cloudflare.com:443"]);
+  assert.deepEqual(
+    spec.unresolvable,
+    ["api.cloudflare.com", "github.com"],
+    "外の名前は、断る宛先も通す宛先も中では引けない",
+  );
   assert.equal(spec.allowed, "github.com:443");
   const all = ["api.cloudflare.com", "github.com", "example.com"];
   const login = probeSpec({
@@ -439,6 +465,40 @@ test("origin の URL から資格情報を除き、gh の Issue を Markdown に
     "ホストで行うものを試させない",
   );
   assert.ok(resumePrompt(7).includes("Issue #7") && resumePrompt(7).includes("中断したところから"));
+  assert.ok(agentPrompt(7).includes("依存の追加・更新は人の承認が要るので行わず"), "確認なしでは承認を求められない");
+});
+
+test("Docker の接続先は、手元のソケット（unix・npipe）だけを隔離に使う（リモートの Docker には作業ツリーとログインを置かない）", () => {
+  for (const endpoint of [
+    "unix:///var/run/docker.sock",
+    "unix:///Users/u/.colima/default/docker.sock",
+    "npipe:////./pipe/docker_engine",
+  ])
+    assert.ok(localEndpoint(endpoint), endpoint);
+  for (const endpoint of ["tcp://10.0.0.5:2375", "ssh://u@build-host", "https://docker.example", "", "unix"])
+    assert.ok(!localEndpoint(endpoint), endpoint);
+});
+
+test("ネットワークは、内部で、ホストにアドレスを付けずに作る（コンテナからホストのサービスに届かないように）", () => {
+  assert.deepEqual(networkCreateArgs(names), [
+    "network",
+    "create",
+    "--internal",
+    "-o",
+    "com.docker.network.bridge.inhibit_ipv4=true",
+    "kit-sandbox-member-auth-7",
+  ]);
+});
+
+test("依存のファイル（kit.config.json の dependencyFiles）の変更は、パスが同じものだけを挙げる", () => {
+  assert.deepEqual(
+    dependencyChanges(
+      ["kit/gate.ts", "package.json", "sub/package.json", "package-lock.json"],
+      ["package.json", "package-lock.json"],
+    ),
+    ["package.json", "package-lock.json"],
+  );
+  assert.deepEqual(dependencyChanges(["kit/gate.ts"], ["package.json"]), []);
 });
 
 // ---------- 起動の入口（kit/sandbox.mjs） ----------
@@ -459,7 +519,15 @@ const SANDBOX_CONFIG = {
 /** 偽の docker の振る舞いを変えるもの */
 type Scenario = {
   daemonDown?: boolean;
-  internal?: boolean;
+  /** docker context inspect の接続先 */
+  endpoint?: string;
+  /** すでにあるネットワーク（名前から docker network inspect の中身） */
+  networks?: Record<string, unknown>;
+  /** network create の --internal・ホストのアドレスの指定が効かない（古い Docker など） */
+  ignoreInternal?: boolean;
+  ignoreHostless?: boolean;
+  stopFails?: boolean;
+  volumeInUse?: boolean;
   extraMount?: Record<string, string>;
   probeExit?: number;
   loggedIn?: boolean;
@@ -483,6 +551,9 @@ const args = process.argv.slice(2);
 const file = (name) => state + "/" + name.replace(/[^\\w.-]/g, "_");
 const volumes = fs.existsSync(file("volumes")) ? JSON.parse(fs.readFileSync(file("volumes"), "utf8")) : scenario.volumes || [];
 const saveVolumes = (list) => fs.writeFileSync(file("volumes"), JSON.stringify(list));
+const networks = fs.existsSync(file("networks")) ? JSON.parse(fs.readFileSync(file("networks"), "utf8")) : scenario.networks || {};
+const saveNetworks = (map) => fs.writeFileSync(file("networks"), JSON.stringify(map));
+const HOSTLESS = "com.docker.network.bridge.inhibit_ipv4";
 let stdin = "";
 if (args[0] === "start" && args.includes("-i")) stdin = fs.readFileSync(0).toString("utf8");
 fs.appendFileSync(state + "/calls.jsonl", JSON.stringify({ args, stdin, env: Object.keys(process.env) }) + "\\n");
@@ -491,11 +562,26 @@ const [cmd, sub] = args;
 if (cmd === "version") process.exit(scenario.daemonDown ? 1 : 0);
 if (cmd === "image") { out([{ Config: { Env: ["PATH=/usr/local/bin:/usr/bin", "NODE_VERSION=26"] } }]); process.exit(0); }
 if (cmd === "build") process.exit(0);
-if (cmd === "network" && sub === "inspect") { out([{ Internal: scenario.internal !== false }]); process.exit(0); }
+if (cmd === "context") { out(scenario.endpoint || "unix:///var/run/docker.sock"); process.exit(0); }
+if (cmd === "network" && sub === "inspect") { if (!networks[args[2]]) process.exit(1); out([networks[args[2]]]); process.exit(0); }
+if (cmd === "network" && sub === "create") {
+  // ignoreOptions: 古い Docker などで、付けた指定が効かない
+  const options = {};
+  if (args.includes("-o") && !scenario.ignoreHostless) options[args[args.indexOf("-o") + 1].split("=")[0]] = args[args.indexOf("-o") + 1].split("=")[1];
+  networks[args.at(-1)] = { Internal: args.includes("--internal") && !scenario.ignoreInternal, Options: options };
+  saveNetworks(networks);
+  process.exit(0);
+}
+if (cmd === "network" && sub === "rm") { if (!networks[args[2]]) process.exit(1); delete networks[args[2]]; saveNetworks(networks); process.exit(0); }
 if (cmd === "network") process.exit(0);
 if (cmd === "volume" && sub === "inspect") process.exit(volumes.includes(args[2]) ? 0 : 1);
 if (cmd === "volume" && sub === "create") { saveVolumes([...volumes, args[2]]); process.exit(0); }
-if (cmd === "volume" && sub === "rm") { saveVolumes(volumes.filter((v) => v !== args.at(-1))); process.exit(0); }
+if (cmd === "volume" && sub === "rm") {
+  if (scenario.volumeInUse) { process.stderr.write("volume is in use"); process.exit(1); }
+  saveVolumes(volumes.filter((v) => v !== args.at(-1)));
+  process.exit(0);
+}
+if (cmd === "stop" && scenario.stopFails) { process.stderr.write("cannot connect to the Docker daemon"); process.exit(1); }
 if (cmd === "run" || cmd === "rm" || cmd === "stop") process.exit(0);
 const values = ["--name", "--network", "--tmpfs", "--cap-drop", "--cap-add", "--security-opt", "--user", "--mount", "--workdir", "--env", "-v", "--volume", "--env-file"];
 if (cmd === "create") {
@@ -595,19 +681,20 @@ const withPlace = async (fn: (p: Place) => Promise<void> | void) =>
   });
 
 /** kit/sandbox.mjs を、偽のホームと PATH（偽の docker・gh と git だけ）と、ダミーの秘密を入れた環境変数で動かす */
-const sandbox = (p: Place, args: string[], scenario: Scenario = {}, path = p.bin) =>
+const sandbox = (p: Place, args: string[], scenario: Scenario = {}, extraEnv: Record<string, string> = {}) =>
   spawnSync(execPath, [SANDBOX, ...args], {
     cwd: p.repo,
     encoding: "utf8",
     env: {
       HOME: p.home,
-      PATH: path,
+      PATH: p.bin,
       TMPDIR: env["TMPDIR"] ?? tmpdir(),
       FAKE_DOCKER_STATE: p.state,
       FAKE_DOCKER_SCENARIO: JSON.stringify(scenario),
       GH_TOKEN: DUMMY,
       CLOUDFLARE_API_TOKEN: DUMMY,
       ANTHROPIC_API_KEY: DUMMY,
+      ...extraEnv,
     },
   });
 
@@ -676,7 +763,7 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
     );
     assert.deepEqual(order, ["probe", "status", "clone", "issue", "install", "agent"], "確かめとログインの確認が先");
     const probeArg = creates[0]?.args.at(-1) ?? "";
-    for (const path of [join(p.home, ".config/app"), join(p.home, ".claude"), "/work/repo/.dev.vars"]) {
+    for (const path of [join(p.home, ".config/app"), join(p.home, ".claude"), "/work/issue-7/.dev.vars"]) {
       assert.ok(probeArg.includes(`"${path}"`), `中から ${path} を読めないことを確かめる`);
     }
     const clone = all.find((c) => c.args[0] === "start" && c.args.at(-1)?.endsWith("-clone"));
@@ -693,11 +780,13 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
   });
 });
 
-test("隔離不能時の停止: Docker が無い・動かない、ネットワークが内部でない、ホストのパスをマウントした、確かめが NG、ログインが無い、のどれでも、エージェントを動かさずに 1 で終える", async () => {
+test("隔離不能時の停止: Docker が無い・動かない・手元でない、ネットワークが内部でない・ホストに届く、ホストのパスをマウントした、確かめが NG、ログインが無い、のどれでも、エージェントを動かさずに 1 で終える", async () => {
   const cases: [string, Scenario, string, boolean?][] = [
     ["Docker が無い", {}, "Docker が使えないので、隔離環境を作れません", true],
     ["Docker が動かない", { daemonDown: true }, "Docker が使えないので、隔離環境を作れません"],
-    ["内部でない", { internal: false }, "が内部（外へ出られない）でない"],
+    ["内部にできない", { ignoreInternal: true }, "が内部（外へ出られない）でない"],
+    ["ホストにアドレスが付く", { ignoreHostless: true }, "でホストがアドレスを持つ（コンテナからホストに届く）"],
+    ["リモートの Docker", { endpoint: "ssh://u@build-host" }, "手元の Docker ではありません（ssh://u@build-host）"],
     [
       "ホストのパス",
       { extraMount: { Type: "bind", Destination: "/host" } },
@@ -724,6 +813,34 @@ test("隔離不能時の停止: Docker が無い・動かない、ネットワ�
     assert.equal(r.status, 1, r.stderr);
     assert.equal(agentRan(p), null, "続きを動かすときも、確かめが NG なら止まる");
   });
+  await withPlace((p) => {
+    const r = sandbox(p, ["start", "7"], {}, { DOCKER_HOST: "tcp://10.0.0.5:2375" });
+    assert.equal(r.status, 1, r.stderr);
+    assert.match(
+      r.stderr,
+      /手元の Docker ではありません（tcp:\/\/10\.0\.0\.5:2375）/,
+      "DOCKER_HOST は context より先に効く",
+    );
+    assert.ok(
+      !calls(p).some((c) => ["build", "create", "volume", "network"].includes(c.args[0] ?? "")),
+      "何も作らない",
+    );
+  });
+});
+
+test("前に作ったネットワークがホストにアドレスを持つ（古い作り方）なら、プロキシと一緒に作り直す", async () => {
+  await withPlace((p) => {
+    const old = { Internal: true, Options: {} };
+    const r = sandbox(p, ["start", "7"], { networks: { "kit-sandbox-member-auth-7": old } });
+    assert.equal(r.status, 0, r.stderr);
+    const done = calls(p).map((c) => c.args.join(" "));
+    const removed = done.indexOf("network rm kit-sandbox-member-auth-7");
+    assert.ok(removed > done.indexOf("rm -f kit-sandbox-member-auth-7-proxy"), "プロキシを外してから消す");
+    assert.equal(
+      done[removed + 1],
+      "network create --internal -o com.docker.network.bridge.inhibit_ipv4=true kit-sandbox-member-auth-7",
+    );
+  });
 });
 
 test("start は、Issue のブランチでない・コミットしていない変更がある・作業ツリーがある・動いている、のどれでも始めない", async () => {
@@ -744,6 +861,10 @@ test("start は、Issue のブランチでない・コミットしていない�
 
 test("停止・再開: stop は動いているエージェントだけを止め、resume は作業ツリーがあるときだけ、確かめてから続きの指示で動かす", async () => {
   await withPlace((p) => {
+    const failed = sandbox(p, ["stop", "7"], { running: ["kit-sandbox-member-auth-7"], stopFails: true });
+    assert.equal(failed.status, 1, "止められなければ 1 で終える");
+    assert.match(failed.stderr, /止められませんでした（cannot connect to the Docker daemon）/);
+    assert.ok(!failed.stdout.includes("止めました"));
     assert.match(sandbox(p, ["stop", "7"]).stderr, /コンテナはありません/);
     const stopped = sandbox(p, ["stop", "7"], { running: ["kit-sandbox-member-auth-7"] });
     assert.equal(stopped.status, 0, stopped.stderr);
@@ -764,6 +885,22 @@ test("停止・再開: stop は動いているエージェントだけを止め�
   });
 });
 
+test("Issue をまたいで止める・再開しても、エージェントは Issue ごとの作業の場所で動く（続ける会話を、ほかの Issue のものと取り違えない）", async () => {
+  await withPlace((p) => {
+    const work8 = sandboxNames("member-auth", 8).work;
+    for (const issue of ["7", "8", "7"]) {
+      assert.equal(sandbox(p, ["resume", issue], { volumes: [work, work8] }).status, 0);
+    }
+    const workdirs = calls(p)
+      .filter(
+        (c) =>
+          c.args[0] === "create" && /^kit-sandbox-member-auth-\d+$/.test(c.args[c.args.indexOf("--name") + 1] ?? ""),
+      )
+      .map((c) => c.args[c.args.indexOf("--workdir") + 1]);
+    assert.deepEqual(workdirs, ["/work/issue-7", "/work/issue-8", "/work/issue-7"]);
+  });
+});
+
 test("run は、作業ツリーがあるときだけ、確かめてから同じ隔離でコマンドを動かし、その終了コードで終える", async () => {
   await withPlace((p) => {
     assert.match(sandbox(p, ["run", "7"]).stderr, /使い方/);
@@ -776,6 +913,17 @@ test("run は、作業ツリーがあるときだけ、確かめてから同じ�
     assert.deepEqual(create.slice(-3), ["npm", "run", "check"]);
     assert.match(create.at(-4) ?? "", /^kit-sandbox-member-auth:[0-9a-f]{12}$/, "このプロジェクトのイメージで動かす");
     assert.ok(create.includes("--read-only") && create.includes("--network"), "同じ隔離で動かす");
+    const order = calls(p)
+      .filter((c) => c.args[0] === "create")
+      .map((c) => c.args[c.args.indexOf("--name") + 1]);
+    assert.deepEqual(order, ["kit-sandbox-member-auth-7-probe", "kit-sandbox-member-auth-7-run"], "確かめてから動かす");
+    const ng = sandbox(p, ["run", "7", "--", "npm", "run", "check"], { volumes: [work], probeExit: 1 });
+    assert.equal(ng.status, 1);
+    assert.equal(
+      calls(p).filter((c) => c.args[0] === "start" && c.args.at(-1) === "kit-sandbox-member-auth-7-run").length,
+      1,
+      "確かめが NG なら動かさない",
+    );
   });
 });
 
@@ -817,9 +965,43 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
   });
 });
 
-test("clean は、その Issue のコンテナ・プロキシ・ネットワーク・作業ツリーを消し、ログインのホームは残す", async () => {
+test("fetch は、依存のファイル（dependencyFiles）が変わっていれば、受け取っても取り込みを案内せずに 1 で終える（依存の追加・更新は人の承認が要るのに、中は確認なしで動くため）", async () => {
+  await withPlace(async (p) => {
+    await withTemp((dir) => {
+      const clone = join(dir, "clone");
+      execFileSync("git", ["clone", "-q", "-b", "chore/7-x", p.repo, clone]);
+      writeFileSync(join(clone, "package.json"), '{"dependencies":{"left-pad":"1.3.0"}}\n');
+      writeFileSync(join(clone, "src.ts"), "export {};\n");
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, encoding: "utf8" });
+      git("add", ".");
+      git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "依存を足した");
+      const bundle = join(dir, "out.bundle");
+      git("bundle", "create", "-q", bundle, `${p.base}..HEAD`);
+      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" });
+      const r = sandbox(p, ["fetch", "7"], { volumes: [work], bundle, report: "報告\n" });
+      assert.equal(r.status, 1, r.stdout);
+      assert.match(r.stderr, /依存のファイル（package\.json）が変わっています/);
+      assert.match(r.stderr, /人が差分を見て承認するまで、取り込まないでください/);
+      assert.ok(!r.stdout.includes("git merge --ff-only"), "取り込みを案内しない");
+      assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" }), head);
+      assert.equal(
+        execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
+        git("rev-parse", "HEAD"),
+        "人が見られるように、受け取りはする",
+      );
+    });
+  });
+});
+
+test("clean は、その Issue のコンテナ・プロキシ・ネットワーク・作業ツリーを消し、ログインのホームは残す。消せなければ 1 で終える", async () => {
   await withPlace((p) => {
-    assert.equal(sandbox(p, ["clean", "7"], { volumes: [work] }).status, 0);
+    const network = { "kit-sandbox-member-auth-7": { Internal: true, Options: HOSTLESS } };
+    const busy = sandbox(p, ["clean", "7"], { volumes: [work], networks: network, volumeInUse: true });
+    assert.equal(busy.status, 1, "使われているボリュームは消せない（run の検査の途中など）");
+    assert.match(busy.stderr, new RegExp(`消せませんでした: ${work}（volume is in use）`));
+    assert.ok(!busy.stdout.includes("消しました"));
+    assert.equal(sandbox(p, ["clean", "7"]).status, 0, "何も無ければ、消すものが無いだけ");
+    assert.equal(sandbox(p, ["clean", "7"], { volumes: [work], networks: network }).status, 0);
     const done = calls(p).map((c) => c.args.join(" "));
     for (const expectedCall of [
       "rm -f kit-sandbox-member-auth-7",
