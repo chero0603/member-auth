@@ -82,16 +82,20 @@ function omitPatterns(words) {
 function check(words, files) {
   files.forEach(checkPath);
   // 環境変数、制御語、実行を委ねるコマンドの後から判定する。
-  while (
-    words.length &&
-    /^(?:\w+=|(?:if|then|else|elif|while|until|do|!|\{|env|command|exec|sudo|time|npx|xargs)$)/.test(words[0])
-  ) {
-    const prefix = words.shift();
-    if (prefix.includes("=")) checkPath(prefix);
-    else while (words[0]?.startsWith("-")) words.shift();
+  while (words.length) {
+    if (/^\w+=/.test(words[0])) {
+      checkPath(words.shift());
+      continue;
+    }
+    words[0] = words[0].split("/").at(-1);
+    if (!/^(?:if|then|else|elif|while|until|do|!|\{|env|command|exec|sudo|time|npx|xargs)$/.test(words[0])) break;
+    words.shift();
+    while (words[0]?.startsWith("-")) words.shift();
   }
-  if (words[1] === "exec" && /^(?:npm|pnpm|yarn)$/.test(words[0])) return check(["exec", ...words.slice(2)], []);
-  if (words[0]?.split("/").at(-1) === "timeout") {
+  if (!words.length) return;
+  const cmd = words[0];
+  if (words[1] === "exec" && /^(?:npm|pnpm|yarn)$/.test(cmd)) return check(["exec", ...words.slice(2)], []);
+  if (cmd === "timeout") {
     let i = 1;
     while (words[i]?.startsWith("-")) {
       const option = words[i++];
@@ -100,9 +104,6 @@ function check(words, files) {
     }
     return check(words.slice(i + 1), []);
   }
-  if (!words.length) return;
-  const cmd = words[0].split("/").at(-1);
-  words[0] = cmd;
   if (isShell(cmd)) {
     const flag = words.findIndex((w) => /^-[a-zA-Z]*c/.test(w));
     if (flag >= 0 && words[flag + 1]) {
