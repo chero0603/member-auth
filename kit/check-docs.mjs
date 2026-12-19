@@ -1,6 +1,8 @@
-// Claude Code 向けの文書（CLAUDE.md と .claude/ の Markdown）と、人と Claude Code の両方が読む文書（kit.config.json の
+// AI エージェント向けの文書（AGENTS.md と .claude/ の Markdown）と、人と AI エージェントの両方が読む文書（kit.config.json の
 // docs.shared。README.md と docs/ など）が膨らまず、古くならないように確かめる（検査 commands.check の一部）。
-// - 文字数の上限（Claude Code 向けは合計と 1 ファイル。docs.shared は 1 ファイル）
+// - 指示は AGENTS.md の 1 つだけ（Codex・Copilot は AGENTS.md を読む。Claude Code は CLAUDE.md・.claude/CLAUDE.md・
+//   CLAUDE.local.md のどれかがあると AGENTS.md を読まないので、それらを置かない）
+// - 文字数の上限（AI エージェント向けは合計と 1 ファイル。docs.shared は 1 ファイル）
 // - 文書に書いたリポジトリのパスが実在すること
 // - スキルとエージェントの frontmatter（name がファイルの名前と同じ、description がある）
 // - kit.config.json の docs.rules・docs.devProcess・docs.dependencyReview（書いたとき）が実在すること
@@ -9,7 +11,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 // パスは OS によらず / でつなぐ（git ls-files とそろえる）
 import { posix } from "node:path";
-import { claudeDocs, sharedDocs } from "./docs.mjs";
+import { agentDocs, sharedDocs } from "./docs.mjs";
 import { loadConfig } from "./load-config.mjs";
 
 const { basename, dirname, join } = posix;
@@ -20,8 +22,10 @@ const config = loadConfig();
 // #126 で振り返りのスキル（今の /process-review）、#121 で /issue-loop（どちらも人が打ったときだけ読まれる）を足すために、
 // /issue-run と /pr-merge の説明の重なりを削り（#126）、範囲外の問題の起票の手順を docs/dev-process.md に移した（#121）後の量
 // （14,261）に合わせて上げた。#170 で、組み込みの /security-review に任せていた観点を審査役（security-reviewer。審査のときだけ
-// 読まれる）として持つ分（約 950）を上げた。#185 で、人向けの解説のスキル（流れの最後にだけ読まれる）の分（約 700）を上げた
-const TOTAL_LIMIT = 16200;
+// 読まれる）として持つ分（約 950）を上げた。#185 で、人向けの解説のスキル（流れの最後にだけ読まれる）の分（約 700）を上げた。
+// #290 で、数えていなかった AGENTS.md（Codex 向けの 765 字）を CLAUDE.md（2,318 字）とまとめて 1 つ（2,675 字）にし、数えるように
+// した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた
+const TOTAL_LIMIT = 16450;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
@@ -44,12 +48,19 @@ const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.n
 const PLACEHOLDER = /[<>*…{}$]/;
 
 // どの文書を数えるかは kit/docs.mjs
-const docs = claudeDocs();
-// 人と Claude Code の両方が読む文書は、合計の上限には数えない（毎回は読み込まれないため）
+const docs = agentDocs();
+// 人と AI エージェントの両方が読む文書は、合計の上限には数えない（毎回は読み込まれないため）
 const shared = sharedDocs(config.docs.shared);
 
 const problems = [];
 let total = 0;
+
+// CLAUDE.local.md は git に入れない手元のファイルなので、git ではなく手元にあるかで見る
+for (const file of ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"]) {
+  if (existsSync(file)) {
+    problems.push(`${file}: あると Claude Code が AGENTS.md を読みません。中身を AGENTS.md に移して消してください`);
+  }
+}
 
 // パスが実在するかは git から見て決める（手元にだけあるファイルで、手元と CI の結果が変わらないように）。
 // git が管理しているか、まだ足していないだけのファイルとその親のディレクトリは実在する。.gitignore で外したパス
@@ -127,7 +138,7 @@ for (const [key, file] of [
 
 if (problems.length) {
   console.error(
-    "Claude Code 向けの文書に問題があります。上限に当たったときは、足す前に削るか、規則を構造（型・lint・テスト・フック）に移してください。上限を上げるときは、PR の説明に理由を書いてください（kit/check-docs.mjs）。\n",
+    "AI エージェント向けの文書に問題があります。上限に当たったときは、足す前に削るか、規則を構造（型・lint・テスト・フック）に移してください。上限を上げるときは、PR の説明に理由を書いてください（kit/check-docs.mjs）。\n",
   );
   for (const p of problems) console.error(`  ${p}`);
   process.exit(1);

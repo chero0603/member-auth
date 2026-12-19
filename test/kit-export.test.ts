@@ -853,7 +853,7 @@ test("書き出した先（git のリポジトリ）で、文書の検査（kit/
           bypass: { extensions: [".txt"], patterns: [{ pattern: "skip-this", why: "例" }] },
         }),
       );
-      writeFileSync(join(dest, "CLAUDE.md"), "# 例\n");
+      writeFileSync(join(dest, "AGENTS.md"), "# 例\n");
       writeFileSync(join(dest, "docs/rules.md"), "# 業務ルール\n");
       writeFileSync(join(dest, ".gitignore"), ".claude/settings.local.json\n");
       const checkDocs = () => spawnSync("node", ["kit/check-docs.mjs"], { cwd: dest, encoding: "utf8" });
@@ -949,14 +949,30 @@ test("Node のプリセットで書き出した先でも、依存を入れる手
   });
 });
 
+/** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
+const reviewPaths = (text: string): string[] => {
+  const config: unknown = JSON.parse(text);
+  const paths = typeof config === "object" && config !== null && "securityReviewPaths" in config;
+  const value: unknown = paths ? config.securityReviewPaths : [];
+  return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
+};
+
+test("このリポジトリと、書き出した先（中核のひな形と Node のプリセット）では、AI エージェントへの指示（AGENTS.md）を変えた PR で セキュリティの審査も行う", () => {
+  assert.deepEqual(
+    securityReviewFiles(["AGENTS.md"], reviewPaths(read("kit.config.json"))),
+    ["AGENTS.md"],
+    "このリポジトリ",
+  );
+  for (const args of [[], ["--preset", "node"]]) {
+    withTemp((dest) => {
+      assert.equal(exportTo(dest, ...args).status, 0);
+      const exported = reviewPaths(readFileSync(join(dest, "kit.config.json"), "utf8"));
+      assert.deepEqual(securityReviewFiles(["AGENTS.md"], exported), ["AGENTS.md"], `書き出した先 ${args.join(" ")}`);
+    });
+  }
+});
+
 test("このリポジトリと、Node のプリセットで書き出した先では、.npmrc を変えた PR で セキュリティの審査も行う", () => {
-  /** kit.config.json の securityReviewPaths（文字列の配列でなければ空） */
-  const reviewPaths = (text: string): string[] => {
-    const config: unknown = JSON.parse(text);
-    const paths = typeof config === "object" && config !== null && "securityReviewPaths" in config;
-    const value: unknown = paths ? config.securityReviewPaths : [];
-    return Array.isArray(value) ? value.filter((p) => typeof p === "string") : [];
-  };
   assert.deepEqual(securityReviewFiles([".npmrc"], reviewPaths(read("kit.config.json"))), [".npmrc"], "このリポジトリ");
   withTemp((dest) => {
     assert.equal(exportTo(dest, "--preset", "node").status, 0);

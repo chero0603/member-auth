@@ -1,5 +1,6 @@
-// 文書の検査（kit/check-docs.mjs）のうち、人とClaude Code の両方が読む文書（kit.config.json の docs.shared。README.md・
-// docs/*.md）の上限と、文書に書いたパスが実在すること。一時的な git リポジトリに文書を置き、その中で検査を実行する
+// 文書の検査（kit/check-docs.mjs）のうち、AI エージェント向けの指示（AGENTS.md。CLAUDE.md を置かない）と、人と AI エージェントの
+// 両方が読む文書（kit.config.json の docs.shared。README.md・docs/*.md）の上限と、文書に書いたパスが実在すること。一時的な git
+// リポジトリに文書を置き、その中で検査を実行する
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +15,7 @@ const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 const LIMIT = 20000;
 
 /**
- * 検査が読むディレクトリと CLAUDE.md、このリポジトリの kit.config.json、そこに書いた業務ルール・開発の進め方・依存の更新の観点の文書、
+ * 検査が読むディレクトリと AGENTS.md、このリポジトリの kit.config.json、そこに書いた業務ルール・開発の進め方・依存の更新の観点の文書、
  * git が管理する src/ だけがある、文書の置き場所（パスとして確かめるのは、git が管理するディレクトリで始まるもの）
  */
 function docs(files: Record<string, string>): string {
@@ -22,7 +23,7 @@ function docs(files: Record<string, string>): string {
   for (const d of [".claude/agents", ".claude/rules", ".claude/skills", "docs", "src"])
     mkdirSync(join(dir, d), { recursive: true });
   copyFileSync(CONFIG, join(dir, "kit.config.json"));
-  writeFileSync(join(dir, "CLAUDE.md"), "# 決まり\n");
+  writeFileSync(join(dir, "AGENTS.md"), "# 決まり\n");
   writeFileSync(join(dir, "docs/rules.md"), "# 業務ルール\n");
   writeFileSync(join(dir, "docs/dev-process.md"), "# 開発の進め方\n");
   writeFileSync(join(dir, "docs/dependency-review.md"), "# 依存の更新の観点\n");
@@ -34,6 +35,32 @@ function docs(files: Record<string, string>): string {
 }
 
 const check = (dir: string) => spawnSync("node", [SCRIPT], { cwd: dir, encoding: "utf8" });
+
+/** AI エージェント向けの文書（AGENTS.md と .claude/ の Markdown）の 1 ファイルの上限 */
+const AGENT_FILE_LIMIT = 3000;
+
+test("AGENTS.md は AI エージェント向けの文書として、1 ファイルの上限の対象になる", (t) => {
+  const within = docs({ "AGENTS.md": `# 決まり\n${"あ".repeat(AGENT_FILE_LIMIT - 10)}\n` });
+  t.after(() => rmSync(within, { recursive: true, force: true }));
+  assert.equal(check(within).status, 0, check(within).stderr);
+  const over = docs({ "AGENTS.md": `# 決まり\n${"あ".repeat(AGENT_FILE_LIMIT)}\n` });
+  t.after(() => rmSync(over, { recursive: true, force: true }));
+  const r = check(over);
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, new RegExp(`AGENTS\\.md: \\d+ 文字（1 ファイルの上限 ${AGENT_FILE_LIMIT}）`));
+});
+
+test("CLAUDE.md・.claude/CLAUDE.md・CLAUDE.local.md のどれかがあると止める（あると Claude Code は AGENTS.md を読まない）", (t) => {
+  // CLAUDE.local.md は人の手元にだけ置く（git に入れない）ファイルなので、git に足さなくても止める
+  for (const name of ["CLAUDE.md", ".claude/CLAUDE.md", "CLAUDE.local.md"]) {
+    const dir = docs({});
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    writeFileSync(join(dir, name), "# 決まり\n");
+    const r = check(dir);
+    assert.equal(r.status, 1, name);
+    assert.match(r.stderr, new RegExp(`${name.replaceAll(".", "\\.")}: .*AGENTS\\.md`), name);
+  }
+});
 
 test("README.md と docs/*.md が、1 ファイルの上限に収まり、書いたパスが実在すれば通る", (t) => {
   const dir = docs({

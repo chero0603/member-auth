@@ -14,7 +14,8 @@ git に入らないものを、PC ごとに用意します。
 | --- | --- | --- |
 | Node.js 26 | nvm などで、リポジトリの直下で `nvm install`（`.nvmrc` の版を入れる）。別の版を使うプロジェクトと行き来するときは、ここで `nvm use` | Mac と同じ |
 | パッケージとフック | `npm install`。`prepare` が `core.hooksPath` を `.githooks` にする（忘れると、コミット前の検査と `main` への直接の push の拒否が効かない）。止まったときは、下の「インストール時のスクリプトで止まったとき」 | Mac と同じ |
-| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を Claude Code が扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| gh CLI | `brew install gh` で入れ、`gh auth login` のあと `gh auth refresh -s project`（`repo`・`project` のスコープ。Issue と Project を AI エージェントが扱うため） | 公式の手順（https://cli.github.com ）で apt から入れ、あとは Mac と同じ |
+| Claude Code（使うとき） | v2.1.277 以上（`claude --version`）。それより前の版は指示の `AGENTS.md` を読まない | Mac と同じ |
 | Claude Code の手元の設定 | `.claude/settings.local.example.json` を `.claude/settings.local.json` に写し、`env.GH_CONFIG_DIR` を、このリポジトリを読める gh のアカウントの設定フォルダの絶対パスに直す（作るときは `GH_CONFIG_DIR=<フォルダ> gh auth login` と `GH_CONFIG_DIR=<フォルダ> gh auth refresh -s project`）。Claude Code は値の `~`・`$HOME` を展開しないので、`/Users/` から書く。既定のアカウントで読めるなら `env` ごと消す。worktree には `node kit/worktree-setup.mjs` が写す | Mac と同じ（`/home/` から書く） |
 | Docker Desktop | Docker Desktop for Mac（`npm run dev` の Mailpit。無ければ `npm run dev:nodocker`） | Windows 側に Docker Desktop を入れ、設定の WSL integration で使う Ubuntu を有効にする |
 | 実際の秘密の値 | `~/.config/member-auth/dev.vars`（下の「秘密の値の置き場所」）。git やチャットを通さず、安全な経路で移す | Mac と同じ（WSL2 のホームの下に置く） |
@@ -55,7 +56,7 @@ npm の出力が案内する `npm install-scripts approve`（`npm approve-script
 
 #### 秘密の値の置き場所
 
-実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（Claude Code の作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めます（守りの限界は、下と `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
+実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（AI エージェントの作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めます（守りの限界は、下と `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
 
 以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
 
@@ -68,7 +69,7 @@ mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/d
 
 wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 
-見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは Claude Code が見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
+見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは AI エージェントが見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
 
 Claude Code の permissions は、このファイル（`~/.config/member-auth/` の下）と以前の置き場所（直下の `.dev.vars`・`.env` の類）を読むことと、それを使う起動（`npm run dev`・`wrangler dev`）を拒否しています（`.claude/settings.json` の `deny`）。パスの文字列で判定するので、`~/.config` の全体を検索するコマンドなどには当たりません。また、`npm run dev` は秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
 
@@ -113,7 +114,7 @@ Mailpit を起動せず、認証コード・通知メールの本文をターミ
 npm run dev:isolated
 ```
 
-実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（OS が選ぶ空いているポートで、出力に URL を出します。保存先は `.wrangler/isolated`）。メールは送らず、認証コードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェント（Claude Code）に動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
+実際の秘密の値（`~/.config/member-auth/dev.vars`）を読まず、ダミーの設定でアプリを起動します（OS が選ぶ空いているポートで、出力に URL を出します。保存先は `.wrangler/isolated`）。メールは送らず、認証コードはターミナルに出ます。LINE・Google はダミー値なので、ボタンは出ますがログインはできません。AI エージェントに動作を確かめさせるときは、こちらを使います。止めるときは `npm run dev:isolated -- --stop` です。
 
 #### パスキーを試す
 
@@ -138,7 +139,7 @@ npm test
 | 2 | lint（型情報を使うものを含む） | oxlint（`.oxlintrc.json`） |
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（lint・型検査の抑止コメント） | `kit/check-bypass.mjs` |
-| 5 | Claude Code 向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
+| 5 | AI エージェント向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
 | 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
 | 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
 | 8 | 単体テストと、`src/domain`・`src/usecases` のカバレッジ（行・分岐・関数のどれかが下限を下回ると失敗。テストが読み込まないファイルも数える）。飛ばした（skip・todo）テストがあっても失敗 | `node --test`（`test/**/*.test.ts`。下限は `package.json` の `check`）、`kit/node/no-skip.mjs` |

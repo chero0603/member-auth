@@ -9,16 +9,16 @@ const markdown = (dir) =>
     .filter((f) => f.endsWith(".md"))
     .map((f) => posix.join(dir, f.replaceAll("\\", "/")));
 
-// 読むのは Claude Code が読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）
-const CLAUDE_DIRS = [".claude/agents", ".claude/rules", ".claude/skills"];
+// 読むのは AI エージェントが読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）
+const AGENT_DIRS = [".claude/agents", ".claude/rules", ".claude/skills"];
 
-/** Claude Code 向けの文書（CLAUDE.md と、Claude Code が読み込むディレクトリの Markdown。無いものは飛ばす） */
-export const claudeDocs = () =>
-  ["CLAUDE.md", ...CLAUDE_DIRS.filter((dir) => existsSync(dir)).flatMap(markdown)]
+/** AI エージェント向けの文書（AGENTS.md と、AI エージェントが読み込むディレクトリの Markdown。無いものは飛ばす） */
+export const agentDocs = () =>
+  ["AGENTS.md", ...AGENT_DIRS.filter((dir) => existsSync(dir)).flatMap(markdown)]
     .filter((file) => existsSync(file))
     .sort((a, b) => a.localeCompare(b));
 
-/** 人と Claude Code の両方が読む文書（kit.config.json の docs.shared。ディレクトリは、その下の Markdown。無いものは飛ばす） */
+/** 人と AI エージェントの両方が読む文書（kit.config.json の docs.shared。ディレクトリは、その下の Markdown。無いものは飛ばす） */
 export const sharedDocs = (entries) =>
   entries.flatMap((entry) => {
     if (!existsSync(entry)) return [];

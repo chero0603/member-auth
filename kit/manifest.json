@@ -17,7 +17,7 @@
         "commands": { "install": "", "check": "", "test": "", "secrets": "", "format": "" },
         "formatExtensions": [],
         "dependencyFiles": [],
-        "securityReviewPaths": ["CLAUDE.md", ".claude/", ".githooks/", ".github/", "kit/", "kit.config.json"],
+        "securityReviewPaths": ["AGENTS.md", ".claude/", ".githooks/", ".github/", "kit/", "kit.config.json"],
         "docs": { "rules": "", "devProcess": "docs/dev-process.md", "shared": ["docs"] },
         "bypass": { "extensions": [], "patterns": [] }
       },

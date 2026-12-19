@@ -31,9 +31,9 @@ PR の `decisions` ジョブで重要な判定に変異を当てます。手元�
 
 ## main の検査が失敗したとき
 
-`main` の ci（検査の ci ジョブと、記録を照合する audit ジョブ）や週次の変異テストの失敗には、GitHub からのメールのほか、Claude Code が `/issue-run` の最初と週 1 回の定期の起動で気づいて起票します（#226）。人がすることは、その Issue の Priority を見て Todo に動かし、`/issue-run <番号>` を打つことだけです。`main` の ci が失敗している間は、Claude Code は次の Issue に進まず、デプロイも止まります（`docs/production.md`）。PR の変異計測に失敗するとマージできません。週次の失敗は起票して追跡します。
+`main` の ci（検査の ci ジョブと、記録を照合する audit ジョブ）や週次の変異テストの失敗には、GitHub からのメールのほか、AI エージェントが `/issue-run` の最初で、Claude Code が週 1 回の定期の起動で気づいて起票します（#226）。人がすることは、その Issue の Priority を見て Todo に動かし、`/issue-run <番号>` を打つことだけです。`main` の ci が失敗している間は、AI エージェントは次の Issue に進まず、デプロイも止まります（`docs/production.md`）。PR の変異計測に失敗するとマージできません。週次の失敗は起票して追跡します。
 
-| 失敗したもの | Claude Code が行う直し方 |
+| 失敗したもの | AI エージェントが行う直し方 |
 | --- | --- |
 | ci ジョブ | 原因を直す PR をマージする。ネットワークなどの一時的な失敗なら流し直す |
 | audit ジョブ | 照合で止まったマージの差分を審査し直し、直す変更があれば PR にする。次のマージの audit が成功すれば、`main` は戻る |
@@ -41,7 +41,7 @@ PR の `decisions` ジョブで重要な判定に変異を当てます。手元�
 
 ## AI からのマージ
 
-Claude Code と Codex は `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` を使います。手順は `AGENTS.md` を参照してください。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末だけで働きます。GitHub の画面などからの操作で守れる範囲と限界は、`docs/dev-process.md` の「`main` を守っているものと、その限界」に書いています。
+AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA>` でマージします（手順は `/pr-merge` のスキル。指示は `AGENTS.md`）。Codex CLI の初回と設定変更後は、信頼する作業ディレクトリで `/hooks` を開き、`.codex/hooks.json` の PreToolUse と Stop の内容を確認して信頼します。直接マージの禁止はフックが有効な端末だけで働きます。GitHub の画面などからの操作で守れる範囲と限界は、`docs/dev-process.md` の「`main` を守っているものと、その限界」に書いています。
 
 ## 文書
 
@@ -51,10 +51,10 @@ Claude Code と Codex は `node kit/merge.mjs <PR番号> <審査した40桁のSH
 | `docs/rules.md` | 業務ルールの正本（会員登録の流れ、設計書からの変更点・実装で決めたこと） |
 | `docs/security.md` | 画面と URL、登録・認証の守り（ルートごとの値・メール・ログ・Cookie、`/api/auth` で開いている API、観点ごとの守りとテスト、残る危険） |
 | `docs/production.md` | 本番環境に出す手順（人だけが行う）と運用メモ（お問い合わせを受けたときの手順） |
-| `docs/dev-process.md` | 開発の進め方（人と Claude Code の分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度、ほかのプロジェクトへの書き出し方）。ほかのプロジェクトへも写す |
+| `docs/dev-process.md` | 開発の進め方（人と AI エージェントの分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度、ほかのプロジェクトへの書き出し方）。ほかのプロジェクトへも写す |
 | `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/dependency-review.md` | 依存の更新の PR を審査するときの、このリポジトリに固有の観点 |
-| `CLAUDE.md`、`.claude/` | Claude Code の規約（`CLAUDE.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.claude/skills/`）、審査役（`.claude/agents/`） |
+| `AGENTS.md`、`.claude/` | AI エージェントへの指示（`AGENTS.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.claude/skills/`）、審査役（`.claude/agents/`） |
 
 ## ファイル構成
 
