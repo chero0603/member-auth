@@ -9,8 +9,10 @@ type Create = Record<string, string | Record<string, unknown> | unknown[]>;
  * .claude/settings.json に入れる権限とフックの規則のファイル（中核とプリセットのものを足し合わせる）
  */
 type Part = { files: string[]; create: Create; settings?: string };
+/** プリセット。requires は、一緒に選ぶ必要のあるプリセットの名前 */
+type Preset = Part & { description: string; requires: string[] };
 /** kit/manifest.json の中身 */
-export type Manifest = { core: Part; presets: Record<string, Part & { description: string }> };
+export type Manifest = { core: Part; presets: Record<string, Preset> };
 
 const isText = (v: unknown): v is string => typeof v === "string" && v !== "";
 const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.length > 0 && v.every(isText);
@@ -39,10 +41,18 @@ export function parseManifest(raw: unknown): { manifest: Manifest } | { problems
   const presets: Manifest["presets"] = {};
   const rawPresets = root["presets"];
   if (!isRecord(rawPresets)) problems.push("presets（名前からプリセットへの対応）");
+  const names = isRecord(rawPresets) ? Object.keys(rawPresets) : [];
   for (const [name, value] of Object.entries(isRecord(rawPresets) ? rawPresets : {})) {
     const description = isRecord(value) ? value["description"] : undefined;
+    const requires = (isRecord(value) ? value["requires"] : undefined) ?? [];
     if (!isText(description)) problems.push(`presets.${name}.description（文字列）`);
-    presets[name] = { ...part(`presets.${name}`, value), description: isText(description) ? description : "" };
+    const known = Array.isArray(requires) && requires.every((r) => isText(r) && r !== name && names.includes(r));
+    if (!known) problems.push(`presets.${name}.requires（ほかのプリセットの名前の配列）`);
+    presets[name] = {
+      ...part(`presets.${name}`, value),
+      description: isText(description) ? description : "",
+      requires: known ? requires.filter(isText) : [],
+    };
   }
   return problems.length ? { problems } : { manifest: { core, presets } };
 }
@@ -63,11 +73,119 @@ export function exportedFiles(manifest: Manifest, presets: string[], listed: str
     .sort((a, b) => a.localeCompare(b));
 }
 
-/** コピー先に無ければ作るファイル。プリセットのものが中核の同じパスのものに勝つ */
-export function createdFiles(manifest: Manifest, presets: string[]): Create {
-  const created: Create = { ...manifest.core.create };
-  for (const name of presets) Object.assign(created, manifest.presets[name]?.create);
-  return created;
+/** presets（選んだプリセット）のうち、requires に書いたプリセットが選ばれていないもの（「名前（要るもの）」の形） */
+export function missingRequires(manifest: Manifest, presets: string[]): string[] {
+  return presets.flatMap((name) => {
+    const lacking = (manifest.presets[name]?.requires ?? []).filter((r) => !presets.includes(r));
+    return lacking.length ? [`${name}（${lacking.join("・")}）`] : [];
+  });
+}
+
+/** 中核と選んだプリセット（manifest に書いた順）の create の、重ねる順の一覧 */
+const createLayers = (manifest: Manifest, presets: string[]): Create[] => [
+  manifest.core.create,
+  ...Object.entries(manifest.presets).flatMap(([name, preset]) => (presets.includes(name) ? [preset.create] : [])),
+];
+
+/** コピー先に無ければ作るファイルのパス */
+export const createdPaths = (manifest: Manifest, presets: string[]): string[] => [
+  ...new Set(createLayers(manifest, presets).flatMap((layer) => Object.keys(layer))),
+];
+
+/** JSON として重ねる create の値か（JSON の中身か、.json のファイルのパス） */
+const isJsonSource = (source: Create[string]) => typeof source !== "string" || source.endsWith(".json");
+/** JSON の文字列を読む（読めなければ undefined） */
+const parseJson = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+const isStrings = (v: unknown): v is string[] => Array.isArray(v) && v.every((s) => typeof s === "string");
+
+/**
+ * base に over を重ねた JSON。オブジェクトは名前ごとに再帰して合わせ、文字列の配列は合わせて重なりを除く（securityReviewPaths の
+ * ように、中核とプリセットがそれぞれ対象を足す一覧のため）。ほかの値（配列を含む）は over のもので置き換える
+ */
+function overlayJson(base: unknown, over: unknown): unknown {
+  if (isRecord(base) && isRecord(over)) {
+    const merged: Record<string, unknown> = { ...base };
+    for (const [key, value] of Object.entries(over))
+      merged[key] = Object.hasOwn(base, key) ? overlayJson(base[key], value) : value;
+    return merged;
+  }
+  if (isStrings(base) && isStrings(over)) return [...new Set([...base, ...over])];
+  return over;
+}
+
+/**
+ * JSON の文字列（末尾に改行）。整形（biome の既定）と同じく、空でないオブジェクトは 1 項目ずつ改行し、配列は width の幅に収まれば
+ * 1 行に、収まらなければ 1 要素ずつ改行する
+ */
+function formatJson(value: unknown, width = 120): string {
+  /** i 番目の後ろに付く , の幅 */
+  const comma = (i: number, list: unknown[]) => (i < list.length - 1 ? 1 : 0);
+  /** v の JSON。indent は v の行の字下げ、extra は、v の前と後ろ（, ）にある文字の数（1 行に収まるかを見る） */
+  const format = (v: unknown, indent: string, extra: number): string => {
+    const inner = `${indent}  `;
+    if (isRecord(v)) {
+      const entries = Object.entries(v);
+      if (!entries.length) return "{}";
+      const lines = entries.map(([key, item], i) => {
+        const head = `${inner}${JSON.stringify(key)}: `;
+        return `${head}${format(item, inner, head.length + comma(i, entries))}`;
+      });
+      return `{\n${lines.join(",\n")}\n${indent}}`;
+    }
+    if (Array.isArray(v)) {
+      if (!v.length) return "[]";
+      const flat = v.every((item) => !isRecord(item) && !Array.isArray(item))
+        ? `[${v.map((item) => JSON.stringify(item)).join(", ")}]`
+        : null;
+      if (flat !== null && extra + flat.length <= width) return flat;
+      const lines = v.map((item, i) => `${inner}${format(item, inner, inner.length + comma(i, v))}`);
+      return `[\n${lines.join(",\n")}\n${indent}]`;
+    }
+    return JSON.stringify(v);
+  };
+  return `${format(value, "", 0)}\n`;
+}
+
+/**
+ * コピー先に無ければ作るファイルの中身（コピー先のパス → 中身。読めないものは null）。中核、選んだプリセットの順に重ねる:
+ * JSON（中身か .json のファイル）は overlayJson で合わせ、ほか（Markdown など）は後のものでファイルごと置き換える。
+ * 1 つだけのファイルのパスのものは、そのファイルの中身のまま（ひな形の整形を残す）。read は元のファイルの中身（無ければ null）
+ */
+export function createdFiles(
+  manifest: Manifest,
+  presets: string[],
+  read: (file: string) => string | null,
+): Record<string, string | null> {
+  const result: Record<string, string | null> = {};
+  for (const path of createdPaths(manifest, presets)) {
+    const sources = createLayers(manifest, presets).flatMap((layer) => {
+      const source = layer[path];
+      return source === undefined ? [] : [source];
+    });
+    const last = sources.at(-1);
+    if (last === undefined) continue;
+    if (sources.length === 1 && typeof last === "string") {
+      result[path] = read(last);
+      continue;
+    }
+    if (!isJsonSource(last)) {
+      result[path] = typeof last === "string" ? read(last) : formatJson(last);
+      continue;
+    }
+    const values = sources.filter(isJsonSource).map((source) => {
+      if (typeof source !== "string") return source;
+      const text = read(source);
+      return text === null ? undefined : parseJson(text);
+    });
+    result[path] = values.includes(undefined) ? null : formatJson(values.reduce(overlayJson));
+  }
+  return result;
 }
 
 /** GitHub の Project（owner はユーザーか organization） */

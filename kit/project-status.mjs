@@ -11,7 +11,14 @@ import { execFileSync } from "node:child_process";
 import { loadConfig, repoName } from "./load-config.mjs";
 import { projectIssues, readyIssues } from "./project.ts";
 
-const { owner: OWNER, number: PROJECT } = loadConfig().project;
+const { project } = loadConfig();
+if (!project) {
+  console.error(
+    "kit.config.json に project（Issue を管理する GitHub の Project）がありません。書き足してから実行してください。",
+  );
+  process.exit(1);
+}
+const { owner: OWNER, number: PROJECT } = project;
 const REPO = repoName();
 const [REPO_OWNER, REPO_NAME] = REPO.split("/");
 const FIELDS = ["Status", "Priority"];

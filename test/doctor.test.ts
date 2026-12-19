@@ -62,18 +62,20 @@ const editJson = (path: string, edit: (value: Record<string, unknown>) => void) 
 type Setup = { dest: string; bin: string };
 
 /** 書き出して、人が行う導入（kit.config.json を埋める、文書を置く、git のフックを有効にする）を済ませた状態を作る */
-const installed = (dir: string): Setup => {
+const installed = (dir: string, presets = ["node", "github"]): Setup => {
   const dest = join(dir, "project");
   mkdirSync(dest);
   const git = (...args: string[]) => spawnSync("git", args, { cwd: dest, encoding: "utf8" });
   git("init", "-q");
-  const exported = spawnSync("node", [join(ROOT, "kit/export.mjs"), dest, "--preset", "node"], { encoding: "utf8" });
+  const args = presets.flatMap((name) => ["--preset", name]);
+  const exported = spawnSync("node", [join(ROOT, "kit/export.mjs"), dest, ...args], { encoding: "utf8" });
   assert.equal(exported.status, 0, exported.stderr);
   const configPath = join(dest, "kit.config.json");
   editJson(configPath, (config) => {
-    config["project"] = { owner: "example-org", number: 1 };
+    if (presets.includes("github")) config["project"] = { owner: "example-org", number: 1 };
     record(config["docs"])["rules"] = "docs/rules.md";
   });
+  mkdirSync(join(dest, "docs"), { recursive: true });
   writeFileSync(join(dest, "docs/rules.md"), "# 業務ルール\n");
   writeFileSync(join(dest, "AGENTS.md"), "# AGENTS\n");
   for (const name of ["src", "test"]) mkdirSync(join(dest, name));
@@ -124,10 +126,10 @@ const doctor = ({ dest, bin }: Setup, path = bin): Report => {
   return { status: r.status, output, sections };
 };
 
-const withInstalled = (fn: (setup: Setup) => void) => {
+const withInstalled = (fn: (setup: Setup) => void, presets?: string[]) => {
   const dir = mkdtempSync(join(tmpdir(), "kit-doctor-"));
   try {
-    fn(installed(dir));
+    fn(installed(dir, presets));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -147,6 +149,21 @@ test("導入を済ませた状態では必須の不足が無く 0 で終え、�
     assert.ok(has(r.sections["実機確認待ち"], "ci", "decisions"), r.output);
     assert.ok(has(r.sections["実機確認待ち"], "Codex"), r.output);
   });
+});
+
+test("GitHub の流れを選ばない（検査だけの）導入では、gh と Project を求めず、GitHub の実機確認待ちを挙げない", () => {
+  withInstalled(
+    (setup) => {
+      rmSync(join(setup.bin, "gh"));
+      const r = doctor(setup);
+      assert.equal(r.status, 0, r.output);
+      assert.equal(r.sections["設定不足"], undefined, r.output);
+      assert.equal(r.sections["参照切れ"], undefined, r.output);
+      assert.ok(!has(r.sections["実機確認待ち"], "Item added to project"), r.output);
+      assert.ok(has(r.sections["実機確認待ち"], "Codex"), r.output);
+    },
+    ["node"],
+  );
 });
 
 const missingCases: { name: string; breakIt: (s: Setup) => void; words: string[]; path?: (s: Setup) => string }[] = [

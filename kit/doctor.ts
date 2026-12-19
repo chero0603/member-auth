@@ -1,10 +1,11 @@
 // kit の導入状態の診断（kit/doctor.mjs が使う）。書き出した先のファイル・設定・道具を、設定不足・参照切れ（必須。どちらかが
 // あれば失敗）、未対応（任意の機能で、この環境では使えないもの）、実機確認待ち（この診断では確かめられないもの）に分ける。
-// 設定の値は秘密を含みうるので、出すのはパスと項目の名前だけにする
+// 設定の値は秘密を含みうるので、出すのはパスと項目の名前だけにする。GitHub の流れ（github のプリセット）に要るもの（gh、
+// kit.config.json の project と commands.decisions、Project とマージの条件の確認）は、github を選んだときだけ確かめる
 import { isRecord, parseKitConfig } from "./config.ts";
 import {
   addSettings,
-  createdFiles,
+  createdPaths,
   missingSettings,
   parseKitVersion,
   parseManifest,
@@ -30,7 +31,7 @@ export type Probe = {
 export type Findings = { missing: string[]; broken: string[]; unsupported: string[]; manual: string[] };
 
 const AGENT_CLIS = ["claude", "codex", "copilot"];
-const REQUIRED_TOOLS = ["git", "gh"];
+const GITHUB = "github";
 /** スクリプトのパスの形（リポジトリの直下からの相対パス） */
 const SCRIPT = /^[\w.-]+(?:\/[\w.-]+)+\.(?:mjs|cjs|js|ts|sh|py)$/;
 /** スクリプトの形の語（先頭に何が付いていてもよい） */
@@ -81,7 +82,7 @@ const checkFiles = (probe: Probe, manifest: Manifest, presets: string[], f: Find
   const entries = [
     ...manifest.core.files,
     ...presets.flatMap((name) => manifest.presets[name]?.files ?? []),
-    ...Object.keys(createdFiles(manifest, presets)),
+    ...createdPaths(manifest, presets),
   ];
   for (const entry of new Set(entries)) {
     const path = entry.replace(/\/$/, "");
@@ -105,8 +106,8 @@ const checkSettings = (probe: Probe, manifest: Manifest, presets: string[], f: F
     f.missing.push(`.claude/settings.json に規則がありません: ${rule}`);
 };
 
-/** kit.config.json の必須項目。読めた中身（読めなければ undefined） */
-const checkConfig = (probe: Probe, f: Findings): unknown => {
+/** kit.config.json の必須項目（github は、GitHub の流れを選んだか）。読めた中身（読めなければ undefined） */
+const checkConfig = (probe: Probe, github: boolean, f: Findings): unknown => {
   const raw = parseJson(probe.read("kit.config.json"));
   if (!isRecord(raw)) {
     f.missing.push("kit.config.json が無いか、JSON のオブジェクトとして読めません");
@@ -114,6 +115,9 @@ const checkConfig = (probe: Probe, f: Findings): unknown => {
   }
   const parsed = parseKitConfig(raw);
   if ("problems" in parsed) for (const problem of parsed.problems) f.missing.push(`kit.config.json の ${problem}`);
+  if (!github) return raw;
+  if (raw["project"] === undefined)
+    f.missing.push("kit.config.json の project（Issue を管理する GitHub の Project。GitHub の流れで使います）");
   if (field(field(raw, "commands"), "decisions") === undefined)
     f.missing.push(
       "kit.config.json の commands.decisions（CI の decisions ジョブが実行するコマンド。無いと CI が失敗します）",
@@ -179,27 +183,30 @@ export function diagnose(probe: Probe): Findings {
   const f: Findings = { missing: [], broken: [], unsupported: [], manual: [] };
   const parsed = parseManifest(parseJson(probe.read("kit/manifest.json")));
   const presets = presetsOf(probe, f.missing);
+  const github = presets?.includes(GITHUB) === true;
   if ("problems" in parsed) f.missing.push(`kit/manifest.json が無いか、形が違います: ${parsed.problems.join("、")}`);
   else if (presets !== null) {
     checkFiles(probe, parsed.manifest, presets, f);
     checkSettings(probe, parsed.manifest, presets, f);
   }
-  const raw = checkConfig(probe, f);
+  const raw = checkConfig(probe, github, f);
   if (raw !== undefined) checkConfigPaths(probe, raw, f);
   if (!probe.exists("AGENTS.md")) f.broken.push("AGENTS.md がありません（スキルと文書が参照します）");
   checkHookScripts(probe, f);
   if (probe.hooksPath !== ".githooks")
     f.missing.push("git の core.hooksPath が .githooks ではありません（git config core.hooksPath .githooks）");
-  for (const tool of REQUIRED_TOOLS) if (!probe.onPath(tool)) f.missing.push(`${tool} が PATH にありません`);
+  for (const tool of github ? ["git", "gh"] : ["git"])
+    if (!probe.onPath(tool)) f.missing.push(`${tool} が PATH にありません`);
   if (!AGENT_CLIS.some(probe.onPath))
     f.unsupported.push(
       `AI エージェントの CLI（${AGENT_CLIS.join("・")}）が PATH に無いので、スキルの手順を動かせません`,
     );
-  f.manual.push(
-    "GitHub の Project の Settings の Workflows で、「Item added to project」と「Item closed」が有効か（API では読めません）",
-    "main のマージの条件（ブランチの保護かルールセット）で、CI の ci と decisions のジョブを必須にしているか",
-    "使う AI エージェントの CLI で、フックが動くか（拒否される操作を 1 回試す）",
-  );
+  if (github)
+    f.manual.push(
+      "GitHub の Project の Settings の Workflows で、「Item added to project」と「Item closed」が有効か（API では読めません）",
+      "main のマージの条件（ブランチの保護かルールセット）で、CI の ci と decisions のジョブを必須にしているか",
+    );
+  f.manual.push("使う AI エージェントの CLI で、フックが動くか（拒否される操作を 1 回試す）");
   if (probe.exists(".codex/hooks.json"))
     f.manual.push(
       "Codex で .codex/hooks.json のフックが有効か（Codex の個人設定にあり、この診断は個人設定を読みません）",

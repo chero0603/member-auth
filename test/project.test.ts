@@ -17,6 +17,7 @@ const SCRIPT = fileURLToPath(new URL("../kit/project.mjs", import.meta.url));
 const parsed = parseKitConfig(JSON.parse(readFileSync(new URL("../kit.config.json", import.meta.url), "utf8")));
 if (!("config" in parsed)) throw new Error(`kit.config.json の形が違います: ${parsed.problems.join("、")}`);
 const { project } = parsed.config;
+if (!project) throw new Error("kit.config.json に project がありません（このリポジトリは GitHub の流れを使う）");
 
 /** 偽の gh が残した呼び出し（引数の配列の配列） */
 const parseCalls = (text: string): string[][] => {

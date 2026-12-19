@@ -1,23 +1,9 @@
 {
   "core": {
-    "files": [
-      "kit/",
-      ".agents/skills/",
-      ".claude/agents/",
-      ".claude/hooks/",
-      ".claude/skills",
-      ".codex/hooks.json",
-      ".githooks/",
-      ".github/ISSUE_TEMPLATE/",
-      ".github/pull_request_template.md",
-      ".nvmrc",
-      ".github/workflows/ci.yml",
-      "docs/dev-process.md"
-    ],
+    "files": ["kit/", ".claude/hooks/", ".codex/hooks.json", ".githooks/", ".nvmrc"],
     "settings": "kit/settings.core.json",
     "create": {
       "kit.config.json": {
-        "project": { "owner": "", "number": 0 },
         "commands": {
           "install": "",
           "decisions": "node kit/analyze-mutation.mjs --all",
@@ -35,17 +21,61 @@
           ".claude/",
           ".codex/",
           ".githooks/",
-          ".github/",
           "kit/",
           "kit.config.json"
         ],
-        "docs": { "rules": "", "devProcess": "docs/dev-process.md", "shared": ["docs"] },
+        "docs": { "rules": "", "shared": ["docs"] },
         "bypass": { "extensions": [], "patterns": [] }
       },
-      "kit.mutants.json": []
+      "kit.mutants.json": [],
+      "AGENTS.md": "kit/agents.template.md"
     }
   },
   "presets": {
+    "github": {
+      "description": "GitHub での Issue からマージまでの流れ（Issue と PR のテンプレート、CI、Project、審査とマージの関門、main への push の禁止、/issue-new・/issue-run・/issue-loop・/pr-merge。gh が要る）",
+      "files": [
+        ".github/ISSUE_TEMPLATE/",
+        ".github/pull_request_template.md",
+        ".github/workflows/ci.yml",
+        ".githooks/pre-push",
+        ".agents/skills/issue-new/",
+        ".agents/skills/issue-run/",
+        ".agents/skills/issue-loop/",
+        ".agents/skills/pr-merge/",
+        ".claude/agents/",
+        ".claude/skills",
+        "docs/dev-process.md",
+        "kit/github/",
+        "kit/github.settings.json",
+        "kit/deploy-check.mjs",
+        "kit/deploy-pending.mjs",
+        "kit/finish-branch.mjs",
+        "kit/merge.mjs",
+        "kit/mutation-watch.mjs",
+        "kit/mutation-watch.ts",
+        "kit/project-status.mjs",
+        "kit/project.ts",
+        "kit/regression.ts",
+        "kit/review-adapter.ts",
+        "kit/review-fingerprint.d.mts",
+        "kit/review-fingerprint.mjs",
+        "kit/review-input.mjs",
+        "kit/review-record.mjs",
+        "kit/run-regression.mjs",
+        "kit/start-branch.mjs",
+        "kit/verify.mjs"
+      ],
+      "settings": "kit/github.settings.json",
+      "create": {
+        "kit.config.json": {
+          "project": { "owner": "", "number": 0 },
+          "securityReviewPaths": [".github/"],
+          "docs": { "devProcess": "docs/dev-process.md" }
+        },
+        "AGENTS.md": "kit/github/agents.template.md"
+      }
+    },
     "node": {
       "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、ミューテーションテスト）",
       "files": ["kit/node/", "kit/npm.ts", "kit/npm-install.mjs", ".npmrc", "biome.json", ".github/dependabot.yml"],
@@ -59,6 +89,7 @@
     },
     "upkeep": {
       "description": "開発の仕組みの手入れ（直近 30 日の計測と振り返り、依存の更新と main の CI の赤、週次の変異テストを見る週 1 回の定期の起動）",
+      "requires": ["github"],
       "files": [
         ".agents/skills/process-review/",
         "docs/upkeep.md",
@@ -76,6 +107,7 @@
     },
     "explain": {
       "description": "マージした変更の、人向けの解説（PR が閉じた Issue の artifact に出す。gh 2.103.0 以上）",
+      "requires": ["github"],
       "files": [".agents/skills/explain-changes/", "kit/explain-publish.mjs", "kit/explain.settings.json"],
       "settings": "kit/explain.settings.json"
     }

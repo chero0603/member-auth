@@ -13,33 +13,11 @@
       "Bash(git push -f*)"
     ],
     "allow": [
-      "Bash(node kit/verify.mjs)",
-      "Bash(node kit/project-status.mjs *)",
-      "Bash(node kit/review-input.mjs *)",
-      "Bash(node kit/review-record.mjs *)",
-      "Bash(node kit/start-branch.mjs *)",
-      "Bash(node kit/finish-branch.mjs *)",
       "Bash(node kit/worktree-setup.mjs)",
-      "Bash(node kit/deploy-pending.mjs)",
       "Bash(git add *)",
       "Bash(git commit *)",
       "Bash(git push -u origin *)",
-      "Bash(git push origin *)",
-      "Bash(gh pr create *)",
-      "Bash(gh pr view *)",
-      "Bash(gh pr checkout *)",
-      "Bash(gh pr list *)",
-      "Bash(gh pr diff *)",
-      "Bash(gh pr checks *)",
-      "Bash(gh run list *)",
-      "Bash(gh pr comment *)",
-      "Bash(node kit/merge.mjs *)",
-      "Bash(gh issue view *)",
-      "Bash(gh issue list)",
-      "Bash(gh issue list *)",
-      "Bash(gh issue create *)",
-      "Bash(gh issue comment *)",
-      "Bash(gh issue edit * --add-assignee @me)"
+      "Bash(git push origin *)"
     ]
   },
   "hooks": {
@@ -47,7 +25,11 @@
       {
         "matcher": "Bash|mcp__.*github.*",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/merge-gate.mjs\"", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/merge-gate.mjs\"",
+            "timeout": 30
+          }
         ]
       },
       {
@@ -65,7 +47,11 @@
       {
         "matcher": "Edit|Write",
         "hooks": [
-          { "type": "command", "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs\"", "timeout": 30 }
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/format.mjs\"",
+            "timeout": 30
+          }
         ]
       },
       {
