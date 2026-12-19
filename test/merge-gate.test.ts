@@ -6,6 +6,7 @@ import {
   agentReviewBlocker,
   agentReviewDescription,
   closesBlocker,
+  ciPassed,
   decisionsBlocker,
   ghApiBlocker,
   localTestBlocker,
@@ -253,4 +254,23 @@ test("gh api の判定: 空白が続いても同じものとして止め、gh ap
   for (const command of ["ls docs/merge", "git log --grep mergePullRequest", "cat statuses"]) {
     assert.equal(ghApiBlocker(command), null, command);
   }
+});
+
+test("PR の必須ジョブと工程はすべて完了・成功した場合だけ通す", () => {
+  const ok = { status: "completed", conclusion: "success" };
+  const ci = {
+    ...ok,
+    steps: ["Install dependencies", "Check code and tests", "Check secrets"].map((name) => ({ name, ...ok })),
+  };
+  const decisions = { ...ok, steps: [{ name: "Measure decisions", ...ok }] };
+  assert.ok(ciPassed(ci, decisions));
+  assert.ok(!ciPassed(undefined, decisions));
+  assert.ok(!ciPassed(ci, undefined));
+  for (const change of [{ status: "in_progress" }, { conclusion: "skipped" }, { conclusion: "failure" }]) {
+    assert.ok(!ciPassed({ ...ci, ...change }, decisions));
+    assert.ok(!ciPassed(ci, { ...decisions, ...change }));
+    assert.ok(!ciPassed(ci, { ...decisions, steps: decisions.steps.map((s) => ({ ...s, ...change })) }));
+  }
+  for (const step of ci.steps) assert.ok(!ciPassed({ ...ci, steps: ci.steps.filter((s) => s !== step) }, decisions));
+  assert.ok(!ciPassed(ci, { ...decisions, steps: ci.steps }));
 });

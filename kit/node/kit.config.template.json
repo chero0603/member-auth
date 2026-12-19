@@ -4,6 +4,8 @@
     "number": 0
   },
   "commands": {
+    "ciInstall": "npm ci",
+    "decisions": "node kit/analyze-mutation.mjs --all",
     "install": "node kit/npm-install.mjs",
     "check": "npm run -s check",
     "test": "npm test",

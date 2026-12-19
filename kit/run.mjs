@@ -7,6 +7,7 @@ import { loadConfig } from "./load-config.mjs";
 const { commands } = loadConfig();
 const names = process.argv
   .slice(2)
+  .map((name) => (name === "ciInstall" && !commands.ciInstall ? "install" : name))
   .flatMap((name) => (name === "fast" && !commands.fast ? ["check", "secrets"] : [name]));
 const unknown = names.filter((name) => !Object.hasOwn(commands, name));
 if (!names.length || unknown.length) {

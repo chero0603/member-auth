@@ -11,7 +11,16 @@ export type KitConfig = {
    * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
    * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
    */
-  commands: { install: string; fast?: string; check: string; test: string; secrets: string; format: string };
+  commands: {
+    install: string;
+    ciInstall?: string;
+    decisions?: string;
+    fast?: string;
+    check: string;
+    test: string;
+    secrets: string;
+    format: string;
+  };
   /** 編集したときに commands.format で整形するファイルの拡張子 */
   formatExtensions: string[];
   /** 依存を決めるファイル（変えると依存の承認が要り、node kit/verify.mjs が入れ直す） */
@@ -133,6 +142,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
     },
     commands: {
       install: command("install"),
+      decisions: commands["decisions"] === undefined ? undefined : command("decisions"),
+      ciInstall: commands["ciInstall"] === undefined ? undefined : command("ciInstall"),
       check: command("check"),
       fast: commands["fast"] === undefined ? undefined : command("fast"),
       test: command("test"),
@@ -160,6 +171,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       project: { owner: checked(config.project.owner), number: checked(config.project.number) },
       commands: {
         install: checked(config.commands.install),
+        ...(config.commands.decisions ? { decisions: config.commands.decisions } : {}),
+        ...(config.commands.ciInstall ? { ciInstall: config.commands.ciInstall } : {}),
         check: checked(config.commands.check),
         ...(config.commands.fast ? { fast: config.commands.fast } : {}),
         test: checked(config.commands.test),

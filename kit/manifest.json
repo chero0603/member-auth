@@ -10,16 +10,26 @@
       ".githooks/",
       ".github/ISSUE_TEMPLATE/",
       ".github/pull_request_template.md",
+      ".nvmrc",
+      ".github/workflows/ci.yml",
       "docs/dev-process.md"
     ],
     "settings": "kit/settings.core.json",
     "create": {
       "kit.config.json": {
         "project": { "owner": "", "number": 0 },
-        "commands": { "install": "", "check": "", "test": "", "secrets": "", "format": "" },
+        "commands": {
+          "install": "",
+          "decisions": "node kit/analyze-mutation.mjs --all",
+          "check": "",
+          "test": "",
+          "secrets": "",
+          "format": ""
+        },
         "formatExtensions": [],
         "dependencyFiles": [],
         "securityReviewPaths": [
+          ".nvmrc",
           "AGENTS.md",
           ".agents/",
           ".claude/",
@@ -36,20 +46,12 @@
   },
   "presets": {
     "node": {
-      "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、main の CI、ミューテーションテスト）",
-      "files": [
-        "kit/node/",
-        "kit/npm.ts",
-        "kit/npm-install.mjs",
-        ".npmrc",
-        ".nvmrc",
-        "biome.json",
-        ".github/dependabot.yml",
-        ".github/workflows/ci.yml"
-      ],
+      "description": "Node.js と TypeScript（依存の入れ方、整形・lint・型の設定、Dependabot、ミューテーションテスト）",
+      "files": ["kit/node/", "kit/npm.ts", "kit/npm-install.mjs", ".npmrc", "biome.json", ".github/dependabot.yml"],
       "settings": "kit/node/settings.json",
       "create": {
         "kit.config.json": "kit/node/kit.config.template.json",
+        ".gitignore": "kit/node/gitignore.template",
         "tsconfig.json": { "extends": "./kit/node/tsconfig.base.json" },
         ".oxlintrc.json": "kit/node/oxlintrc.template.json"
       }

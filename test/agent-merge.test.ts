@@ -293,7 +293,8 @@ test("PR・main の検査と両エージェントのフックを登録する", (
   assert.match(ci, /pull_request:\s+branches: \[main\]\s+types: \[opened, reopened, synchronize, ready_for_review\]/);
   assert.match(ci, /push:\s+branches: \[main\]/);
   assert.match(ci, /node kit\/merge\.mjs --audit/);
-  for (const cmd of ["npm ci", "npm run check", "npm run check:secrets"]) assert.ok(ci.includes(`run: ${cmd}\n`));
+  for (const cmd of ["node kit/run.mjs ciInstall", "node kit/run.mjs check", "node kit/run.mjs secrets"])
+    assert.ok(ci.includes(`run: ${cmd}\n`));
 });
 
 // kit/verify.mjs の git・gh と、kit.config.json の commands の実行を差し替える。失敗させる段（fail）と、HEAD の

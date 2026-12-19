@@ -1,6 +1,8 @@
 {
   "project": { "owner": "chero0603", "number": 2 },
   "commands": {
+    "ciInstall": "npm ci",
+    "decisions": "node scripts/measure-decisions.mjs",
     "install": "node kit/npm-install.mjs",
     "fast": "npm run -s check:fast",
     "check": "npm run -s check",
