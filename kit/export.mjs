@@ -9,6 +9,7 @@
 //   ぶつかったところには印が付く）。合わせた後の確かめも、途中で止まったときのやり直しも、コピー先の git で行えるように、
 //   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
+// - 元でシンボリックリンクのもの（.claude/skills など）は、中身を写さず、同じ先を指すリンクとして書く（リポジトリの中を指すものだけ）
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   accessSync,
@@ -19,9 +20,11 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -121,6 +124,22 @@ const listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard
   .split("\0")
   .filter((f) => f && existsSync(join(root, f)));
 const files = exportedFiles(manifest, presets, listed);
+/** 元でシンボリックリンクのファイルと、その指す先。中身は読まず、リンクのまま写す */
+const links = new Map(
+  files.flatMap((file) => {
+    const path = join(root, file);
+    if (!lstatSync(path).isSymbolicLink()) return [];
+    const to = readlinkSync(path);
+    const inside = relative(root, resolve(dirname(path), to));
+    if (isAbsolute(to) || inside.startsWith("..") || isAbsolute(inside))
+      stop(`${file} は、リポジトリの外を指すシンボリックリンク（${to}）なので写せません。`);
+    return [[file, to]];
+  }),
+);
+/** コピー先の file が、元と同じ先を指すリンクか */
+const sameLink = (file) => found(file)?.isSymbolicLink() === true && readlinkSync(target(file)) === links.get(file);
+/** file が元のリンクを通る場所か（コピー先でリンクをたどって見えるものを、前の版の別のファイルと取り違えないように） */
+const throughLink = (file) => [...links.keys()].some((link) => file.startsWith(`${link}/`));
 /** コピー先の kit.config.json の Project（読めない・ひな形のまま・owner が GitHub の名前の形でなければ null） */
 const destProject = (() => {
   try {
@@ -172,6 +191,13 @@ const inTemp = (name, data) => {
 if (mode === "diff") {
   let same = 0;
   for (const file of files) {
+    if (links.has(file)) {
+      if (!found(file)) console.log(`無い: ${file}`);
+      else if (sameLink(file)) same++;
+      else
+        console.log(`\n違う: ${file}（${links.get(file)} を指すシンボリックリンクにします。今は別のものがあります）`);
+      continue;
+    }
     const expected = content(file);
     if (!existsSync(target(file))) console.log(`無い: ${file}`);
     else if (readFileSync(target(file)).equals(expected)) same++;
@@ -249,14 +275,22 @@ const settingsAt = found(".claude/settings.json");
 const linked = settingsAt !== undefined && !settingsAt.isFile();
 // 書き出すときは、すでにあるもの（リンクを含む）には書かないので、無いものだけを見る
 const touched = mode === "update" ? [...files, ".kit-version", ...(linked ? [] : [".claude/settings.json"])] : files;
-const blocked = touched.filter((file) => (mode === "update" || !found(file)) && !writable(file));
+// リンクにするものは、コピー先にあれば書かない（同じリンクか、別のものなら下で挙げる）ので、書けるかを見ない
+const blocked = touched.filter(
+  (file) => (mode === "update" || !found(file)) && !(links.has(file) && found(file)) && !writable(file),
+);
 if (mode === "update") {
   // git が管理していないファイル（.gitignore で外したもの）は、書き換えると git で戻せない
   const tracked = new Set(destGit("ls-files", "-z").stdout.split("\0"));
   const untracked = touched.filter((file) => found(file) && !tracked.has(file));
   report("書けないファイル（シンボリックリンクの先、書き込みを断られる場所など）:", blocked);
   report("コピー先の git が管理していないので、書き換えると戻せないファイル:", untracked);
-  if (blocked.length || untracked.length)
+  const misplaced = [...links.keys()].filter((file) => found(file) && !sameLink(file));
+  report(
+    "シンボリックリンクにする場所に、別のもの（前の版のディレクトリなど）があるファイル（中身を移して消してください）:",
+    misplaced.map((file) => `${file}（${links.get(file)} を指す）`),
+  );
+  if (blocked.length || untracked.length || misplaced.length)
     stop("何も変えずに止まります。上のファイルを直してコミットしてから実行してください。");
 }
 
@@ -290,6 +324,14 @@ const merge = (file) => {
 const holds = (file, data) => found(file).isFile() && readFileSync(target(file)).equals(data);
 for (const file of files) {
   if (blocked.includes(file)) continue;
+  if (links.has(file)) {
+    if (!found(file)) {
+      mkdirSync(dirname(target(file)), { recursive: true });
+      symlinkSync(links.get(file), target(file));
+      written.push(file);
+    } else if (!sameLink(file)) kept.push(file);
+    continue;
+  }
   if (!found(file)) {
     write(file, content(file), join(root, file));
     written.push(file);
@@ -334,7 +376,7 @@ if (mode === "update") {
   report(
     "今の版で無くなったファイル（古いまま残っているので、消してください。プリセットに移ったものを使い続けるなら、消したあと、.kit-version の presets: の行にその名前を足してコミットし、もう一度 --update を実行してください）:",
     baseFiles
-      .filter((file) => !files.includes(file) && found(file))
+      .filter((file) => !files.includes(file) && !throughLink(file) && found(file))
       .map((file) => (movedTo(file) ? `${file}（プリセット ${movedTo(file)} に移った）` : file)),
   );
 } else {

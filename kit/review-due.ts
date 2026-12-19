@@ -4,7 +4,7 @@ import { isRecord } from "./config.ts";
 
 /**
  * 振り返りの要約（Project の状態更新）の始まり。/process-review が投稿する本文は、これで始める
- * （.claude/skills/process-review/SKILL.md の手順 5。見出しを変えるときは両方を変える）
+ * （.agents/skills/process-review/SKILL.md の手順 5。見出しを変えるときは両方を変える）
  */
 const REVIEW_HEADING = "## 振り返り";
 /** 振り返りの間隔（前回からこれだけたったら、次を行う） */

@@ -9,8 +9,9 @@ const markdown = (dir) =>
     .filter((f) => f.endsWith(".md"))
     .map((f) => posix.join(dir, f.replaceAll("\\", "/")));
 
-// 読むのは AI エージェントが読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）
-const AGENT_DIRS = [".claude/agents", ".claude/rules", ".claude/skills"];
+// 読むのは AI エージェントが読み込む 3 つのディレクトリだけ（.claude/worktrees/ などのリポジトリの写しは数えない）。スキルは本体の
+// .agents/skills を数える（.claude/skills はそこを指すリンクなので数えない）
+const AGENT_DIRS = [".agents/skills", ".claude/agents", ".claude/rules"];
 
 /** AI エージェント向けの文書（AGENTS.md と、AI エージェントが読み込むディレクトリの Markdown。無いものは飛ばす） */
 export const agentDocs = () =>

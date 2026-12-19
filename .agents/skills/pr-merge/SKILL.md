@@ -14,7 +14,7 @@ argument-hint: <PR 番号>
 
 ## 2. 審査
 
-1. `node kit/review-input.mjs <PR>` を run_in_background で実行し、終わるまでほかを動かさない
+1. `node kit/review-input.mjs <PR>` を裏で実行し、終わるまでほかを動かさない
 2. `node kit/verify.mjs` を裏で実行し、下の審査と並べる（Dependabot の PR は審査の後。下）。1 か 2 が止まったら出た指示に従う
 3. 1 で出たパスだけを `reviewer` サブエージェントに渡す。自分の説明や PR の本文は渡さない
 4. `kit.config.json` の `codeReview` があれば、そのコマンドに 1 のパスを付けて裏で実行する。無いか 3 で終わったら（理由を 8 に書く）`/code-review medium <PR>`（深さは省かない）
@@ -28,7 +28,7 @@ argument-hint: <PR 番号>
 ## 3. 修正と 2 回目
 
 1. 止める指摘と `node kit/verify.mjs` の失敗を 1 回のコミットで直す（直さない指摘は根拠のコマンドと出力を PR コメントに書く）。push する
-2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、作業ツリーの外の `pr-<PR>-blocking.md` に Write で書く
+2. 前の回に止めた指摘を、審査が書いた本文のまま（直さなかったものは根拠も。無ければ「なし」と）、作業ツリーの外の `pr-<PR>-blocking.md` に書く
 3. `node kit/review-input.mjs <PR> <前の SHA> <2 のファイル>` を 2 の 1 と同じく実行し、`node kit/verify.mjs` を裏で実行して、出たパスだけを `reviewer` に渡す。2 回目は変えたところだけを見る（2 の 4 はしない）
 
 ## 4. マージ

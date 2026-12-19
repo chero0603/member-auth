@@ -1,6 +1,6 @@
 # 依存の更新の PR の観点（このリポジトリに固有のもの）
 
-Dependabot の PR を審査するとき、`.claude/skills/pr-merge/dependency-review.md` の観点に加えて、次を確かめます（`kit.config.json` の `docs.dependencyReview`。`kit/review-input.mjs` が審査役に渡す）。
+Dependabot の PR を審査するとき、`.agents/skills/pr-merge/dependency-review.md` の観点に加えて、次を確かめます（`kit.config.json` の `docs.dependencyReview`。`kit/review-input.mjs` が審査役に渡す）。
 
 - **更新の範囲**: `package-lock.json` の形（すべてのパッケージがレジストリの決まった URL と sha512 の integrity を持つこと）は、`node kit/verify.mjs` が依存を入れるとき（`kit/npm-install.mjs`）に確かめる
 - **破壊的変更**: 版を固定しているもの（`better-auth` など）と、日付で版を付けるもの（`workerd`・`@cloudflare/workers-types`）
