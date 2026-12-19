@@ -3,7 +3,7 @@
 // 公式の資料）
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -96,6 +96,46 @@ test("リポジトリの外にある拒否の対象（~/.config/member-auth/**�
     denied(run("private-files.mjs", { tool_name: "Glob", tool_input: { pattern: "*", path: homedir() } })),
     null,
   );
+});
+
+test("~ から始まるパスは、ホームに展開したパスでも確かめる（道具が ~ を展開しても抜けられない）", () => {
+  for (const input of [
+    { tool_name: "Read", tool_input: { path: "~/.config/member-auth/dev.vars" }, cwd: ROOT },
+    { tool_name: "Grep", tool_input: { pattern: "KEY", path: "~" }, cwd: ROOT },
+  ]) {
+    assert.match(denied(run("private-files.mjs", input)) ?? "", /秘密の値のファイル/, JSON.stringify(input));
+  }
+});
+
+test("中身の検索に glob を付けると .gitignore と隠しファイルの除外より強いので、起点の下にある拒否の対象に当たる glob は止める（当たらない glob は通す）", (t) => {
+  // フックと deny の一覧と、拒否の対象の試しのファイル（中身は空）を置いた一時的なプロジェクト
+  const project = mkdtempSync(join(tmpdir(), "private-files-glob-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(join(project, ".claude/hooks"), { recursive: true });
+  for (const name of ["private-files.mjs", "agent-io.mjs"])
+    copyFileSync(hookPath(name), join(project, ".claude/hooks", name));
+  writeFileSync(
+    join(project, ".claude/settings.json"),
+    JSON.stringify({ permissions: { deny: ["Read(/.dev.vars)", "Read(/.env.*)"] } }),
+  );
+  for (const name of [".dev.vars", ".env.local"]) writeFileSync(join(project, name), "");
+  mkdirSync(join(project, "src"));
+  const grep = (args: Record<string, unknown>) => {
+    const r = spawnSync("node", [join(project, ".claude/hooks/private-files.mjs")], {
+      input: JSON.stringify({ tool_name: "Grep", tool_input: { pattern: "KEY", ...args }, cwd: project }),
+      encoding: "utf8",
+    });
+    return denied(r);
+  };
+  for (const glob of ["*", "**", ".*", "*.local", ".env*", "{.dev,x}.vars", "[.]dev.vars", "**/.dev.vars"]) {
+    assert.match(grep({ glob }) ?? "", /秘密の値のファイル/, glob);
+    assert.match(grep({ glob, path: project }) ?? "", /秘密の値のファイル/, glob);
+  }
+  for (const glob of ["*.ts", "src/**", "{a,b}.md", "[!.]*.json"]) assert.equal(grep({ glob }), null, glob);
+  // glob が無ければ、検索は .gitignore と隠しファイルを読まないので通す。起点の外の対象は関係しない
+  assert.equal(grep({}), null);
+  assert.equal(grep({ glob: "*", path: join(project, "src") }), null);
+  assert.match(grep({ glob: 1 }) ?? "", /確かめられない/);
 });
 
 test("シンボリックリンクを通しても、リンクの先が秘密の値のファイルなら開かせない", (t) => {
