@@ -27,8 +27,9 @@ const config = loadConfig();
 // #290 で、数えていなかった AGENTS.md（Codex 向けの 765 字）を CLAUDE.md（2,318 字）とまとめて 1 つ（2,675 字）にし、数えるように
 // した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた。#293 で、/pr-merge に、読み取りだけのサブエージェントを
 // 持たない CLI（Codex）で審査役を動かす分け方を足した分（約 100）を、合計と 1 ファイル（/pr-merge が 3,059 字）の両方で上げた
-// （字数を空けるために削った箇所は、審査で Issue に無い変更として止められたので戻した。2026-12-19 に人が決めた）
-const TOTAL_LIMIT = 16550;
+// （字数を空けるために削った箇所は、審査で Issue に無い変更として止められたので戻した。2026-12-19 に人が決めた）。#309 で、
+// /issue-loop をどの CLI でも逐次で動かせるようにし、並列の手順（対応する CLI でだけ読む parallel.md）を本体から分けた分（約 260）を上げた
+const TOTAL_LIMIT = 16850;
 const FILE_LIMIT = 3100;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
@@ -52,10 +53,11 @@ const PLACEHOLDER = /[<>*…{}$]/;
 
 // Claude Code にしか無い道具の名前。どのエージェントでも分かる書き方（人に選択肢で聞く、裏で実行する、など）にする。
 // /code-review は Claude Code の組み込みの審査（CLI ごとの代わりは docs/dev-process.md の「審査の動かし方」。#293）。
-// /issue-loop は Claude Code 専用（作業者を Agent で動かす。2026-12-19 に人が決めた）なので除く
+// /issue-loop の並列の手順（parallel.md）は、対応する CLI（Claude Code の Agent か Orca）でだけ読むので除く（本体の SKILL.md は
+// どの CLI でも逐次で動かすので確かめる。#309）
 const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b|(\/code-review)\b/;
-const neutral = (file) =>
-  file === "AGENTS.md" || (file.startsWith(".agents/skills/") && !file.startsWith(".agents/skills/issue-loop/"));
+const PARALLEL_ONLY = ".agents/skills/issue-loop/parallel.md";
+const neutral = (file) => file === "AGENTS.md" || (file.startsWith(".agents/skills/") && file !== PARALLEL_ONLY);
 
 // どの文書を数えるかは kit/docs.mjs
 const docs = agentDocs();

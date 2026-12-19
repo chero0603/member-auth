@@ -3,11 +3,16 @@
 //         node kit/project-status.mjs <Issue 番号> <値>    … Status（例: "In progress"）か Priority（例: high）を動かす
 //         node kit/project-status.mjs --ready               … 着手できる Issue（Todo で、開いていて、未解決の blocked by と
 //                                                             閉じていない sub-issue が無い）を、
-//                                                             Priority の順に 1 行ずつ表示（判定は kit/project.ts。/issue-loop が読む）
+//                                                             Priority の順に 1 行ずつ表示（判定は kit/project.ts）
+//         node kit/project-status.mjs --ready --next [--parallel] [--assigned <番号,…>] [--running <番号,…>] [--only <番号,…>]
+//                                                           … 着手できる Issue のうち、/issue-loop が次に任せるものを同じ形で表示
+//                                                             （一度任せたものと作業中のものを除き、作業中と合わせて逐次は 1 本、
+//                                                             --parallel は 3 本まで。--only は人が選んだ番号。判定は kit/issue-loop.ts）
 // Status と Priority の選択肢は名前が重ならないので、値がどちらの選択肢かで動かす欄を決める。
 // 値を付ける Issue が Project に入っていなければ、先に Project に入れる（起票の後に Priority を付けるときなど）。
 // sub-issue を In progress にしたときは、親の Issue が着手前（Backlog・Todo）なら、親も In progress にする。
 import { execFileSync } from "node:child_process";
+import { nextAssignments, parseNextArgs } from "./issue-loop.ts";
 import { loadConfig, repoName } from "./load-config.mjs";
 import { projectIssues, readyIssues } from "./project.ts";
 
@@ -23,11 +28,13 @@ const REPO = repoName();
 const [REPO_OWNER, REPO_NAME] = REPO.split("/");
 const FIELDS = ["Status", "Priority"];
 
-const [issueArg, value] = process.argv.slice(2);
-const READY = issueArg === "--ready" && !value;
-if (!READY && !/^\d+$/.test(issueArg ?? "")) {
+const [issueArg, value, ...rest] = process.argv.slice(2);
+const READY = issueArg === "--ready" && (!value || value === "--next");
+const next = READY && value === "--next" ? parseNextArgs(rest) : null;
+if ((!READY && !/^\d+$/.test(issueArg ?? "")) || (READY && value && !next)) {
   console.error(
-    "使い方: node kit/project-status.mjs <Issue 番号> [Status か Priority の値] / node kit/project-status.mjs --ready",
+    "使い方: node kit/project-status.mjs <Issue 番号> [Status か Priority の値] / node kit/project-status.mjs --ready" +
+      " / node kit/project-status.mjs --ready --next [--parallel] [--assigned <番号,…>] [--running <番号,…>] [--only <番号,…>]",
   );
   process.exit(1);
 }
@@ -62,7 +69,14 @@ if (READY) {
     after = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
   } while (after);
   const ready = readyIssues(projectIssues(nodes), REPO);
-  const lines = ready.map((i) => `#${i.number} ${i.priority ?? "（なし）"} ${i.title}`);
+  const line = (i) => `#${i.number} ${i.priority ?? "（なし）"} ${i.title}`;
+  if (next) {
+    const numbers = ready.map((i) => i.number).filter((n) => !next.only || next.only.includes(n));
+    const chosen = nextAssignments(numbers, next, next.limit).map((n) => line(ready.find((i) => i.number === n)));
+    console.log(chosen.length ? chosen.join("\n") : "任せられる Issue はありません。");
+    process.exit(0);
+  }
+  const lines = ready.map(line);
   console.log(lines.length ? lines.join("\n") : "着手できる Issue はありません。");
   process.exit(0);
 }

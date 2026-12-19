@@ -3,7 +3,7 @@
 // GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを偽物に差し替え、Issue と
 // Project の状態を一時的なファイルで持たせて実行する（PATH や sh を使わないので、どの OS でも node だけで動く）
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -120,6 +120,19 @@ const run = (issues: Issues, ...args: string[]): { stdout: string; after: unknow
     const stdout = execFileSync("node", ["--require", fake, SCRIPT, ...args], { encoding: "utf8" });
     const after: unknown = JSON.parse(readFileSync(statePath, "utf8"));
     return { stdout, after };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+};
+
+/** issues の状態で、スクリプトを args で実行し、終了コードと標準エラーを返す（失敗を確かめるとき） */
+const fail = (issues: Issues, ...args: string[]) => {
+  const dir = mkdtempSync(join(tmpdir(), "project-status-"));
+  try {
+    const fake = join(dir, "fake-gh.cjs");
+    writeFileSync(fake, FAKE_GH);
+    writeFileSync(join(dir, "state.json"), JSON.stringify({ issues, edits: [] }));
+    return spawnSync("node", ["--require", fake, SCRIPT, ...args], { encoding: "utf8" });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -278,6 +291,58 @@ test("--ready は、着手できる Issue を Priority の順に 1 行ずつ出�
 
 test("--ready は、着手できる Issue が無ければ、そう出す", () => {
   assert.equal(run({ 12: { status: "Done" } }, "--ready").stdout, "着手できる Issue はありません。\n");
+});
+
+/** --ready --next の見本: 着手できるのは #11・#14・#10 の順（#12 は着手済み、#13 は blocked by が未解決） */
+const QUEUE: Issues = {
+  10: { status: "Todo", priority: "low" },
+  11: { status: "Todo", priority: "high" },
+  12: { status: "In progress", priority: "critical" },
+  13: { status: "Todo", priority: "critical", blockedBy: 1 },
+  14: { status: "Todo", priority: "high" },
+};
+
+test("--ready --next は、着手できる Issue から、一度任せたものを除いて次の 1 件を出す（逐次。/issue-loop が読む）", () => {
+  assert.equal(run(QUEUE, "--ready", "--next").stdout, "#11 high 題 11\n");
+  assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "11").stdout, "#14 high 題 14\n");
+  // 最初の回は一度任せた番号が無い（--assigned の値が空）
+  assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "").stdout, "#11 high 題 11\n");
+  assert.equal(run(QUEUE, "--ready", "--next", "--assigned", "11,14,10").stdout, "任せられる Issue はありません。\n");
+  // $ARGUMENTS で番号を選んだときは、そのうちの着手できるものだけ（着手できない #12 は出さない）
+  assert.equal(run(QUEUE, "--ready", "--next", "--only", "10,12").stdout, "#10 low 題 10\n");
+});
+
+test("--ready --next --parallel は、作業中が 3 本になるまでの空きの分だけ出す", () => {
+  assert.equal(run(QUEUE, "--ready", "--next", "--parallel").stdout, "#11 high 題 11\n#14 high 題 14\n#10 low 題 10\n");
+  assert.equal(
+    run(QUEUE, "--ready", "--next", "--parallel", "--assigned", "11,12", "--running", "11,12").stdout,
+    "#14 high 題 14\n",
+  );
+  assert.equal(
+    run(QUEUE, "--ready", "--next", "--parallel", "--assigned", "", "--running", "").stdout,
+    "#11 high 題 11\n#14 high 題 14\n#10 low 題 10\n",
+  );
+  assert.equal(
+    run(QUEUE, "--ready", "--next", "--parallel", "--running", "1,2,3").stdout,
+    "任せられる Issue はありません。\n",
+  );
+});
+
+test("--ready --next の引数が違えば、使い方を出して 1 で終える", () => {
+  for (const args of [
+    ["--assigned"],
+    ["--assigned", "x"],
+    ["--assigned", "1,"],
+    ["--running", "1 2"],
+    ["--only", ""],
+    ["--limit", "2"],
+    ["--parallel", "--parallel"],
+    ["11"],
+  ]) {
+    const r = fail(QUEUE, "--ready", "--next", ...args);
+    assert.equal(r.status, 1, args.join(" "));
+    assert.match(r.stderr, /使い方: .*--ready --next/, args.join(" "));
+  }
 });
 
 test("開いている sub-issue のある親の Issue は、着手できるものに出さない（sub-issue ごとに PR を分けるため）", () => {
