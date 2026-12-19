@@ -171,10 +171,15 @@ test("Node のプリセットで書き出した先では、Node の組み込み�
 
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
-  // このリポジトリは node と upkeep のプリセットを使うので、その規則も含む
+  // このリポジトリは node・upkeep・explain のプリセットを使うので、その規則も含む
   assert.deepEqual(
     missingSettings(
-      [core, json("kit/node/settings.json"), json("kit/upkeep.settings.json")].reduce(addSettings, {}),
+      [
+        core,
+        json("kit/node/settings.json"),
+        json("kit/upkeep.settings.json"),
+        json("kit/explain.settings.json"),
+      ].reduce(addSettings, {}),
       json(".claude/settings.json"),
     ),
     [],
@@ -238,16 +243,22 @@ test("計測・振り返り・定期の起動は、中核だけの書き出し�
   });
 });
 
-test("人向けの解説のスキルは、explain を選んだときだけ書き出す（出力先の Artifacts が無い環境があるため）", () => {
-  const skill = ".agents/skills/explain-changes/SKILL.md";
+test("人向けの解説のスキルと、Issue の artifact に出すスクリプトと、その許可は、explain を選んだときだけ書き出す（解説は任意のため）", () => {
+  const files = [".agents/skills/explain-changes/SKILL.md", "kit/explain-publish.mjs"];
+  const rule = "node kit/explain-publish.mjs /tmp/a.md 1";
   withTemp((dest) => {
     assert.equal(exportTo(dest).status, 0);
-    assert.ok(!existsSync(join(dest, skill)), "中核だけなら写さない");
+    for (const file of files) assert.ok(!existsSync(join(dest, file)), `中核だけなら ${file} を写さない`);
+    assert.ok(!permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)));
   });
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "explain");
     assert.equal(r.status, 0, r.stderr);
-    assert.ok(existsSync(join(dest, skill)), "選べば写す");
+    for (const file of files) assert.ok(existsSync(join(dest, file)), `選べば ${file} を写す`);
+    assert.ok(
+      permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)),
+      "スクリプトの実行を許可する",
+    );
     assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
 });
