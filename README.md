@@ -31,7 +31,7 @@ PR の `decisions` ジョブで重要な判定に変異を当てます。手元�
 
 ## main の検査が失敗したとき
 
-`main` の ci（検査の ci ジョブと、記録を照合する audit ジョブ）や週次の変異テストの失敗には、GitHub からのメールのほか、AI エージェントが `/issue-run` の最初で、Claude Code が週 1 回の定期の起動で気づいて起票します（#226）。人がすることは、その Issue の Priority を見て Todo に動かし、`/issue-run <番号>` を打つことだけです。`main` の ci が失敗している間は、Claude Code は次の Issue に進まず、デプロイも止まります（`docs/production.md`）。PR の変異計測に失敗するとマージできません。週次の失敗は起票して追跡します。
+`main` の ci（検査の ci ジョブと、記録を照合する audit ジョブ）や週次の変異テストの失敗には、GitHub からのメールのほか、AI エージェントが `/issue-run` の最初で、Claude Code が週 1 回の定期の起動で気づいて起票します（#226）。人がすることは、その Issue の Priority を見て Todo に動かし、`/issue-run <番号>` を打つことだけです。`main` の ci が失敗している間は、AI エージェントは次の Issue に進まず、デプロイも止まります（`docs/production.md`）。PR の変異計測に失敗するとマージできません。週次の失敗は起票して追跡します。
 
 | 失敗したもの | AI エージェントが行う直し方 |
 | --- | --- |

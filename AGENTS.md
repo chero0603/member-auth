@@ -34,6 +34,7 @@
 
 - 要件定義: `/issue-new <やりたいこと>`。人が承認したら、そのまま `/issue-run` の手順で続ける
 - 着手からマージ: `/issue-run <Issue 番号>`。Dependabot の PR は `/pr-merge <PR 番号>`。本番へのデプロイ（本番に出るファイルは `kit.config.json` の `deployPaths`）は人が行う
+- マージは、フックの有無を問わず `node kit/merge.mjs <PR 番号> <審査した 40 桁の SHA>` だけで行う。gh・API・MCP で直接マージせず、合格の記録（local-test・agent-review）を手で書かない。失敗したら原因を直す（別の経路で進めない）
 - 1 つの Issue は 1 つの PR で終える（PR の `Closes` で Issue が閉じるため）。分けたいときは、先に PR ごとの sub-issue を作る
 - 人が見送りを決めた Issue は、理由をコメントして `gh issue close <番号> --reason "not planned"` で閉じ、Done を確かめる（Backlog に戻さない）
 - 運用方針・権限の範囲・秘密の扱い・ツールや依存の採否・外部サービスの設定・業務ルールの変更など、人の判断が要る点は推測で進めずに聞く。質問は 1 回にまとめ、推奨案を添える

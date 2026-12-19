@@ -4,11 +4,11 @@
 
 ## 本番環境に出す
 
-Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions と共通フックで `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`r2 bucket`（R2 のバケットの操作）・`tail`（本番のログ）と `--remote` を含むコマンド。守り方の考えは `docs/dev-process.md` の「ガードの目的」）。Cloudflare の認証情報は、Claude Code が動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を Claude Code と同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、Claude Code のセッションと、常駐する Claude の作業（Orca の作業者、PR を見張る作業、`/loop` など）を終了しておきます。Claude Code の作業に戻るのは、「7. ログアウトする」が終わってからです。
+Cloudflare にログインが要る本番の操作（D1 の作成、秘密の登録、デプロイ、`--remote` の操作）は人だけが行います（Claude Code は permissions と共通フックで `wrangler login`・`wrangler auth` と、デプロイ・秘密の登録・本番の Worker と D1 を消す・戻す操作・本番のログ・`--remote` を拒否されている。拒否しているのは、`npm run deploy` と、wrangler の `login`・`auth`（トークンの表示、プロファイルの作成）・`deploy`（`deployments` を含む）・`versions`・`rollback`・`triggers`・`preview`・`secret`・`delete`・`d1 delete`・`d1 time-travel`・`r2 bucket`（R2 のバケットの操作）・`tail`（本番のログ）と `--remote` を含むコマンド。守り方の考えは `docs/dev-process.md` の「ガードの目的」）。Cloudflare の認証情報は、AI エージェントが動く端末にふだんは置きません。本番の操作の前に `npx wrangler login` し、終わったら必ず `npx wrangler logout` して、`npx wrangler whoami` で消えたことを確かめます。ログインしているあいだは、認証情報を AI エージェントと同じユーザーの権限で読めます。Cloudflare（wrangler と、ブラウザのダッシュボード）にログインする前に、AI エージェント（Claude Code・Codex・Copilot）のセッションと、常駐する AI の作業（Orca の作業者、PR を見張る作業、Claude Code の `/loop` など）を終了しておきます。AI エージェントの作業に戻るのは、「7. ログアウトする」が終わってからです。
 
 以前に `wrangler login` したままの PC では、一度だけ、下の「7. ログアウトする」を行います。
 
-初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、Claude Code を終了してから、次の 2 つを行い、最後に「7. ログアウトする」をすべて行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`wrangler login` の同意でブラウザのダッシュボードにもログインするので、7 の 1 も毎回行う）。
+初回だけ 1〜7 を行います。ログインしているあいだを短くするため、ログインが要らない 2（`wrangler.jsonc` の編集）と 4（外部サービスの設定）は、ログアウトしているあいだに行います。2回目からは、AI エージェントを終了してから、次の 2 つを行い、最後に「7. ログアウトする」をすべて行います（`npm run deploy` は D1 のマイグレーションを適用してからデプロイします。`wrangler login` の同意でブラウザのダッシュボードにもログインするので、7 の 1 も毎回行う）。
 
 ```bash
 npx wrangler login
@@ -139,7 +139,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
 
 ### 4. 外部サービスの設定
 
-`wrangler login` は要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。Turnstile のサイトキーはブラウザの Cloudflare ダッシュボードで作るので、そのあいだも Claude Code は止めておき、終わったらダッシュボードからログアウトします。
+`wrangler login` は要りません。3 の前に済ませておきます（SES のサンドボックスの解除のように、審査を待つものがあるため）。Turnstile のサイトキーはブラウザの Cloudflare ダッシュボードで作るので、そのあいだも AI エージェントは止めておき、終わったらダッシュボードからログアウトします。
 
 - **LINE Developers**：「LINEログイン」チャネルを作り、コールバック URL に `{BASE_URL}/api/auth/callback/line` を登録します。メールアドレスの取得権限の申請は不要です（理由は `docs/rules.md` の「設計書からの変更点」）。一般の会員が使えるよう、チャネルを「公開済み」にします。
 - **Google Cloud**：OAuth クライアント（ウェブアプリケーション）を作り、承認済みのリダイレクト URI に `{BASE_URL}/api/auth/callback/google` を登録します。OAuth 同意画面を「本番環境」にします。
@@ -187,7 +187,7 @@ npx wrangler auth list
 npx wrangler whoami
 ```
 
-3 の `auth list` に何も残っておらず、4 の `whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません（`whoami` が見るのは今使っているプロファイルだけなので、3 と 4 の両方で確かめる）。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、Claude Code の作業に戻ります。
+3 の `auth list` に何も残っておらず、4 の `whoami` が「認証されていない」（`You are not authenticated`）と出れば、wrangler の認証情報は残っていません（`whoami` が見るのは今使っているプロファイルだけなので、3 と 4 の両方で確かめる）。WSL2 で、Windows 側（PowerShell など）でも `wrangler login` したことがあれば、Windows 側でも同じように確かめます（WSL2 から `/mnt/c/...` を通して読めるため）。すべて確かめてから、AI エージェントの作業に戻ります。
 
 `whoami` がまだアカウントを表示するときや、誤りで終わるときは、消えるまで AI エージェントの作業に戻らず、次を確かめます。
 

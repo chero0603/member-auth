@@ -23,9 +23,9 @@ const config = loadConfig();
 // /issue-run と /pr-merge の説明の重なりを削り（#126）、範囲外の問題の起票の手順を docs/dev-process.md に移した（#121）後の量
 // （14,261）に合わせて上げた。#170 で、組み込みの /security-review に任せていた観点を審査役（security-reviewer。審査のときだけ
 // 読まれる）として持つ分（約 950）を上げた。#185 で、人向けの解説のスキル（流れの最後にだけ読まれる）の分（約 700）を上げた。
-// #290 で、数えていなかった AGENTS.md（Codex 向けの 765 字）を CLAUDE.md（2,318 字）とまとめて 1 つ（2,525 字）にし、数えるように
-// した。毎回読まれる量は減ったが、数える量が増えた分（約 100）を上げた
-const TOTAL_LIMIT = 16300;
+// #290 で、数えていなかった AGENTS.md（Codex 向けの 765 字）を CLAUDE.md（2,318 字）とまとめて 1 つ（2,675 字）にし、数えるように
+// した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた
+const TOTAL_LIMIT = 16450;
 const FILE_LIMIT = 3000;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
