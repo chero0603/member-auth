@@ -186,6 +186,14 @@ const missingCases: { name: string; breakIt: (s: Setup) => void; words: string[]
     words: ["commands.decisions"],
   },
   {
+    name: "GitHub の流れの文書の指定が無い",
+    breakIt: ({ dest }) =>
+      editJson(join(dest, "kit.config.json"), (c) => {
+        delete record(c["docs"])["devProcess"];
+      }),
+    words: ["docs.devProcess"],
+  },
+  {
     name: ".kit-version が無い",
     breakIt: ({ dest }) => rmSync(join(dest, ".kit-version")),
     words: [".kit-version"],

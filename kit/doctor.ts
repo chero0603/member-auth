@@ -115,6 +115,8 @@ const checkConfig = (probe: Probe, github: boolean, f: Findings): unknown => {
   if (!github) return raw;
   if (raw["project"] === undefined)
     f.missing.push("kit.config.json の project（Issue を管理する GitHub の Project。GitHub の流れで使います）");
+  if (field(field(raw, "docs"), "devProcess") === undefined)
+    f.missing.push("kit.config.json の docs.devProcess（開発の流れの文書。GitHub の流れのスキルと審査が読みます）");
   if (field(field(raw, "commands"), "decisions") === undefined)
     f.missing.push(
       "kit.config.json の commands.decisions（CI の decisions ジョブが実行するコマンド。無いと CI が失敗します）",

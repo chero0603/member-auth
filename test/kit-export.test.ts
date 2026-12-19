@@ -357,19 +357,44 @@ const hookAt = (dest: string, script: string, input: unknown) => {
   return r.status !== 0 ? `exit ${r.status}` : /"permissionDecision":"deny"/.test(r.stdout) ? "deny" : "allow";
 };
 
-test("書き出したフックは、強制 push とフックの迂回をどの構成でも止め、直接マージと main への push は GitHub の流れを入れた先でだけ止める", () => {
+/** 書き出した先の merge-gate.mjs が Bash のコマンドを止めた理由（止めなければ null） */
+const gateReason = (dest: string, input: unknown) => {
+  const r = spawnSync("node", [join(dest, ".claude/hooks/merge-gate.mjs")], {
+    input: JSON.stringify(input),
+    encoding: "utf8",
+  });
+  assert.equal(r.status, 0, r.stderr);
+  return /"permissionDecision":"deny"/.test(r.stdout) ? r.stdout : null;
+};
+const FLOW_COMMANDS = ["gh pr merge 1", "git push origin main", "gh api repos/o/r/statuses/" + "a".repeat(40)];
+
+test("書き出したフックは、直接マージ・合格の記録の手書き・main への push・強制 push・フックの迂回をどの構成でも止め、kit/merge.mjs は GitHub の流れを入れた先でだけ案内する", () => {
   for (const github of [false, true])
     withTemp((dest) => {
       assert.equal(exportTo(dest, ...(github ? ["--preset", "github"] : [])).status, 0);
-      const bash = (command: string) => hookAt(dest, "merge-gate.mjs", { tool_name: "Bash", tool_input: { command } });
+      const bash = (command: string) => gateReason(dest, { tool_name: "Bash", tool_input: { command } });
       for (const command of ["git push --force origin x", "git push origin +x", "git commit --no-verify -m x"])
-        assert.equal(bash(command), "deny", `${command}（github: ${github}）`);
-      const flow = github ? "deny" : "allow";
-      for (const command of ["gh pr merge 1", "git push origin main", "gh api repos/o/r/statuses/" + "a".repeat(40)])
-        assert.equal(bash(command), flow, `${command}（github: ${github}）`);
-      const mcp = hookAt(dest, "merge-gate.mjs", { tool_name: "mcp__github__merge_pull_request", tool_input: {} });
-      assert.equal(mcp, flow, `MCP のマージ（github: ${github}）`);
+        assert.ok(bash(command), `${command}（github: ${github}）`);
+      const merge = bash("gh pr merge 1");
+      for (const reason of [
+        ...FLOW_COMMANDS.map(bash),
+        gateReason(dest, { tool_name: "mcp__github__merge_pull_request", tool_input: {} }),
+      ]) {
+        assert.ok(reason, `github: ${github}`);
+        if (!github) assert.doesNotMatch(reason, /kit\/merge\.mjs|kit\/verify\.mjs/, "無い関門を案内しない");
+      }
+      if (github) assert.match(merge ?? "", /node kit\/merge\.mjs/);
     });
+});
+
+test("GitHub の流れの書き出し先で kit/merge.mjs が消えても、直接マージと main への push を止める", () => {
+  withTemp((dest) => {
+    assert.equal(exportTo(dest, "--preset", "github").status, 0);
+    rmSync(join(dest, "kit/merge.mjs"));
+    for (const command of FLOW_COMMANDS)
+      assert.ok(gateReason(dest, { tool_name: "Bash", tool_input: { command } }), command);
+    assert.ok(gateReason(dest, { tool_name: "mcp__github__merge_pull_request", tool_input: {} }), "MCP のマージ");
+  });
 });
 
 test("書き出したフックも確かめを飛ばすコミットだけを止める", () => {
