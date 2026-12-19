@@ -97,7 +97,7 @@ test("ミューテーションテスト（mutation）は、書くならパスと
   assert.ok("config" in parsed && !("mutation" in parsed.config), JSON.stringify(parsed));
 });
 
-test("正しさの審査のコマンド（codeReview）は、書くなら文字列。書かなければ config に無い（/code-review で審査する）", () => {
+test("正しさの審査のコマンド（codeReview）は、書くなら文字列。書かなければ config に無い（CLI ごとの代わりで審査する）", () => {
   assert.ok(typeof real === "object" && real !== null);
   for (const codeReview of ["", 1, ["node", "review.mjs"]]) {
     const wrong = parseKitConfig({ ...real, codeReview });

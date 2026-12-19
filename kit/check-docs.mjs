@@ -25,9 +25,11 @@ const config = loadConfig();
 // （14,261）に合わせて上げた。#170 で、組み込みの /security-review に任せていた観点を審査役（security-reviewer。審査のときだけ
 // 読まれる）として持つ分（約 950）を上げた。#185 で、人向けの解説のスキル（流れの最後にだけ読まれる）の分（約 700）を上げた。
 // #290 で、数えていなかった AGENTS.md（Codex 向けの 765 字）を CLAUDE.md（2,318 字）とまとめて 1 つ（2,675 字）にし、数えるように
-// した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた
-const TOTAL_LIMIT = 16450;
-const FILE_LIMIT = 3000;
+// した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた。#293 で、/pr-merge に、読み取りだけのサブエージェントを
+// 持たない CLI（Codex）で審査役を動かす分け方を足した分（約 100）を、合計と 1 ファイル（/pr-merge が 3,059 字）の両方で上げた
+// （字数を空けるために削った箇所は、審査で Issue に無い変更として止められたので戻した。2026-12-19 に人が決めた）
+const TOTAL_LIMIT = 16550;
+const FILE_LIMIT = 3100;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;
 
@@ -49,8 +51,9 @@ const PATH = new RegExp(`^(?:${IN_DIR}[\\w.-]+\\.(?:md|json|jsonc|yaml|yml)|\\.n
 const PLACEHOLDER = /[<>*…{}$]/;
 
 // Claude Code にしか無い道具の名前。どのエージェントでも分かる書き方（人に選択肢で聞く、裏で実行する、など）にする。
+// /code-review は Claude Code の組み込みの審査（CLI ごとの代わりは docs/dev-process.md の「審査の動かし方」。#293）。
 // /issue-loop は Claude Code 専用（作業者を Agent で動かす。2026-12-19 に人が決めた）なので除く
-const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b/;
+const CLAUDE_ONLY_TOOLS = /\b(AskUserQuestion|run_in_background|subagent_type)\b|(\/code-review)\b/;
 const neutral = (file) =>
   file === "AGENTS.md" || (file.startsWith(".agents/skills/") && !file.startsWith(".agents/skills/issue-loop/"));
 
@@ -107,7 +110,8 @@ for (const file of docs) {
   checkPaths(file, text);
   if (neutral(file)) {
     text.split("\n").forEach((line, i) => {
-      const tool = CLAUDE_ONLY_TOOLS.exec(line)?.[1];
+      const match = CLAUDE_ONLY_TOOLS.exec(line);
+      const tool = match?.[1] ?? match?.[2];
       if (tool)
         problems.push(
           `${file}:${i + 1}: Claude Code にしか無い道具の名前（${tool}）があります。どのエージェントでも分かる書き方にしてください`,

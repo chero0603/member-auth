@@ -48,9 +48,10 @@ export type KitConfig = {
    */
   regressionTests?: { paths: string[]; extensions: string[]; support?: string[]; command: string }[];
   /**
-   * 正しさの審査（/pr-merge の「2. 審査」）を、組み込みの /code-review の代わりに行うコマンド。後ろに kit/review-input.mjs が
-   * 出したパスを付けて実行する。0 で終われば標準出力が審査の結果、3 で終われば使えない（標準出力が理由）ので /code-review に
-   * 戻す。書かなければ /code-review で審査する（ほかのモデルなど、どの環境にもあるとは限らない審査を、無くても進められる形で使う）
+   * 正しさの審査（/pr-merge の「2. 審査」）を行うコマンド。後ろに kit/review-input.mjs が出したパスを付けて実行する。0 で
+   * 終われば標準出力が審査の結果、3 で終われば使えない（標準出力が理由）ので、CLI ごとの代わり（docs/dev-process.md の
+   * 「審査の動かし方」）に戻す。書かなければ、その代わりで審査する（ほかのモデルなど、どの環境にもあるとは限らない審査を、
+   * 無くても進められる形で使う）
    */
   codeReview?: string;
 };
