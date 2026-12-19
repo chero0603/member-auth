@@ -33,7 +33,7 @@ import {
   parseKitVersion,
   parseManifest,
 } from "../kit/export.ts";
-import { isRecord } from "../kit/config.ts";
+import { isRecord, parseKitConfig } from "../kit/config.ts";
 import { securityReviewFiles } from "../kit/gate.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
@@ -269,6 +269,41 @@ test("人向けの解説のスキルと、Issue の artifact に出すスクリ�
       "スクリプトの実行を許可する",
     );
     assert.deepEqual(hits(dest, FORBIDDEN), []);
+  });
+});
+
+test("無人実行の隔離環境（使い方と限界の文書、起動の入口、イメージとプロキシと確かめ）とその許可・kit.config.json のひな形は、sandbox を選んだときだけ書き出す（Docker が要り、任意のため）", () => {
+  const files = ["docs/sandbox.md", "kit/sandbox/Dockerfile", "kit/sandbox/proxy.mjs", "kit/sandbox/probe.mjs"];
+  const scripts = ["kit/sandbox.mjs", "kit/sandbox.ts"];
+  const rule = "node kit/sandbox.mjs start 1";
+  withTemp((dest) => {
+    assert.equal(exportTo(dest, "--preset", "github").status, 0);
+    for (const file of [...files, ...scripts])
+      assert.ok(!existsSync(join(dest, file)), `選ばなければ ${file} を写さない`);
+    assert.ok(!permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)));
+    assert.equal(field(JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8")), "sandbox"), undefined);
+  });
+  withTemp((dest) => {
+    assert.match(exportTo(dest, "--preset", "sandbox").stderr, /sandbox（github）/, "Issue の手順と gh を使う");
+  });
+  withTemp((dest) => {
+    const r = exportTo(dest, "--preset", "github", "--preset", "sandbox");
+    assert.equal(r.status, 0, r.stderr);
+    for (const file of [...files, ...scripts]) assert.ok(existsSync(join(dest, file)), `選べば ${file} を写す`);
+    assert.ok(
+      permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)),
+      "起動の入口を許可する",
+    );
+    const sandbox = field(JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8")), "sandbox");
+    const real = json("kit.config.json");
+    assert.ok(isRecord(real));
+    const parsed = parseKitConfig({ ...real, sandbox });
+    assert.ok(
+      "config" in parsed && parsed.config.sandbox,
+      `ひな形の sandbox はそのまま使える形: ${JSON.stringify(parsed)}`,
+    );
+    assert.ok(!parsed.config.sandbox.allow.includes("registry.npmjs.org"), "言語ごとの取得元は移植先で足す");
+    assert.deepEqual(hits(dest, [repo, owner, "wrangler"]), []);
   });
 });
 
@@ -1123,6 +1158,7 @@ test("書き出した先（git のリポジトリ）で、AGENTS.md のひな形
     ["--preset", "github"],
     ["--preset", "github", "--preset", "upkeep"],
     ["--preset", "github", "--preset", "explain"],
+    ["--preset", "github", "--preset", "sandbox"],
   ])
     withTemp((dest) => {
       execFileSync("git", ["init", "-q"], { cwd: dest });
