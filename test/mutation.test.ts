@@ -513,7 +513,7 @@ syncBuiltinESMExports();
 `;
 
 /** dir で kit/review-record.mjs を実行する。posted は、合格を記録したか */
-function record(base: string, dir: string, args: string[] = [], verdict = true) {
+function record(base: string, dir: string, args: string[] = [], verdict = true, evidence = true) {
   const posted = join(base, "posted.txt");
   if (!args.length) rmSync(posted, { force: true });
   writeFileSync(join(base, "record-gh.cjs"), FAKE_RECORD_GH);
@@ -522,7 +522,20 @@ function record(base: string, dir: string, args: string[] = [], verdict = true) 
     ? [
         {
           author: { login: "reviewer" },
-          body: `## 審査の結果（1 回目）\n判定 ${headRefOid} 要件合格 正しさ合格 セキュリティ合格`,
+          body: [
+            "## 審査の結果（1 回目）",
+            ...(evidence
+              ? [
+                  "審査環境 claude 設定",
+                  "要件 合格 kit/gate.ts:1 変更した判定を確認",
+                  "正しさ 合格 kit/gate.ts:1 返り値を確認",
+                  "セキュリティ 合格 pr-9.diff 1件 kit/gate.ts:1 既存の制約を確認",
+                ]
+              : []),
+            existsSync(join(dir, ".git", "agent-review", "pr-9-head.txt"))
+              ? readFileSync(join(dir, ".git", "agent-review", "pr-9-head.txt"), "utf8")
+              : "",
+          ].join("\n"),
         },
       ]
     : [];
@@ -549,6 +562,9 @@ test("合格の記録は変異の結果によらず審査入力のコミット�
   const missing = record(base, dir, [], false);
   assert.match(missing.stderr, /審査結果コメント/);
   assert.ok(!missing.posted);
+  const bare = record(base, dir, [], true, false);
+  assert.equal(bare.status, 1, "判定行だけでは記録しない");
+  assert.ok(!bare.posted);
   const excused = record(base, dir);
   assert.equal(excused.status, 0, excused.stderr);
   assert.ok(excused.posted);
