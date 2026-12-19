@@ -62,7 +62,6 @@
       "Bash(node kit/finish-branch.mjs *)",
       "Bash(node kit/worktree-setup.mjs)",
       "Bash(node kit/deploy-pending.mjs)",
-      "Bash(node kit/doctor.mjs)",
       "Bash(node kit/explain-publish.mjs *)",
       "Bash(node kit/metrics.mjs)",
       "Bash(node kit/metrics.mjs --mutation)",
