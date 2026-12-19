@@ -1,13 +1,16 @@
-// 開発の仕組みを、ほかのプロジェクトへ書き出す。持ち出すファイルは kit/manifest.json（中核と、言語ごとのプリセット）。判定は
-// kit/export.ts。使い方は USAGE。
+// 開発の仕組みを、ほかのプロジェクトへ書き出す。持ち出すファイルは kit/manifest.json（検査だけの中核と、GitHub の流れ・言語・任意の
+// 機能のプリセット）。判定は kit/export.ts。使い方は USAGE。
 // - 中核の一覧（ディレクトリは、その下の git が扱うファイル）から、プリセットに書いたファイルを除いたものと、選んだプリセットの
-//   ファイルを写す。Issue のテンプレートの projects は、コピー先の kit.config.json の Project にする（無ければ消す）
-// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json のひな形など）を書く。.claude/settings.json は、
+//   ファイルを写す。プリセットの requires に書いたプリセットを選んでいなければ止まる。Issue のテンプレートの projects は、
+//   コピー先の kit.config.json の Project にする（無ければ消す）
+// - コピー先に無いときだけ、manifest の create のファイル（kit.config.json・AGENTS.md のひな形など）を、中核、選んだプリセットの
+//   順に重ねて書く（JSON は合わせ、ほかはファイルごと置き換える。kit/export.ts の createdFiles）。.claude/settings.json は、
 //   中核と選んだプリセットの規則のうち、足りないものだけを足す（既存の規則は残す）
 // - 書き出すときは、コピー先にすでにあるファイルは上書きせず、その一覧を出す（違いは --diff）
 // - --update は、.kit-version に記録した版・コピー先・今の版を、ファイルごとに git merge-file で合わせる（手元の変更は残り、
 //   ぶつかったところには印が付く）。合わせた後の確かめも、途中で止まったときのやり直しも、コピー先の git で行えるように、
-//   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す
+//   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す。記録した版の manifest に
+//   github のプリセットが無ければ（GitHub の流れが中核にあった旧版）、github を選んだものとして扱い、.kit-version に記録する
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 // - 元でシンボリックリンクのもの（.claude/skills など）は、中身を写さず、同じ先を指すリンクとして書く（リポジトリの中を指すものだけ）
 import { execFileSync, spawnSync } from "node:child_process";
@@ -39,6 +42,7 @@ import {
   exportedProject,
   formatKitVersion,
   issueTemplateProject,
+  missingRequires,
   missingSettings,
   parseKitVersion,
   parseManifest,
@@ -50,7 +54,7 @@ const stop = (message) => {
   process.exit(1);
 };
 const USAGE = `使い方:
-  node kit/export.mjs <コピー先> [--preset <名前>]...         書き出す
+  node kit/export.mjs <コピー先> [--preset <名前>]...         書き出す（プリセットを選ばなければ検査だけ。GitHub の流れは --preset github）
   node kit/export.mjs <コピー先> [--preset <名前>]... --diff  コピー先のファイルと今の版の違いを見る
   node kit/export.mjs <コピー先> --update                     書き出した先を今の版に上げる（記録したプリセットを使う）`;
 
@@ -120,6 +124,37 @@ if (unknown.length) {
   stop(`プリセット ${unknown.join("、")} はありません。あるのは ${names.join("、")} です。`);
 }
 
+/** commit（.kit-version に書いてあるもの）の版の manifest */
+const manifestAt = (commit) => {
+  const old = show(commit, "kit/manifest.json");
+  if (!old)
+    stop(
+      `元のリポジトリで、.kit-version のコミット（${commit}）の kit/manifest.json を読めません。git fetch で取ってから実行してください。`,
+    );
+  return readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
+};
+const baseManifest = mode === "update" ? manifestAt(kitVersion.commit) : null;
+// GitHub の流れが中核にあった旧版から上げるときは、github を選んだものとして扱う（そのファイルを、選んでいないプリセットに
+// 移ったものと扱わない）
+const GITHUB = "github";
+if (
+  baseManifest &&
+  !Object.hasOwn(baseManifest.presets, GITHUB) &&
+  Object.hasOwn(manifest.presets, GITHUB) &&
+  !presets.includes(GITHUB)
+) {
+  presets.push(GITHUB);
+  console.log(
+    `.kit-version の版では GitHub の流れが中核にあったので、プリセット ${GITHUB} を選んだものとして扱い、.kit-version に記録します。`,
+  );
+}
+const lacking = missingRequires(manifest, presets);
+if (lacking.length) {
+  stop(
+    `次のプリセットは、括弧の中のプリセットと一緒に選んでください: ${lacking.join("、")}（--update なら、.kit-version の presets: の行に足してコミットしてください）。`,
+  );
+}
+
 // git が扱うファイル（まだ足していないものを含む。.gitignore で外したもの、消したものは除く）
 const listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
   .split("\0")
@@ -157,6 +192,14 @@ const isIssueTemplate = (file) => /^\.github\/ISSUE_TEMPLATE\/.*\.ya?ml$/.test(f
 /** 元の中身 data の file を、Project が project のコピー先へ書き出すときの中身 */
 const exported = (file, data, project = destProject) =>
   isIssueTemplate(file) ? Buffer.from(issueTemplateProject(data.toString("utf8"), project)) : data;
+/** 元のリポジトリの file の今の中身（無いか読めなければ null） */
+const readSource = (file) => {
+  try {
+    return readFileSync(join(root, file), "utf8");
+  } catch {
+    return null;
+  }
+};
 /** file を今の版で書き出すときの中身 */
 const content = (file) => exported(file, readFileSync(join(root, file)));
 /** 中核と選んだプリセットの、権限とフックの規則 */
@@ -259,16 +302,6 @@ const write = (file, data, from) => {
   if (wanted !== now) chmodSync(path, wanted);
 };
 
-/** commit（.kit-version に書いてあるもの）の版の manifest */
-const manifestAt = (commit) => {
-  const old = show(commit, "kit/manifest.json");
-  if (!old)
-    stop(
-      `元のリポジトリで、.kit-version のコミット（${commit}）の kit/manifest.json を読めません。git fetch で取ってから実行してください。`,
-    );
-  return readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
-};
-const baseManifest = mode === "update" ? manifestAt(kitVersion.commit) : null;
 /** .kit-version の版で、選んだプリセットで書き出したファイル */
 const baseFiles = baseManifest
   ? exportedFiles(
@@ -302,6 +335,13 @@ if (mode === "update") {
     stop("何も変えずに止まります。上のファイルを直してコミットしてから実行してください。");
 }
 
+/** 今の版の、無ければ作るファイルの中身 */
+const created = Object.fromEntries(
+  Object.entries(createdFiles(manifest, presets, readSource)).map(([file, text]) => {
+    if (text === null) stop(`${file} のひな形を、kit/manifest.json の create から作れません。`);
+    return [file, text];
+  }),
+);
 const written = [];
 const updated = [];
 const kept = [];
@@ -347,8 +387,8 @@ for (const file of files) {
   else if (!holds(file, content(file))) kept.push(file);
 }
 // kit.config.json などはコピー先のものなので、無いときだけ書く（--update では、あれば知らせない）
-for (const [file, source] of Object.entries(createdFiles(manifest, presets))) {
-  const data = typeof source === "string" ? readFileSync(join(root, source)) : asJson(source);
+for (const [file, text] of Object.entries(created)) {
+  const data = Buffer.from(text);
   if (found(file)) {
     if (mode === "export" && !holds(file, data)) kept.push(file);
   } else if (writable(file)) {
@@ -378,9 +418,12 @@ if (mode === "update") {
     `${dest} を ${kitVersion.version} から ${version} に上げました（プリセット: ${presetNames}）。変えたファイル ${updated.length} 件、新しく書いたファイル ${written.length} 件。違いは、コピー先の git diff で確かめてください。`,
   );
   report("手元の変更とぶつかったファイル（<<<<<<< の印のところを直してください）:", conflicts);
-  // 選んでいないプリセットに移ったファイルには、その名前を添える
+  // 選んでいないプリセットに移ったファイルには、その名前（with のファイルは、一緒に選ぶプリセットとの組）を添える
   const movedTo = (file) =>
-    Object.keys(manifest.presets).find((name) => exportedFiles(manifest, [name], listed).includes(file));
+    Object.entries(manifest.presets)
+      .flatMap(([name, preset]) => [[name], ...Object.keys(preset.with).map((other) => [name, other])])
+      .find((names) => exportedFiles(manifest, names, listed).includes(file))
+      ?.join(" と ");
   report(
     "今の版で無くなったファイル（古いまま残っているので、消してください。プリセットに移ったものを使い続けるなら、消したあと、.kit-version の presets: の行にその名前を足してコミットし、もう一度 --update を実行してください）:",
     baseFiles
@@ -405,16 +448,14 @@ if (written.includes("kit.config.json")) {
 }
 if (mode === "export") {
   console.log(
-    "次に、docs/dev-process.md の「ほかのプロジェクトへ書き出す」のとおり、コピー先で kit.config.json を埋め、git のフックを有効にしてください。",
+    "次に、元のリポジトリの docs/dev-process.md の「ほかのプロジェクトへ書き出す」のとおり、コピー先で kit.config.json を埋め、git のフックを有効にして、node kit/doctor.mjs で確かめてください。",
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
-/** m（manifest）の、選んだプリセットでの kit.config.json のひな形（read で元のファイルを読む。無いか読めなければ null） */
-const configTemplate = (m, read) => {
-  const source = createdFiles(m, presets)["kit.config.json"];
-  if (typeof source !== "string") return source ?? null;
+/** m（manifest）の、chosen（プリセットの名前）での kit.config.json のひな形（read で元のファイルを読む。無いか読めなければ null） */
+const configTemplate = (m, chosen, read) => {
   try {
-    return JSON.parse(read(source).toString("utf8"));
+    return JSON.parse(createdFiles(m, chosen, read)["kit.config.json"] ?? "null");
   } catch {
     return null;
   }
@@ -428,12 +469,13 @@ const destConfig = () => {
   }
 };
 // kit.config.json はコピー先のものなので書き換えない。今の版で審査の対象に足したパス（移したファイルの場所など）が無ければ、
-// そこを変えた PR がセキュリティの審査にかからないので、挙げて 1 で終える
+// そこを変えた PR がセキュリティの審査にかからないので、挙げて 1 で終える。前の版は中核だけのひな形と比べる（.kit-version に
+// 後から足したプリセットの審査の対象を「前からあった」とみなさないように。中核のパスをコピー先で外したときは挙げない）
 const missingReview =
   mode === "update"
     ? addedReviewPaths(
-        configTemplate(baseManifest, (file) => show(kitVersion.commit, file)),
-        configTemplate(manifest, (file) => readFileSync(join(root, file))),
+        configTemplate(baseManifest, [], (file) => show(kitVersion.commit, file)?.toString("utf8") ?? null),
+        configTemplate(manifest, presets, readSource),
         destConfig(),
       )
     : [];

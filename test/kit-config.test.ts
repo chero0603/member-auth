@@ -9,7 +9,7 @@ const real: unknown = JSON.parse(readFileSync(new URL("../kit.config.json", impo
 test("このリポジトリの kit.config.json は、形が正しい", () => {
   const parsed = parseKitConfig(real);
   assert.ok("config" in parsed, JSON.stringify(parsed));
-  assert.equal(typeof parsed.config.project.number, "number");
+  assert.equal(typeof parsed.config.project?.number, "number");
 });
 
 test("足りない項目と形の違う項目を、名前で挙げる", () => {
@@ -25,7 +25,6 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
     "dependencyFiles",
     "securityReviewPaths",
     "docs.rules",
-    "docs.devProcess",
     "docs.shared",
     "bypass.extensions",
     "bypass.patterns",
@@ -41,6 +40,23 @@ test("足りない項目と形の違う項目を、名前で挙げる", () => {
   assert.ok(!parsed.problems.some((p) => p.startsWith("deployPaths（")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("mutation")), "書かなくてよい項目は挙げない");
   assert.ok(!parsed.problems.some((p) => p.startsWith("codeReview（")), "書かなくてよい項目は挙げない");
+  assert.ok(!parsed.problems.some((p) => p.startsWith("docs.devProcess（")), "書かなくてよい項目は挙げない");
+});
+
+test("project と docs.devProcess は、GitHub の流れを使わないプロジェクトでは書かなくてよく、書いたときは形を確かめる", () => {
+  assert.ok(isRecord(real) && isRecord(real["docs"]));
+  const { project: _, ...withoutProject } = real;
+  const { devProcess: __, ...docs } = real["docs"];
+  const parsed = parseKitConfig({ ...withoutProject, docs });
+  assert.ok("config" in parsed, JSON.stringify(parsed));
+  assert.equal(parsed.config.project, undefined);
+  assert.equal(parsed.config.docs.devProcess, undefined);
+  const wrong = parseKitConfig({ ...real, project: { owner: "", number: 0 }, docs: { ...docs, devProcess: 1 } });
+  assert.ok("problems" in wrong);
+  assert.deepEqual(
+    wrong.problems.map((p) => p.split("（")[0]),
+    ["docs.devProcess", "project.owner", "project.number"],
+  );
 });
 
 test("本番に出るファイル（deployPaths）は、書くなら文字列の配列。書かなければ config に無い", () => {
@@ -167,8 +183,6 @@ test("形の違う項目は、名前と求める形で、すべて挙げる", ()
     problems: [
       "bypass.patterns[0].pattern（正規表現の文字列）",
       "bypass.patterns[0].why（文字列）",
-      "project.owner（文字列）",
-      "project.number（正の整数）",
       "commands.install（文字列）",
       "commands.check（文字列）",
       "commands.test（文字列）",
@@ -178,7 +192,6 @@ test("形の違う項目は、名前と求める形で、すべて挙げる", ()
       "dependencyFiles（文字列の配列）",
       "securityReviewPaths（文字列の配列）",
       "docs.rules（文字列）",
-      "docs.devProcess（文字列）",
       "docs.shared（文字列の配列）",
       "bypass.extensions（文字列の配列）",
     ],

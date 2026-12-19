@@ -37,6 +37,8 @@ try {
   // 例外のまま終わると終了コードが 1 になり、--review-due では「まだ」と取り違えるので、fail で終える
   fail(e.message);
 }
+if (!config.project)
+  fail("kit.config.json に project（Issue を管理する GitHub の Project）がありません。書き足してください。");
 const { owner, number } = config.project;
 /**
  * GraphQL を変数つきで呼ぶ（値は -f（文字列）・-F（数）で渡し、問い合わせの文に埋め込まない）。答えの data と、gh が失敗した

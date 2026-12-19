@@ -5,8 +5,8 @@
 
 /** kit.config.json の中身 */
 export type KitConfig = {
-  /** Issue を管理する GitHub の Project（owner はユーザーか organization） */
-  project: { owner: string; number: number };
+  /** Issue を管理する GitHub の Project（owner はユーザーか organization）。GitHub の流れ（github のプリセット）を使わなければ書かない */
+  project?: { owner: string; number: number };
   /**
    * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
    * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
@@ -35,10 +35,10 @@ export type KitConfig = {
    */
   deployPaths?: string[];
   /**
-   * 業務ルールの正本、開発の進め方、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。ディレクトリも可）と、
-   * 依存の更新の PR を審査するときの、このリポジトリに固有の観点（あれば。Dependabot の PR の審査役に渡す）
+   * 業務ルールの正本、開発の進め方（GitHub の流れを使うとき）、人と Claude Code の両方が読む文書（1 ファイルの上限をかける。
+   * ディレクトリも可）と、依存の更新の PR を審査するときの、このリポジトリに固有の観点（あれば。Dependabot の PR の審査役に渡す）
    */
-  docs: { rules: string; devProcess: string; shared: string[]; dependencyReview?: string };
+  docs: { rules: string; devProcess?: string; shared: string[]; dependencyReview?: string };
   /** 抑止の書き方の検査（kit/check-bypass.mjs）。extensions の拡張子のファイルで、pattern（正規表現）に当たる行を止める */
   bypass: { extensions: string[]; patterns: { pattern: string; why: string }[] };
   /**
@@ -94,7 +94,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
     const value = root[name];
     return isRecord(value) ? value : {};
   };
-  const project = section("project");
+  const project = root["project"] === undefined ? undefined : section("project");
   const commands = section("commands");
   const docs = section("docs");
   const bypass = section("bypass");
@@ -110,6 +110,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   if (nodeVersionFile !== undefined) need("nodeVersionFile", nodeVersionFile, isText, "文字列");
   const deployPaths = root["deployPaths"];
   if (deployPaths !== undefined) need("deployPaths", deployPaths, isTexts, "文字列の配列");
+  const devProcess = docs["devProcess"];
+  if (devProcess !== undefined) need("docs.devProcess", devProcess, isText, "文字列");
   const dependencyReview = docs["dependencyReview"];
   if (dependencyReview !== undefined) need("docs.dependencyReview", dependencyReview, isText, "文字列");
   const mutation = root["mutation"] === undefined ? undefined : section("mutation");
@@ -136,7 +138,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const codeReview = root["codeReview"];
   if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
   const config = {
-    project: {
+    project: project && {
       owner: need("project.owner", project["owner"], isText, "文字列"),
       number: need("project.number", project["number"], isNumber, "正の整数"),
     },
@@ -155,7 +157,6 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
     securityReviewPaths: need("securityReviewPaths", root["securityReviewPaths"], isTexts, "文字列の配列"),
     docs: {
       rules: need("docs.rules", docs["rules"], isText, "文字列"),
-      devProcess: need("docs.devProcess", docs["devProcess"], isText, "文字列"),
       shared: need("docs.shared", docs["shared"], isTexts, "文字列の配列"),
     },
     bypass: { extensions: need("bypass.extensions", bypass["extensions"], isTexts, "文字列の配列"), patterns },
@@ -168,7 +169,9 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   };
   return {
     config: {
-      project: { owner: checked(config.project.owner), number: checked(config.project.number) },
+      ...(config.project
+        ? { project: { owner: checked(config.project.owner), number: checked(config.project.number) } }
+        : {}),
       commands: {
         install: checked(config.commands.install),
         ...(config.commands.decisions ? { decisions: config.commands.decisions } : {}),
@@ -186,7 +189,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       ...(isTexts(deployPaths) ? { deployPaths } : {}),
       docs: {
         rules: checked(config.docs.rules),
-        devProcess: checked(config.docs.devProcess),
+        ...(isText(devProcess) ? { devProcess } : {}),
         shared: checked(config.docs.shared),
         ...(isText(dependencyReview) ? { dependencyReview } : {}),
       },

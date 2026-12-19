@@ -132,9 +132,11 @@ const frontmatter = (file) => {
   const head = /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(file, "utf8"))?.[1] ?? "";
   return Object.fromEntries(head.split("\n").map((l) => /^([\w-]+):\s*(.*)$/.exec(l)?.slice(1) ?? []));
 };
+// スキルとエージェントのディレクトリは、選んだプリセットによっては無い（検査だけの書き出し先など）
+const entries = (dir) => (existsSync(dir) ? readdirSync(dir) : []);
 const named = [
-  ...readdirSync(".agents/skills").map((d) => [join(".agents/skills", d, "SKILL.md"), d]),
-  ...readdirSync(".claude/agents")
+  ...entries(".agents/skills").map((d) => [join(".agents/skills", d, "SKILL.md"), d]),
+  ...entries(".claude/agents")
     .filter((f) => f.endsWith(".md"))
     .map((f) => [join(".claude/agents", f), basename(f, ".md")]),
 ];

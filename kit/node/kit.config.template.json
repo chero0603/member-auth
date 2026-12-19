@@ -1,8 +1,4 @@
 {
-  "project": {
-    "owner": "",
-    "number": 0
-  },
   "commands": {
     "ciInstall": "npm ci",
     "decisions": "node kit/analyze-mutation.mjs --all",
@@ -21,7 +17,6 @@
     ".claude/",
     ".codex/",
     ".githooks/",
-    ".github/",
     "kit/",
     "kit.config.json",
     "package.json",
@@ -34,7 +29,6 @@
   ],
   "docs": {
     "rules": "",
-    "devProcess": "docs/dev-process.md",
     "shared": ["docs"]
   },
   "mutation": {

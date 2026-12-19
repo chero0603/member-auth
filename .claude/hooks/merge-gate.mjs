@@ -1,12 +1,20 @@
 // Claude Code・Codex・Copilot の PreToolUse。合否の検査はフックに依存しない kit/merge.mjs で行う。
 // シェルのコマンドは、permissions の deny の Bash で止め、ask の Bash（依存の変更）は人に尋ねる（判定は agent-policy.mjs）。
+// 直接マージ・合格の記録の手書き・main への push・強制 push・フックの迂回・秘密の値のファイルは、どの構成でも止める
+// （kit/merge.mjs が消えても関門が外れないように）。構成で変えるのは理由の文だけで、GitHub の流れ（kit/merge.mjs。
+// 書き出した先では github のプリセット）が無いリポジトリでは、無い kit/merge.mjs を案内せず、人が行うと伝える。
+import { existsSync } from "node:fs";
 import { deny as block, readInput } from "./agent-io.mjs";
 import { askHuman, denyRules, rulesOf, shellDecision } from "./agent-policy.mjs";
 import { inspectShell, isShell } from "./shell-commands.mjs";
 import { ghApiBlocker } from "../../kit/gate.ts";
 process.on("uncaughtException", (e) => block(`関門を実行できません（${e.message}）。`));
 const { tool_input: input, tool_name: tool = "" } = readInput();
-const guide = "直接マージはできません。審査と検査後に node kit/merge.mjs <PR 番号> <審査した SHA> を使ってください。";
+const githubFlow = existsSync(new URL("../../kit/merge.mjs", import.meta.url));
+const humanOnly = "このリポジトリでは、AI エージェントはマージ・main への push・合格の記録をしません。人が行います。";
+const guide = githubFlow
+  ? "直接マージはできません。審査と検査後に node kit/merge.mjs <PR 番号> <審査した SHA> を使ってください。"
+  : humanOnly;
 if (/^mcp__.*github/i.test(tool)) {
   if (/merge|create_commit_status|update_ref/i.test(tool)) block(guide);
   process.exit(0);
@@ -106,15 +114,18 @@ function check(words, files) {
   const plain = words.join(" ");
   if (cmd === "gh" && /\bpr(?:\s+-[^\s]*(?:\s+[^-\s][^\s]*)?)*\s+merge\b/.test(plain)) block(guide);
   const reason = ghApiBlocker(plain);
-  if (reason) block(reason);
+  if (reason) block(githubFlow ? reason : humanOnly);
   if (cmd === "git") {
     const push = words.indexOf("push");
+    const pushed = push >= 0 ? words.slice(push + 1) : [];
     if (
       words.some((w) => /^--no-verify$|core\.hooksPath/i.test(w)) ||
       (words.includes("commit") && words.some((w) => /^-[aqv]*n/.test(w))) ||
-      (push >= 0 && words.slice(push + 1).some((w) => /^(?:--force|-f|\+)|(?:^|:)(?:refs\/heads\/)?main$/.test(w)))
+      pushed.some((w) => /^(?:--force|-f|\+)/.test(w))
     )
       block("main への直接 push やフックの迂回はできません。");
+    if (pushed.some((w) => /(?:^|:)(?:refs\/heads\/)?main$/.test(w)))
+      block(githubFlow ? "main への直接 push やフックの迂回はできません。" : humanOnly);
   }
   const decision = shellDecision(plain);
   if (decision === "deny") block("拒否設定に該当するコマンドです。");
