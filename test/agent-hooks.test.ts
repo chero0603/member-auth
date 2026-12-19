@@ -3,7 +3,7 @@
 // 公式の資料）
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -76,6 +76,43 @@ test("秘密の値のファイル（.claude/settings.json の deny の対象）�
   for (const input of inputs) {
     assert.match(denied(run("private-files.mjs", input)) ?? "", /秘密の値のファイル/, JSON.stringify(input));
   }
+});
+
+test("リポジトリの外にある拒否の対象（~/.config/member-auth/**）を含むディレクトリを起点に、中身を検索させない（ファイル名だけの Glob は通す）", () => {
+  for (const input of [
+    { tool_name: "Grep", tool_input: { pattern: "KEY", path: homedir() } },
+    { tool_name: "Grep", tool_input: { pattern: "KEY", paths: join(homedir(), ".config") } },
+    // 起点を書かなければ cwd から
+    { tool_name: "Grep", tool_input: { pattern: "KEY" }, cwd: join(homedir(), ".config") },
+  ]) {
+    assert.match(denied(run("private-files.mjs", input)) ?? "", /秘密の値のファイル/, JSON.stringify(input));
+  }
+  // リポジトリの中の拒否の対象（.dev.vars など）は .gitignore にあり、Claude Code と Copilot の検索は読まないので、リポジトリ全体の検索は通す
+  assert.equal(
+    denied(run("private-files.mjs", { tool_name: "Grep", tool_input: { pattern: "KEY", path: ROOT } })),
+    null,
+  );
+  assert.equal(
+    denied(run("private-files.mjs", { tool_name: "Glob", tool_input: { pattern: "*", path: homedir() } })),
+    null,
+  );
+});
+
+test("シンボリックリンクを通しても、リンクの先が秘密の値のファイルなら開かせない", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "private-files-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  // リポジトリの直下を指すリンクの下の .dev.vars（ファイルがまだ無くても、リンクの先のディレクトリで確かめる）
+  symlinkSync(ROOT, join(dir, "repo"));
+  for (const input of [
+    { tool_name: "Read", tool_input: { file_path: join(dir, "repo/.dev.vars") } },
+    { tool_name: "Write", tool_input: { path: join(dir, "repo/.env"), file_text: "x" } },
+  ]) {
+    assert.match(denied(run("private-files.mjs", input)) ?? "", /秘密の値のファイル/, JSON.stringify(input));
+  }
+  assert.equal(
+    denied(run("private-files.mjs", { tool_name: "Read", tool_input: { path: join(dir, "repo/README.md") } })),
+    null,
+  );
 });
 
 test("秘密の値のファイルでなければ通す（見本の dev.vars.example、ファイルを指さない道具）", () => {
