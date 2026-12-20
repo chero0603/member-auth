@@ -1973,7 +1973,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
   });
 });
 
-test("書き出した先（.kit-version）へ、別の版から書き出そうとすると、何も書かずに止まり、--diff と --update を案内する。同じ版なら、記録したプリセットで足りないものだけを写し、違うプリセットなら止まる", () => {
+test("書き出した先（.kit-version）へ、別の版から書き出そうとすると、何も書かずに止まり、--diff と --update を案内する。同じ版なら、記録したプリセットで足りないものだけを写し、違うプリセットなら止まる。--diff は付けたプリセットで比べる", () => {
   withTemp((dir) => {
     const core = { files: ["docs/"], settings: "kit/settings.core.json", create: {} };
     const extra = { description: "extra", files: ["extra/"], create: {} };
@@ -1993,6 +1993,10 @@ test("書き出した先（.kit-version）へ、別の版から書き出そう�
     assert.equal(other.status, 1, other.stdout + other.stderr);
     assert.match(other.stderr, /プリセット[\s\S]*presets:[\s\S]*--update/);
     assert.ok(!existsSync(join(dest, "extra")), "記録と違うプリセットでは何も書かない");
+    const preview = runAt(dest, "--preset", "extra", "--diff");
+    assert.equal(preview.status, 0, preview.stdout + preview.stderr);
+    assert.match(preview.stdout, /無い: extra\/a\.md/, "プリセットを足したときの違いを、移植先を変えずに見られる");
+    assert.ok(!existsSync(join(dest, "extra")));
 
     const version = readFileSync(join(dest, ".kit-version"), "utf8");
     write(src, "docs/a.md", "2\n");

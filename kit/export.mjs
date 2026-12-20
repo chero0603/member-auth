@@ -15,7 +15,8 @@
 //   書き出し・--update で写さず、--diff で比べない（重複を解消した設定が、もう一度の書き出しや更新で戻らないように。判定は
 //   kit/export.ts の isOmitted・withoutOmitted）。omit が保護（kit/config.ts の OMIT_GUARDS）を外そうとしていれば、書き出しと --update は止まる
 // - 書き出した先（.kit-version がある）へは、同じ版からだけ書き出せる（足りないものを写す）。別の版なら --diff と --update を案内して
-//   止まる（版を混ぜない）。--preset を付けなければ、書き出しと --diff は .kit-version に記録したプリセットを使う
+//   止まる（版を混ぜない）。--preset を付けなければ、書き出しと --diff は .kit-version に記録したプリセットを使う。記録と違う
+//   プリセットを付けた書き出しは止まる（--diff は付けたプリセットで比べる。プリセットを変えるのは --update）
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 // - 元でシンボリックリンクのもの（.claude/skills など）は、中身を写さず、同じ先を指すリンクとして書く（リポジトリの中を指すものだけ）
 import { execFileSync, spawnSync } from "node:child_process";
@@ -125,7 +126,11 @@ if (mode !== "update" && kitVersion) {
   const recorded = kitVersion.presets;
   const chosen = new Set(presets);
   if (recorded !== null && !presets.length) presets.push(...recorded);
-  else if (recorded !== null && (chosen.size !== new Set(recorded).size || recorded.some((n) => !chosen.has(n)))) {
+  else if (
+    mode === "export" &&
+    recorded !== null &&
+    (chosen.size !== new Set(recorded).size || recorded.some((n) => !chosen.has(n)))
+  ) {
     stop(
       `コピー先の .kit-version のプリセット（${recorded.join("、") || "なし"}）と違います。プリセットを変えるときは、.kit-version の presets: の行を変えてコミットしてから --update を使ってください。`,
     );

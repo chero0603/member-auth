@@ -105,7 +105,7 @@ const isRegExp = (v: unknown): v is string => {
  * omit で外せない保護（/ で終わるものはディレクトリ）。Git のフック（コミット前の検査と、main への直接 push の拒否）、直接のマージ・
  * 秘密の値のファイル・確かめの迂回を止めるフックとそれが読むもの、Codex への配線、kit の道具。外すと止める層が気づかれずに消える
  */
-export const OMIT_GUARDS = [
+const OMIT_GUARDS = [
   ".githooks/",
   "kit/",
   ".codex/hooks.json",
