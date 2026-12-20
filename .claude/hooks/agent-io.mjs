@@ -1,8 +1,10 @@
 // フックの入出力を、Claude Code・Codex CLI・Copilot CLI のどれから呼ばれても同じに扱う部品。
-// 3 つとも、Claude Code の出来事の名前（PreToolUse・Stop）で呼ぶフックには、Claude Code と同じ形の入力
+// 3 つとも、Claude Code の出来事の名前（PreToolUse・PostToolUse・Stop）で呼ぶフックには、Claude Code と同じ形の入力
 // （tool_name・tool_input）を渡す。違いは次のとおり（2026-12-19 に動かして確かめた。Codex は公式の資料）:
 // - 止めるとき: 終了コード 2 では、Copilot は理由を出さず、Stop で止めても作業を続けない。終了コード 0 で JSON を返すと、
 //   3 つとも理由を出して止める（PreToolUse は hookSpecificOutput、Stop は decision と reason）
+// - 文脈を足すとき: Claude Code と Codex は hookSpecificOutput.additionalContext だけを読み、Codex は知らない欄がある出力を
+//   失敗にする。Copilot は一番外の additionalContext だけを読む。フックの環境に COPILOT_PROJECT_DIR があれば Copilot
 // - ファイルの場所: Claude Code は file_path（NotebookEdit は notebook_path、Grep・Glob は path）、Copilot は path（Grep は
 //   paths）、Codex の apply_patch は command のパッチの中（*** Add File: などの行）
 import { readFileSync, writeSync } from "node:fs";
@@ -24,6 +26,14 @@ export const deny = (reason) =>
 
 /** Stop: 終えずに、理由を次の指示として作業を続けさせる */
 export const keepWorking = (reason) => respond({ decision: "block", reason });
+
+/** PostToolUse・PostToolUseFailure: 道具の結果の後に、モデルへ文を足す */
+export const addContext = (event, text) =>
+  respond(
+    process.env.COPILOT_PROJECT_DIR
+      ? { additionalContext: text }
+      : { hookSpecificOutput: { hookEventName: event, additionalContext: text } },
+  );
 
 /** apply_patch のパッチから、足す・変える・消す・移す先のファイル */
 const patchFiles = (patch) =>

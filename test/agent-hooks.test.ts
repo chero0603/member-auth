@@ -194,6 +194,36 @@ test("マージの関門は、止めるとき 3 つの CLI が理由を出せる
   assert.equal(denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command: "git status" } })), null);
 });
 
+const REMINDER = /ユーザー向けの進捗報告・要約は日本語で書くこと/;
+
+test("日本語のリマインダーは、Claude Code と Codex には hookSpecificOutput で、出来事の名前を添えて返す", () => {
+  for (const event of ["PostToolUse", "PostToolUseFailure"]) {
+    const r = run("ja-reminder.mjs", { hook_event_name: event, tool_name: "Bash", tool_input: { command: "ls" } });
+    assert.equal(r.status, 0, r.stderr);
+    const out: unknown = JSON.parse(r.stdout);
+    // Codex は知らない欄がある出力を失敗にするので、ほかの欄を足さない
+    assert.ok(typeof out === "object" && out !== null && Object.keys(out).join() === "hookSpecificOutput", r.stdout);
+    assert.ok("hookSpecificOutput" in out);
+    const specific = out.hookSpecificOutput;
+    assert.ok(typeof specific === "object" && specific !== null);
+    assert.deepEqual(Object.keys(specific).sort(), ["additionalContext", "hookEventName"]);
+    assert.ok("hookEventName" in specific && specific.hookEventName === event, r.stdout);
+    assert.match(r.stdout, REMINDER);
+  }
+});
+
+test("日本語のリマインダーは、Copilot（COPILOT_PROJECT_DIR がある）には一番外の additionalContext で返す", () => {
+  const r = run(
+    "ja-reminder.mjs",
+    { hook_event_name: "PostToolUse", tool_name: "Bash" },
+    { COPILOT_PROJECT_DIR: ROOT },
+  );
+  assert.equal(r.status, 0, r.stderr);
+  const out: unknown = JSON.parse(r.stdout);
+  assert.ok(typeof out === "object" && out !== null && "additionalContext" in out, r.stdout);
+  assert.match(String(out.additionalContext), REMINDER);
+});
+
 test("終了時の検査は、失敗を出力付きで知らせて直させ、通れば数え直す。直せないまま続けて失敗すれば、合格のように終えない", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "stop-recover-"));
   const session = `agent-hooks-${dir.slice(-6)}`;
