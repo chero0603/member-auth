@@ -1,6 +1,6 @@
 // 週 1 回の定期の起動（kit/weekly.mjs）の判定と、Claude Code に渡す指示の文（kit/weekly.ts）
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -96,8 +96,20 @@ test("週次処理は両方あっても既定の master を使い、判定不能
   assert.doesNotMatch(unknown.stdout, /起動 [0-9a-f]{40}/);
 });
 
-test("Windows でも既定ブランチをシェルの環境変数として参照する", () => {
-  const workflow = readFileSync(new URL("../.github/workflows/cross-platform.yml", import.meta.url), "utf8");
-  assert.match(workflow, /Set origin HEAD\s+shell: bash\s+env:\s+PRIMARY: [^\n]+\s+run: [|]/);
+test("週次（schedule）でも手動でも、Windows でも、既定ブランチをシェルの環境変数として渡す", () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  // schedule の github.event には repository が無い。schedule は既定ブランチで動くので、そのときは ref_name を使う
+  for (const name of readdirSync(dir)) {
+    const workflow = readFileSync(new URL(name, dir), "utf8");
+    if (!/^\s+schedule:/m.test(workflow)) continue;
+    for (const line of workflow.split("\n").filter((l) => l.includes("github.event.repository.default_branch"))) {
+      assert.ok(line.includes("github.event.repository.default_branch || github.ref_name"), `${name}: ${line.trim()}`);
+    }
+  }
+  const workflow = readFileSync(new URL("cross-platform.yml", dir), "utf8");
+  assert.match(
+    workflow,
+    /Set origin HEAD\s+shell: bash\s+env:\s+PRIMARY: \$\{\{ github\.event\.repository\.default_branch \|\| github\.ref_name \}\}\s+run: [|]/,
+  );
   assert.ok(workflow.includes('git remote set-head origin "$PRIMARY"'));
 });

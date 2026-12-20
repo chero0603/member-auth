@@ -38,11 +38,12 @@ export function defaultBranch() {
   return name;
 }
 
-// オフライン検査用。隔離環境には origin/HEAD も渡す。
+// オフライン検査用（当て済みのマイグレーションの検査など）。手元では取得済みの origin/HEAD だけを見て、ネットを使わない。古い origin/HEAD は、
+// マージに要る local-test（kit/verify.mjs の defaultBranch()）と CI がリモートと照合して止める。
 export function localBranch() {
   // CI と隔離環境の使い捨ての複製にだけ、取得時に照合した参照がある。
   const checkout = read("git", "symbolic-ref", "-q", "refs/kit/checkout");
-  if (!checkout) return defaultBranch();
+  if (!checkout) return cached() ?? defaultBranch();
   const name = checked(cached());
   if (checkout !== `refs/remotes/origin/${name}`) throw new Error("取得時の既定と origin/HEAD が一致しません。");
   return name;

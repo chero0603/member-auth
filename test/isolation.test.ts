@@ -563,6 +563,8 @@ type Scenario = {
   volumes?: string[];
   running?: string[];
   bundle?: string;
+  /** fetch で、中の作業ツリーの代わりにする git リポジトリ（渡されたシェルの文をここで動かす） */
+  container?: string;
   report?: string;
   /** この名前の準備の工程（clone・issue・install）を失敗させる */
   failStep?: string;
@@ -649,6 +651,12 @@ if (cmd === "start") {
   fs.rmSync(file(name));
   if (name.endsWith("-probe")) { out("ok 読めない: /home/u/.ssh\\n" + (scenario.probeExit ? "NG 読めない: /tmp/dummy\\n" : "")); process.exit(scenario.probeExit || 0); }
   if (name.endsWith("-status")) process.exit(scenario.loggedIn === false ? 1 : 0);
+  if (name.endsWith("-fetch") && scenario.container) {
+    // 中の作業ツリーの代わりの git リポジトリで、渡されたシェルの文をそのまま動かす（/tmp はコンテナごとの場所に置き換える）
+    const r = require("node:child_process").spawnSync("/bin/sh", ["-c", command[2].replaceAll("/tmp/", state + "/")], { cwd: scenario.container, env: { ...process.env, PATH: process.env.PATH + ":/usr/bin:/bin" } });
+    process.stdout.write(r.stdout);
+    process.exit(r.status);
+  }
   if (name.endsWith("-fetch")) { if (!scenario.bundle) process.exit(3); process.stdout.write(fs.readFileSync(scenario.bundle)); process.exit(0); }
   if (name.endsWith("-report")) { out(scenario.report || ""); process.exit(scenario.report ? 0 : 1); }
   if (/-(clone|issue|install|run)$/.test(name)) process.exit(scenario.failStep && name.endsWith("-" + scenario.failStep) ? 1 : 0);
@@ -1023,6 +1031,39 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
   });
 });
 
+test("fetch は、origin/HEAD を渡す前の start で作った作業ツリー（origin/main だけがある）からも、中のコミットを受け取る", async () => {
+  for (const legacy of [true, false]) {
+    await withPlace(async (p) => {
+      await withTemp((dir) => {
+        const inner = join(dir, "inner");
+        mkdirSync(inner);
+        const git = (...args: string[]) => execFileSync("git", args, { cwd: inner, encoding: "utf8" });
+        git("init", "-q");
+        // 以前の start は、ブランチと origin/main だけを取り込んでいた
+        git(
+          "fetch",
+          "-q",
+          p.repo,
+          "refs/heads/chore/7-x:refs/heads/chore/7-x",
+          "refs/remotes/origin/main:refs/remotes/origin/main",
+        );
+        if (!legacy) git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+        git("checkout", "-q", "chore/7-x");
+        writeFileSync(join(inner, "work.txt"), "中の作業\n");
+        git("add", ".");
+        git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "中の変更");
+        const r = sandbox(p, ["fetch", "7"], { volumes: [work], container: inner });
+        assert.equal(r.status, 0, `${legacy ? "以前" : "今"}の作業ツリー: ${r.stderr}`);
+        assert.equal(
+          execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
+          git("rev-parse", "HEAD"),
+        );
+        assert.match(r.stdout, /中の変更/);
+      });
+    });
+  }
+});
+
 test("fetch は、依存のファイル（dependencyFiles。名前を変えて別のファイルにしたときも）と git のフックの変更を、人が特に読むファイルとして挙げる（git の diff.relative の設定と、サブディレクトリからの実行に依らない）", async () => {
   /** 中のエージェントの変更（change）を clone でコミットし、bundle にして fetch する（cwd から） */
   const fetchChange = (
@@ -1164,6 +1205,10 @@ test("隔離環境は GitHub と origin/HEAD が違えば停止し、一致す�
       calls(p).some((c) =>
         c.args.join(" ").includes("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master"),
       ),
+    );
+    // 中の検査（scripts/check-migrations.mjs）は github.com に届かないので、取得時に照合した既定も渡す
+    assert.ok(
+      calls(p).some((c) => c.args.join(" ").includes("git symbolic-ref refs/kit/checkout refs/remotes/origin/master")),
     );
   });
 });

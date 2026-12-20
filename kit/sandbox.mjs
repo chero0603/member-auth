@@ -442,10 +442,15 @@ if (action === "run") {
 // （中のエージェントが書いたフック・エージェントのフック・スクリプトを、人が読む前にホストの権限で動かさないため）。取り込みは
 // 人が差分を読んでから行う（2026-12-20 に人が決定、#310）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
 // 確認なしで動くので承認を求められない）と git のフック（取り込みや push の時点で動く）の変更は、特に読むファイルとして挙げる
+// origin/HEAD を渡す前の start で作った作業ツリーには origin/HEAD が無く、origin/main だけを渡していた（#328）
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
-  ["sh", "-c", "git bundle create /tmp/out.bundle origin/HEAD..HEAD >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle"],
+  [
+    "sh",
+    "-c",
+    'base=$(git symbolic-ref -q refs/remotes/origin/HEAD || echo refs/remotes/origin/main); git bundle create /tmp/out.bundle "$base..HEAD" >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle',
+  ],
   { output: "bytes" },
 );
 if (exported.status === 3) fail("受け取る新しいコミットがありません。");
