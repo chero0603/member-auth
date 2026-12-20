@@ -273,6 +273,50 @@ export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =
 /** 中身（JSON の文字列）が呼ぶ .claude/hooks/ のスクリプトのパス */
 const hookScriptsIn = (text: string) => text.match(/\.claude\/hooks\/[\w-]+\.mjs/g) ?? [];
 
+/** kit.config.json（config）の omit（移植先が kit から外したもの。無いか形が違えば空。文字列でない要素は除く） */
+export const omitOf = (config: unknown): string[] => {
+  const omit = isRecord(config) ? config["omit"] : undefined;
+  return Array.isArray(omit) ? omit.filter(isText) : [];
+};
+
+/** file（書き出すファイルのパス）が、omit で外したものか（/ で終わる要素は、その下のファイル全部） */
+export const isOmitted = (omit: string[], file: string): boolean => inAny(omit, file);
+
+/**
+ * settings（中核と選んだプリセットの規則）から、omit で外したものを除いた規則。外したスクリプト（.claude/hooks/ の）を呼ぶ
+ * フック（フックが無くなったまとまりも）と、「permissions.<種類>: <規則>」の形で書いた権限の規則を除く
+ */
+export function withoutOmitted(settings: unknown, omit: string[]): Record<string, unknown> {
+  const root = isRecord(settings) ? settings : {};
+  if (!omit.length) return root;
+  const result: Record<string, unknown> = { ...root };
+  const permissions = root["permissions"];
+  if (isRecord(permissions)) {
+    result["permissions"] = Object.fromEntries(
+      Object.entries(permissions).map(([kind, entries]) => [
+        kind,
+        Array.isArray(entries) ? entries.filter((e) => !omit.includes(`permissions.${kind}: ${String(e)}`)) : entries,
+      ]),
+    );
+  }
+  const hooks = root["hooks"];
+  if (isRecord(hooks)) {
+    const kept = (hook: unknown) => !hookScriptsIn(JSON.stringify(hook)).some((script) => isOmitted(omit, script));
+    const events = Object.entries(hooks).flatMap(([event, groups]): [string, unknown][] => {
+      if (!Array.isArray(groups)) return [[event, groups]];
+      const list: unknown[] = groups;
+      const left = list.flatMap((group): unknown[] => {
+        if (!isHookGroup(group)) return [group];
+        const inner = group.hooks.filter(kept);
+        return inner.length ? [{ ...group, hooks: inner }] : [];
+      });
+      return left.length ? [[event, left]] : [];
+    });
+    result["hooks"] = Object.fromEntries(events);
+  }
+  return result;
+}
+
 /**
  * 書き出す .codex/hooks.json（text は元のもの）。settings（中核と選んだプリセットの規則）のフックが呼ばない .claude/hooks/ の
  * スクリプトを呼ぶフックを除く（元のリポジトリだけの言語のリマインダーなどを配らない）。除くものが無いか、JSON として読めなければ

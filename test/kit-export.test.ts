@@ -28,10 +28,12 @@ import {
   addSettings,
   exportedFiles,
   formatKitVersion,
+  isOmitted,
   issueTemplateProject,
   missingSettings,
   parseKitVersion,
   parseManifest,
+  withoutOmitted,
 } from "../kit/export.ts";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
 import { securityReviewFiles } from "../kit/gate.ts";
@@ -1830,6 +1832,198 @@ test("移植先の Git フックは main と master の直接更新を拒否し�
         encoding: "utf8",
       });
       assert.equal(result.status, name === "chore/work" ? 0 : 1, result.stderr);
+    }
+  });
+});
+
+test("omit は、外したファイル（/ で終わるものは下のファイル全部）と、外したスクリプトを呼ぶフック、「permissions.<種類>: <規則>」で書いた規則を除く", () => {
+  const omit = [".githooks/", ".claude/hooks/stop-check.mjs", "permissions.deny: Read(/.env)"];
+  assert.ok(isOmitted(omit, ".githooks/pre-commit"));
+  assert.ok(isOmitted(omit, ".claude/hooks/stop-check.mjs"));
+  assert.ok(!isOmitted(omit, ".claude/hooks/merge-gate.mjs"));
+  assert.ok(!isOmitted(omit, ".githooks"), "ディレクトリの名前だけでは外さない");
+  const core = json("kit/settings.core.json");
+  const kept = withoutOmitted(core, omit);
+  assert.deepEqual(missingSettings(core, kept), [
+    "permissions.deny: Read(/.env)",
+    'hooks.Stop: node "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-check.mjs"',
+  ]);
+  assert.deepEqual(missingSettings(kept, core), [], "ほかの規則は残す");
+  assert.equal(JSON.stringify(withoutOmitted(core, [])), JSON.stringify(core), "omit が空なら変えない");
+});
+
+/** dest の JSON のファイル file を、fn で変えて書き直す */
+const editJson = (dest: string, file: string, fn: (value: Record<string, unknown>) => Record<string, unknown>) => {
+  const value: unknown = JSON.parse(readFileSync(join(dest, file), "utf8"));
+  assert.ok(isRecord(value), file);
+  write(dest, file, `${JSON.stringify(fn(value), null, 2)}\n`);
+};
+
+test("移植先が kit.config.json の omit に記録して外したもの（重複を解消したフックと規則）は、もう一度の書き出しと --update で戻らず、--diff と診断は足りないものとせずに外したものとして挙げ、移植先のフックはテストの失敗でコミットを止め続ける", () => {
+  withTemp((dir) => {
+    const dest = join(dir, "existing");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    for (const [file, text] of Object.entries(PYTHON.files)) write(dest, file, text);
+    // 移植先が前から使う Git のフック（.hooks/）と、終了時にテストを動かす Claude Code のフック、自前の Node の版
+    write(dest, ".hooks/pre-commit", "#!/bin/sh\npython3 -m unittest -q\n");
+    write(dest, ".nvmrc", "node\n");
+    if (platform() !== "win32") chmodSync(join(dest, ".hooks/pre-commit"), 0o755);
+    const ownStop = { type: "command", command: "python3 -m unittest -q" };
+    write(dest, ".claude/settings.json", JSON.stringify({ hooks: { Stop: [{ hooks: [ownStop] }] } }));
+    gitIn(dest, "config", "core.hooksPath", ".hooks");
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "導入前");
+    const original = gitIn(dest, "rev-parse", "HEAD");
+    gitIn(dest, "switch", "-q", "-c", "kit-port");
+    assert.equal(exportTo(dest).status, 0);
+    fillConfig(dest, PYTHON);
+
+    // 承認した計画: 移植先の Git のフックで kit の検査を 1 回だけ動かし、kit の Git のフックと終了時の検査（移植先の
+    // 終了時のフックと同じ工程）を外して記録する
+    write(dest, ".hooks/pre-commit", "#!/bin/sh\nexec node kit/run.mjs fast\n");
+    rmSync(join(dest, ".githooks"), { recursive: true });
+    rmSync(join(dest, ".claude/hooks/stop-check.mjs"));
+    const calls = (hook: unknown) => JSON.stringify(hook).includes("stop-check.mjs");
+    const dropStop = (value: Record<string, unknown>) => {
+      const hooks = isRecord(value["hooks"]) ? value["hooks"] : {};
+      const stop = (Array.isArray(hooks["Stop"]) ? hooks["Stop"] : []).flatMap((group: unknown) => {
+        const inner = isRecord(group) && Array.isArray(group["hooks"]) ? group["hooks"].filter((h) => !calls(h)) : [];
+        return inner.length ? [{ ...(isRecord(group) ? group : {}), hooks: inner }] : [];
+      });
+      const { Stop: _, ...others } = hooks;
+      return { ...value, hooks: stop.length ? { ...others, Stop: stop } : others };
+    };
+    editJson(dest, ".claude/settings.json", dropStop);
+    editJson(dest, ".codex/hooks.json", dropStop);
+    const omit = [".githooks/", ".claude/hooks/stop-check.mjs", ".nvmrc"];
+    editJson(dest, "kit.config.json", (config) => ({ ...config, omit }));
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "重複を整理");
+    const settings = readFileSync(join(dest, ".claude/settings.json"), "utf8");
+    const clean = () => assert.equal(gitIn(dest, "status", "--porcelain"), "", "移植先は変わらない");
+
+    const diff = exportTo(dest, "--diff");
+    assert.equal(diff.status, 0, diff.stderr);
+    assert.doesNotMatch(diff.stdout, /違う:|無い:|規則がありません/, diff.stdout);
+    assert.match(
+      diff.stdout,
+      /omit[^\n]*\n\s+\.githooks\/\n\s+\.claude\/hooks\/stop-check\.mjs\n\s+\.nvmrc\n/,
+      diff.stdout,
+    );
+
+    clean();
+    const doctor = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
+    assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
+    clean();
+    assert.match(doctor.stdout, /実機確認待ち[\s\S]*omit[^\n]*\.githooks\/、\.claude\/hooks\/stop-check\.mjs、\.nvmrc/);
+
+    for (const args of [[], ["--update"]]) {
+      const again = exportTo(dest, ...args);
+      assert.equal(again.status, 0, again.stdout + again.stderr);
+      clean();
+      assert.doesNotMatch(again.stdout, /無くなった|上書きしなかった/, "外したものを、消す・違うものとして挙げない");
+      assert.ok(!existsSync(join(dest, ".githooks")) && !existsSync(join(dest, ".claude/hooks/stop-check.mjs")));
+      assert.equal(readFileSync(join(dest, ".claude/settings.json"), "utf8"), settings, "外したフックを足さない");
+    }
+
+    // 移植先のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
+    for (const [file, text] of Object.entries(PYTHON.broken)) write(dest, file, text);
+    gitIn(dest, "add", "-A");
+    const failed = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
+      cwd: dest,
+      encoding: "utf8",
+    });
+    assert.notEqual(failed.status, 0, failed.stdout + failed.stderr);
+
+    // 移行の取り消し: 作業ブランチから元のブランチに戻れば、導入前のまま
+    gitIn(dest, "reset", "-q", "--hard");
+    gitIn(dest, "switch", "-q", "-");
+    clean();
+    assert.equal(gitIn(dest, "rev-parse", "HEAD"), original);
+    assert.ok(!existsSync(join(dest, "kit")) && !existsSync(join(dest, "kit.config.json")));
+    assert.equal(readFileSync(join(dest, ".hooks/pre-commit"), "utf8"), "#!/bin/sh\npython3 -m unittest -q\n");
+  });
+});
+
+test("書き出した先（.kit-version）へ、別の版から書き出そうとすると、何も書かずに止まり、--diff と --update を案内する。同じ版なら、記録したプリセットで足りないものだけを写し、違うプリセットなら止まる", () => {
+  withTemp((dir) => {
+    const core = { files: ["docs/"], settings: "kit/settings.core.json", create: {} };
+    const extra = { description: "extra", files: ["extra/"], create: {} };
+    const { src, commit, runAt } = kitSource(dir, { core, presets: { extra } });
+    write(src, "docs/a.md", "1\n");
+    write(src, "extra/a.md", "1\n");
+    commit("1");
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    rmSync(join(dest, "docs/a.md"));
+    const again = runAt(dest);
+    assert.equal(again.status, 0, again.stdout + again.stderr);
+    assert.equal(readFileSync(join(dest, "docs/a.md"), "utf8"), "1\n", "同じ版なら、無いものを写す");
+    const other = runAt(dest, "--preset", "extra");
+    assert.equal(other.status, 1, other.stdout + other.stderr);
+    assert.match(other.stderr, /プリセット[\s\S]*presets:[\s\S]*--update/);
+    assert.ok(!existsSync(join(dest, "extra")), "記録と違うプリセットでは何も書かない");
+
+    const version = readFileSync(join(dest, ".kit-version"), "utf8");
+    write(src, "docs/a.md", "2\n");
+    write(src, "docs/b.md", "2\n");
+    commit("2");
+    const r = runAt(dest);
+    assert.equal(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stderr, /--diff[\s\S]*--update/);
+    assert.ok(!existsSync(join(dest, "docs/b.md")), "何も書かない");
+    assert.equal(readFileSync(join(dest, ".kit-version"), "utf8"), version);
+  });
+});
+
+test("移植の手順は docs/porting.md の 1 か所にあり、移植元の README.md と AGENTS.md の両方から辿れ、固定の絶対パスと特定の CLI にしか無い道具に頼らない", () => {
+  for (const entry of ["README.md", "AGENTS.md"]) assert.match(read(entry), /`docs\/porting\.md`/, entry);
+  const text = read("docs/porting.md");
+  assert.doesNotMatch(text, /\/home\/|\/Users\/|~\/|[A-Za-z]:\\/, "固定の絶対パス");
+  assert.doesNotMatch(text, /\b(AskUserQuestion|run_in_background|subagent_type)\b|\/code-review\b/);
+  assert.doesNotMatch(read("docs/dev-process.md"), /node kit\/export\.mjs/, "書き出しの使い方を 2 か所に書かない");
+});
+
+test("docs/porting.md の移植元の版を取り出すコマンドは、移植元を変えずに、既定ブランチにマージ済みの版（作業中のブランチと未コミットの変更を含まない）を一時の場所に取り出す", () => {
+  withTemp((dir) => {
+    const origin = join(dir, "origin.git");
+    const src = join(dir, "移植元");
+    gitIn(dir, "init", "-q", "--bare", "-b", "master", origin);
+    gitIn(dir, "clone", "-q", origin, src);
+    write(src, "kit/a.md", "マージ済み\n");
+    gitIn(src, "add", "-A");
+    gitIn(src, "commit", "-qm", "1");
+    gitIn(src, "push", "-q", "origin", "HEAD");
+    gitIn(src, "remote", "set-head", "origin", "-a");
+    const merged = gitIn(src, "rev-parse", "HEAD");
+    gitIn(src, "switch", "-q", "-c", "work");
+    write(src, "kit/a.md", "作業中のコミット\n");
+    gitIn(src, "commit", "-qam", "2");
+    write(src, "kit/a.md", "未コミット\n");
+    const state = () => [
+      gitIn(src, "for-each-ref"),
+      gitIn(src, "status", "--porcelain"),
+      gitIn(src, "rev-parse", "HEAD"),
+    ];
+    const before = state();
+
+    const block = /```sh\n(src=<移植元>\n[\s\S]*?)```/.exec(read("docs/porting.md"))?.[1];
+    assert.ok(block, "docs/porting.md に、src=<移植元> で始まる sh のコマンドがある");
+    const script = `${block.replace("<移植元>", JSON.stringify(src))}\nprintf '%s\\n' "$kit" "$sha"\n`;
+    const r = spawnSync("bash", ["-euo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8" });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    const [kit = "", sha = ""] = r.stdout.trim().split("\n").slice(-2);
+    try {
+      assert.equal(sha, merged);
+      assert.equal(gitIn(kit, "rev-parse", "HEAD"), merged);
+      assert.equal(readFileSync(join(kit, "kit/a.md"), "utf8"), "マージ済み\n");
+      assert.equal(gitIn(kit, "status", "--porcelain"), "");
+      assert.deepEqual(state(), before, "移植元の参照・作業ツリーを変えない");
+    } finally {
+      if (kit) rmSync(kit, { recursive: true, force: true });
     }
   });
 });

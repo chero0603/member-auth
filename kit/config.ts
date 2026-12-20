@@ -60,6 +60,12 @@ export type KitConfig = {
    */
   codeReview?: string;
   /**
+   * 移植先が、承認した計画で kit から外したもの（書き出し・--update で写さず、診断で必須にしない。kit/export.ts の isOmitted・
+   * withoutOmitted）。書き出したファイルのパス（/ で終わるものはディレクトリ。.claude/hooks/ のスクリプトなら、それを呼ぶフックも）と、
+   * 「permissions.<種類>: <規則>」の形の権限の規則
+   */
+  omit?: string[];
+  /**
    * 無人実行の隔離環境（kit/sandbox.mjs。書かなければ使えない）。packages はイメージに足す OS のパッケージ（検査に要るもの）、
    * allow はコンテナから外へ通す「ホスト[:port]」（エージェントの API とログイン、パッケージの取得元。ほかは断る）。agent は中で
    * 動かすエージェントの CLI で、install はイメージに入れるシェルのコマンド（版を固定する）、env は渡す環境変数、login・status・
@@ -152,6 +158,9 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
         });
   const codeReview = root["codeReview"];
   if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
+  const omit = root["omit"];
+  const isOmit = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
+  if (omit !== undefined) need("omit", omit, isOmit, "文字列の配列");
   const sandbox = root["sandbox"] === undefined ? undefined : parseSandbox(section("sandbox"), need);
   const config = {
     project: project && {
@@ -227,6 +236,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
           }
         : {}),
       ...(isText(codeReview) ? { codeReview } : {}),
+      ...(isOmit(omit) ? { omit } : {}),
       ...(sandbox ? { sandbox } : {}),
     },
   };
