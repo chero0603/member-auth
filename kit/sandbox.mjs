@@ -25,7 +25,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./load-config.mjs";
 import {
@@ -35,6 +35,7 @@ import {
   imageTag,
   inspectProblems,
   dependencyChanges,
+  hookChanges,
   isolationArgs,
   issueText,
   localEndpoint,
@@ -431,9 +432,9 @@ if (action === "run") {
 }
 
 // fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
-// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）。依存のファイル（dependencyFiles）が
-// 変わっていれば、取り込みを案内せずに止まる（依存の追加・更新は人の承認が要るが、中のエージェントは確認なしで動くので、
-// 承認を求められない。取り込めば、検査が新しい依存をホストで動かす）
+// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）。依存のファイル（dependencyFiles）か
+// git のフックが変わっていれば、取り込みを案内せずに止まる（依存の追加・更新は人の承認が要るが、中のエージェントは確認なしで
+// 動くので、承認を求められない。取り込めば、検査が新しい依存をホストで動かす。フックは取り込みや push の時点で動く）
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
@@ -460,13 +461,26 @@ const report = await contained(`${names.agent}-report`, ["cat", `${WORK}/report.
 console.log(
   ok(report) ? `\nエージェントの報告（${WORK}/report.md）:\n${report.stdout}` : "\nエージェントの報告はありません。",
 );
-const changed = git("diff", "--name-only", "-z", `HEAD...${ref}`).stdout.split("\0").filter(Boolean);
+// 名前の変更は、消したファイルと足したファイルに分けて挙げる（依存のファイルを別の名前にしても見逃さない）
+const changed = git("diff", "--no-renames", "--name-only", "-z", `HEAD...${ref}`).stdout.split("\0").filter(Boolean);
 const dependencies = dependencyChanges(changed, config.dependencyFiles);
-if (dependencies.length) {
+const hookDir = git("rev-parse", "--path-format=absolute", "--git-path", "hooks").stdout.trim();
+const hooks = hookChanges(changed, relative(root, hookDir));
+const held = [
+  ...(dependencies.length
+    ? [`依存のファイル（${dependencies.join("、")}）が変わっています。依存の追加・更新は人の承認が要ります。`]
+    : []),
+  ...(hooks.length
+    ? [
+        `git のフック（${hooks.join("、")}）が変わっています。フックは取り込み（git merge）や push の時点で、審査の前にホストの権限で動きます。`,
+      ]
+    : []),
+];
+if (held.length) {
   fail(
     printable(
-      `依存のファイル（${dependencies.join("、")}）が変わっています。依存の追加・更新は人の承認が要るので、取り込みを案内せずに止めました。` +
-        `人が差分を見て承認するまで、取り込まないでください（git diff HEAD...${ref} -- ${dependencies.join(" ")}）。`,
+      `${held.join("\n")}\n取り込みを案内せずに止めました。` +
+        `人が差分を見て承認するまで、取り込まないでください（git diff HEAD...${ref} -- ${[...dependencies, ...hooks].join(" ")}）。`,
     ),
   );
 }

@@ -265,6 +265,13 @@ export function probeSpec(o: {
 export const dependencyChanges = (changed: string[], dependencyFiles: string[]) =>
   changed.filter((file) => dependencyFiles.includes(file));
 
+/**
+ * 変わったファイル（changed）のうち、git のフックのもの。hooks は、ホストで有効なフックの場所の、作業ツリーの直下からの相対パス
+ * （git rev-parse --git-path hooks）。作業ツリーの中にあれば、取り込んだコミットのフックが、取り込み（post-merge など）や push
+ * （pre-push）の時点で、審査の前にホストの権限で動く（作業ツリーの外（.. で始まる）なら、どの変更のパスとも合わない）
+ */
+export const hookChanges = (changed: string[], hooks: string) => changed.filter((file) => file.startsWith(`${hooks}/`));
+
 /** origin の URL から、利用者名とパスワード（トークン）を除いたもの。隔離環境に資格情報を渡さないため */
 export function publicRemote(url: string) {
   if (!/^https?:\/\//i.test(url)) return url;

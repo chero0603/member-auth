@@ -33,6 +33,7 @@ import {
   imageTag,
   inspectProblems,
   dependencyChanges,
+  hookChanges,
   isolationArgs,
   issueText,
   localEndpoint,
@@ -501,6 +502,14 @@ test("依存のファイル（kit.config.json の dependencyFiles）の変更は
   assert.deepEqual(dependencyChanges(["kit/gate.ts"], ["package.json"]), []);
 });
 
+test("git のフックの変更は、有効なフックの場所（作業ツリーからの相対パス）の下のものだけを挙げ、作業ツリーの外なら挙げない", () => {
+  const changed = [".githooks/post-merge", ".githooks/pre-push", ".githooks.md", "docs/.githooks/x", "kit/gate.ts"];
+  assert.deepEqual(hookChanges(changed, ".githooks"), [".githooks/post-merge", ".githooks/pre-push"]);
+  assert.deepEqual(hookChanges(["tools/hooks/pre-commit"], "tools/hooks"), ["tools/hooks/pre-commit"]);
+  for (const outside of ["", "..", "../hooks", "/home/u/hooks"])
+    assert.deepEqual(hookChanges(changed, outside), [], `作業ツリーの外（${outside}）はコミットで変えられない`);
+});
+
 // ---------- 起動の入口（kit/sandbox.mjs） ----------
 
 /** テストの kit.config.json の sandbox（エージェントは偽の名前 agent-cli） */
@@ -965,30 +974,60 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
   });
 });
 
-test("fetch は、依存のファイル（dependencyFiles）が変わっていれば、受け取っても取り込みを案内せずに 1 で終える（依存の追加・更新は人の承認が要るのに、中は確認なしで動くため）", async () => {
+test("fetch は、依存のファイル（dependencyFiles。名前を変えて別のファイルにしたときも）か git のフックが変わっていれば、受け取っても取り込みを案内せずに 1 で終える（依存の追加・更新は人の承認が要るのに中は確認なしで動き、フックは取り込みや push で審査の前にホストで動くため）", async () => {
+  /** 中のエージェントの変更（change）を clone でコミットし、bundle にして fetch する */
+  const fetchChange = (p: Place, dir: string, change: (clone: string, git: (...args: string[]) => string) => void) => {
+    const clone = join(dir, "clone");
+    execFileSync("git", ["clone", "-q", "-b", "chore/7-x", p.repo, clone]);
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, encoding: "utf8" });
+    change(clone, git);
+    writeFileSync(join(clone, "src.ts"), "export {};\n");
+    git("add", "-A");
+    git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "依存を変えた");
+    const bundle = join(dir, "out.bundle");
+    git("bundle", "create", "-q", bundle, `${p.base}..HEAD`);
+    const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" });
+    const r = sandbox(p, ["fetch", "7"], { volumes: [work], bundle, report: "報告\n" });
+    assert.equal(r.status, 1, r.stdout);
+    assert.match(r.stderr, /人が差分を見て承認するまで、取り込まないでください/);
+    assert.ok(!r.stdout.includes("git merge --ff-only"), "取り込みを案内しない");
+    assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" }), head);
+    assert.equal(
+      execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
+      git("rev-parse", "HEAD"),
+      "人が見られるように、受け取りはする",
+    );
+    return r;
+  };
   await withPlace(async (p) => {
     await withTemp((dir) => {
-      const clone = join(dir, "clone");
-      execFileSync("git", ["clone", "-q", "-b", "chore/7-x", p.repo, clone]);
-      writeFileSync(join(clone, "package.json"), '{"dependencies":{"left-pad":"1.3.0"}}\n');
-      writeFileSync(join(clone, "src.ts"), "export {};\n");
-      const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, encoding: "utf8" });
-      git("add", ".");
-      git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "依存を足した");
-      const bundle = join(dir, "out.bundle");
-      git("bundle", "create", "-q", bundle, `${p.base}..HEAD`);
-      const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" });
-      const r = sandbox(p, ["fetch", "7"], { volumes: [work], bundle, report: "報告\n" });
-      assert.equal(r.status, 1, r.stdout);
-      assert.match(r.stderr, /依存のファイル（package\.json）が変わっています/);
-      assert.match(r.stderr, /人が差分を見て承認するまで、取り込まないでください/);
-      assert.ok(!r.stdout.includes("git merge --ff-only"), "取り込みを案内しない");
-      assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" }), head);
-      assert.equal(
-        execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
-        git("rev-parse", "HEAD"),
-        "人が見られるように、受け取りはする",
+      const r = fetchChange(p, dir, (clone) =>
+        writeFileSync(join(clone, "package.json"), '{"dependencies":{"left-pad":"1.3.0"}}\n'),
       );
+      assert.match(r.stderr, /依存のファイル（package\.json）が変わっています/);
+    });
+  });
+  await withPlace(async (p) => {
+    const lock = `{"lockfileVersion":3,"packages":{"":{"name":"x"},"node_modules/left-pad":{"version":"1.3.0"}}}\n`;
+    writeFileSync(join(p.repo, "package-lock.json"), lock);
+    execFileSync("git", ["add", "package-lock.json"], { cwd: p.repo });
+    execFileSync("git", ["commit", "-q", "-m", "ホストの依存のファイル"], { cwd: p.repo });
+    await withTemp((dir) => {
+      // npm は npm-shrinkwrap.json を package-lock.json より先に使う。git は名前の変更として扱い、一覧には新しい名前だけを出す
+      const r = fetchChange(p, dir, (_clone, git) => git("mv", "package-lock.json", "npm-shrinkwrap.json"));
+      assert.match(r.stderr, /依存のファイル（package-lock\.json）が変わっています/);
+    });
+  });
+  await withPlace(async (p) => {
+    // ホストは、作業ツリーの中のフックを使う（このリポジトリの .githooks と同じ）
+    execFileSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: p.repo });
+    await withTemp((dir) => {
+      const r = fetchChange(p, dir, (clone) => {
+        mkdirSync(join(clone, ".githooks"));
+        writeFileSync(join(clone, ".githooks", "post-merge"), "#!/bin/sh\necho 取り込みで動く\n", { mode: 0o755 });
+      });
+      assert.match(r.stderr, /git のフック（\.githooks\/post-merge）が変わっています/);
+      assert.match(r.stderr, /取り込み（git merge）や push の時点で/);
     });
   });
 });
