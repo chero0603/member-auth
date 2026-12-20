@@ -171,16 +171,36 @@ export function closesBlocker(
 }
 
 /**
+ * 本文の囲みのコードブロック（CommonMark の fenced code block）を、それぞれ 1 文字（`）の行に置き換える。開きは行の頭
+ * （字下げと箇条書きの印のあと）の 3 つ以上の ` か ~ で、` の開きの後ろに ` があれば文中のコードとみなす。閉じは開きと
+ * 同じ文字で開きより短くなく、後ろは空白だけ。閉じなければ本文の最後まで続く
+ */
+function withoutFencedCode(body: string): string {
+  const lines: string[] = [];
+  let fence = "";
+  for (const line of body.split(/\r?\n/)) {
+    if (fence) {
+      const [, marks = ""] = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line) ?? [];
+      if (marks.startsWith(fence)) fence = "";
+      continue;
+    }
+    const [, marks = "", info = ""] = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    if (marks && !(marks.startsWith("`") && info.includes("`"))) {
+      fence = marks;
+      lines.push("`");
+    } else lines.push(line);
+  }
+  return lines.join("\n");
+}
+
+/**
  * Issue のブランチの PR の本文に、人を待たずに決めたことの節（## Decisions）があり、中身が書いてあるか。ひな形の説明
  * （HTML コメント）だけなら空とみなす。何も決めていなければ「なし」と書く。Issue のブランチでない PR は確かめない（null）
  */
 export function decisionsBlocker(branch: string, body: string): string | null {
   if (!branchIssue(branch)) return null;
-  // コードブロック（貼った出力）の中の見出しは数えない。中身として数えるので、1 文字は残す。囲みは行の頭
-  // （字下げと箇条書きの印のあと。箇条書きの中のコードブロックは字下げが深い）のものだけを組にする。
-  // 文中の ``` はコードブロックを始めない
-  const fenced = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*```[\s\S]*?^[ \t]*```/gm;
-  const text = body.replace(/<!--[\s\S]*?-->/g, "").replace(fenced, "`");
+  // コードブロック（貼った出力）の中の見出しは数えない
+  const text = withoutFencedCode(body.replace(/<!--[\s\S]*?-->/g, ""));
   if (/^## Decisions[ \t\r]*\n\s*(?!#{1,2} )\S/m.test(text)) return null;
   return "本文の「## Decisions」の節が無いか空です。完了条件から決まらず自分で決めたこと（無ければ「なし」）を書き、gh pr edit <PR> --body-file <ファイル> で本文を直してください。";
 }

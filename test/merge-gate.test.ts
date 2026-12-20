@@ -245,6 +245,39 @@ test("箇条書きの中のコードブロックも、行の頭の囲みと同�
   );
 });
 
+test("行の頭でも、後ろにバッククォートのある 3 つのバッククォートは文中のコードで、コードブロックを始めない", () => {
+  const inline = "## What changed\n\n- ```a `b` c``` を例に追加\n\n";
+  const filled = `Closes #318\n\n${inline}## Decisions\n\nなし\n\n## Verification\n\n\`\`\`\n$ npm test\n\`\`\`\n`;
+  assert.equal(decisionsBlocker("fix/318-x", filled), null, "Decisions に内容がある");
+  const empty = `Closes #318\n\n${inline}## Decisions\n\n## Verification\n\n\`\`\`\n## Decisions\nなし\n\`\`\`\n`;
+  assert.match(
+    decisionsBlocker("fix/318-x", empty) ?? "",
+    /Decisions/,
+    "空の Decisions を、出力の中の見出しで通さない",
+  );
+});
+
+test("コードブロックは、開きと同じ文字で開きより短くない囲みで閉じ、閉じなければ本文の最後まで続く", () => {
+  const output = (fenced: string) => `Closes #318\n\n## Decisions\n\n## Verification\n\n${fenced}`;
+  const block = (open: string, close: string) => output(`${open}\n## Decisions\nなし\n${close}\n`);
+  assert.match(decisionsBlocker("fix/318-x", block("~~~", "~~~")) ?? "", /Decisions/, "チルダの囲み");
+  assert.match(
+    decisionsBlocker("fix/318-x", output("````\n```\n## Decisions\nなし\n```\n````\n")) ?? "",
+    /Decisions/,
+    "長い囲みの中の短い囲み",
+  );
+  assert.match(
+    decisionsBlocker("fix/318-x", output("```\n```text\n## Decisions\nなし\n```\n")) ?? "",
+    /Decisions/,
+    "後ろに文字のある囲みは閉じない",
+  );
+  assert.match(
+    decisionsBlocker("fix/318-x", "Closes #318\n\n```\n貼った出力\n\n## Decisions\n\nなし\n") ?? "",
+    /Decisions/,
+    "閉じない囲みのあとの見出しは、コードブロックの中",
+  );
+});
+
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
   assert.equal(
