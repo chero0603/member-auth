@@ -48,6 +48,10 @@ const OTHER_DEPENDENCY_FORMS = [
   "pkg set dependencies.zod=1.0.0",
   "pkg delete dependencies.zod",
   "pkg fix",
+  "pkg --force set dependencies.zod=1.0.0",
+  "pkg -w kit delete dependencies.zod",
+  "pkg --force fix",
+  "pkg --force fix --json",
   "prune",
   "approve-scripts esbuild",
 ];
@@ -85,6 +89,7 @@ test("依存を変えない npm のコマンド（確かめ・入れ直し・一
     "npm audit signatures",
     "npm pkg get dependencies",
     "npm pkg get",
+    "npm pkg --json get dependencies",
     "npm --prefix kit ls dedupe-library",
     "npm --prefix kit audit",
     "npm ls dedupe",

@@ -82,6 +82,10 @@
       "Bash(npm approve-scripts *)",
       "Bash(npm pkg set *)",
       "Bash(npm pkg delete *)",
+      "Bash(npm pkg -* set *)",
+      "Bash(npm pkg -* delete *)",
+      "Bash(npm pkg -* fix)",
+      "Bash(npm pkg -* fix *)",
       "Bash(npm -* audit fix)",
       "Bash(npm -* audit fix *)",
       "Bash(npm -* audit -* fix)",
@@ -106,6 +110,10 @@
       "Bash(npm -* install-test *)",
       "Bash(npm -* pkg set *)",
       "Bash(npm -* pkg delete *)",
+      "Bash(npm -* pkg -* set *)",
+      "Bash(npm -* pkg -* delete *)",
+      "Bash(npm -* pkg -* fix)",
+      "Bash(npm -* pkg -* fix *)",
       "Edit(/package.json)",
       "Edit(/package-lock.json)"
     ]
