@@ -88,7 +88,9 @@ test("招待の取り消しは参加前だけ。パスキーのやり直しは�
 
 test("操作の記録は新しい順に 50 件ずつ返し、1 年を過ぎたものは掃除で消す", async () => {
   const { binding, db } = admins();
-  const add = db.prepare('INSERT INTO "auditLog" VALUES (?, ?, ?, ?, ?)');
+  const add = db.prepare(
+    'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)',
+  );
   for (let i = 0; i < 51; i++)
     add.run(`l${i}`, "a1", "admin.invite", `t${i}`, new Date(Date.now() - i * MINUTE).toISOString());
   add.run("gone", "left", "old.action", "t", new Date(Date.now() - 364 * DAY).toISOString());

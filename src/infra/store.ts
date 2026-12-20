@@ -2,6 +2,7 @@
 import { adminStore } from "./db/admins.ts";
 import { auditLogStore } from "./db/audit-log.ts";
 import { deviceStore } from "./db/devices.ts";
+import { memberStore } from "./db/members.ts";
 import { passkeyStore, sessionStore } from "./db/credentials.ts";
 import { signUpStore } from "./db/signups.ts";
 import { membershipStore, tenantStore } from "./db/tenants.ts";
@@ -19,6 +20,7 @@ export const createStore = (db: D1Database) => ({
   auditLog: auditLogStore(db),
   tenants: tenantStore(db),
   memberships: membershipStore(db),
+  members: memberStore(db),
 });
 
 export type Store = ReturnType<typeof createStore>;

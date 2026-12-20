@@ -297,39 +297,20 @@ npx wrangler d1 execute DB --remote --command "UPDATE adminUser SET inviteExpire
 
 ### お問い合わせを受けたとき（メールアドレス・電話番号）
 
-管理機能ができるまで（#97）は、お問い合わせを受けて、人が本番の D1 を直します。本人の確かめ方（登録の日時・お名前・電話番号を伺うなど）と、確かめられなかったときの扱いは、運営が決めます。本番に届くコマンド（`--remote`）は、人が実行します。
+管理画面（`/admin/members`）で行います（#97。決まりは `docs/rules.md` の「サービス管理者」の「会員の連絡先を直す」）。本人の確かめ方（登録の日時・お名前・電話番号を伺うなど）と、確かめられなかったときの扱いは、運営が決めます。
 
-1. 対象の会員を確かめる（メールアドレスで探すときは小文字で書く）
-
-   ```sh
-   npx wrangler d1 execute DB --remote --command "SELECT id, email, phoneNumber, familyName, givenName, createdAt FROM user WHERE email = '<今のアドレス>' OR phoneNumber = '<電話番号>'"
-   ```
-
-2. メールアドレスが使えなくなった会員のアドレスを書き換える。新しいアドレスは小文字で書き、ほかの会員のものでないことを 1 の SELECT で先に確かめる（ほかの会員のものなら、一意の制約で失敗する）
+1. 管理画面の「会員」で、伺ったメールアドレス・携帯電話番号・会員の ID のどれかを入れて探す（完全一致だけ。連絡先は伏せて出る）
+2. 会員の画面で、次のどちらかを行う。理由には問い合わせの番号などを書き、お名前・連絡先は書かない
+   - メールアドレスが使えなくなった会員: 「メールアドレスを書き換える」に新しいアドレスを入れる。会員のログイン中の端末はすべてログアウトし、前と新しいアドレスに通知が届く
+   - ほかの会員が登録している電話番号: 番号を登録している前の会員を探し、「電話番号を外す」。前の会員の確認済みのアドレスに通知が届き、その会員は次に電話番号を入力する
+3. 乗っ取られてメールアドレスを変えられたと分かったとき（前のアドレスに届く通知から問い合わせがあったときなど）は、メールアドレスを書き換えたうえで、乗っ取られたあとに足されたパスキーと LINE・Google を確かめて消す。これは管理画面ではできないので、人が本番の D1 で行う（本番に届くコマンド（`--remote`）は人が実行する。`createdAt` で見分ける）
 
    ```sh
-   npx wrangler d1 execute DB --remote --command "UPDATE user SET email = '<新しいアドレス>', emailVerified = 1, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = '<会員の id>'"
-   ```
-
-   乗っ取られてメールアドレスを変えられたと分かったとき（前のアドレスに届く通知から問い合わせがあったときなど）は、続けて、その会員のログイン状態をすべて消し、乗っ取られたあとに足されたパスキーと LINE・Google を確かめて消す（`createdAt` で見分ける）
-
-   ```sh
-   npx wrangler d1 execute DB --remote --command "DELETE FROM session WHERE userId = '<会員の id>'"
    npx wrangler d1 execute DB --remote --command "SELECT id, name, createdAt FROM passkey WHERE userId = '<会員の id>'"
    npx wrangler d1 execute DB --remote --command "SELECT id, providerId, createdAt FROM account WHERE userId = '<会員の id>'"
    npx wrangler d1 execute DB --remote --command "DELETE FROM passkey WHERE id = '<消すパスキーの id>' AND userId = '<会員の id>'"
    npx wrangler d1 execute DB --remote --command "DELETE FROM account WHERE id = '<消すログイン方法の id>' AND userId = '<会員の id>'"
    ```
-
-3. ほかの会員が登録している電話番号を、前の会員から外す（番号はハイフンなしの 11 桁）。外された会員は、次にログインしたときに電話番号の入力を求められる
-
-   ```sh
-   npx wrangler d1 execute DB --remote --command "UPDATE user SET phoneNumber = NULL, updatedAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE phoneNumber = '<電話番号>'"
-   ```
-
-4. 電話番号を外された会員には、その会員の確認済みのメールアドレスへ、運営から連絡する（番号を外したことと、心当たりが無ければ問い合わせてほしいこと）
-
-手順の SQL は、`npm run dev:isolated` のデータで試せます（`--remote` の代わりに `--local --persist-to .wrangler/isolated` を付ける）。
 
 ### 確認コードの異常の通知
 

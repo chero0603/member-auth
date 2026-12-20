@@ -69,6 +69,13 @@ export const FIELDS = {
     autocomplete: "organization",
     maxlength: 30,
   },
+  reason: {
+    id: "reason",
+    label: "理由",
+    rule: "username",
+    hint: "1〜30文字。例：問い合わせ番号 1234、本人確認済み。お名前・連絡先などの個人情報は書かないでください（操作の記録に残ります）。",
+    maxlength: 30,
+  },
   email: {
     id: "email",
     label: "メールアドレス",

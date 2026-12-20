@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
 import {
   adminInviteMail,
+  supportChangedMail,
   tenantInviteMail,
   emailChangedMail,
   type Mail,
@@ -129,6 +130,8 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     signUpTakenMail(config, "taro@example.jp", "LINE"),
     adminInviteMail(config, "taro@example.jp"),
     tenantInviteMail(config, "taro@example.jp", "さくら", "member"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "email"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "phone"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -183,4 +186,27 @@ test("事業者のスタッフへの招待: 事業者の名前と役割、7 日�
     m.text,
     /ログインして「参加する」を押してください。\n心当たりがない場合は、このメールを削除してください。/,
   );
+});
+
+test("運営が連絡先を直したときの通知: 運営が変えたこと、ログアウトしたこと、次にすることを書く", () => {
+  const email = supportChangedMail(config, "taro@example.jp", WHEN, "email");
+  assert.deepEqual(
+    [email?.to, email?.subject],
+    ["taro@example.jp", "【テスト会員】運営がメールアドレスを変更しました"],
+  );
+  assert.match(
+    email.text,
+    /^テスト会員の会員情報のメールアドレスを、お問い合わせを受けて運営が変更しました。ログイン中の端末は、すべてログアウトしました。/,
+  );
+  assert.match(email?.text ?? "", /今後は、新しいメールアドレスでログインしてください。/);
+  const phone = supportChangedMail(config, "taro@example.jp", WHEN, "phone");
+  assert.equal(phone?.subject, "【テスト会員】運営が電話番号の登録を外しました");
+  assert.match(phone?.text ?? "", /次にログインしたときに、お使いの携帯電話番号を入力してください。/);
+  for (const m of [email, phone]) {
+    assert.match(m?.text ?? "", new RegExp(`日時：${WHEN}（日本時間）`));
+    assert.match(
+      m?.text ?? "",
+      /心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の案内に従ってお問い合わせください。/,
+    );
+  }
 });

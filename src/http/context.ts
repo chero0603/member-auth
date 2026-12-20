@@ -28,6 +28,8 @@ export type Services = {
   store: Store;
   /** 通知メールを送信待ちに保存して、バックグラウンドで送る */
   queueMail: (mail: Mail) => Promise<void>;
+  /** 送信待ちのメールを、バックグラウンドで送る（操作と同じトランザクションで送信待ちに入れたとき） */
+  sendQueuedMails: () => void;
   /** アイコンの画像の変換と、R2 の読み書き（src/infra/icons.ts） */
   icons: IconStore;
   /** 暗号化した Cookie の読み書き（鍵は中に閉じ込めてある） */
