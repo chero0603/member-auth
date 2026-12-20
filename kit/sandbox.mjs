@@ -89,9 +89,9 @@ if (server.error || !ok(server)) {
       "エージェントは動かしません。ホストで代わりに無人で動かさないでください。",
   );
 }
-// DOCKER_HOST は context より先に効く
-const endpoint =
-  process.env["DOCKER_HOST"] || docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.trim();
+// Docker 自身が使うと答えた接続先で判定する（DOCKER_HOST・DOCKER_CONTEXT・docker context use の優先を、ここで決めない。
+// 今の context を名前なしで調べると、DOCKER_HOST があればそれを指す既定の context を返す。29.6.2 で確かめた）
+const endpoint = docker("context", "inspect", "--format", "{{.Endpoints.docker.Host}}").stdout.trim();
 if (!localEndpoint(endpoint)) {
   fail(
     `Docker の接続先が手元の Docker ではありません（${endpoint}）。作業ツリーとログインをほかのマシンに置かないよう、` +
@@ -436,7 +436,7 @@ if (action === "run") {
 
 // fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
 // （中のエージェントが書いたフック・エージェントのフック・スクリプトを、人が読む前にホストの権限で動かさないため）。取り込みは
-// 人が差分を読んでから行う（人の判断。#319 のコメント）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
+// 人が差分を読んでから行う（2026-12-20 に人が決定、#310）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
 // 確認なしで動くので承認を求められない）と git のフック（取り込みや push の時点で動く）の変更は、特に読むファイルとして挙げる
 ensureNetwork(false);
 const exported = await contained(
@@ -485,7 +485,7 @@ console.log(
       "",
       "取り込み（git merge）は人が行います（AI エージェントは取り込みません）。取り込むと、git のフック・エージェントのフック・" +
         "検査のテストなど、受け取ったファイルが審査の前にホストの権限で動くためです。",
-      `人が差分（git diff HEAD...${ref}）を読んでから、Issue のブランチで git merge --ff-only ${ref} で取り込み、` +
+      `人が差分（git diff --no-relative HEAD...${ref}）を読んでから、Issue のブランチで git merge --ff-only ${ref} で取り込み、` +
         "/issue-run の手順 6（push と PR）から続けます。",
       ...(notes.length ? ["特に読むファイル:", ...notes] : []),
     ].join("\n"),

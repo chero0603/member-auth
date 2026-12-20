@@ -591,7 +591,7 @@ const [cmd, sub] = args;
 if (cmd === "version") process.exit(scenario.daemonDown ? 1 : 0);
 if (cmd === "image") { out([{ Config: { Env: ["PATH=/usr/local/bin:/usr/bin", "NODE_VERSION=26"] } }]); process.exit(0); }
 if (cmd === "build") process.exit(0);
-if (cmd === "context") { out(scenario.endpoint || "unix:///var/run/docker.sock"); process.exit(0); }
+if (cmd === "context") { out(scenario.endpoint || process.env.DOCKER_HOST || "unix:///var/run/docker.sock"); process.exit(0); }
 if (cmd === "network" && sub === "inspect") { if (!networks[args[2]]) process.exit(1); out([networks[args[2]]]); process.exit(0); }
 if (cmd === "network" && sub === "create") {
   // ignoreOptions: 古い Docker などで、付けた指定が効かない
@@ -857,8 +857,17 @@ test("隔離不能時の停止: Docker が無い・動かない・手元でな�
     assert.match(
       r.stderr,
       /手元の Docker ではありません（tcp:\/\/10\.0\.0\.5:2375）/,
-      "DOCKER_HOST は context より先に効く",
+      "DOCKER_HOST の接続先も、Docker が使う接続先として判定する",
     );
+    // 環境変数の優先を自分で決めず、Docker が使うと答えた接続先で判定する（DOCKER_HOST が手元でも、Docker がリモートと答えれば止まる）
+    const remote = sandbox(
+      p,
+      ["start", "7"],
+      { endpoint: "ssh://u@build-host" },
+      { DOCKER_HOST: "unix:///var/run/docker.sock" },
+    );
+    assert.equal(remote.status, 1, remote.stderr);
+    assert.match(remote.stderr, /手元の Docker ではありません（ssh:\/\/u@build-host）/);
     assert.ok(
       !calls(p).some((c) => ["build", "create", "volume", "network"].includes(c.args[0] ?? "")),
       "何も作らない",
@@ -999,6 +1008,10 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
       );
       assert.match(r.stdout, /取り込み（git merge）は人が行います/, "AI エージェントは取り込まない");
       assert.match(r.stdout, /git merge --ff-only refs\/sandbox\/7/, "人に取り込み方を出す");
+      assert.ok(
+        r.stdout.includes("git diff --no-relative HEAD...refs/sandbox/7"),
+        "読む差分のコマンドも、diff.relative の設定やサブディレクトリに依らずリポジトリ全体を出す",
+      );
       assert.ok(!r.stdout.includes("特に読むファイル"), "依存のファイルとフックが変わらなければ挙げない");
       assert.ok(r.stdout.includes("報告[2Jです") && !r.stdout.includes("\u001b"), r.stdout);
     });
