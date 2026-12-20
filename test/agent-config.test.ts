@@ -323,3 +323,8 @@ test("終了時の検査が失敗し続けても、続けて止めるのは 3 �
     }
   }
 });
+
+test("マージ後の確認は main への切り替えと後始末の成功を待って実行する", () => {
+  const skill = readFileSync(join(SKILLS, "pr-merge/SKILL.md"), "utf8");
+  assert.ok(skill.includes("node kit/finish-branch.mjs <PR> && node kit/deploy-check.mjs --after-merge <PR> <SHA>"));
+});
