@@ -91,7 +91,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 ## 6. 承認の後: 導入して重なりを整理する
 
 1. 移植先で作業ブランチを作る（移植先に決まりがあれば、それに従う）
-2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る。Git の `core.hooksPath` を `.githooks` に向け、元の値を出す。kit のフックは `core.hooksPath` を変えるコマンドを止めるので、自分では設定しない）
+2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る。Git の `core.hooksPath` を `.githooks` に向け、元の値を出す（まだ有効でない `.githooks/` に kit と違うフックがあれば、向けずに挙げる）。kit のフックは `core.hooksPath` を変えるコマンドを止めるので、自分では設定しない）
 3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、前のフックの場所の検査を `commands` に移し、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
 4. 確かめる。5 の確かめ方をすべて行い、変更前の版と比べる（`git diff <元のブランチ>`）
 5. コミットし、変えたこと・残した保護・確かめた結果・確かめられなかったことを報告する

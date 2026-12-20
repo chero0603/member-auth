@@ -2038,6 +2038,37 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
   });
 });
 
+test("移植先の .githooks/ がまだ有効でなく、kit と違うフック（中身が違う・kit に無い）を含めば、書き出しは core.hooksPath を変えずに、そのファイルを挙げて 1 で終える。すでに .githooks を指していれば、移植先のフックのまま使う", () => {
+  withTemp((dir) => {
+    const hooksPath = (dest: string) =>
+      spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: dest, encoding: "utf8" }).stdout.trim();
+    for (const [name, file, active] of [
+      ["changed", ".githooks/pre-commit", false],
+      ["extra", ".githooks/post-merge", false],
+      ["active", ".githooks/pre-commit", true],
+    ] as const) {
+      const dest = join(dir, name);
+      mkdirSync(dest);
+      gitIn(dest, "init", "-q");
+      write(dest, file, "#!/bin/sh\necho own\n");
+      if (active) gitIn(dest, "config", "core.hooksPath", ".githooks");
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "--no-verify", "-qm", "導入前");
+      const r = exportTo(dest);
+      if (active) {
+        assert.equal(r.status, 0, r.stdout + r.stderr);
+        assert.doesNotMatch(r.stdout, /core\.hooksPath/);
+      } else {
+        assert.equal(r.status, 1, r.stdout + r.stderr);
+        const listed = r.stdout.split(/kit と違うフックがある[^\n]*\n/)[1] ?? "";
+        assert.equal(listed.split("\n")[0]?.trim(), file, r.stdout);
+      }
+      assert.equal(hooksPath(dest), active ? ".githooks" : "", name);
+      assert.equal(readFileSync(join(dest, file), "utf8"), "#!/bin/sh\necho own\n", "移植先のフックを変えない");
+    }
+  });
+});
+
 test("書き出した先（.kit-version）へ、別の版から書き出そうとすると、何も書かずに止まり、--diff と --update を案内する。同じ版なら、記録したプリセットで足りないものだけを写し、違うプリセットなら止まる。--diff は付けたプリセットで比べる", () => {
   withTemp((dir) => {
     const core = { files: ["docs/"], settings: "kit/settings.core.json", create: {} };

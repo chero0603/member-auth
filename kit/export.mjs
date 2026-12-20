@@ -28,6 +28,7 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -515,13 +516,28 @@ const hooksSet = (() => {
   } catch {
     // 指す先が無い。下で向け直す
   }
+  // まだ有効でない .githooks/ に、kit と違うフック（上書きしなかった・ぶつかった・kit に無いもの）があれば、黙って有効にしない
+  const unsure = new Set([...kept, ...blocked, ...conflicts]);
+  const own = readdirSync(target(".githooks"))
+    .map((name) => `.githooks/${name}`)
+    .filter((file) => !files.includes(file) || unsure.has(file));
+  if (own.length) {
+    report(
+      "移植先の .githooks/ に kit と違うフックがあるので、git の core.hooksPath を変えませんでした。中身を確かめてから、git config core.hooksPath .githooks を人に頼んでください:",
+      own,
+    );
+    return false;
+  }
   if (destGit("config", "core.hooksPath", ".githooks").status !== 0) {
     console.log(
       "git の core.hooksPath を .githooks に向けられませんでした。git config core.hooksPath .githooks を人に頼んでください。",
     );
     return false;
   }
-  const undo = previous === null ? "git config --unset core.hooksPath" : `git config core.hooksPath '${previous}'`;
+  const undo =
+    previous === null
+      ? "git config --unset core.hooksPath"
+      : `git config core.hooksPath '${previous.replaceAll("'", "'\\''")}'`;
   console.log(`git の core.hooksPath を ${previous ?? "未設定"} から .githooks に変えました（戻すときは ${undo}）。`);
   return true;
 })();
