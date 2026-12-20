@@ -1528,7 +1528,7 @@ for (const [example, branch] of [
       // Git の設定を変えるのは人だけ（AI エージェントのフックは core.hooksPath を変えるコマンドを止める）。書き出しは頼むコマンドを出す
       assert.match(exported.stdout, /マージの後に人が git config core\.hooksPath \.githooks で有効にします/);
       assert.equal(
-        spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: dest }).status,
+        spawnSync("git", ["config", "--local", "--get", "core.hooksPath"], { cwd: dest }).status,
         1,
         "書き出しは変えない",
       );
