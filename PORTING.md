@@ -71,7 +71,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 
 | 役割 | kit | 重なりの解き方 |
 | --- | --- | --- |
-| コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は消す案にする。ただし、人が `core.hooksPath` を `.githooks` に向けるまでは、今の `core.hooksPath` の先の `pre-commit` を、`.githooks/pre-commit` を呼ぶだけの形にして残す。消すと、向けるまでコミット前の検査が動かない。消すのは向けた後）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
+| コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は消す案にする。ただし、人が `core.hooksPath` を `.githooks` に向けるまでは、今の `core.hooksPath` の先が移植先の中で git が管理する場所なら、そこの `pre-commit` を、`.githooks/pre-commit` を呼ぶだけの形にして残す。消すと、向けるまでコミット前の検査が動かない。移植先の外（ほかのリポジトリと共有するフックなど）と `.git/hooks` は変えず、向けるまでそのまま動かす。残したものを消すのは、人が向けた後）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
 | 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックがあれば残し、kit のものを `omit` に書く（既存の検査を外す変更は、Copilot CLI の自動承認が承認の後も断った）。既存のフックが失敗で作業を止めないとき（Claude Code は終了コード 2 で止める）は、計画にそう書く |
 | 全体の検査 | `node kit/run.mjs check` が `commands.check` を実行 | CI は既存の工程のまま、同じコマンドを呼ぶ |
 | 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
@@ -96,7 +96,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る。Git のフックの場所（`core.hooksPath`）は変えない）
 3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、前のフックの場所の検査を `commands` に移し（人が向けるまでは、前の場所の `pre-commit` から `.githooks/pre-commit` を呼ぶ。4 の表）、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
 4. 確かめる。5 の確かめ方をすべて行い、変更前の版と比べる（`git diff <元のブランチ>`）
-5. コミットし、変えたこと・残した保護・確かめた結果・確かめられなかったことを報告する。報告では、移植先の既定ブランチに入った後に `git config core.hooksPath .githooks` を打つよう人に頼む（今の値と戻し方を添える。どのブランチにも効くので、`.githooks/` の無いブランチではフックが動かなくなるため。kit のフックは `core.hooksPath` を変えるコマンドを止めるので、自分では設定しない）
+5. コミットし、変えたこと・残した保護・確かめた結果・確かめられなかったことを報告する。報告では、移植先の既定ブランチに入った後に `git config core.hooksPath .githooks` を打つよう人に頼む（今の値と戻し方、向けた後に消してよいものを添える。どのブランチにも効くので、`.githooks/` の無いブランチではフックが動かなくなるため。kit のフックは `core.hooksPath` を変えるコマンドを止めるので、自分では設定しない）
 
 ## 7. 版の更新
 
