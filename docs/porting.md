@@ -70,7 +70,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 | 役割 | kit | 重なりの解き方 |
 | --- | --- | --- |
 | コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は消す案にする）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
-| 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックを消す。残すなら kit のものを `omit` に書く |
+| 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックがあれば残し、kit のものを `omit` に書く（既存の検査を外す変更は、CLI の自動承認が承認の後も断る） |
 | 全体の検査 | `node kit/run.mjs check` が `commands.check` を実行 | CI は既存の工程のまま、同じコマンドを呼ぶ |
 | 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
 | 操作の事前許可 | 置かない（CLI の標準の自動承認を使う。`docs/dev-process.md` の「開発の進め方」） | 既存の allow の一覧は、標準の自動承認で足りるなら消す案にする |
@@ -85,14 +85,14 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 - 移植元のパスと `$sha`、場合（初回・再実行・版の更新）、選ぶプリセット（下の「書き出しの仕組み」）
 - 項目ごとの維持・削除・置換・追加と、その理由。kit から外すものと、`omit` に書く値（外せない保護は、下の「書き出しの仕組み」）
 - 新しい権限の判断（`--diff` の足りない規則と、足す・外す規則）と、ぶつかるファイル（`--diff` の「違う:」）
-- 確かめ方（移植先の既存の検査、`node kit/run.mjs check`、`node kit/doctor.mjs`、わざと失敗させてコミットが止まること、同じ工程の検査が 1 回だけ動くこと、`--diff` に違いが無いこと）と、戻し方（作業ブランチを消す。マージした後なら `git revert`。`core.hooksPath` はリポジトリに残らないので、元の値に戻す）
+- 確かめ方（移植先の既存の検査、`node kit/run.mjs check`、`node kit/doctor.mjs`、わざと失敗させて `git hook run pre-commit` が失敗で終わること（壊したものはコミットしない）、同じ工程の検査が 1 回だけ動くこと、`--diff` に違いが無いこと）と、戻し方（作業ブランチを消す。マージした後なら `git revert`。`core.hooksPath` はリポジトリに残らないので、書き出しが出した元の値に戻す）
 - 判断が要る点と、推奨案
 
 ## 6. 承認の後: 導入して重なりを整理する
 
 1. 移植先で作業ブランチを作る（移植先に決まりがあれば、それに従う）
-2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る）
-3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、Git のフックを `.githooks/` に 1 つにし（`git config core.hooksPath .githooks`）、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
+2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る。Git の `core.hooksPath` を `.githooks` に向け、元の値を出す。kit のフックは `core.hooksPath` を変えるコマンドを止めるので、自分では設定しない）
+3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、前のフックの場所の検査を `commands` に移し、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
 4. 確かめる。5 の確かめ方をすべて行い、変更前の版と比べる（`git diff <元のブランチ>`）
 5. コミットし、変えたこと・残した保護・確かめた結果・確かめられなかったことを報告する
 

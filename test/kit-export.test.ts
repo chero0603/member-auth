@@ -681,7 +681,7 @@ test("検査だけで書き出した先の .kit-version に github を足して 
     assert.equal(version[1], "presets:");
     write(dest, ".kit-version", [version[0], "presets: github", ...version.slice(2)].join("\n"));
     gitIn(dest, "add", "-A");
-    gitIn(dest, "commit", "-qm", "github を足す");
+    gitIn(dest, "commit", "--no-verify", "-qm", "github を足す");
     const r = exportTo(dest, "--update");
     assert.equal(r.status, 1, r.stdout + r.stderr);
     assert.match(
@@ -694,7 +694,7 @@ test("検査だけで書き出した先の .kit-version に github を足して 
     const paths = [...reviewPaths(JSON.stringify(config)), ".github/"];
     write(dest, "kit.config.json", `${JSON.stringify({ ...config, securityReviewPaths: paths }, null, 2)}\n`);
     gitIn(dest, "add", "-A");
-    gitIn(dest, "commit", "-qm", "審査の対象に .github/ を足す");
+    gitIn(dest, "commit", "--no-verify", "-qm", "審査の対象に .github/ を足す");
     const again = exportTo(dest, "--update");
     assert.equal(again.status, 0, again.stdout + again.stderr);
     assert.doesNotMatch(again.stdout, /securityReviewPaths/);
@@ -1422,10 +1422,10 @@ const NODE_WITH_GITHUB = [".github/dependabot.yml"];
 /** 選ばない任意のプリセット（upkeep・explain）のファイル */
 const OPTIONAL_FILES = ["kit/metrics.mjs", "docs/upkeep.md", ".agents/skills/explain-changes/SKILL.md"];
 
-/** 最小の例。files はテストが通る中身、broken はわざと失敗させる中身、command は検査のコマンド */
+/** 最小の例。files はテストが通る中身、broken はわざと失敗させる中身（組ごとに別々に確かめる）、command は検査のコマンド */
 type Example = {
   files: Record<string, string>;
-  broken: Record<string, string>;
+  broken: Record<string, string>[];
   command: string;
   extensions: string[];
   /** 本体・テスト・依存の一覧のファイル（kit.config.json の mutation・regressionTests・dependencyFiles に書く） */
@@ -1442,7 +1442,7 @@ const PYTHON: Example = {
     ".gitignore": "__pycache__/\n.claude/settings.local.json\n",
   },
   // Python は大きさと時刻が同じなら古いバイトコードを使うので、大きさを変える
-  broken: { "app.py": "def add(a, b):\n    return a + b + 1\n" },
+  broken: [{ "app.py": "def add(a, b):\n    return a + b + 1\n" }],
   command: "python3 -m unittest",
   extensions: [".py"],
   source: "app.py",
@@ -1458,12 +1458,24 @@ const NODE: Example = {
     "add.test.js":
       'import assert from "node:assert/strict";\nimport { add } from "./add.js";\n\nassert.equal(add(1, 2), 3);\n',
   },
-  broken: { "add.js": "export const add = (a, b) => a - b;\n" },
+  broken: [{ "add.js": "export const add = (a, b) => a - b;\n" }],
   command: "node add.test.js",
   extensions: [".js"],
   source: "add.js",
   testFile: "add.test.js",
   dependency: "package.json",
+};
+// Python と Shell の混在。検査は両方を 1 回ずつ動かし、どちらの失敗も別々に止まる
+const PYTHON_SHELL: Example = {
+  ...PYTHON,
+  files: {
+    ...PYTHON.files,
+    "backup.sh": "backup_name() { printf '%s.bak\\n' \"$1\"; }\n",
+    "test_backup.sh": '. ./backup.sh\n[ "$(backup_name a)" = a.bak ] || { echo "backup_name" >&2; exit 1; }\n',
+  },
+  broken: [...PYTHON.broken, { "backup.sh": "backup_name() { printf '%s.old\\n' \"$1\"; }\n" }],
+  command: "python3 -m unittest && sh test_backup.sh",
+  extensions: [".py", ".sh"],
 };
 
 /** 書き出した例の kit.config.json を、例の検査のコマンドで埋める（ほかの項目はひな形のまま） */
@@ -1497,42 +1509,73 @@ const fillConfig = (dir: string, example: Example) => {
   write(dir, "docs/rules.md", "# 業務ルール\n");
 };
 
-for (const example of [NODE, PYTHON]) {
-  test(`${example.command} の既存環境へ中核を追加し、更新後もアプリと設定を保ち、失敗時にコミットを止める`, () => {
+for (const [example, branch] of [
+  [NODE, "main"],
+  [PYTHON_SHELL, "master"],
+] as const) {
+  test(`${example.command} の既存環境（${branch}）へ中核を追加し、書き出しが Git のフックの場所を向け、再導入・更新の後もアプリと設定とフックの場所を保ち、コミットごとに検査を 1 回だけ動かし、どの失敗でもコミットを止める`, () => {
     withTemp((dir) => {
       const dest = join(dir, "existing");
       mkdirSync(dest);
-      gitIn(dest, "init", "-q");
+      gitIn(dest, "init", "-q", "-b", branch);
       for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
       write(dest, "AGENTS.md", "# 移植先の手順\n");
       write(dest, ".claude/settings.json", JSON.stringify({ permissions: { deny: ["Bash(private *)"] } }));
       gitIn(dest, "add", "-A");
       gitIn(dest, "commit", "-qm", "導入前");
-      assert.equal(exportTo(dest).status, 0);
+      const exported = exportTo(dest);
+      assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+      // AI エージェントのフックは core.hooksPath を変えるコマンドを止めるので、書き出しが向け、戻し方を出す
+      assert.match(
+        exported.stdout,
+        /core\.hooksPath を 未設定 から \.githooks に変えました（戻すときは git config --unset core\.hooksPath）/,
+      );
+      assert.equal(gitIn(dest, "config", "core.hooksPath"), ".githooks");
       fillConfig(dest, example);
+      // コミット前の検査が動いた回数を、移植先の外に記録する
+      const runs = join(dir, "runs.log");
+      const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+      assert.ok(isRecord(config) && isRecord(config["commands"]));
+      const fast = `echo fast >> "${runs}" && ${example.command}`;
+      write(
+        dest,
+        "kit.config.json",
+        `${JSON.stringify({ ...config, commands: { ...config["commands"], fast } }, null, 2)}\n`,
+      );
+      const count = () => (existsSync(runs) ? readFileSync(runs, "utf8").split("\n").filter(Boolean).length : 0);
+      // 同じ場所を絶対パスで指していれば、向け直さない
       gitIn(dest, "config", "core.hooksPath", join(dest, ".githooks"));
-      for (const stage of ["導入", "更新"]) {
-        if (stage === "更新") {
-          const updated = exportTo(dest, "--update");
-          assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+      for (const stage of ["導入", "再導入", "更新"]) {
+        if (stage !== "導入") {
+          const again = exportTo(dest, ...(stage === "更新" ? ["--update"] : []));
+          assert.equal(again.status, 0, again.stdout + again.stderr);
+          assert.doesNotMatch(again.stdout, /core\.hooksPath/, "向いていれば変えない");
+          if (stage === "再導入")
+            assert.equal(gitIn(dest, "status", "--porcelain"), "", "同じ版の書き出しは何も変えない");
         }
+        assert.equal(gitIn(dest, "config", "core.hooksPath"), join(dest, ".githooks"));
+        assert.equal(gitIn(dest, "branch", "--show-current"), branch);
         const report = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
         assert.equal(report.status, 0, report.stdout + report.stderr);
         assert.equal(readFileSync(join(dest, "AGENTS.md"), "utf8"), "# 移植先の手順\n");
         assert.ok(permissionsOf(dest, "deny").includes("Bash(private *)"));
         for (const [file, text] of Object.entries(example.files))
           assert.equal(readFileSync(join(dest, file), "utf8"), text);
-        for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
+        for (const broken of example.broken) {
+          for (const [file, text] of Object.entries(broken)) write(dest, file, text);
+          gitIn(dest, "add", "-A");
+          const failed = spawnSync(
+            "git",
+            ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", stage],
+            { cwd: dest },
+          );
+          assert.notEqual(failed.status, 0, `${stage}: ${Object.keys(broken).join("、")} の失敗でコミットを止める`);
+          for (const file of Object.keys(broken)) write(dest, file, example.files[file] ?? "");
+        }
         gitIn(dest, "add", "-A");
-        const failed = spawnSync(
-          "git",
-          ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", stage],
-          { cwd: dest },
-        );
-        assert.notEqual(failed.status, 0);
-        for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
-        gitIn(dest, "add", "-A");
+        const before = count();
         gitIn(dest, "commit", "--allow-empty", "-qm", stage);
+        assert.equal(count(), before + 1, `${stage}: コミットごとに検査を 1 回だけ動かす`);
       }
     });
   });
@@ -1582,7 +1625,7 @@ for (const [label, example, presets] of [
       assert.doesNotMatch(diff.stdout, /違う:|無い:|規則がありません/, diff.stdout);
 
       fillConfig(dest, example);
-      gitIn(dest, "config", "core.hooksPath", ".githooks");
+      assert.equal(gitIn(dest, "config", "core.hooksPath"), ".githooks", "書き出しが Git のフックの場所を向ける");
       const run = (...a: string[]) => spawnSync("node", a, { cwd: dest, encoding: "utf8" });
       const fast = run("kit/run.mjs", "fast");
       assert.equal(fast.status, 0, fast.stdout + fast.stderr);
@@ -1598,11 +1641,13 @@ for (const [label, example, presets] of [
       assert.equal(docs.status, 0, docs.stdout + docs.stderr);
 
       // テストをわざと失敗させる
-      for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
-      assert.notEqual(run("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
-      gitIn(dest, "add", "-A");
-      assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
-      for (const file of Object.keys(example.broken)) write(dest, file, example.files[file] ?? "");
+      for (const broken of example.broken) {
+        for (const [file, text] of Object.entries(broken)) write(dest, file, text);
+        assert.notEqual(run("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
+        gitIn(dest, "add", "-A");
+        assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
+        for (const file of Object.keys(broken)) write(dest, file, example.files[file] ?? "");
+      }
 
       if (!github) {
         // PATH には git と node だけを置く（gh が無くても、GitHub の流れを選ばなければ必須の不足にしない）
@@ -1875,13 +1920,20 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     gitIn(dest, "commit", "-qm", "導入前");
     const original = gitIn(dest, "rev-parse", "HEAD");
     gitIn(dest, "switch", "-q", "-c", "kit-port");
-    assert.equal(exportTo(dest).status, 0);
+    // 読み取りだけの --diff は Git のフックの場所を変えず、書き出しは .githooks に向けて、戻し方（元の値）を出す
+    assert.equal(exportTo(dest, "--diff").status, 0);
+    assert.equal(gitIn(dest, "config", "core.hooksPath"), ".hooks");
+    const exported = exportTo(dest);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    assert.match(
+      exported.stdout,
+      /core\.hooksPath を \.hooks から \.githooks に変えました（戻すときは git config core\.hooksPath '\.hooks'）/,
+    );
     fillConfig(dest, PYTHON);
 
     // 承認した計画: Git のフックは kit の .githooks/ に 1 つにまとめ（移植先のテストは commands.fast で 1 回だけ動く）、
     // 終了時の検査（移植先の終了時のフックと同じ工程）・自前の版と重なる .nvmrc・使わない変異計測のひな形を外して記録する
     rmSync(join(dest, ".hooks"), { recursive: true });
-    gitIn(dest, "config", "core.hooksPath", ".githooks");
     rmSync(join(dest, ".claude/hooks/stop-check.mjs"));
     rmSync(join(dest, "kit.mutants.json"));
     const calls = (hook: unknown) => JSON.stringify(hook).includes("stop-check.mjs");
@@ -1946,7 +1998,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     gitIn(dest, "reset", "-q", "--hard", "HEAD~1");
 
     // 1 つにまとめた Git のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
-    for (const [file, text] of Object.entries(PYTHON.broken)) write(dest, file, text);
+    for (const [file, text] of Object.entries(PYTHON.broken[0] ?? {})) write(dest, file, text);
     gitIn(dest, "add", "-A");
     const failed = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
       cwd: dest,

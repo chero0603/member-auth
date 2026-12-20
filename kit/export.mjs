@@ -503,13 +503,35 @@ else if (settingsWritable)
 else
   report(".claude/settings.json はシンボリックリンクなどで書けません。足りない次の規則を、手で足してください:", added);
 report(".claude/settings.json に、既存の値と違うので変えなかった規則:", conflicting);
+// Git のフックは .githooks/ に 1 つにまとめる（omit で外せない）。core.hooksPath がそこを指していなければ向け、元の値を出す
+// （戻すため）。kit のフックは core.hooksPath を変えるコマンドを止めるので、書き出しの道具が設定する
+const hooksSet = (() => {
+  const prefix = destGit("rev-parse", "--show-prefix");
+  if (prefix.status !== 0 || prefix.stdout.trim() || !found(".githooks")?.isDirectory()) return true;
+  const now = destGit("config", "--path", "--get", "core.hooksPath");
+  const previous = now.status === 0 ? now.stdout.replace(/\r?\n$/, "") : null;
+  try {
+    if (previous !== null && realpathSync(resolve(dest, previous)) === realpathSync(target(".githooks"))) return true;
+  } catch {
+    // 指す先が無い。下で向け直す
+  }
+  if (destGit("config", "core.hooksPath", ".githooks").status !== 0) {
+    console.log(
+      "git の core.hooksPath を .githooks に向けられませんでした。git config core.hooksPath .githooks を人に頼んでください。",
+    );
+    return false;
+  }
+  const undo = previous === null ? "git config --unset core.hooksPath" : `git config core.hooksPath '${previous}'`;
+  console.log(`git の core.hooksPath を ${previous ?? "未設定"} から .githooks に変えました（戻すときは ${undo}）。`);
+  return true;
+})();
 if (written.includes("kit.config.json")) {
   const check = parseKitConfig(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));
   if ("problems" in check) console.log(`kit.config.json の埋める項目: ${check.problems.join("、")}`);
 }
 if (mode === "export") {
   console.log(
-    "次に、元のリポジトリの docs/porting.md のとおり、コピー先で kit.config.json を埋め、git のフックを有効にして、node kit/doctor.mjs で確かめてください。",
+    "次に、元のリポジトリの docs/porting.md のとおり、コピー先で kit.config.json を埋め、node kit/doctor.mjs で確かめてください。",
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
@@ -544,4 +566,4 @@ report(
   "kit.config.json の securityReviewPaths に、今の版で足した次のパスがありません。足してください（無いと、そこを変えた PR がセキュリティの審査にかかりません）:",
   missingReview,
 );
-if (blocked.length || conflicts.length || unfinishedSettings || missingReview.length) process.exit(1);
+if (blocked.length || conflicts.length || unfinishedSettings || missingReview.length || !hooksSet) process.exit(1);
