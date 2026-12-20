@@ -42,5 +42,10 @@ export const AUDIT_ACTIONS = {
   "admin.cancel_invite": "管理者の招待を取り消し",
   "admin.disable": "管理者を停止",
   "admin.reset_passkey": "管理者のパスキーをやり直し",
+  "tenant.create": "事業者を作成",
+  "tenant.invite": "事業者の代表者を招待",
+  "tenant.cancel_invite": "事業者の代表者の招待を取り消し",
+  "tenant.disable": "事業者を停止",
+  "tenant.enable": "事業者を再開",
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

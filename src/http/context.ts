@@ -10,6 +10,7 @@ import type { Mail } from "../domain/mail.ts";
 import type { AdminAuth } from "../infra/admin-auth.ts";
 import type { Auth } from "../infra/auth.ts";
 import type { IconStore } from "../infra/icons.ts";
+import type { StaffAuth } from "../infra/staff-auth.ts";
 import type { Store } from "../infra/store.ts";
 import type { SealedCookies } from "./cookies.ts";
 
@@ -21,6 +22,8 @@ export type Services = {
   auth: Auth;
   /** サービス管理者の認証。会員とはテーブルも Cookie も別（src/infra/admin-auth.ts） */
   adminAuth: AdminAuth;
+  /** 事業者スタッフの認証。会員・サービス管理者とはテーブルも Cookie も別（src/infra/staff-auth.ts） */
+  staffAuth: StaffAuth;
   /** D1 の読み書き（src/infra/store.ts） */
   store: Store;
   /** 通知メールを送信待ちに保存して、バックグラウンドで送る */

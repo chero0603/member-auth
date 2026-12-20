@@ -6,8 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getMigrations } from "better-auth/db/migration";
 import { emailOTP } from "better-auth/plugins/email-otp";
+import { organization } from "better-auth/plugins/organization";
 import { passkey } from "@better-auth/passkey";
-import { adminModels, adminTables, appTables } from "../src/infra/schema.ts";
+import { adminModels, adminTables, appTables, staffModels, staffTables, tenantSchema } from "../src/infra/schema.ts";
 
 const dir = new URL("../migrations/", import.meta.url).pathname;
 const name = (process.argv[2] ?? "update").replace(/[^a-z0-9_]/gi, "_");
@@ -18,12 +19,13 @@ const files = readdirSync(dir)
   .sort();
 for (const f of files) db.exec(readFileSync(join(dir, f), "utf8"));
 
-// スキーマに関わる設定は src/infra/auth.ts（会員）・src/infra/admin-auth.ts（サービス管理者）と揃える
+// スキーマに関わる設定は src/infra/auth.ts（会員）・src/infra/admin-auth.ts（サービス管理者）・src/infra/staff-auth.ts（事業者スタッフ）と揃える
 const common = { database: db, telemetry: { enabled: false }, rateLimit: { storage: "database" } };
 const emailCode = emailOTP({ sendVerificationOTP: async () => {} });
 const systems = [
   { ...common, plugins: [emailCode, passkey(), appTables] },
   { ...common, ...adminModels, plugins: [emailCode, passkey(), adminTables] },
+  { ...common, ...staffModels, plugins: [emailCode, passkey(), organization({ schema: tenantSchema }), staffTables] },
 ];
 const statements = [];
 for (const options of systems) {

@@ -10,6 +10,7 @@ import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { adminLogin } from "./login.ts";
 import { requireAdmin } from "./session.ts";
+import { tenants } from "./tenants.ts";
 import { type AdminRow, adminHomeBody, adminsBody, auditLogBody } from "./views.ts";
 
 export const admin = new Hono<AppEnv>();
@@ -26,6 +27,7 @@ const DONE_NOTICES = new Map(
 );
 
 admin.route("/", adminLogin);
+admin.route("/", tenants);
 
 admin.get("/admin", async (c) => {
   const s = await requireAdmin(c);

@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 import { B, ENV_FILE, PERSIST, db, log, one, q, resetThrottle, restartDev } from "./harness.mjs";
-import { Client, EMAIL, OTHER, UA, codeOf, mails, step, waitMail } from "./helpers.mjs";
+import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey } from "./browser.mjs";
+import { Client, EMAIL, OTHER, UA, mails, step, waitMail } from "./helpers.mjs";
 
 const FIRST = "admin1@example.com";
 const SECOND = "admin2@example.com";
@@ -18,48 +19,11 @@ function runDocumentedSql(heading, email) {
   db.exec(sql.replaceAll("<メールアドレス>", email));
 }
 const adminId = (email) => one('SELECT "id" FROM "adminUser" WHERE "email" = ?', email)?.id;
-const adminMail = (email, mark) => waitMail((m) => m.to === email && /管理画面】認証コード/.test(m.subject), mark);
 
 const browser = await chromium.launch();
-/** 仮想のパスキーを持つブラウザ */
-async function openBrowser() {
-  const context = await browser.newContext({ locale: "ja-JP" });
-  const page = await context.newPage();
-  const problems = [];
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  page.on("pageerror", (e) => problems.push(String(e)));
-  const cdp = await context.newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-  return { context, page, problems };
-}
-/** メールのコードまで済ませて、パスキーの登録の画面を開く */
-async function enterCode(page, email) {
-  resetThrottle();
-  const mark = log.length;
-  await page.goto(`${B}/admin/login`);
-  await page.fill("#email", email);
-  await page.click("text=コードを送る");
-  await page.waitForURL(`${B}/admin/login/code`);
-  await page.fill("#otp", codeOf(await adminMail(email, mark)));
-  await page.click("text=確認する");
-  await page.waitForURL(`${B}/admin/passkey`);
-}
-async function registerPasskey(page) {
-  await page.click("text=パスキーを登録する");
-  await page.waitForURL(`${B}/admin/login`);
-  await page.click("text=パスキーでログインする");
-  await page.waitForURL(`${B}/admin`);
-}
+const openBrowser = () => openPasskeyBrowser(browser);
+const enterCode = enterAdminCode;
+const registerPasskey = registerAdminPasskey;
 /** どのログインも、確認から 1 時間たったことにする */
 const ageSessions = () =>
   db.prepare('UPDATE "adminSession" SET "createdAt" = ?').run(new Date(Date.now() - 3600_000).toISOString());

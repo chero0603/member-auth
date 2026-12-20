@@ -9,7 +9,7 @@ type AdminSession = NonNullable<Awaited<ReturnType<typeof adminSession>>>;
 
 /** ログインのあとに戻る先として受け付けるパス（オープンリダイレクト防止） */
 export const adminReturnPath = (path: string | undefined) =>
-  path && /^\/admin(\/[a-z]+)*$/.test(path) ? path : "/admin";
+  path && /^\/admin(\/[a-z0-9-]+)*$/.test(path) ? path : "/admin";
 
 /**
  * パスキーでログインした管理者だけを通す。足りなければ、ログインかパスキーの登録へ回す。

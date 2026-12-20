@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
 import {
   adminInviteMail,
+  tenantInviteMail,
   emailChangedMail,
   type Mail,
   newDeviceMail,
@@ -127,6 +128,7 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
     adminInviteMail(config, "taro@example.jp"),
+    tenantInviteMail(config, "taro@example.jp", "さくら"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -162,5 +164,19 @@ test("通知のメールの本文: 何があったか、日時と内容、操作
   assert.equal(
     invite?.text,
     `テスト会員の管理者に招待されました。\n\n7日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、「はじめて使う方」にこのメールアドレスを入力してください。\n心当たりがない場合は、このメールを削除してください。${footer}`,
+  );
+});
+
+test("事業者の代表者への招待: 事業者の名前と、7 日以内にログインして参加することを書く", () => {
+  const m = tenantInviteMail(config, "taro@example.jp", "さくらゴルフ");
+  assert.equal(m?.to, "taro@example.jp");
+  assert.equal(m?.subject, "【テスト会員】事業者の代表者への招待");
+  assert.match(
+    m.text,
+    /^テスト会員で、「さくらゴルフ」の代表者に招待されました。\n\n7日以内に、サービスの運営から伝えられた事業者の画面のアドレスを開き、/,
+  );
+  assert.match(
+    m.text,
+    /ログインして「参加する」を押してください。\n心当たりがない場合は、このメールを削除してください。/,
   );
 });

@@ -1,6 +1,7 @@
 // メールの文面（送信は src/infra/mail.ts）
 import type { AppConfig } from "../config.ts";
 import { ADMIN_INVITE_DAYS } from "./admin.ts";
+import { TENANT_INVITE_DAYS } from "./tenant.ts";
 import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
@@ -139,6 +140,20 @@ export function adminInviteMail(config: AppConfig, to: string): Mail {
     text:
       `${app}の管理者に招待されました。\n\n` +
       `${ADMIN_INVITE_DAYS}日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、「はじめて使う方」にこのメールアドレスを入力してください。\n` +
+      `心当たりがない場合は、このメールを削除してください。` +
+      FOOTER(app),
+  };
+}
+
+/** 事業者の代表者への招待。リンクは入れず、事業者の画面のアドレスはサービスの運営から伝えてもらう */
+export function tenantInviteMail(config: AppConfig, to: string, tenantName: string): Mail {
+  const app = config.appName;
+  return {
+    to,
+    subject: `【${app}】事業者の代表者への招待`,
+    text:
+      `${app}で、「${tenantName}」の代表者に招待されました。\n\n` +
+      `${TENANT_INVITE_DAYS}日以内に、サービスの運営から伝えられた事業者の画面のアドレスを開き、このメールアドレスに届く認証コードでログインして「参加する」を押してください。\n` +
       `心当たりがない場合は、このメールを削除してください。` +
       FOOTER(app),
   };

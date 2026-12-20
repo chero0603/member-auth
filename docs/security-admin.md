@@ -8,6 +8,7 @@
 | --- | --- |
 | `/admin/login`、`/admin/login/code`、`/admin/passkey` | サービス管理者のログイン（パスキー）と、メールのコードで確かめてからのパスキーの登録 |
 | `/admin`、`/admin/admins`、`/admin/log` | 管理画面の入口、管理者の招待・停止・パスキーのやり直し（本人確認つき）、操作の記録 |
+| `/admin/tenants`、`/admin/tenants/:id` | 事業者の作成・停止・再開と、代表者の招待・取り消し（本人確認つき。`docs/rules.md`「事業者とスタッフ」） |
 | `/admin/api/auth/passkey/*` | サービス管理者のパスキーの登録とログイン（Better Auth。この 4 つだけを開く） |
 
 ## 登録・認証の守り
@@ -37,4 +38,10 @@
 | `GET` `/admin/admins` | `?done`（決まったコードだけを文に引く） | 管理者の一覧（メールアドレス・状態・ID）。本人確認つき | なし | なし | なし |
 | `POST` `/admin/admins/invite` | メールアドレス | `/admin/admins` へ | 招待（リンクなし） | 通知の失敗は共通のイベント | なし |
 | `POST` `/admin/admins/:id/:operation{cancel\|disable\|reset-passkey}` | 対象の ID | `/admin/admins` へ | なし | なし | なし |
+| `GET` `/admin/tenants` | なし | 事業者の一覧（名前・状態）と作成の画面。本人確認つき | なし | なし | なし |
+| `POST` `/admin/tenants` | 事業者名 | `/admin/tenants/:id` へ | なし | なし | なし |
+| `GET` `/admin/tenants/:id` | `?done`（決まったコードだけを文に引く） | 事業者の状態、スタッフ（メールアドレス・役割）、代表者の招待（メールアドレス・状態・期限）。本人確認つき | なし | なし | なし |
+| `POST` `/admin/tenants/:id/invite` | メールアドレス | `/admin/tenants/:id` へ（停止中と所属済みは断る） | 代表者への招待（リンクなし） | 通知の失敗は共通のイベント | なし |
+| `POST` `/admin/tenants/:id/invitations/:invitationId/cancel` | 招待の ID（その事業者の参加待ちだけ） | `/admin/tenants/:id` へ | なし | なし | なし |
+| `POST` `/admin/tenants/:id/:operation{disable\|enable}` | なし | `/admin/tenants/:id` へ | なし | なし | なし |
 | `GET` `/admin/log` | `?page` | 操作の記録（操作した管理者のアドレス・日時・操作・対象の ID） | なし | なし | なし |

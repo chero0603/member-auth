@@ -2,22 +2,11 @@ import { html } from "hono/html";
 import { type FieldError, FIELDS } from "../../http/fields.ts";
 import { errorSummary, textField } from "../../http/views/fields.ts";
 import { turnstileWidget } from "../../http/views/pages.ts";
-import { alert, type Html, mailHelp, postButton } from "../../http/views/layout.ts";
+import { alert, type Html, mailHelp, postButton, scopedPasskey } from "../../http/views/layout.ts";
 
 /** パスキーのボタン。会員とは別の API を使い、失敗したときの案内も管理画面のものにする */
-const adminPasskey = (v: {
-  mode: "login" | "register";
-  next: string;
-  label: string;
-  name?: string;
-  failed: string;
-}) => html`
-<div class="passkey" data-passkey="${v.mode}" data-next="${v.next}" data-name="${v.name ?? ""}" data-api="/admin/api/auth" data-failed="${v.failed}">
-<button type="button" class="btn btn-passkey" hidden>${v.label}</button>
-<p class="passkey-status alert error" role="alert" hidden></p>
-<p class="passkey-unsupported alert error" hidden>この端末・ブラウザはパスキーに対応していません。SafariやChromeで開き直してください。</p>
-</div>
-<noscript><p class="alert error">この機能はJavaScriptが有効なブラウザでだけ使えます。</p></noscript>`;
+const adminPasskey = (v: { mode: "login" | "register"; next: string; label: string; name?: string; failed: string }) =>
+  scopedPasskey({ api: "/admin/api/auth", ...v });
 const homeLink = html`<p><a href="/admin">管理画面に戻る</a></p>`;
 
 const LOGIN_FAILED =
@@ -68,6 +57,7 @@ export const adminHomeBody = (email: string): Html => html`
 <h1>管理画面</h1>
 <p>${email} でログインしています。</p>
 <div class="stack">
+<a class="btn btn-plain" href="/admin/tenants">事業者</a>
 <a class="btn btn-plain" href="/admin/admins">管理者</a>
 <a class="btn btn-plain" href="/admin/log">操作の記録</a>
 ${postButton("/admin/logout", "ログアウト", "btn btn-plain")}
@@ -118,3 +108,74 @@ export const auditLogBody = (v: {
 ${v.page > 1 ? html`<p><a href="/admin/log?page=${v.page - 1}">新しい記録</a></p>` : ""}
 ${v.hasNext ? html`<p><a href="/admin/log?page=${v.page + 1}">前の記録</a></p>` : ""}
 ${homeLink}`;
+
+export const tenantsBody = (v: {
+  tenants: { id: string; name: string; status: string }[];
+  errors: FieldError[];
+  name: string;
+}): Html => html`
+<h1>事業者</h1>
+${errorSummary(v.errors)}
+<section>${
+  v.tenants.length
+    ? html`<ul class="rows">${v.tenants.map(
+        (t) =>
+          html`<li><div><a href="/admin/tenants/${t.id}">${t.name}</a><span class="tag">${t.status}</span></div></li>`,
+      )}</ul>`
+    : html`<p>事業者はまだありません。</p>`
+}</section>
+<section><h2>事業者を作成する</h2>
+<p class="small">作成したあと、事業者の画面で代表者を招待します。</p>
+<form method="post" action="/admin/tenants" class="stack" novalidate>
+${textField(FIELDS.tenantName, v.name, v.errors)}
+<button type="submit" class="btn">作成する</button>
+</form></section>
+${homeLink}`;
+
+/** 事業者 1 件の画面。invitations の cancellable は、取り消せる（参加待ち）か */
+export const tenantBody = (v: {
+  tenant: { id: string; name: string; status: string; disabled: boolean };
+  members: { email: string; role: string }[];
+  invitations: { id: string; email: string; status: string; expires: string; cancellable: boolean }[];
+  errors: FieldError[];
+  email: string;
+  notice: string | null;
+  failed: boolean;
+  /** 事業者の画面のログインの URL（招待した人に伝えてもらう） */
+  staffLoginUrl: string;
+}): Html => {
+  const base = `/admin/tenants/${v.tenant.id}`;
+  return html`
+<h1>${v.tenant.name}<span class="tag">${v.tenant.status}</span></h1>
+<p class="small">ID: ${v.tenant.id}</p>
+${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
+<section><h2>スタッフ</h2>${
+    v.members.length
+      ? html`<ul class="rows">${v.members.map((m) => html`<li><div>${m.email}<span class="tag">${m.role}</span></div></li>`)}</ul>`
+      : html`<p>まだ誰も参加していません。</p>`
+  }</section>
+<section><h2>代表者の招待</h2>${
+    v.invitations.length
+      ? html`<ul class="rows">${v.invitations.map(
+          (i) => html`<li class="with-actions"><div>${i.email}<span class="tag">${i.status}</span>
+<p class="small">期限: ${i.expires}</p></div>
+<div class="actions">${i.cancellable ? postButton(`${base}/invitations/${i.id}/cancel`, "招待を取り消す", "btn btn-small btn-danger-outline") : ""}</div></li>`,
+        )}</ul>`
+      : html`<p>招待はありません。</p>`
+  }
+${
+  v.tenant.disabled
+    ? html`<p>停止中の事業者には招待できません。</p>`
+    : html`<p class="small">招待された人は、7日以内に事業者の画面（${v.staffLoginUrl}）にログインして参加します。このアドレスは、本人に直接伝えてください。同じ人を招待し直すと、前の招待は使えなくなります。</p>
+<form method="post" action="${base}/invite" class="stack" novalidate>
+${textField(FIELDS.email, v.email, v.errors)}
+<button type="submit" class="btn">招待する</button>
+</form>`
+}</section>
+<section><h2>利用の停止</h2>${
+    v.tenant.disabled
+      ? html`<p>停止中です。再開すると、スタッフはすぐに事業者の画面を使えるようになります。</p>${postButton(`${base}/enable`, "再開する", "btn btn-plain")}`
+      : html`<p>停止すると、ログイン中のスタッフもすぐに事業者の画面を使えなくなり、招待でも参加できなくなります。</p>${postButton(`${base}/disable`, "停止する", "btn btn-danger")}`
+  }</section>
+<p><a href="/admin/tenants">事業者の一覧に戻る</a></p>`;
+};

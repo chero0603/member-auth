@@ -24,6 +24,7 @@
 | `/api/me` | ログイン中の会員の情報（JSON。未ログインは 401）。ユーザーネームとアイコンの URL（`iconUrl`）（どちらも未設定なら `null`）・氏名とその読み（セイ・メイ）・電話番号と、会員登録の手続きが済んでいるか（`onboarded`）を含む。契約などの前に `onboarded` を確かめる |
 | `/api/auth/*` | Better Auth（OAuth のコールバック、パスキーなど） |
 | `/admin/*` | サービス管理者の画面（`docs/security-admin.md`） |
+| `/staff/*` | 事業者スタッフの画面（`docs/security-staff.md`） |
 
 ## 登録・認証の守り
 

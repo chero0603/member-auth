@@ -9,6 +9,8 @@ export async function cleanup(db: D1Database) {
     db.prepare('DELETE FROM "verification" WHERE "expiresAt" < ?').bind(iso(now)),
     db.prepare('DELETE FROM "adminSession" WHERE "expiresAt" < ?').bind(iso(now)),
     db.prepare('DELETE FROM "adminVerification" WHERE "expiresAt" < ?').bind(iso(now)),
+    db.prepare('DELETE FROM "staffSession" WHERE "expiresAt" < ?').bind(iso(now)),
+    db.prepare('DELETE FROM "staffVerification" WHERE "expiresAt" < ?').bind(iso(now)),
     db.prepare('DELETE FROM "auditLog" WHERE "createdAt" < ?').bind(iso(now - AUDIT_LOG_DAYS * 864e5)),
     db.prepare('DELETE FROM "throttle" WHERE "lastAt" < ?').bind(now - 2 * 864e5),
     db.prepare('DELETE FROM "rateLimit" WHERE "lastRequest" < ?').bind(now - 864e5),

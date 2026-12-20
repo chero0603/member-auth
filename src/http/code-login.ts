@@ -1,0 +1,100 @@
+// メールのコードでのログイン（送信・入力・再送・照合）。サービス管理者と事業者スタッフの画面で使う。
+// コードを使えない人にも同じ応答（間違えた回数・有効期限を含む）を返し、コードは作るだけで送らない。
+// 使える人かどうかを、画面から知らせないため
+import { Hono } from "hono";
+import { maskEmail } from "../domain/email.ts";
+import { checkCode, otpError, redirectWithCookies } from "./auth-response.ts";
+import { clearCookie, cookieEmail, setCodeCookie } from "./code-cookies.ts";
+import type { AppEnv, C } from "./context.ts";
+import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "./fields.ts";
+import { emailLoginForm, otpForm, readForm } from "./forms.ts";
+import { render } from "./render.ts";
+import { clientIp } from "./send-code.ts";
+import { codeBody, type CodeState } from "./views/pages.ts";
+import { emailWait, resendNotice, sendEmailCode, sendError } from "../usecases/send-code.ts";
+
+/** 系統ごとの違い。send・verify は、allowed（そのアドレスでコードを使えるか）で呼ぶ API を分ける */
+export type CodeLogin = {
+  /** ログインの画面のパス（例: /admin/login）。コードの入力は `${path}/code` */
+  path: string;
+  /** 回数制限の記録での宛先の前に付ける名前。同じアドレスの会員のログインとは、分けて数える */
+  throttle: string;
+  canUseCode: (c: C, email: string) => Promise<boolean>;
+  send: (c: C, email: string, allowed: boolean) => Promise<unknown>;
+  verify: (c: C, email: string, otp: string, allowed: boolean) => Promise<Response>;
+  loginPage: (c: C, errors?: FieldError[], email?: string) => Promise<Response>;
+  /** 照合に通ったあとに進む先 */
+  done: string;
+};
+
+export function codeLogin(o: CodeLogin) {
+  const routes = new Hono<AppEnv>();
+  const cookie = `${o.throttle}_otp_email`;
+  const throttleName = (email: string) => `${o.throttle}:${email}`;
+  const sendCode = (c: C, email: string) =>
+    sendEmailCode(
+      c.var.store.throttle,
+      throttleName(email),
+      clientIp(c),
+      async () => o.send(c, email, await o.canUseCode(c, email)),
+      c.var.emit,
+      "known",
+      c.var.count,
+    );
+  const codePage = async (c: C, email: string, state: CodeState = {}) =>
+    render(
+      c,
+      "認証コードの入力",
+      codeBody({
+        heading: "認証コードの入力",
+        destination: maskEmail(email),
+        action: `${o.path}/verify`,
+        resendAction: `${o.path}/resend`,
+        resendWait: await emailWait(c.var.store.throttle, throttleName(email)),
+        backHref: o.path,
+        ...state,
+      }),
+      { status: state.errors?.length ? 400 : 200, resend: true, form: true },
+    );
+
+  routes.post(o.path, async (c) => {
+    const { email, "cf-turnstile-response": token } = await readForm(c, emailLoginForm);
+    const invalid = checkFields([FIELDS.email], { email });
+    if (invalid.length) return o.loginPage(c, invalid, email);
+    if (!(await c.var.verifyTurnstile(token)))
+      return o.loginPage(c, pageError("確認が完了しませんでした。もう一度お試しください。"), email);
+    const error = sendError(await sendCode(c, email));
+    if (error) return o.loginPage(c, errorOn("email", error), email);
+    await setCodeCookie(c, cookie, email);
+    return c.redirect(`${o.path}/code`);
+  });
+
+  routes.get(`${o.path}/code`, async (c) => {
+    const email = await cookieEmail(c, cookie);
+    return email ? codePage(c, email) : c.redirect(o.path);
+  });
+
+  routes.post(`${o.path}/resend`, async (c) => {
+    const email = await cookieEmail(c, cookie);
+    if (!email) return c.redirect(o.path);
+    const result = await sendCode(c, email);
+    return codePage(c, email, { errors: pageError(sendError(result)), notice: resendNotice(result) });
+  });
+
+  routes.post(`${o.path}/verify`, async (c) => {
+    const email = await cookieEmail(c, cookie);
+    if (!email) return c.redirect(o.path);
+    const { otp } = await readForm(c, otpForm);
+    const invalid = checkFields([codeField("otp")], { otp });
+    if (invalid.length) return codePage(c, email, { errors: invalid, otp });
+    const allowed = await o.canUseCode(c, email);
+    const { res, err } = await checkCode(c, () => o.verify(c, email, otp, allowed));
+    if (!allowed || !res.ok) {
+      const code = res.ok || err.code === "USER_NOT_FOUND" ? "INVALID_OTP" : err.code;
+      return codePage(c, email, { errors: errorOn("otp", otpError(code)), otp });
+    }
+    clearCookie(c, cookie);
+    return redirectWithCookies(c, o.done, res.headers);
+  });
+  return routes;
+}
