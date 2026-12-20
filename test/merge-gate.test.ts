@@ -278,6 +278,26 @@ test("コードブロックは、開きと同じ文字で開きより短くな�
   );
 });
 
+test("字下げ 4 文字以上の囲みの印は、字下げしたコードブロックの中身で、囲みを開きも閉じもしない", () => {
+  const indented = "## What changed\n\n修正前のエラー箇所\n\n    foo(bar)\n        ~~~\n\n";
+  assert.equal(
+    decisionsBlocker(
+      "fix/318-x",
+      `Closes #318\n\n${indented}## Decisions\n\nなし\n\n## Verification\n\n\`\`\`\nok\n\`\`\`\n`,
+    ),
+    null,
+    "字下げしたコードブロックの中の ~~~",
+  );
+  assert.match(
+    decisionsBlocker(
+      "fix/318-x",
+      "Closes #318\n\n## Decisions\n\n## Verification\n\n```\n$ cat a.md\n    ```\n## Decisions\nなし\n```\n",
+    ) ?? "",
+    /Decisions/,
+    "囲みの中の字下げ 4 文字の印は閉じない",
+  );
+});
+
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
   assert.equal(

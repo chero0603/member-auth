@@ -172,21 +172,25 @@ export function closesBlocker(
 
 /**
  * 本文の囲みのコードブロック（CommonMark の fenced code block）を、それぞれ 1 文字（`）の行に置き換える。開きは行の頭
- * （字下げと箇条書きの印のあと）の 3 つ以上の ` か ~ で、` の開きの後ろに ` があれば文中のコードとみなす。閉じは開きと
- * 同じ文字で開きより短くなく、後ろは空白だけ。閉じなければ本文の最後まで続く
+ * （字下げ 3 文字までと、箇条書きの印のあと）の 3 つ以上の ` か ~ で、` の開きの後ろに ` があれば文中のコードとみなす。
+ * 閉じは開きと同じ文字で開きより短くなく、後ろは空白だけで、字下げは 3 文字まで（箇条書きの印のあとの開きは、その位置から
+ * 3 文字まで）。閉じなければ本文の最後まで続く。字下げ 4 文字以上は字下げしたコードブロックの中身で、囲みにしない
  */
 function withoutFencedCode(body: string): string {
   const lines: string[] = [];
   let fence = "";
+  let base = 0;
   for (const line of body.split(/\r?\n/)) {
     if (fence) {
-      const [, marks = ""] = /^[ \t]*(`{3,}|~{3,})[ \t]*$/.exec(line) ?? [];
-      if (marks.startsWith(fence)) fence = "";
+      const [, indent = "", marks = ""] = /^( *)(`{3,}|~{3,})[ \t]*$/.exec(line) ?? [];
+      if (marks.startsWith(fence) && indent.length <= base + 3) fence = "";
       continue;
     }
-    const [, marks = "", info = ""] = /^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
+    const [, prefix = "", marks = "", info = ""] =
+      /^( {0,3}(?:(?:[-*+]|\d+[.)])[ \t]+)*)(`{3,}|~{3,})(.*)$/.exec(line) ?? [];
     if (marks && !(marks.startsWith("`") && info.includes("`"))) {
       fence = marks;
+      base = prefix.trim() ? prefix.length : 0;
       lines.push("`");
     } else lines.push(line);
   }
