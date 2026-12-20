@@ -4,11 +4,14 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { shellDecision } from "../.claude/hooks/agent-policy.mjs";
 
-/** 依存を追加・削除・更新する npm のコマンドと、その別名（npm 11 の `npm <コマンド> --help` の aliases） */
+/**
+ * 依存を追加・削除・更新する npm のコマンドと、その別名のうち、ふだん書く形（npm 11 の `npm <コマンド> --help` の aliases から、
+ * 途中までの形 in・ins・inst・insta・instal と、綴りの誤り isnt…・udpate と、1 文字の r・u を除く。事故で書く形ではないため）
+ */
 const DEPENDENCY_COMMANDS = {
-  install: ["add", "i", "in", "ins", "inst", "insta", "instal", "isnt", "isnta", "isntal", "isntall"],
-  uninstall: ["unlink", "remove", "rm", "r", "un"],
-  update: ["u", "up", "upgrade", "udpate"],
+  install: ["add", "i"],
+  uninstall: ["un", "unlink", "remove", "rm"],
+  update: ["up", "upgrade"],
 };
 
 test("依存を追加・削除・更新する npm のコマンドは、別名でも、引数が無くても、前に npm の設定（--prefix など）を付けても ask", () => {
@@ -30,6 +33,12 @@ test("依存を追加・削除・更新する npm のコマンドは、別名で
   }
 });
 
+test("npm install で始まるコマンド（install-test など）は、前からの規則のとおり ask", () => {
+  for (const plain of ["npm install-test zod", "npm install-ci-test"]) {
+    assert.equal(shellDecision(plain), "ask", plain);
+  }
+});
+
 test("依存を変えない npm のコマンド（確かめ・入れ直し・一覧・スクリプト）は、--prefix を付けても ask にしない", () => {
   for (const plain of [
     "npm test",
@@ -44,6 +53,21 @@ test("依存を変えない npm のコマンド（確かめ・入れ直し・一
     "npm --prefix kit run check",
     "npm --prefix kit ci",
     "npm -C kit ls zod",
+  ]) {
+    assert.equal(shellDecision(plain), "allow", plain);
+  }
+});
+
+test("依存を変えない npm のコマンドは、名前が別名で始まるパッケージ（update-browserslist-db・undici など）を渡しても ask にしない", () => {
+  for (const plain of [
+    "npm ls update-browserslist-db",
+    "npm --prefix kit ls update-browserslist-db",
+    "npm view undici version",
+    "npm ls unenv",
+    "npm ls inherits",
+    "npm ls rxjs",
+    "npm explain remove-trailing-separator",
+    "npm view addressparser",
   ]) {
     assert.equal(shellDecision(plain), "allow", plain);
   }
