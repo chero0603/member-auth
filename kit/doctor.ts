@@ -1,16 +1,21 @@
 // kit の導入状態の診断（kit/doctor.mjs が使う）。書き出した先のファイル・設定・道具を、設定不足・参照切れ（必須。どちらかが
 // あれば失敗）、未対応（任意の機能で、この環境では使えないもの）、実機確認待ち（この診断では確かめられないもの）に分ける。
 // 設定の値は秘密を含みうるので、出すのはパスと項目の名前だけにする。GitHub の流れ（github のプリセット）に要るもの（gh、
-// kit.config.json の project と commands.decisions、Project とマージの条件の確認）は、github を選んだときだけ確かめる
+// kit.config.json の project と commands.decisions、Project とマージの条件の確認）は、github を選んだときだけ確かめる。
+// kit.config.json の omit で移植先が外したもの（ファイル・フック・権限の規則）は必須にせず、代わりが働いているかを人が確かめる
+// ものとして挙げる
 import { isRecord, parseKitConfig } from "./config.ts";
 import {
   addSettings,
   createdPaths,
+  isOmitted,
   missingSettings,
+  omitOf,
   parseKitVersion,
   parseManifest,
   presetEntries,
   settingsFiles,
+  withoutOmitted,
   type Manifest,
 } from "./export.ts";
 
@@ -78,10 +83,14 @@ const presetsOf = (probe: Probe, missing: string[]): string[] | null => {
   return version.presets;
 };
 
-/** 書き出したはずのファイル（中核・選んだプリセット・ひな形）。リンクの先が無ければ参照切れ、無ければ設定不足 */
-const checkFiles = (probe: Probe, manifest: Manifest, presets: string[], f: Findings) => {
+/**
+ * 書き出したはずのファイル（中核・選んだプリセット・ひな形。omit で外したものを除く）。リンクの先が無ければ参照切れ、無ければ
+ * 設定不足
+ */
+const checkFiles = (probe: Probe, manifest: Manifest, presets: string[], omit: string[], f: Findings) => {
   const entries = [...manifest.core.files, ...presetEntries(manifest, presets), ...createdPaths(manifest, presets)];
   for (const entry of new Set(entries)) {
+    if (isOmitted(omit, entry)) continue;
     const path = entry.replace(/\/$/, "");
     if (probe.exists(path)) continue;
     if (probe.isLink(path)) f.broken.push(`${path}（シンボリックリンクの先がありません）`);
@@ -89,11 +98,14 @@ const checkFiles = (probe: Probe, manifest: Manifest, presets: string[], f: Find
   }
 };
 
-/** .claude/settings.json に、中核と選んだプリセットの規則があるか */
-const checkSettings = (probe: Probe, manifest: Manifest, presets: string[], f: Findings) => {
-  const required = settingsFiles(manifest, presets)
-    .map((file) => parseJson(probe.read(file)))
-    .reduce<Record<string, unknown>>(addSettings, {});
+/** .claude/settings.json に、中核と選んだプリセットの規則（omit で外したものを除く）があるか */
+const checkSettings = (probe: Probe, manifest: Manifest, presets: string[], omit: string[], f: Findings) => {
+  const required = withoutOmitted(
+    settingsFiles(manifest, presets)
+      .map((file) => parseJson(probe.read(file)))
+      .reduce<Record<string, unknown>>(addSettings, {}),
+    omit,
+  );
   const settings = parseJson(probe.read(".claude/settings.json"));
   if (!isRecord(settings)) {
     f.missing.push(".claude/settings.json が無いか、JSON のオブジェクトとして読めません");
@@ -183,10 +195,11 @@ export function diagnose(probe: Probe): Findings {
   const parsed = parseManifest(parseJson(probe.read("kit/manifest.json")));
   const presets = presetsOf(probe, f.missing);
   const github = presets?.includes(GITHUB) === true;
+  const omit = omitOf(parseJson(probe.read("kit.config.json")));
   if ("problems" in parsed) f.missing.push(`kit/manifest.json が無いか、形が違います: ${parsed.problems.join("、")}`);
   else if (presets !== null) {
-    checkFiles(probe, parsed.manifest, presets, f);
-    checkSettings(probe, parsed.manifest, presets, f);
+    checkFiles(probe, parsed.manifest, presets, omit, f);
+    checkSettings(probe, parsed.manifest, presets, omit, f);
   }
   const raw = checkConfig(probe, github, f);
   if (raw !== undefined) checkConfigPaths(probe, raw, f);
@@ -206,6 +219,10 @@ export function diagnose(probe: Probe): Findings {
       "既定ブランチのマージの条件（ブランチの保護かルールセット）で、CI の ci と decisions のジョブを必須にしているか",
     );
   f.manual.push("使う AI エージェントの CLI で、フックが動くか（拒否される操作を 1 回試す）");
+  if (omit.length)
+    f.manual.push(
+      `kit.config.json の omit で外した次のものの代わり（移植先の検査・フックなど）が働いているか: ${omit.join("、")}`,
+    );
   if (probe.exists(".codex/hooks.json"))
     f.manual.push(
       "Codex で .codex/hooks.json のフックが有効か（Codex の個人設定にあり、この診断は個人設定を読みません）",

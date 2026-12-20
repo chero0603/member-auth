@@ -28,8 +28,10 @@ const config = loadConfig();
 // した。毎回読まれる量は減ったが、数える量が増えた分（約 250）を上げた。#293 で、/pr-merge に、読み取りだけのサブエージェントを
 // 持たない CLI（Codex）で審査役を動かす分け方を足した分（約 100）を、合計と 1 ファイル（/pr-merge が 3,059 字）の両方で上げた
 // （字数を空けるために削った箇所は、審査で Issue に無い変更として止められたので戻した。2026-12-19 に人が決めた）。#309 で、
-// /issue-loop をどの CLI でも逐次で動かせるようにし、並列の手順（対応する CLI でだけ読む parallel.md）を本体から分けた分（約 260）を上げた
-const TOTAL_LIMIT = 16850;
+// /issue-loop をどの CLI でも逐次で動かせるようにし、並列の手順（対応する CLI でだけ読む parallel.md）を本体から分けた分（約 260）を上げた。
+// #329 で、移植先のエージェントが辿る入口（AGENTS.md から docs/porting.md）と、更新の後の振り返りで kit から外したものを見直す
+// 手順（/process-review）を足した分（約 140）を上げた
+const TOTAL_LIMIT = 16990;
 const FILE_LIMIT = 3100;
 // docs.shared の 1 ファイルの上限。1 回の Read で読める量（約 25,000 トークン）に収める
 const SHARED_FILE_LIMIT = 20000;

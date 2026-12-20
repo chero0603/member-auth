@@ -11,6 +11,12 @@
 //   ぶつかったところには印が付く）。合わせた後の確かめも、途中で止まったときのやり直しも、コピー先の git で行えるように、
 //   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す。記録した版の manifest に
 //   github のプリセットが無ければ（GitHub の流れが中核にあった旧版）、github を選んだものとして扱い、.kit-version に記録する
+// - コピー先の kit.config.json の omit に書いたもの（移植先が承認した計画で外したファイルと、そのスクリプトを呼ぶフック）は、
+//   書き出し・--update で写さず、--diff で比べない（重複を解消した設定が、もう一度の書き出しや更新で戻らないように。判定は
+//   kit/export.ts の isOmitted・withoutOmitted）。omit が保護（kit/config.ts の OMIT_GUARDS）を外そうとしていれば、書き出しと --update は止まる
+// - 書き出した先（.kit-version がある）へは、同じ版からだけ書き出せる（足りないものを写す）。別の版なら --diff と --update を案内して
+//   止まる（版を混ぜない）。--preset を付けなければ、書き出しと --diff は .kit-version に記録したプリセットを使う。記録と違う
+//   プリセットを付けた書き出しは止まる（--diff は付けたプリセットで比べる。プリセットを変えるのは --update）
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
 // - 元でシンボリックリンクのもの（.claude/skills など）は、中身を写さず、同じ先を指すリンクとして書く（リポジトリの中を指すものだけ）
 import { execFileSync, spawnSync } from "node:child_process";
@@ -33,7 +39,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isRecord, parseKitConfig } from "./config.ts";
+import { guardsIn, isRecord, parseKitConfig } from "./config.ts";
 import {
   addedReviewPaths,
   addSettings,
@@ -42,12 +48,15 @@ import {
   exportedFiles,
   exportedProject,
   formatKitVersion,
+  isOmitted,
   issueTemplateProject,
   missingRequires,
   missingSettings,
+  omitOf,
   parseKitVersion,
   parseManifest,
   settingsFiles,
+  withoutOmitted,
 } from "./export.ts";
 
 const stop = (message) => {
@@ -107,6 +116,26 @@ const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
   encoding: "utf8",
 }).trim();
 const git = (...a) => execFileSync("git", a, { cwd: root, encoding: "utf8" });
+const head = git("rev-parse", "HEAD").trim();
+if (mode !== "update" && kitVersion) {
+  if (mode === "export" && kitVersion.commit !== head) {
+    stop(
+      `コピー先は、別の版（${kitVersion.version}）から書き出してあります。今の版との違いは --diff で見て、今の版に上げるときは --update を使ってください（版を混ぜないように、何も書かずに止まります）。`,
+    );
+  }
+  const recorded = kitVersion.presets;
+  const chosen = new Set(presets);
+  if (recorded !== null && !presets.length) presets.push(...recorded);
+  else if (
+    mode === "export" &&
+    recorded !== null &&
+    (chosen.size !== new Set(recorded).size || recorded.some((n) => !chosen.has(n)))
+  ) {
+    stop(
+      `コピー先の .kit-version のプリセット（${recorded.join("、") || "なし"}）と違います。プリセットを変えるときは、.kit-version の presets: の行を変えてコミットしてから --update を使ってください。`,
+    );
+  }
+}
 /** 元のリポジトリの、あるコミットのファイルの中身（無ければ null。既定の上限 1 MiB では大きなファイルを読めないので広げる） */
 const show = (commit, file) => {
   const r = spawnSync("git", ["show", `${commit}:${file}`], { cwd: root, maxBuffer: 1024 * 1024 * 1024 });
@@ -160,7 +189,27 @@ if (lacking.length) {
 const listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
   .split("\0")
   .filter((f) => f && existsSync(join(root, f)));
-const files = exportedFiles(manifest, presets, listed);
+/**
+ * コピー先の kit.config.json の omit（移植先が外したもの。無ければ空）。あるのに読めなければ、外したものが分からず写し直して
+ * しまうので、何も書かずに止まる
+ */
+const omit = (() => {
+  if (!existsSync(target("kit.config.json"))) return [];
+  try {
+    return omitOf(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));
+  } catch (e) {
+    return stop(
+      `コピー先の kit.config.json を JSON として読めません（${e.message}）。omit で外したものが分からないので、何も書かずに止まります。直してから実行してください。`,
+    );
+  }
+})();
+const guards = guardsIn(omit);
+if (guards.length && mode !== "diff") {
+  stop(
+    `コピー先の kit.config.json の omit が、外せない保護（kit/config.ts の OMIT_GUARDS）を外そうとしています: ${guards.join("、")}。omit から外してから実行してください（何も書かずに止まります）。`,
+  );
+}
+const files = exportedFiles(manifest, presets, listed).filter((file) => !isOmitted(omit, file));
 /** 元でシンボリックリンクのファイルと、その指す先。中身は読まず、リンクのまま写す */
 const links = new Map(
   files.flatMap((file) => {
@@ -209,10 +258,13 @@ const readSource = (file) => {
 };
 /** file を今の版で書き出すときの中身 */
 const content = (file) => exported(file, readFileSync(join(root, file)));
-/** 中核と選んだプリセットの、権限とフックの規則 */
-const settings = settingsFiles(manifest, presets)
-  .map((file) => JSON.parse(readFileSync(join(root, file), "utf8")))
-  .reduce(addSettings, {});
+/** 中核と選んだプリセットの、権限とフックの規則（omit で外したものを除く） */
+const settings = withoutOmitted(
+  settingsFiles(manifest, presets)
+    .map((file) => JSON.parse(readFileSync(join(root, file), "utf8")))
+    .reduce(addSettings, {}),
+  omit,
+);
 const asJson = (value) => Buffer.from(`${JSON.stringify(value, null, 2)}\n`);
 /** コピー先の .claude/settings.json（リンクは先をたどる。無いか、JSON のオブジェクトとして読めなければ null） */
 const destSettings = () => {
@@ -273,11 +325,11 @@ if (mode === "diff") {
       `\n.claude/settings.json に、${settingsFiles(manifest, presets).join("・")} の次の規則がありません:`,
       missingSettings(settings, destSettings()),
     );
+  report("\nkit.config.json の omit で外したもの（写さず、比べません）:", omit);
+  report("\nomit が外そうとしている、外せない保護（書き出しと --update は止まります）:", guards);
   const recorded = kitVersion?.presets === null ? "記録なし" : kitVersion?.presets.join("、") || "なし";
   const version = kitVersion ? `${kitVersion.version}（プリセット: ${recorded}）` : "無いか読めない";
-  console.log(
-    `\n同じファイル ${same} 件。コピー先の .kit-version: ${version}、今の元: ${git("rev-parse", "HEAD").trim()}`,
-  );
+  console.log(`\n同じファイル ${same} 件。コピー先の .kit-version: ${version}、今の元: ${head}`);
   process.exit(0);
 }
 
@@ -315,7 +367,7 @@ const baseFiles = baseManifest
       baseManifest,
       presets,
       git("ls-tree", "-r", "-z", "--name-only", kitVersion.commit).split("\0").filter(Boolean),
-    )
+    ).filter((file) => !isOmitted(omit, file))
   : [];
 
 // .claude/settings.json がリンクなら、書かずに足りない規則を挙げるので、ここでは見ない
@@ -393,11 +445,13 @@ for (const file of files) {
   } else if (mode === "update") merge(file);
   else if (!holds(file, content(file))) kept.push(file);
 }
-// kit.config.json などはコピー先のものなので、無いときだけ書く（--update では、あれば知らせない）
+// kit.config.json などはコピー先のものなので、無いときだけ書く（違っても知らせるのは初めて書き出すときだけ。再実行と --update では、
+// コピー先が埋めたものなので知らせない）
 for (const [file, text] of Object.entries(created)) {
   const data = Buffer.from(text);
+  if (isOmitted(omit, file)) continue;
   if (found(file)) {
-    if (mode === "export" && !holds(file, data)) kept.push(file);
+    if (mode === "export" && kitVersion === undefined && !holds(file, data)) kept.push(file);
   } else if (writable(file)) {
     write(file, data);
     written.push(file);
@@ -414,7 +468,7 @@ const settingsWritable = before !== null && writable(".claude/settings.json");
 if (added.length && settingsWritable) write(".claude/settings.json", asJson(merged));
 
 const dirty = git("status", "--porcelain", "--", ...files).trim() !== "";
-const version = `${git("rev-parse", "HEAD").trim()}${dirty ? "-dirty" : ""}`;
+const version = `${head}${dirty ? "-dirty" : ""}`;
 const record = Buffer.from(formatKitVersion(version, [...new Set(presets)]));
 if (mode === "update" || !found(".kit-version")) write(".kit-version", record);
 else if (!holds(".kit-version", record)) kept.push(".kit-version");
@@ -455,7 +509,7 @@ if (written.includes("kit.config.json")) {
 }
 if (mode === "export") {
   console.log(
-    "次に、元のリポジトリの docs/dev-process.md の「ほかのプロジェクトへ書き出す」のとおり、コピー先で kit.config.json を埋め、git のフックを有効にして、node kit/doctor.mjs で確かめてください。",
+    "次に、元のリポジトリの docs/porting.md のとおり、コピー先で kit.config.json を埋め、git のフックを有効にして、node kit/doctor.mjs で確かめてください。",
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
