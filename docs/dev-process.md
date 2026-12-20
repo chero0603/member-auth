@@ -15,7 +15,7 @@
 
 共有の事前許可（`permissions.allow`）は置きません。通常操作の自動承認には Claude Code の `--permission-mode auto`、Codex の `--approve-for-me`、Copilot CLI の `--assisted-approval` を使います。手動ではテストやコミットにも確認が出ます。
 
-Copilot CLI の `--assisted-approval` の判定は確率的で、`/issue-run <番号>` だけで起動すると、コミット・push を「人の承認が無い」として断ります。人が承認済みの Issue は、起動の指示に承認の範囲を書き添えます（#352）。
+Copilot CLI の `--assisted-approval` の判定は確率的で、`/issue-run <番号>` だけで起動すると、コミット・push を「人の承認が無い」として断ることがあります。人が承認済みの Issue は、起動の指示に承認の範囲を書き添えます（#352）。
 
 ```
 copilot --assisted-approval -p '/issue-run <番号>
