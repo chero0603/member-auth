@@ -38,6 +38,7 @@ import {
   addedReviewPaths,
   addSettings,
   createdFiles,
+  exportedCodexHooks,
   exportedFiles,
   exportedProject,
   formatKitVersion,
@@ -189,9 +190,15 @@ const destProject = (() => {
   }
 })();
 const isIssueTemplate = (file) => /^\.github\/ISSUE_TEMPLATE\/.*\.ya?ml$/.test(file);
-/** 元の中身 data の file を、Project が project のコピー先へ書き出すときの中身 */
-const exported = (file, data, project = destProject) =>
-  isIssueTemplate(file) ? Buffer.from(issueTemplateProject(data.toString("utf8"), project)) : data;
+/**
+ * 元の中身 data の file を、Project が project のコピー先へ書き出すときの中身。.codex/hooks.json は、中核と選んだプリセットの
+ * 規則にあるフックだけにする（--update の前の版も同じにして、移植先に前からある登録を手元のものとして残す）
+ */
+const exported = (file, data, project = destProject) => {
+  if (isIssueTemplate(file)) return Buffer.from(issueTemplateProject(data.toString("utf8"), project));
+  if (file === ".codex/hooks.json") return Buffer.from(exportedCodexHooks(data.toString("utf8"), settings));
+  return data;
+};
 /** 元のリポジトリの file の今の中身（無いか読めなければ null） */
 const readSource = (file) => {
   try {

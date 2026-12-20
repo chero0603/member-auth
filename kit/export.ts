@@ -270,6 +270,38 @@ export function addedReviewPaths(before: unknown, after: unknown, dest: unknown)
 export const settingsFiles = (manifest: Manifest, presets: string[]): string[] =>
   [manifest.core.settings, ...presets.map((name) => manifest.presets[name]?.settings)].filter(isText);
 
+/** 中身（JSON の文字列）が呼ぶ .claude/hooks/ のスクリプトのパス */
+const hookScriptsIn = (text: string) => text.match(/\.claude\/hooks\/[\w-]+\.mjs/g) ?? [];
+
+/**
+ * 書き出す .codex/hooks.json（text は元のもの）。settings（中核と選んだプリセットの規則）のフックが呼ばない .claude/hooks/ の
+ * スクリプトを呼ぶフックを除く（元のリポジトリだけの言語のリマインダーなどを配らない）。除くものが無いか、JSON として読めなければ
+ * text のまま
+ */
+export function exportedCodexHooks(text: string, settings: unknown): string {
+  const allowed = new Set(hookScriptsIn(JSON.stringify(settings)));
+  const root = parseJson(text);
+  const events = isRecord(root) ? root["hooks"] : undefined;
+  if (!isRecord(root) || !isRecord(events)) return text;
+  const keep = (hook: unknown) => hookScriptsIn(JSON.stringify(hook)).every((script) => allowed.has(script));
+  const hooks: Record<string, unknown> = {};
+  for (const [event, groups] of Object.entries(events)) {
+    if (!Array.isArray(groups)) {
+      hooks[event] = groups;
+      continue;
+    }
+    const list: unknown[] = groups;
+    const kept = list.flatMap((group): unknown[] => {
+      if (!isHookGroup(group)) return [group];
+      const inner = group.hooks.filter(keep);
+      return inner.length ? [{ ...group, hooks: inner }] : [];
+    });
+    if (kept.length) hooks[event] = kept;
+  }
+  const result = { ...root, hooks };
+  return JSON.stringify(result) === JSON.stringify(root) ? text : formatJson(result);
+}
+
 /** フックを比べるときの値（コマンドのフックはコマンド、ほか（prompt の形など）は中身の JSON） */
 const hookKey = (hook: unknown) => {
   const command = isRecord(hook) ? hook["command"] : undefined;
