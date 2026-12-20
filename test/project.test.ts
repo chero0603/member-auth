@@ -1,6 +1,6 @@
 // Project の状態更新に投稿するスクリプト（kit/project.mjs --status-update）が、ファイルの中身を、kit.config.json の Project に
 // 投稿するか。振り返りの時期か（kit/project.mjs --review-due と、判定の kit/review-due.ts）が、状態更新の一覧から
-// 終了コードを決めるか。--review-due だけが許可の確認なしで動くか（.claude/settings.json の allow）。GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを
+// 終了コードを決めるか。GitHub に届かないよう、node --require で先に読み込むファイルから child_process の gh の呼び出しを
 // 偽物に差し替え、呼び出しを一時的なファイルに残す（test/project-status.test.ts と同じ）
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { isRecord, parseKitConfig } from "../kit/config.ts";
+import { parseKitConfig } from "../kit/config.ts";
 
 import { reviewDue } from "../kit/review-due.ts";
 
@@ -326,36 +326,6 @@ test("--review-due は、kit.config.json を読めないときと、状態更新
     assert.equal(r.status, 2, `${JSON.stringify(connection)}: ${r.stderr}`);
     assert.match(r.stderr, /状態更新を読めませんでした/, JSON.stringify(connection));
   }
-});
-
-// ---------- 許可の確認（.claude/settings.json の permissions.allow） ----------
-
-/** .claude/settings.json の permissions.allow の Bash の規則のうち、command に当たるもの（規則の * は任意の文字の並び） */
-const allowedBy = (command: string): unknown[] => {
-  const settings: unknown = JSON.parse(readFileSync(new URL("../.claude/settings.json", import.meta.url), "utf8"));
-  const permissions = isRecord(settings) ? settings["permissions"] : undefined;
-  const allow = isRecord(permissions) ? permissions["allow"] : undefined;
-  if (!Array.isArray(allow)) throw new Error(".claude/settings.json に permissions.allow がありません");
-  const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return allow.filter((rule) => {
-    const pattern = typeof rule === "string" ? /^Bash\((.*)\)$/s.exec(rule)?.[1] : undefined;
-    return pattern !== undefined && new RegExp(`^${pattern.split("*").map(escape).join(".*")}$`, "s").test(command);
-  });
-};
-
-test("--review-due は許可の確認なしで動き（allow に当たる）、状態更新を書き込む --status-update は allow に当たらない", () => {
-  // /issue-run と /issue-loop の最後に毎回動く、読むだけのコマンド。人の決定（#146）で、この形のまま allow に入れる
-  assert.deepEqual(allowedBy("node kit/project.mjs --review-due"), ["Bash(node kit/project.mjs --review-due)"]);
-  // --review-due が出すコマンドは、どちらも人の承認を待たずに動く（#194）
-  for (const updates of [
-    [],
-    [{ createdAt: before(DAY), body: "## 振り返り\n\n- 対象の全体（1 ファイル）で生き残った変異: 0（0 分）" }],
-  ]) {
-    const command = /node kit\/metrics\.mjs(?: --mutation)?/.exec(reviewDue(updates, NOW).reason)?.[0] ?? "";
-    assert.deepEqual(allowedBy(command), [`Bash(${command})`]);
-  }
-  // node kit/project.mjs * のような広い形を allow に入れると、ここで落ちる
-  assert.deepEqual(allowedBy("node kit/project.mjs --status-update status.md"), []);
 });
 
 test("/issue-run の最後で、解説と振り返りのスキルのファイルを読み、振り返りは時期（--review-due が 0）のときだけ行う。/issue-loop もそれを行う", () => {

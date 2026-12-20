@@ -179,18 +179,9 @@ test("Node のプリセットで書き出した先では、Node の組み込み�
 
 test(".claude/settings.json は、kit/settings.core.json の規則をすべて含む（書き出した先のものも）", () => {
   const core = json("kit/settings.core.json");
-  // このリポジトリは node・github・upkeep・explain のプリセットを使うので、その規則も含む
+  assert.ok(isRecord(core));
   assert.deepEqual(
-    missingSettings(
-      [
-        core,
-        json("kit/node/settings.json"),
-        json("kit/github.settings.json"),
-        json("kit/upkeep.settings.json"),
-        json("kit/explain.settings.json"),
-      ].reduce(addSettings, {}),
-      json(".claude/settings.json"),
-    ),
+    missingSettings(addSettings(core, json("kit/node/settings.json")), json(".claude/settings.json")),
     [],
   );
   withTemp((dest) => {
@@ -219,10 +210,7 @@ const UPKEEP = [
   "kit/review-due.ts",
 ];
 
-test("計測・振り返り・定期の起動は、中核だけの書き出しでは写さず、中核のどのファイルも触れない。upkeep を選べば規則も入る", () => {
-  const commands = ["node kit/project.mjs --review-due", "node kit/metrics.mjs", "node kit/metrics.mjs --mutation"];
-  const allowed = (dest: string) =>
-    commands.filter((command) => permissionsOf(dest, "allow").some((rule) => matchesRule(rule, command)));
+test("計測・振り返り・定期の起動は、中核だけの書き出しでは写さず、中核のどのファイルも触れない", () => {
   withTemp((dest) => {
     assert.equal(exportTo(dest).status, 0);
     assert.deepEqual(
@@ -235,7 +223,6 @@ test("計測・振り返り・定期の起動は、中核だけの書き出し�
       left.filter((hit) => !hit.startsWith("kit/manifest.json:")),
       [],
     );
-    assert.deepEqual(allowed(dest), []);
   });
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "github", "--preset", "upkeep");
@@ -244,43 +231,32 @@ test("計測・振り返り・定期の起動は、中核だけの書き出し�
       UPKEEP.filter((file) => !existsSync(join(dest, file))),
       [],
     );
-    assert.deepEqual(allowed(dest), commands);
-    assert.ok(
-      !permissionsOf(dest, "allow").some((rule) => matchesRule(rule, "node kit/project.mjs --status-update a")),
-    );
     assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
 });
 
-test("人向けの解説のスキルと、Issue の artifact に出すスクリプトと、その許可は、explain を選んだときだけ書き出す（解説は任意のため）", () => {
+test("人向けの解説のスキルと、Issue の artifact に出すスクリプトは、explain を選んだときだけ書き出す（解説は任意のため）", () => {
   const files = [".agents/skills/explain-changes/SKILL.md", "kit/explain-publish.mjs"];
-  const rule = "node kit/explain-publish.mjs /tmp/a.md 1";
   withTemp((dest) => {
     assert.equal(exportTo(dest).status, 0);
     for (const file of files) assert.ok(!existsSync(join(dest, file)), `中核だけなら ${file} を写さない`);
-    assert.ok(!permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)));
   });
   withTemp((dest) => {
     const r = exportTo(dest, "--preset", "github", "--preset", "explain");
     assert.equal(r.status, 0, r.stderr);
     for (const file of files) assert.ok(existsSync(join(dest, file)), `選べば ${file} を写す`);
-    assert.ok(
-      permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)),
-      "スクリプトの実行を許可する",
-    );
     assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
 });
 
-test("無人実行の隔離環境（使い方と限界の文書、起動の入口、イメージとプロキシと確かめ）とその許可・kit.config.json のひな形は、sandbox を選んだときだけ書き出す（Docker が要り、任意のため）", () => {
+test("無人実行の隔離環境（使い方と限界の文書、起動の入口、イメージとプロキシと確かめ）と kit.config.json のひな形は、sandbox を選んだときだけ書き出す（Docker が要り、任意のため）", () => {
   const files = ["docs/sandbox.md", "kit/sandbox/Dockerfile", "kit/sandbox/proxy.mjs", "kit/sandbox/probe.mjs"];
   const scripts = ["kit/sandbox.mjs", "kit/sandbox.ts"];
-  const rule = "node kit/sandbox.mjs start 1";
   withTemp((dest) => {
     assert.equal(exportTo(dest, "--preset", "github").status, 0);
     for (const file of [...files, ...scripts])
       assert.ok(!existsSync(join(dest, file)), `選ばなければ ${file} を写さない`);
-    assert.ok(!permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)));
+
     assert.equal(field(JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8")), "sandbox"), undefined);
   });
   withTemp((dest) => {
@@ -290,10 +266,6 @@ test("無人実行の隔離環境（使い方と限界の文書、起動の入�
     const r = exportTo(dest, "--preset", "github", "--preset", "sandbox");
     assert.equal(r.status, 0, r.stderr);
     for (const file of [...files, ...scripts]) assert.ok(existsSync(join(dest, file)), `選べば ${file} を写す`);
-    assert.ok(
-      permissionsOf(dest, "allow").some((r) => matchesRule(r, rule)),
-      "起動の入口を許可する",
-    );
     const sandbox = field(JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8")), "sandbox");
     const real = json("kit.config.json");
     assert.ok(isRecord(real));
@@ -362,12 +334,6 @@ test("GitHub の流れを選ぶと、.agents/skills/ のスキルと、そこを
   });
 });
 
-/** 権限の規則（Bash(…)。* は何文字でも）が、コマンドに当たるか */
-const matchesRule = (rule: string, command: string) => {
-  const pattern = /^Bash\((.*)\)$/.exec(rule)?.[1];
-  if (pattern === undefined) return false;
-  return new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*")}$`).test(command);
-};
 /** value（JSON のオブジェクト）の key の値 */
 const field = (value: unknown, key: string): unknown =>
   typeof value === "object" && value !== null ? new Map<string, unknown>(Object.entries(value)).get(key) : undefined;
@@ -379,46 +345,17 @@ const permissionsOf = (dest: string, kind: string): string[] => {
   return items.filter((r): r is string => typeof r === "string");
 };
 
-test("書き出した .claude/settings.json は、Issue からマージまでの流れのコマンドを許可の確認なしで動かす（#145 の受け入れの記録から）。GitHub の流れのコマンドは github を選んだときだけ", () => {
-  const commit = ["git add src/a.ts test/a.test.ts", "git commit -q -F -"];
-  const flow = [
-    "gh issue comment 1 --body x",
-    "gh pr checkout 2",
-    "gh pr list --state merged --limit 30",
-    "gh issue list",
-    "node kit/deploy-pending.mjs",
-  ];
-  const node = ["npm run check", "npm run format", "node --test test/a.test.ts"];
-  withTemp((dest) => {
-    exportTo(dest);
-    const allow = permissionsOf(dest, "allow");
-    for (const command of commit)
-      assert.ok(
-        allow.some((r) => matchesRule(r, command)),
-        `${command} を許す`,
-      );
-    for (const command of [...flow, ...node])
-      assert.ok(!allow.some((r) => matchesRule(r, command)), `中核だけなら ${command} は許さない`);
-  });
-  withTemp((dest) => {
-    exportTo(dest, "--preset", "github");
-    const allow = permissionsOf(dest, "allow");
-    for (const command of [...commit, ...flow])
-      assert.ok(
-        allow.some((r) => matchesRule(r, command)),
-        `${command} を許す`,
-      );
-    for (const command of node) assert.ok(!allow.some((r) => matchesRule(r, command)), `${command} は許さない`);
-  });
-  withTemp((dest) => {
-    exportTo(dest, "--preset", "node", "--preset", "github");
-    const allow = permissionsOf(dest, "allow");
-    for (const command of [...commit, ...flow, ...node])
-      assert.ok(
-        allow.some((r) => matchesRule(r, command)),
-        `${command} を許す`,
-      );
-  });
+test("中核だけでも全プリセットを選んでも操作の事前許可を配らない", () => {
+  for (const names of [[], ["github", "node", "upkeep", "explain", "sandbox"]]) {
+    withTemp((dest) => {
+      const result = exportTo(dest, ...names.flatMap((name) => ["--preset", name]));
+      assert.equal(result.status, 0, result.stderr);
+      const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+      const permissions = field(settings, "permissions");
+      assert.ok(isRecord(permissions));
+      assert.equal(permissions["allow"], undefined);
+    });
+  }
 });
 
 /** 書き出した先のフックの答え（止めたら deny、通したら allow、それ以外は終了コード） */
@@ -473,7 +410,6 @@ test("GitHub の流れの書き出し先で kit/merge.mjs が消えても、直�
 test("書き出したフックも確かめを飛ばすコミットだけを止める", () => {
   withTemp((dest) => {
     exportTo(dest);
-    const allow = permissionsOf(dest, "allow");
     const hook = (command: string) => hookAt(dest, "merge-gate.mjs", { tool_name: "Bash", tool_input: { command } });
     for (const command of [
       "git commit -n -m x",
@@ -481,10 +417,6 @@ test("書き出したフックも確かめを飛ばすコミットだけを止�
       "git commit --no-verify -m x",
       "git commit -q -F - --no-verify",
     ]) {
-      assert.ok(
-        allow.some((r) => matchesRule(r, command)),
-        `${command} は git commit * にも当たる`,
-      );
       assert.equal(hook(command), "deny", command);
     }
     assert.equal(hook("git commit -q -F -"), "allow");
@@ -529,6 +461,7 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
     const text = readFileSync(join(dest, ".claude/settings.json"), "utf8");
     const settings: unknown = JSON.parse(text);
     assert.deepEqual(missingSettings(own, settings), [], "既存の規則を残す");
+    assert.deepEqual(permissionsOf(dest, "allow"), own.permissions.allow, "移植先の許可を増減しない");
     assert.partialDeepStrictEqual(settings, {
       model: "own",
       permissions: { defaultMode: "acceptEdits" },
@@ -1414,8 +1347,7 @@ for (const args of [[], ["--preset", "node"], ["--preset", "github"]]) {
       for (const file of ["settings.json", "gitignore.template", "oxlintrc.template.json", "kit.config.template.json"])
         write(src, "kit/node/" + file, read("kit/node/" + file));
       write(src, hooks, read(hooks));
-      for (const file of ["kit/agents.template.md", "kit/github/agents.template.md", "kit/github.settings.json"])
-        write(src, file, read(file));
+      for (const file of ["kit/agents.template.md", "kit/github/agents.template.md"]) write(src, file, read(file));
       // 旧版のひな形（中核と、選んだプリセットのもの）は .codex/ を審査しない。ひな形は重ねるので、どちらからも外す
       const withoutCodex = (value: unknown) => {
         assert.ok(isRecord(value));

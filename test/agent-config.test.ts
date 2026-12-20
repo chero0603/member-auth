@@ -192,6 +192,10 @@ const permissions = () => {
   assert.ok(isRecord(json) && isRecord(json["permissions"]));
   return json["permissions"];
 };
+test("共有設定は通常の操作を事前許可せず、各 CLI の承認に任せる", () => {
+  assert.equal(permissions()["allow"], undefined);
+});
+
 const codexPatch = (file: string) => ({
   tool_name: "apply_patch",
   tool_input: {
@@ -257,6 +261,11 @@ test("通常の編集とコマンド（依存を読むだけのものを含む�
       editInput(cli, "src/app.ts"),
       editInput(cli, "docs/package.json.md"),
       shellInput("git status"),
+      shellInput("git commit -F -"),
+      shellInput("git push -u origin HEAD"),
+      shellInput("gh pr view 1"),
+      shellInput("node kit/project.mjs --review-due"),
+      shellInput("node kit/metrics.mjs --mutation"),
       shellInput("npm run check"),
       shellInput("npm ls zod"),
       shellInput("echo npm install"),
