@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 import { B, db, log, one, q, resetThrottle } from "./harness.mjs";
-import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey } from "./browser.mjs";
+import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey, staffLogin, staffMail } from "./browser.mjs";
 import { Client, OTHER, UA, codeOf, mails, step, waitMail } from "./helpers.mjs";
 
 const ADMIN = "tenant-admin@example.com";
@@ -13,22 +13,12 @@ const STAFF = "staff@example.com";
 const STRANGER = "stranger@example.com";
 
 const browser = await chromium.launch();
-const staffMail = (email, mark) => waitMail((m) => m.to === email && /事業者】認証コード/.test(m.subject), mark);
 const tenantId = (name) => one('SELECT "id" FROM "tenant" WHERE "name" = ?', name)?.id;
 const invitationId = (email, status = "pending") =>
   one('SELECT "id" FROM "tenantInvitation" WHERE "email" = ? AND "status" = ? ORDER BY rowid DESC', email, status)?.id;
 /** ブラウザのログイン状態で、画面を通さずに呼ぶ */
 const callApi = (context, path) => context.request.get(`${B}${path}`, { maxRedirects: 0 });
 const postApi = (context, path) => context.request.post(`${B}${path}`, { headers: { origin: B }, maxRedirects: 0 });
-
-/** スタッフの画面に、メールのコードでログインする（ブラウザを使わない） */
-async function staffLogin(client, email) {
-  resetThrottle();
-  const mark = log.length;
-  assert.equal((await client.post("/staff/login", { email })).location, "/staff/login/code");
-  const res = await client.post("/staff/login/verify", { otp: codeOf(await staffMail(email, mark)) });
-  assert.equal(res.location, "/staff", email);
-}
 
 // サービス管理者（パスキーを登録済み）
 db.prepare(
@@ -130,6 +120,26 @@ await step("招待された人は、メールのコードでログインして�
   const html = await admin.page.content();
   assert.match(html, new RegExp(`${OWNER}<span class="tag">代表者`));
   assert.match(html, /参加済み/);
+
+  // スタッフが送った担当者の招待も、役割を付けて「招待」に並ぶ（代表者の招待と取り違えない）
+  const at = new Date().toISOString();
+  db.prepare(
+    'INSERT INTO "tenantInvitation" ("id", "organizationId", "email", "role", "status", "expiresAt", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).run(
+    "sakura-member-invite",
+    sakura,
+    "sakura-member@example.com",
+    "member",
+    "pending",
+    new Date(Date.now() + 86400000).toISOString(),
+    at,
+  );
+  await admin.page.reload();
+  const listed = await admin.page.content();
+  assert.match(listed, /<h2>招待<\/h2>/);
+  assert.match(listed, /sakura-member@example.com<span class="tag">担当者<\/span><span class="tag">参加待ち/);
+  assert.match(listed, new RegExp(`${OWNER}<span class="tag">代表者</span><span class="tag">参加済み`));
+  db.prepare('DELETE FROM "tenantInvitation" WHERE "id" = ?').run("sakura-member-invite");
 });
 
 await step("招待は、使用済み・別のアドレス・取り消し後・7 日を過ぎたあとでは使えない", async () => {
@@ -237,7 +247,7 @@ await step("事業者の作成・招待・招待の取り消し・停止・再�
   for (const label of [
     "事業者を作成",
     "事業者の代表者を招待",
-    "事業者の代表者の招待を取り消し",
+    "事業者の招待を取り消し",
     "事業者を停止",
     "事業者を再開",
   ])

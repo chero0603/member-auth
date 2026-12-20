@@ -40,7 +40,7 @@
 | `POST` `/admin/admins/:id/:operation{cancel\|disable\|reset-passkey}` | 対象の ID | `/admin/admins` へ | なし | なし | なし |
 | `GET` `/admin/tenants` | なし | 事業者の一覧（名前・状態）と作成の画面。本人確認つき | なし | なし | なし |
 | `POST` `/admin/tenants` | 事業者名 | `/admin/tenants/:id` へ | なし | なし | なし |
-| `GET` `/admin/tenants/:id` | `?done`（決まったコードだけを文に引く） | 事業者の状態、スタッフ（メールアドレス・役割）、代表者の招待（メールアドレス・状態・期限）。本人確認つき | なし | なし | なし |
+| `GET` `/admin/tenants/:id` | `?done`（決まったコードだけを文に引く） | 事業者の状態、スタッフ（メールアドレス・役割）、招待（メールアドレス・役割・状態・期限。スタッフが送った招待も含む）。本人確認つき | なし | なし | なし |
 | `POST` `/admin/tenants/:id/invite` | メールアドレス | `/admin/tenants/:id` へ（停止中と所属済みは断る） | 代表者への招待（リンクなし） | 通知の失敗は共通のイベント | なし |
 | `POST` `/admin/tenants/:id/invitations/:invitationId/cancel` | 招待の ID（その事業者の参加待ちだけ） | `/admin/tenants/:id` へ | なし | なし | なし |
 | `POST` `/admin/tenants/:id/:operation{disable\|enable}` | なし | `/admin/tenants/:id` へ | なし | なし | なし |

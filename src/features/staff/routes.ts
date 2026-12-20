@@ -1,6 +1,6 @@
-// 事業者スタッフの画面: ログイン、招待への参加、所属する事業者の画面、パスキーの登録
+// 事業者スタッフの画面: ログイン、招待への参加、パスキーの登録。事業者ごとの画面は tenant.ts
 import { Hono } from "hono";
-import { canOpenTenant, TENANT_ROLES } from "../../domain/tenant.ts";
+import { TENANT_ROLES } from "../../domain/tenant.ts";
 import { deviceLabel } from "../../domain/ua.ts";
 import { redirectWithCookies } from "../../http/auth-response.ts";
 import { codeLogin } from "../../http/code-login.ts";
@@ -9,15 +9,11 @@ import type { FieldError } from "../../http/fields.ts";
 import { render } from "../../http/render.ts";
 import { NOTICE_OTP_TYPE } from "../../http/send-code.ts";
 import { requireStaff, staffReturnPath } from "./session.ts";
-import {
-  staffHomeBody,
-  staffLoginBody,
-  staffPasskeyBody,
-  staffTenantBody,
-  staffTenantUnavailableBody,
-} from "./views.ts";
+import { tenantPages } from "./tenant.ts";
+import { staffHomeBody, staffLoginBody, staffPasskeyBody } from "./views.ts";
 
 export const staff = new Hono<AppEnv>();
+staff.route("/", tenantPages);
 
 const DONE_NOTICES = new Map(
   Object.entries({
@@ -100,15 +96,6 @@ staff.post("/staff/invitations/:id/accept", async (c) => {
     asResponse: true,
   });
   return c.redirect(`/staff?done=${res.ok ? "joined" : "failed"}`);
-});
-
-staff.get("/staff/t/:id", async (c) => {
-  const s = await requireStaff(c, { next: `/staff/t/${c.req.param("id")}` });
-  if (s instanceof Response) return s;
-  const membership = await c.var.store.memberships.membership(s.user.id, c.req.param("id"));
-  if (!membership || !canOpenTenant(membership))
-    return render(c, "この事業者の画面は使えません", staffTenantUnavailableBody(), { status: 404 });
-  return render(c, membership.name, staffTenantBody({ name: membership.name, role: TENANT_ROLES[membership.role] }));
 });
 
 staff.get("/staff/passkey", async (c) => {

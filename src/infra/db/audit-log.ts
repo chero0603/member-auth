@@ -1,4 +1,4 @@
-// サービス管理者の操作の記録（auditLog）
+// サービス管理者と事業者スタッフの操作の記録（auditLog）。操作した人は、サービス管理者か事業者スタッフの ID
 import { z } from "zod";
 import { AUDIT_ACTIONS, type AuditAction } from "../../domain/admin.ts";
 import { all } from "./rows.ts";
@@ -25,13 +25,24 @@ export const recordIfChanged = (
     .bind(crypto.randomUUID(), actorId, action, target, now.toISOString());
 
 export const auditLogStore = (db: D1Database) => ({
+  /**
+   * 操作を記録する。Better Auth が行う操作（事業者のスタッフの管理）は同じトランザクションにできないので、
+   * 操作が済んだあとに呼ぶ
+   */
+  record: async (action: AuditAction, actorId: string, target: string, now = new Date()) => {
+    await db
+      .prepare(`INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)`)
+      .bind(crypto.randomUUID(), actorId, action, target, now.toISOString())
+      .run();
+  },
+
   /** 新しい順に 1 ページ分返す。page は 1 から */
   list: async (page: number) => {
     const rows = await all(
       db
         .prepare(
-          `SELECT l."action", l."targetId", l."createdAt", coalesce(a."email", l."actorId") AS "actor"
-           FROM "auditLog" l LEFT JOIN "adminUser" a ON a."id" = l."actorId"
+          `SELECT l."action", l."targetId", l."createdAt", coalesce(a."email", s."email", l."actorId") AS "actor"
+           FROM "auditLog" l LEFT JOIN "adminUser" a ON a."id" = l."actorId" LEFT JOIN "staffUser" s ON s."id" = l."actorId"
            ORDER BY l."createdAt" DESC, l."id" LIMIT ? OFFSET ?`,
         )
         .bind(PAGE_SIZE + 1, (page - 1) * PAGE_SIZE),

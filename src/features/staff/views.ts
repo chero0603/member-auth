@@ -66,10 +66,66 @@ ${
 ${postButton("/staff/logout", "ログアウト", "btn btn-plain")}
 </div>`;
 
-export const staffTenantBody = (v: { name: string; role: string }): Html => html`
+/** スタッフ 1 人の行。roles は変えられる役割（id と呼び名）、removable は解除できるか */
+export type StaffRow = {
+  id: string;
+  email: string;
+  role: string;
+  roles: { id: string; label: string }[];
+  removable: boolean;
+};
+
+/** 事業者の画面。manage は、スタッフを管理できる人（代表者・管理者）にだけ渡す */
+export const staffTenantBody = (v: {
+  id: string;
+  name: string;
+  role: string;
+  notice: string | null;
+  failed: boolean;
+  manage: {
+    members: StaffRow[];
+    invitations: { id: string; email: string; role: string; cancellable: boolean }[];
+    invitable: { id: string; label: string }[];
+    errors: FieldError[];
+    email: string;
+  } | null;
+}): Html => {
+  const base = `/staff/t/${v.id}`;
+  return html`
 <h1>${v.name}</h1>
 <p>あなたの役割: ${v.role}</p>
-${homeLink}`;
+${alert(v.notice, v.failed ? "error" : "info")}
+${v.manage ? manageSection(base, v.manage) : ""}
+<p><a href="/staff">ほかの事業者に切り替える</a></p>`;
+};
+
+const roleSelect = (roles: { id: string; label: string }[], label: string) => html`
+<label>${label}<select name="role">${roles.map((r) => html`<option value="${r.id}">${r.label}</option>`)}</select></label>`;
+
+const manageSection = (base: string, m: NonNullable<Parameters<typeof staffTenantBody>[0]["manage"]>) => html`
+${errorSummary(m.errors)}
+<section><h2>スタッフ</h2><ul class="rows">${m.members.map(
+  (s) => html`<li class="with-actions"><div>${s.email}<span class="tag">${s.role}</span></div>
+<div class="actions">${
+    s.roles.length
+      ? html`<form method="post" action="${base}/members/${s.id}/role">${roleSelect(s.roles, "役割")}<button type="submit" class="btn btn-small">変更する</button></form>`
+      : ""
+  }${s.removable ? postButton(`${base}/members/${s.id}/remove`, "解除する", "btn btn-small btn-danger-outline") : ""}</div></li>`,
+)}</ul></section>
+<section><h2>招待中</h2>${
+  m.invitations.length
+    ? html`<ul class="rows">${m.invitations.map(
+        (i) => html`<li class="with-actions"><div>${i.email}<span class="tag">${i.role}</span></div>
+<div class="actions">${i.cancellable ? postButton(`${base}/invitations/${i.id}/cancel`, "招待を取り消す", "btn btn-small btn-danger-outline") : ""}</div></li>`,
+      )}</ul>`
+    : html`<p>招待中の人はいません。</p>`
+}
+<p class="small">招待された人は、7日以内に事業者の画面（このページを開いたアドレス）にログインして参加します。招待のメールにリンクは入らないので、アドレスは本人に直接伝えてください。</p>
+<form method="post" action="${base}/invite" class="stack" novalidate>
+${textField(FIELDS.email, m.email, m.errors)}
+${roleSelect(m.invitable, "役割")}
+<button type="submit" class="btn">招待する</button>
+</form></section>`;
 
 export const staffTenantUnavailableBody = (): Html => html`
 <h1>この事業者の画面は使えません</h1>

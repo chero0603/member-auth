@@ -56,6 +56,7 @@ const tenantPage = async (c: C, id: string, errors: FieldError[] = [], email = "
       const state = invitationState(i);
       return {
         ...i,
+        role: TENANT_ROLES[i.role],
         status: INVITATION_LABELS[state],
         expires: formatJst(i.expiresAt),
         cancellable: state === "pending",
@@ -109,7 +110,7 @@ tenants.post(`${TENANTS}/:id/invite`, async (c) => {
   const found = await c.var.store.tenants.find(id);
   if (!found) return notFound(c);
   if (!(await c.var.store.tenants.invite(id, email, s.user.id))) return c.redirect(`${TENANTS}/${id}?done=failed`);
-  await c.var.queueMail(tenantInviteMail(c.env.config, email, found.name));
+  await c.var.queueMail(tenantInviteMail(c.env.config, email, found.name, "owner"));
   return c.redirect(`${TENANTS}/${id}?done=invited`);
 });
 
