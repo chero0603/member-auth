@@ -116,3 +116,26 @@ test("Turnstile を設定していれば、確認が通らないとコードを�
   answer.success = true;
   assert.equal((await tab.post("/admin/login", form)).location, "/admin/login/code");
 });
+
+test("会員の連絡先の修正は、通知を送信待ちに入れられなければ行わない（知らせの届かない書き換えを残さない）", async (t) => {
+  const { app, tab } = await signedInAdmin(t);
+  const now = new Date().toISOString();
+  app.db
+    .prepare(
+      'INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt", "phoneNumber") VALUES (?, ?, ?, 1, ?, ?, ?)',
+    )
+    .run("m1", "", "taro@example.jp", now, now, "09011112222");
+  // 送信待ちへの書き込みだけを失敗させる（batch の途中でも効くよう、DB のトリガーで止める）
+  app.db.exec(
+    `CREATE TRIGGER "fail_outbox" BEFORE INSERT ON "mailOutbox" BEGIN SELECT RAISE(ABORT, '送信待ちの保存の障害'); END`,
+  );
+  const reason = { reason: "問い合わせ 1", phoneReason: "問い合わせ 2" };
+  for (const path of ["/admin/members/m1/email", "/admin/members/m1/phone/remove"])
+    assert.notEqual(
+      (await tab.post(path, { email: "taro.new@example.jp", ...reason })).location?.includes("done=email"),
+      true,
+    );
+  const row = app.db.prepare('SELECT "email", "phoneNumber" FROM "user" WHERE "id" = ?').get("m1");
+  assert.deepEqual({ ...row }, { email: "taro@example.jp", phoneNumber: "09011112222" });
+  assert.equal(app.db.prepare('SELECT 1 FROM "auditLog"').all().length, 0, "行わなかった操作は記録しない");
+});

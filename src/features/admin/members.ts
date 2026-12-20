@@ -24,6 +24,12 @@ const DONE_NOTICES = new Map(
   }),
 );
 const TAKEN = "このメールアドレスは、ほかの会員が使っています。別のメールアドレスを入力してください。";
+const searchForm = z.object({
+  q: z
+    .string()
+    .catch("")
+    .transform((v) => v.trim().slice(0, 254)),
+});
 const phoneReasonForm = z.object({ phoneReason: reasonForm.shape.reason });
 /** どの画面・操作も、10 分以内のパスキーでの確認を求める（会員の連絡先を扱うため） */
 const guard = (c: C, next = MEMBERS) => requireAdmin(c, { fresh: true, next });
@@ -34,16 +40,22 @@ const notFound = (c: C) => c.text("会員が見つかりません。", 404);
 
 members.get(MEMBERS, async (c) => {
   const s = await guard(c);
+  return s instanceof Response ? s : render(c, "会員", membersBody({ members: null }), { form: true });
+});
+
+// 探す値（連絡先）を URL・履歴・ログに残さないよう POST で受け、画面にも戻さない
+members.post(MEMBERS, async (c) => {
+  const s = await guard(c);
   if (s instanceof Response) return s;
-  const query = (c.req.query("q") ?? "").trim().slice(0, 254);
-  const found = query ? await c.var.store.members.search(query, normalizePhone(query)) : null;
-  const list = found?.map((m) => ({
+  const { q } = await readForm(c, searchForm);
+  const found = q ? await c.var.store.members.search(q, normalizePhone(q)) : [];
+  const list = found.map((m) => ({
     id: m.id,
     name: nameOf(m),
     email: maskEmail(m.email),
     phone: maskedPhone(m.phoneNumber),
   }));
-  return render(c, "会員", membersBody({ query, members: list ?? null }));
+  return render(c, "会員", membersBody({ members: list }), { form: true });
 });
 
 const memberPage = async (
@@ -95,13 +107,16 @@ members.post(`${MEMBERS}/:id/email`, async (c) => {
     });
   if (await c.var.store.users.emailTaken(email, id))
     return memberPage(c, id, { errors: errorOn("email", TAKEN), email, reason });
-  // 前のアドレスは、書き換える前に確認済みのものだけを控える（未確認や内部用のアドレスには送らない）
+  // 前のアドレスは、確認済みのものだけに知らせる（未確認や内部用のアドレスには送らない）。
+  // 通知は書き換えと同じトランザクションで送信待ちに入れる（知らせの届かない書き換えを残さない）
   const previous = await c.var.store.users.notificationEmail(id);
-  if (!(await c.var.store.members.changeEmail(id, email, s.user.id, reason)))
-    return c.redirect(`${MEMBERS}/${id}?done=failed`);
   const when = formatJst(new Date());
-  for (const to of new Set([previous, email]))
-    if (to) await c.var.queueMail(supportChangedMail(c.env.config, to, when, "email"));
+  const mails = [...new Set([previous, email])].flatMap((to) =>
+    to ? [supportChangedMail(c.env.config, to, when, "email")] : [],
+  );
+  if (!(await c.var.store.members.changeEmail(id, email, s.user.id, reason, mails)))
+    return c.redirect(`${MEMBERS}/${id}?done=failed`);
+  c.var.sendQueuedMails();
   return c.redirect(`${MEMBERS}/${id}?done=email`);
 });
 
@@ -112,9 +127,10 @@ members.post(`${MEMBERS}/:id/phone/remove`, async (c) => {
   const { phoneReason } = await readForm(c, phoneReasonForm);
   const invalid = checkFields([{ ...FIELDS.reason, id: "phoneReason" }], { phoneReason });
   if (invalid.length) return memberPage(c, id, { errors: invalid, phoneReason });
-  if (!(await c.var.store.members.removePhone(id, s.user.id, phoneReason)))
-    return c.redirect(`${MEMBERS}/${id}?done=failed`);
   const to = await c.var.store.users.notificationEmail(id);
-  if (to) await c.var.queueMail(supportChangedMail(c.env.config, to, formatJst(new Date()), "phone"));
+  const mail = to ? supportChangedMail(c.env.config, to, formatJst(new Date()), "phone") : null;
+  if (!(await c.var.store.members.removePhone(id, s.user.id, phoneReason, mail)))
+    return c.redirect(`${MEMBERS}/${id}?done=failed`);
+  c.var.sendQueuedMails();
   return c.redirect(`${MEMBERS}/${id}?done=phone`);
 });

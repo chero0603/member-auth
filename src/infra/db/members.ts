@@ -1,6 +1,8 @@
 // サービス管理者が扱う会員（Better Auth の user テーブル）: 検索と、お問い合わせを受けての連絡先の修正（docs/rules.md）
 import { z } from "zod";
+import type { Mail } from "../../domain/mail.ts";
 import { recordIfChanged } from "./audit-log.ts";
+import { enqueueIfChanged } from "./mail-outbox.ts";
 import { all, flag, one } from "./rows.ts";
 
 const SEARCH_LIMIT = 20;
@@ -33,11 +35,11 @@ export const memberStore = (db: D1Database) => ({
   find: (id: string) => one(db.prepare(`SELECT ${COLUMNS} FROM "user" WHERE "id" = ?`).bind(id), member),
 
   /**
-   * メールアドレスを書き換え（確認済みにする）、操作の記録を残し、ログイン中の端末をすべてログアウトする。
-   * ほかの会員が使っているアドレスや今と同じアドレスなら、何もせず false を返す。3 つの文は同じトランザクションで、
-   * 記録とログアウトは、前の文が行を変えたときだけ行う
+   * メールアドレスを書き換え（確認済みにする）、通知を送信待ちに入れ、操作の記録を残し、ログイン中の端末をすべてログアウトする。
+   * ほかの会員が使っているアドレスや今と同じアドレスなら、何もせず false を返す。すべて同じトランザクションで、
+   * 通知・記録・ログアウトは、前の文が行を変えたときだけ行う（どれかが失敗すれば、書き換えも行わない）
    */
-  changeEmail: async (id: string, email: string, actorId: string, reason: string, now = new Date()) => {
+  changeEmail: async (id: string, email: string, actorId: string, reason: string, mails: Mail[], now = new Date()) => {
     const [changed] = await db.batch([
       db
         .prepare(
@@ -45,18 +47,20 @@ export const memberStore = (db: D1Database) => ({
            WHERE "id" = ? AND lower("email") != ? AND NOT EXISTS (SELECT 1 FROM "user" WHERE lower("email") = ? AND "id" != ?)`,
         )
         .bind(email, now.toISOString(), id, email, email, id),
+      ...mails.map((mail) => enqueueIfChanged(db, mail, now)),
       recordIfChanged(db, "member.change_email", actorId, id, now, { reason }),
       db.prepare('DELETE FROM "session" WHERE "userId" = ? AND changes() > 0').bind(id),
     ]);
     return (changed?.meta.changes ?? 0) > 0;
   },
 
-  /** 電話番号を外し、操作の記録を残す。番号が無ければ何もせず false を返す */
-  removePhone: async (id: string, actorId: string, reason: string, now = new Date()) => {
+  /** 電話番号を外し、通知（あれば）を送信待ちに入れ、操作の記録を残す。番号が無ければ何もせず false を返す */
+  removePhone: async (id: string, actorId: string, reason: string, mail: Mail | null, now = new Date()) => {
     const [changed] = await db.batch([
       db
         .prepare('UPDATE "user" SET "phoneNumber" = NULL, "updatedAt" = ? WHERE "id" = ? AND "phoneNumber" IS NOT NULL')
         .bind(now.toISOString(), id),
+      ...(mail ? [enqueueIfChanged(db, mail, now)] : []),
       recordIfChanged(db, "member.remove_phone", actorId, id, now, { reason }),
     ]);
     return (changed?.meta.changes ?? 0) > 0;

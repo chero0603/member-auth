@@ -114,14 +114,13 @@ ${homeLink}`;
 
 /** 会員の検索。members の連絡先は伏せた形で渡す */
 export const membersBody = (v: {
-  query: string;
   members: { id: string; email: string; phone: string; name: string }[] | null;
 }): Html => html`
 <h1>会員</h1>
-<form method="get" action="/admin/members" class="stack">
+<form method="post" action="/admin/members" class="stack">
 <label for="q">メールアドレス・携帯電話番号・会員の ID</label>
 <p class="hint">どれかと完全に一致する会員を探します（一部だけでは探せません）。</p>
-<input id="q" name="q" type="text" value="${v.query}" autocomplete="off" maxlength="254">
+<input id="q" name="q" type="text" autocomplete="off" maxlength="254">
 <button type="submit" class="btn">探す</button>
 </form>
 ${

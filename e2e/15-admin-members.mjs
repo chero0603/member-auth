@@ -52,18 +52,16 @@ await step(
   "管理者は、メールアドレス・電話番号・会員の ID の完全一致で会員を探せる。一覧では連絡先を伏せる",
   async () => {
     for (const query of [HANAKO.email, HANAKO.email.toUpperCase(), "070-9876-0001", HANAKO.id]) {
-      const res = await get(`/admin/members?q=${encodeURIComponent(query)}`);
+      const res = await post("/admin/members", { q: query });
       assert.equal(res.status, 200, query);
       assert.match(res.text, new RegExp(`href="/admin/members/${HANAKO.id}"`), query);
       assert.doesNotMatch(res.text, new RegExp(`href="/admin/members/${KEN.id}"`), query);
-      // 検索欄には入れた文字が残るので、結果の部分だけを見る
-      const results = res.text.split("</form>")[1] ?? "";
-      assert.doesNotMatch(results, /hanako\.support@example\.com|07098760001/, "一覧では連絡先を伏せる");
+      assert.doesNotMatch(res.text, /hanako\.support@example\.com|07098760001/, "一覧でも検索欄でも連絡先を出さない");
       assert.match(res.text, /ha\*+@example\.com/);
       assert.match(res.text, /070\*\*\*\*0001/);
     }
     for (const partial of ["hanako", "example.com", "0709876", HANAKO.id.slice(0, 6)]) {
-      const res = await get(`/admin/members?q=${encodeURIComponent(partial)}`);
+      const res = await post("/admin/members", { q: partial });
       assert.doesNotMatch(res.text, /href="\/admin\/members\/[^"?]+"/, `部分一致では見つけない: ${partial}`);
     }
   },
@@ -81,7 +79,7 @@ await step("メールアドレスの書き換えと電話番号の解除には�
   db.prepare('UPDATE "adminSession" SET "createdAt" = ?').run(new Date(Date.now() - 3600_000).toISOString());
   const stale = await post(`/admin/members/${HANAKO.id}/email`, { email: NEW_EMAIL, reason: REASON });
   assert.equal(stale.location, `/admin/login?next=/admin/members/${HANAKO.id}`);
-  assert.equal((await get(`/admin/members?q=${HANAKO.id}`)).location, "/admin/login?next=/admin/members");
+  assert.equal((await post("/admin/members", { q: HANAKO.id })).location, "/admin/login?next=/admin/members");
   assert.equal(emailOf(HANAKO.id), HANAKO.email);
   db.prepare('UPDATE "adminSession" SET "createdAt" = ?').run(new Date().toISOString());
 });
@@ -125,7 +123,7 @@ await step("電話番号を外すと、確認済みのアドレスに知らせ�
   assert.equal(phoneOf(HANAKO.id), null);
   await waitMail((m) => m.to === NEW_EMAIL && /運営が電話番号の登録を外しました/.test(m.subject), mark);
   assert.equal((await hanako.get("/mypage")).location, "/onboarding");
-  // 外した番号は、ほかの会員が登録できる
+  // 外したあとにもう一度外そうとしても、何もしない
   assert.equal(
     (await post(`/admin/members/${HANAKO.id}/phone/remove`, { phoneReason: REASON })).location,
     `/admin/members/${HANAKO.id}?done=failed`,

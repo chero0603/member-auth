@@ -35,7 +35,7 @@ import { createAdminAuth } from "./infra/admin-auth.ts";
 import { createAuth } from "./infra/auth.ts";
 import { createStaffAuth } from "./infra/staff-auth.ts";
 import { sendMail } from "./infra/mail.ts";
-import { notificationQueue } from "./infra/notification-outbox.ts";
+import { notificationQueue, pendingMailSender } from "./infra/notification-outbox.ts";
 import { iconStore } from "./infra/icons.ts";
 import { securityMetrics } from "./infra/security-metrics.ts";
 import { createStore } from "./infra/store.ts";
@@ -52,6 +52,12 @@ const servicesFor =
     staffAuth: createStaffAuth({ DB, config, secrets }, executionCtx, log),
     store: createStore(DB),
     queueMail: notificationQueue(
+      DB,
+      (mail) => sendMail(config, secrets, mail, connect),
+      (task) => executionCtx.waitUntil(task),
+      log,
+    ),
+    sendQueuedMails: pendingMailSender(
       DB,
       (mail) => sendMail(config, secrets, mail, connect),
       (task) => executionCtx.waitUntil(task),
@@ -80,6 +86,7 @@ app.use("*", async (c, next) => {
   c.set("staffAuth", services.staffAuth);
   c.set("store", services.store);
   c.set("queueMail", services.queueMail);
+  c.set("sendQueuedMails", services.sendQueuedMails);
   c.set("icons", services.icons);
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);

@@ -5,6 +5,8 @@ import { memberStore } from "../src/infra/db/members.ts";
 import { memoryD1 } from "./d1.ts";
 
 const NOW = new Date("2026-12-20T00:00:00Z");
+const MAIL = { to: "taro@example.jp", subject: "通知", text: "本文" };
+const MAILS = [MAIL, { ...MAIL, to: "taro.new@example.jp" }];
 
 function members() {
   const { db, binding } = memoryD1();
@@ -37,18 +39,34 @@ test("検索は、メールアドレス（大文字・小文字を区別しな�
 
 test("メールアドレスの書き換えは、記録とログアウトを同じトランザクションで行い、ほかの会員のアドレスや同じアドレスでは何もしない", async () => {
   const { db, store, count } = members();
-  assert.equal(await store.changeEmail("u1", "jiro@example.jp", "a1", "理由", NOW), false, "ほかの会員のアドレス");
-  assert.equal(await store.changeEmail("u1", "taro@example.jp", "a1", "理由", NOW), false, "今と同じアドレス");
-  assert.equal(await store.changeEmail("nobody", "new@example.jp", "a1", "理由", NOW), false, "いない会員");
+  assert.equal(
+    await store.changeEmail("u1", "jiro@example.jp", "a1", "理由", MAILS, NOW),
+    false,
+    "ほかの会員のアドレス",
+  );
+  assert.equal(await store.changeEmail("u1", "taro@example.jp", "a1", "理由", MAILS, NOW), false, "今と同じアドレス");
+  assert.equal(await store.changeEmail("nobody", "new@example.jp", "a1", "理由", MAILS, NOW), false, "いない会員");
   assert.equal(count('SELECT 1 FROM "auditLog"'), 0, "変えなかったときは記録しない");
   assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u1"), 2, "変えなかったときはログアウトしない");
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 0, "変えなかったときは知らせない");
 
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run("u1");
-  assert.equal(await store.changeEmail("u1", "taro.new@example.jp", "a1", "問い合わせ 1", NOW), true);
+  assert.equal(await store.changeEmail("u1", "taro.new@example.jp", "a1", "問い合わせ 1", MAILS, NOW), true);
   const user = await store.find("u1");
   assert.deepEqual([user?.email, user?.emailVerified], ["taro.new@example.jp", true]);
   assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u1"), 0, "その会員の端末はすべてログアウト");
   assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u2"), 1, "ほかの会員はそのまま");
+  assert.deepEqual(
+    db
+      .prepare('SELECT "to", "state" FROM "mailOutbox" ORDER BY "to"')
+      .all()
+      .map((r) => ({ ...r })),
+    [
+      { to: "taro.new@example.jp", state: "ready" },
+      { to: "taro@example.jp", state: "ready" },
+    ],
+    "前と新しいアドレスへの通知を、同じトランザクションで送信待ちに入れる",
+  );
   assert.deepEqual(
     db
       .prepare('SELECT "actorId", "action", "targetId", "reason" FROM "auditLog"')
@@ -60,11 +78,13 @@ test("メールアドレスの書き換えは、記録とログアウトを同�
 
 test("電話番号の解除は、番号があるときだけ行い、理由と一緒に記録する。ログイン中の端末はそのまま", async () => {
   const { db, store, count } = members();
-  assert.equal(await store.removePhone("u2", "a1", "理由", NOW), false, "番号の無い会員");
+  assert.equal(await store.removePhone("u2", "a1", "理由", MAIL, NOW), false, "番号の無い会員");
   assert.equal(count('SELECT 1 FROM "auditLog"'), 0);
-  assert.equal(await store.removePhone("u1", "a1", "番号の持ち主から連絡", NOW), true);
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 0);
+  assert.equal(await store.removePhone("u1", "a1", "番号の持ち主から連絡", MAIL, NOW), true);
   assert.equal((await store.find("u1"))?.phoneNumber, null);
   assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u1"), 2);
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 1);
   assert.deepEqual(
     db
       .prepare('SELECT "action", "targetId", "reason" FROM "auditLog"')
@@ -72,5 +92,5 @@ test("電話番号の解除は、番号があるときだけ行い、理由と�
       .map((r) => ({ ...r })),
     [{ action: "member.remove_phone", targetId: "u1", reason: "番号の持ち主から連絡" }],
   );
-  assert.equal(await store.removePhone("u1", "a1", "理由", NOW), false, "2 回目は何もしない");
+  assert.equal(await store.removePhone("u1", "a1", "理由", MAIL, NOW), false, "2 回目は何もしない");
 });
