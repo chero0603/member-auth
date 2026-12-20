@@ -77,6 +77,9 @@ const LOGIN_ERRORS = new Map(
     signup_account_registered: "このアカウントは、すでに会員登録されています。そのままログインしてください。",
   }),
 );
+/** 利用を停止した会員が、本人を確かめた後にログインしようとした（Better Auth の admin プラグイン。docs/rules.md「会員の利用停止」） */
+export const SUSPENDED = "BANNED_USER";
+
 export const loginError = (code?: string | null) =>
   code ? (LOGIN_ERRORS.get(code) ?? "ログインできませんでした。もう一度お試しください。") : null;
 

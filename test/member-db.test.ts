@@ -94,3 +94,39 @@ test("電話番号の解除は、番号があるときだけ行い、理由と�
   );
   assert.equal(await store.removePhone("u1", "a1", "理由", MAIL, NOW), false, "2 回目は何もしない");
 });
+
+test("利用の停止は、通知・記録・ログアウトを同じトランザクションで行い、再開はログイン状態に触れない。同じ状態へは何もしない", async () => {
+  const { db, store, count } = members();
+  const banned = () =>
+    db
+      .prepare('SELECT "banned" FROM "user" ORDER BY "id"')
+      .all()
+      .map((r) => r["banned"]);
+  assert.equal(await store.setSuspended("u1", true, "a1", "理由", MAIL, NOW), true);
+  assert.deepEqual(banned(), [1, 0]);
+  assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u1"), 0);
+  assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u2"), 1, "ほかの会員はそのまま");
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 1);
+  assert.equal(
+    count(
+      'SELECT 1 FROM "auditLog" WHERE "action" = ? AND "targetId" = ? AND "reason" = ?',
+      "member.suspend",
+      "u1",
+      "理由",
+    ),
+    1,
+  );
+  assert.equal((await store.find("u1"))?.suspended, true);
+
+  assert.equal(await store.setSuspended("u1", true, "a1", "理由", MAIL, NOW), false, "停止中をもう一度停止しない");
+  assert.equal(await store.setSuspended("u2", false, "a1", "理由", MAIL, NOW), false, "利用中を再開しない");
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 1);
+  assert.equal(count('SELECT 1 FROM "auditLog"'), 1);
+  assert.equal(count('SELECT 1 FROM "session" WHERE "userId" = ?', "u2"), 1);
+
+  assert.equal(await store.setSuspended("u1", false, "a1", "確認済み", null, NOW), true);
+  assert.deepEqual(banned(), [0, 0]);
+  assert.equal(count('SELECT 1 FROM "auditLog" WHERE "action" = ?', "member.resume"), 1);
+  assert.equal(count('SELECT 1 FROM "mailOutbox"'), 1, "通知の無いときは送信待ちに入れない");
+  assert.equal((await store.find("u1"))?.suspended, false);
+});

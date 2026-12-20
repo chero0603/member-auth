@@ -114,7 +114,7 @@ ${homeLink}`;
 
 /** 会員の検索。members の連絡先は伏せた形で渡す */
 export const membersBody = (v: {
-  members: { id: string; email: string; phone: string; name: string }[] | null;
+  members: { id: string; email: string; phone: string; name: string; suspended: boolean }[] | null;
 }): Html => html`
 <h1>会員</h1>
 <form method="post" action="/admin/members" class="stack">
@@ -129,7 +129,7 @@ ${
     : v.members.length
       ? html`<section><ul class="rows">${v.members.map(
           (m) =>
-            html`<li><div><a href="/admin/members/${m.id}">${m.name}</a><p class="small">${m.email}　${m.phone}<br>ID: ${m.id}</p></div></li>`,
+            html`<li><div><a href="/admin/members/${m.id}">${m.name}</a>${m.suspended ? SUSPENDED_TAG : ""}<p class="small">${m.email}　${m.phone}<br>ID: ${m.id}</p></div></li>`,
         )}</ul></section>`
       : html`<p>見つかりませんでした。</p>`
 }
@@ -137,20 +137,47 @@ ${homeLink}`;
 
 /** 電話番号を外すフォームの理由の欄（同じ画面のメールアドレスのフォームと id を分ける） */
 const PHONE_REASON = { ...FIELDS.reason, id: "phoneReason" };
+const SUSPEND_REASON = { ...FIELDS.reason, id: "suspendReason" };
+const SUSPENDED_TAG = html`<span class="tag">利用停止中</span>`;
 
-/** 会員 1 人の画面: 連絡先と、メールアドレスの書き換え・電話番号の解除 */
+/** 利用の停止・再開のフォーム（今の状態の逆の操作だけを出す） */
+const suspensionSection = (base: string, suspended: boolean, reason: string, errors: FieldError[]) =>
+  suspended
+    ? html`<section><h2>利用を再開する</h2>
+<p class="small">確かめが済んだら再開します。会員は、元のログイン方法と会員情報のまま使えます。確認済みのアドレスに知らせます（理由はメールに入れません）。</p>
+<form method="post" action="${base}/resume" class="stack" novalidate>
+${textField(SUSPEND_REASON, reason, errors)}
+<button type="submit" class="btn">利用を再開する</button>
+</form></section>`
+    : html`<section><h2>利用を停止する</h2>
+<p class="small">迷惑行為や乗っ取りの疑いがあるときに、退会させずに利用を止めます。ログイン中の端末はすべてログアウトし、停止中はどの方法でもログインできません。確認済みのアドレスに知らせます（理由はメールに入れません）。</p>
+<form method="post" action="${base}/suspend" class="stack" novalidate>
+${textField(SUSPEND_REASON, reason, errors)}
+<button type="submit" class="btn btn-danger">利用を停止する</button>
+</form></section>`;
+
+/** 会員 1 人の画面: 連絡先と、メールアドレスの書き換え・電話番号の解除・利用の停止と再開 */
 export const memberBody = (v: {
-  member: { id: string; name: string; email: string; emailVerified: boolean; phone: string | null; createdAt: string };
+  member: {
+    id: string;
+    name: string;
+    email: string;
+    emailVerified: boolean;
+    phone: string | null;
+    createdAt: string;
+    suspended: boolean;
+  };
   notice: string | null;
   failed: boolean;
   errors: FieldError[];
   email: string;
   reason: string;
   phoneReason: string;
+  suspendReason: string;
 }): Html => {
   const base = `/admin/members/${v.member.id}`;
   return html`
-<h1>${v.member.name}</h1>
+<h1>${v.member.name}${v.member.suspended ? SUSPENDED_TAG : ""}</h1>
 ${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
 <dl>
 <dt>メールアドレス</dt><dd>${v.member.email}${v.member.emailVerified ? "" : html`<span class="tag">未確認</span>`}</dd>
@@ -175,6 +202,7 @@ ${textField(PHONE_REASON, v.phoneReason, v.errors)}
 </form></section>`
     : ""
 }
+${suspensionSection(base, v.member.suspended, v.suspendReason, v.errors)}
 <p><a href="/admin/members">会員の検索に戻る</a></p>`;
 };
 

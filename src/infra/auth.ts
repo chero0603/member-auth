@@ -3,6 +3,7 @@ import { createLogger, type Logger } from "./log.ts";
 import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getOAuthState, getSessionFromCtx, isAPIError } from "better-auth/api";
+import { admin } from "better-auth/plugins/admin";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
 import { z } from "zod";
@@ -392,6 +393,9 @@ function betterAuthFor(
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
       appTables,
+      // 会員の利用停止（docs/rules.md「会員の利用停止」）。停止中の会員は、どの方法でも本人を確かめた後、ログインの状態を作る
+      // 直前で止まる（BANNED_USER）。停止・再開はサービス管理者の画面（src/features/admin/members.ts）から行う
+      admin(),
       signUpCompletion,
     ],
   });

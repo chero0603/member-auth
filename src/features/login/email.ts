@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { maskEmail } from "../../domain/email.ts";
 import { mailEnabled } from "../../domain/member.ts";
 import { SIGNUP_REQUIRED } from "../../domain/signup.ts";
-import { checkCode, authHeaders, otpError, redirectWithCookies } from "../../http/auth-response.ts";
+import { checkCode, authHeaders, otpError, redirectWithCookies, SUSPENDED } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { emailLoginForm, otpForm, readForm } from "../../http/forms.ts";
@@ -97,6 +97,11 @@ emailLogin.post("/login/email/verify", async (c) => {
       clearCookie(c, OTP_COOKIE);
       await startSignUp(c, { email });
       return c.redirect("/signup");
+    }
+    // 停止中の会員は、どのログイン方法でも同じログイン画面の案内へ戻す
+    if (code === SUSPENDED) {
+      clearCookie(c, OTP_COOKIE);
+      return c.redirect(`/?error=${SUSPENDED}`);
     }
     return loginCodePage(c, email, { errors: errorOn("otp", otpError(code)), otp });
   }

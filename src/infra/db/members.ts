@@ -14,8 +14,9 @@ const member = z.object({
   familyName: z.string().nullable(),
   givenName: z.string().nullable(),
   createdAt: z.string().transform((v) => new Date(v)),
+  suspended: flag,
 });
-const COLUMNS = `"id", "email", "emailVerified", "phoneNumber", "familyName", "givenName", "createdAt"`;
+const COLUMNS = `"id", "email", "emailVerified", "phoneNumber", "familyName", "givenName", "createdAt", coalesce("banned", 0) AS "suspended"`;
 
 export const memberStore = (db: D1Database) => ({
   /**
@@ -62,6 +63,30 @@ export const memberStore = (db: D1Database) => ({
         .bind(now.toISOString(), id),
       ...(mail ? [enqueueIfChanged(db, mail, now)] : []),
       recordIfChanged(db, "member.remove_phone", actorId, id, now, { reason }),
+    ]);
+    return (changed?.meta.changes ?? 0) > 0;
+  },
+
+  /**
+   * 利用を停止・再開する（Better Auth の admin プラグインの banned。停止中は、ログインの状態を作る直前で止まる）。
+   * 通知（あれば）を送信待ちに入れ、操作の記録を残し、停止のときはログイン中の端末をすべてログアウトする。
+   * すでにその状態なら何もせず false を返す。すべて同じトランザクションで、前の文が行を変えたときだけ続ける
+   */
+  setSuspended: async (
+    id: string,
+    suspended: boolean,
+    actorId: string,
+    reason: string,
+    mail: Mail | null,
+    now = new Date(),
+  ) => {
+    const [changed] = await db.batch([
+      db
+        .prepare('UPDATE "user" SET "banned" = ?, "updatedAt" = ? WHERE "id" = ? AND coalesce("banned", 0) != ?')
+        .bind(Number(suspended), now.toISOString(), id, Number(suspended)),
+      ...(mail ? [enqueueIfChanged(db, mail, now)] : []),
+      recordIfChanged(db, suspended ? "member.suspend" : "member.resume", actorId, id, now, { reason }),
+      ...(suspended ? [db.prepare('DELETE FROM "session" WHERE "userId" = ? AND changes() > 0').bind(id)] : []),
     ]);
     return (changed?.meta.changes ?? 0) > 0;
   },

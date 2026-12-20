@@ -2,7 +2,7 @@
 import { Hono } from "hono";
 import { mailEnabled, providerSchema } from "../../domain/member.ts";
 import { SIGNUP_REQUIRED } from "../../domain/signup.ts";
-import { loginError, redirectUrl, redirectWithCookies } from "../../http/auth-response.ts";
+import { loginError, redirectUrl, redirectWithCookies, SUSPENDED } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { render } from "../../http/render.ts";
 import { getSession } from "../../http/session.ts";
@@ -10,6 +10,10 @@ import { readSignUp } from "../../http/signup.ts";
 import { messageBody } from "../../http/views/pages.ts";
 import { emailLogin } from "./email.ts";
 import { loginBody } from "./views.ts";
+
+/** 戻ってきたときの誤り。利用の停止は、本人を確かめた後にだけここへ来るので、停止とお問い合わせ先を伝える */
+const loginNotice = (error: string | undefined, supportUrl: string | undefined) =>
+  error === SUSPENDED ? { suspended: { supportUrl } } : { error: loginError(error) };
 
 export const login = new Hono<AppEnv>();
 
@@ -46,7 +50,7 @@ login.get("/", async (c) => {
     loginBody({
       ...enabled,
       email: mailEnabled(c.env.config),
-      error: loginError(c.req.query("error")),
+      ...loginNotice(c.req.query("error"), c.env.config.supportUrl),
       notice: DONE_NOTICES.get(c.req.query("done") ?? "") ?? null,
       termsUrl: c.env.config.termsUrl,
       privacyUrl: c.env.config.privacyUrl,
