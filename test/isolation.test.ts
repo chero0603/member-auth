@@ -42,6 +42,7 @@ import {
   printable,
   privatePatterns,
   probeSpec,
+  projectName,
   publicRemote,
   resumePrompt,
   sandboxNames,
@@ -506,8 +507,27 @@ test("git のフックの変更は、有効なフックの場所（作業ツリ�
   const changed = [".githooks/post-merge", ".githooks/pre-push", ".githooks.md", "docs/.githooks/x", "kit/gate.ts"];
   assert.deepEqual(hookChanges(changed, ".githooks"), [".githooks/post-merge", ".githooks/pre-push"]);
   assert.deepEqual(hookChanges(["tools/hooks/pre-commit"], "tools/hooks"), ["tools/hooks/pre-commit"]);
-  for (const outside of ["", "..", "../hooks", "/home/u/hooks"])
+  assert.deepEqual(
+    hookChanges(["post-merge", "kit/gate.ts"], ""),
+    ["post-merge"],
+    "作業ツリーの直下がフックの場所のとき",
+  );
+  for (const outside of ["..", "../hooks"])
     assert.deepEqual(hookChanges(changed, outside), [], `作業ツリーの外（${outside}）はコミットで変えられない`);
+});
+
+test("プロジェクトの名前は origin（資格情報を除いた URL）で決め、名前が同じ別のリポジトリと分ける（Issue の番号はリポジトリごと）", () => {
+  const a = projectName("https://github.com/org-a/member-auth.git");
+  assert.match(a, /^member-auth-[0-9a-f]{8}$/);
+  assert.notEqual(
+    projectName("https://github.com/org-b/member-auth.git"),
+    a,
+    "ログイン・会話・作業ツリーを取り違えない",
+  );
+  assert.equal(projectName("https://github.com/org-a/member-auth.git"), a, "同じリポジトリの別の複製・worktree は同じ");
+  assert.match(projectName("git@github.com:o/r.git"), /^r-[0-9a-f]{8}$/);
+  assert.match(projectName("https://github.com/o/r/"), /^r-[0-9a-f]{8}$/);
+  assert.equal(sandboxNames(a, 7).agent, `kit-sandbox-${a}-7`);
 });
 
 // ---------- 起動の入口（kit/sandbox.mjs） ----------
@@ -690,9 +710,15 @@ const withPlace = async (fn: (p: Place) => Promise<void> | void) =>
   });
 
 /** kit/sandbox.mjs を、偽のホームと PATH（偽の docker・gh と git だけ）と、ダミーの秘密を入れた環境変数で動かす */
-const sandbox = (p: Place, args: string[], scenario: Scenario = {}, extraEnv: Record<string, string> = {}) =>
+const sandbox = (
+  p: Place,
+  args: string[],
+  scenario: Scenario = {},
+  extraEnv: Record<string, string> = {},
+  cwd = p.repo,
+) =>
   spawnSync(execPath, [SANDBOX, ...args], {
-    cwd: p.repo,
+    cwd,
     encoding: "utf8",
     env: {
       HOME: p.home,
@@ -726,7 +752,10 @@ const agentRan = (p: Place) => {
     return null;
   }
 };
-const work = sandboxNames("member-auth", 7).work;
+/** テストの origin（資格情報を除いたもの）から決まるプロジェクトと、その Issue #7 の名前 */
+const PROJECT = projectName("https://github.com/o/r.git");
+const N = sandboxNames(PROJECT, 7);
+const work = N.work;
 /** 偽の docker にある今のボリューム */
 const volumesOf = (p: Place): unknown => {
   try {
@@ -759,7 +788,7 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
     for (const create of creates) {
       const mounts = create.args.flatMap((a, i) => (a === "--mount" ? [create.args[i + 1] ?? ""] : []));
       assert.ok(
-        mounts.every((m) => m.startsWith("type=volume,src=kit-sandbox-member-auth-")),
+        mounts.every((m) => m.startsWith(`type=volume,src=kit-sandbox-${PROJECT}-`)),
         mounts.join(" "),
       );
       const envs = create.args.flatMap((a, i) => (a === "--env" ? [(create.args[i + 1] ?? "").split("=")[0]] : []));
@@ -768,7 +797,7 @@ test("ダミー値の隔離: start は、ホストの環境変数・ファイル
       }
     }
     const order = creates.map(
-      (c) => c.args[c.args.indexOf("--name") + 1]?.replace(/^kit-sandbox-member-auth-7-?/, "") || "agent",
+      (c) => c.args[c.args.indexOf("--name") + 1]?.replace(new RegExp(`^${N.agent}-?`), "") || "agent",
     );
     assert.deepEqual(order, ["probe", "status", "clone", "issue", "install", "agent"], "確かめとログインの確認が先");
     const probeArg = creates[0]?.args.at(-1) ?? "";
@@ -813,7 +842,7 @@ test("隔離不能時の停止: Docker が無い・動かない・手元でな�
       assert.equal(r.status, 1, `${what}: ${r.stderr}`);
       assert.ok(r.stderr.includes(message), `${what}: ${r.stderr}`);
       assert.equal(agentRan(p), null, `${what}: エージェントを動かさない`);
-      assert.ok(!calls(p).some((c) => c.args[0] === "start" && c.args.at(-1) === "kit-sandbox-member-auth-7"), what);
+      assert.ok(!calls(p).some((c) => c.args[0] === "start" && c.args.at(-1) === `${N.agent}`), what);
       assert.deepEqual(volumesOf(p), [], `${what}: 作った作業ツリーは消す（直してから、そのまま start し直せる）`);
     });
   }
@@ -840,14 +869,14 @@ test("隔離不能時の停止: Docker が無い・動かない・手元でな�
 test("前に作ったネットワークがホストにアドレスを持つ（古い作り方）なら、プロキシと一緒に作り直す", async () => {
   await withPlace((p) => {
     const old = { Internal: true, Options: {} };
-    const r = sandbox(p, ["start", "7"], { networks: { "kit-sandbox-member-auth-7": old } });
+    const r = sandbox(p, ["start", "7"], { networks: { [N.network]: old } });
     assert.equal(r.status, 0, r.stderr);
     const done = calls(p).map((c) => c.args.join(" "));
-    const removed = done.indexOf("network rm kit-sandbox-member-auth-7");
-    assert.ok(removed > done.indexOf("rm -f kit-sandbox-member-auth-7-proxy"), "プロキシを外してから消す");
+    const removed = done.indexOf(`network rm ${N.agent}`);
+    assert.ok(removed > done.indexOf(`rm -f ${N.agent}-proxy`), "プロキシを外してから消す");
     assert.equal(
       done[removed + 1],
-      "network create --internal -o com.docker.network.bridge.inhibit_ipv4=true kit-sandbox-member-auth-7",
+      `network create --internal -o com.docker.network.bridge.inhibit_ipv4=true ${N.agent}`,
     );
   });
 });
@@ -861,7 +890,7 @@ test("start は、Issue のブランチでない・コミットしていない�
     assert.match(sandbox(p, ["start", "7"]).stderr, /コミットしていない変更/);
     rmSync(join(p.repo, "new.txt"));
     assert.match(sandbox(p, ["start", "7"], { volumes: [work] }).stderr, /すでにあります/);
-    const running = sandbox(p, ["start", "7"], { running: ["kit-sandbox-member-auth-7"] });
+    const running = sandbox(p, ["start", "7"], { running: [`${N.agent}`] });
     assert.match(running.stderr, /コンテナが残っています/);
     assert.deepEqual(volumesOf(p), [], "残ったコンテナがあれば、作業ツリーを作る前に止まる");
     assert.equal(agentRan(p), null);
@@ -870,14 +899,14 @@ test("start は、Issue のブランチでない・コミットしていない�
 
 test("停止・再開: stop は動いているエージェントだけを止め、resume は作業ツリーがあるときだけ、確かめてから続きの指示で動かす", async () => {
   await withPlace((p) => {
-    const failed = sandbox(p, ["stop", "7"], { running: ["kit-sandbox-member-auth-7"], stopFails: true });
+    const failed = sandbox(p, ["stop", "7"], { running: [`${N.agent}`], stopFails: true });
     assert.equal(failed.status, 1, "止められなければ 1 で終える");
     assert.match(failed.stderr, /止められませんでした（cannot connect to the Docker daemon）/);
     assert.ok(!failed.stdout.includes("止めました"));
     assert.match(sandbox(p, ["stop", "7"]).stderr, /コンテナはありません/);
-    const stopped = sandbox(p, ["stop", "7"], { running: ["kit-sandbox-member-auth-7"] });
+    const stopped = sandbox(p, ["stop", "7"], { running: [`${N.agent}`] });
     assert.equal(stopped.status, 0, stopped.stderr);
-    assert.ok(calls(p).some((c) => c.args.join(" ") === "stop --time 30 kit-sandbox-member-auth-7"));
+    assert.ok(calls(p).some((c) => c.args.join(" ") === `stop --time 30 ${N.agent}`));
     assert.match(sandbox(p, ["resume", "7"]).stderr, /作業ツリーがありません/);
     const resumed = sandbox(p, ["resume", "7"], { volumes: [work] });
     assert.equal(resumed.status, 0, resumed.stderr);
@@ -886,24 +915,21 @@ test("停止・再開: stop は動いているエージェントだけを止め�
     const names = calls(p)
       .filter((c) => c.args[0] === "create")
       .map((c) => c.args[c.args.indexOf("--name") + 1]);
-    assert.deepEqual(names, [
-      "kit-sandbox-member-auth-7-probe",
-      "kit-sandbox-member-auth-7-status",
-      "kit-sandbox-member-auth-7",
-    ]);
+    assert.deepEqual(names, [`${N.agent}-probe`, `${N.agent}-status`, `${N.agent}`]);
   });
 });
 
 test("Issue をまたいで止める・再開しても、エージェントは Issue ごとの作業の場所で動く（続ける会話を、ほかの Issue のものと取り違えない）", async () => {
   await withPlace((p) => {
-    const work8 = sandboxNames("member-auth", 8).work;
+    const work8 = sandboxNames(PROJECT, 8).work;
     for (const issue of ["7", "8", "7"]) {
       assert.equal(sandbox(p, ["resume", issue], { volumes: [work, work8] }).status, 0);
     }
     const workdirs = calls(p)
       .filter(
         (c) =>
-          c.args[0] === "create" && /^kit-sandbox-member-auth-\d+$/.test(c.args[c.args.indexOf("--name") + 1] ?? ""),
+          c.args[0] === "create" &&
+          new RegExp(`^kit-sandbox-${PROJECT}-\\d+$`).test(c.args[c.args.indexOf("--name") + 1] ?? ""),
       )
       .map((c) => c.args[c.args.indexOf("--workdir") + 1]);
     assert.deepEqual(workdirs, ["/work/issue-7", "/work/issue-8", "/work/issue-7"]);
@@ -920,16 +946,20 @@ test("run は、作業ツリーがあるときだけ、確かめてから同じ�
         .filter((c) => c.args[0] === "create")
         .at(-1)?.args ?? [];
     assert.deepEqual(create.slice(-3), ["npm", "run", "check"]);
-    assert.match(create.at(-4) ?? "", /^kit-sandbox-member-auth:[0-9a-f]{12}$/, "このプロジェクトのイメージで動かす");
+    assert.match(
+      create.at(-4) ?? "",
+      new RegExp(`^kit-sandbox-${PROJECT}:[0-9a-f]{12}$`),
+      "このプロジェクトのイメージで動かす",
+    );
     assert.ok(create.includes("--read-only") && create.includes("--network"), "同じ隔離で動かす");
     const order = calls(p)
       .filter((c) => c.args[0] === "create")
       .map((c) => c.args[c.args.indexOf("--name") + 1]);
-    assert.deepEqual(order, ["kit-sandbox-member-auth-7-probe", "kit-sandbox-member-auth-7-run"], "確かめてから動かす");
+    assert.deepEqual(order, [`${N.agent}-probe`, `${N.agent}-run`], "確かめてから動かす");
     const ng = sandbox(p, ["run", "7", "--", "npm", "run", "check"], { volumes: [work], probeExit: 1 });
     assert.equal(ng.status, 1);
     assert.equal(
-      calls(p).filter((c) => c.args[0] === "start" && c.args.at(-1) === "kit-sandbox-member-auth-7-run").length,
+      calls(p).filter((c) => c.args[0] === "start" && c.args.at(-1) === `${N.agent}-run`).length,
       1,
       "確かめが NG なら動かさない",
     );
@@ -967,16 +997,23 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
         !r.stdout.includes("ホストで先にしたコミット"),
         `取り込む分（今のブランチから先）だけを出す: ${r.stdout}`,
       );
-      assert.match(r.stdout, /git merge --ff-only refs\/sandbox\/7/);
+      assert.match(r.stdout, /取り込み（git merge）は人が行います/, "AI エージェントは取り込まない");
+      assert.match(r.stdout, /git merge --ff-only refs\/sandbox\/7/, "人に取り込み方を出す");
+      assert.ok(!r.stdout.includes("特に読むファイル"), "依存のファイルとフックが変わらなければ挙げない");
       assert.ok(r.stdout.includes("報告[2Jです") && !r.stdout.includes("\u001b"), r.stdout);
     });
     assert.match(sandbox(p, ["fetch", "7"], { volumes: [work] }).stderr, /新しいコミットがありません/);
   });
 });
 
-test("fetch は、依存のファイル（dependencyFiles。名前を変えて別のファイルにしたときも）か git のフックが変わっていれば、受け取っても取り込みを案内せずに 1 で終える（依存の追加・更新は人の承認が要るのに中は確認なしで動き、フックは取り込みや push で審査の前にホストで動くため）", async () => {
-  /** 中のエージェントの変更（change）を clone でコミットし、bundle にして fetch する */
-  const fetchChange = (p: Place, dir: string, change: (clone: string, git: (...args: string[]) => string) => void) => {
+test("fetch は、依存のファイル（dependencyFiles。名前を変えて別のファイルにしたときも）と git のフックの変更を、人が特に読むファイルとして挙げる（git の diff.relative の設定と、サブディレクトリからの実行に依らない）", async () => {
+  /** 中のエージェントの変更（change）を clone でコミットし、bundle にして fetch する（cwd から） */
+  const fetchChange = (
+    p: Place,
+    dir: string,
+    change: (clone: string, git: (...args: string[]) => string) => void,
+    cwd = p.repo,
+  ) => {
     const clone = join(dir, "clone");
     execFileSync("git", ["clone", "-q", "-b", "chore/7-x", p.repo, clone]);
     const git = (...args: string[]) => execFileSync("git", args, { cwd: clone, encoding: "utf8" });
@@ -987,24 +1024,32 @@ test("fetch は、依存のファイル（dependencyFiles。名前を変えて�
     const bundle = join(dir, "out.bundle");
     git("bundle", "create", "-q", bundle, `${p.base}..HEAD`);
     const head = execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" });
-    const r = sandbox(p, ["fetch", "7"], { volumes: [work], bundle, report: "報告\n" });
-    assert.equal(r.status, 1, r.stdout);
-    assert.match(r.stderr, /人が差分を見て承認するまで、取り込まないでください/);
-    assert.ok(!r.stdout.includes("git merge --ff-only"), "取り込みを案内しない");
+    const r = sandbox(p, ["fetch", "7"], { volumes: [work], bundle, report: "報告\n" }, {}, cwd);
+    assert.equal(r.status, 0, r.stderr);
+    assert.match(r.stdout, /取り込み（git merge）は人が行います/);
     assert.equal(execFileSync("git", ["rev-parse", "HEAD"], { cwd: p.repo, encoding: "utf8" }), head);
     assert.equal(
       execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
       git("rev-parse", "HEAD"),
-      "人が見られるように、受け取りはする",
     );
-    return r;
+    return r.stdout;
   };
+  const dependency = (clone: string) =>
+    writeFileSync(join(clone, "package.json"), '{"dependencies":{"left-pad":"1.3.0"}}\n');
   await withPlace(async (p) => {
     await withTemp((dir) => {
-      const r = fetchChange(p, dir, (clone) =>
-        writeFileSync(join(clone, "package.json"), '{"dependencies":{"left-pad":"1.3.0"}}\n'),
+      assert.match(fetchChange(p, dir, dependency), /依存のファイル（人の承認が要る）: package\.json/);
+    });
+  });
+  await withPlace(async (p) => {
+    // 人の git の設定で diff.relative が有効でも、サブディレクトリから実行しても、リポジトリ全体の変更を挙げる
+    execFileSync("git", ["config", "diff.relative", "true"], { cwd: p.repo });
+    mkdirSync(join(p.repo, "sub"));
+    await withTemp((dir) => {
+      assert.match(
+        fetchChange(p, dir, dependency, join(p.repo, "sub")),
+        /依存のファイル（人の承認が要る）: package\.json/,
       );
-      assert.match(r.stderr, /依存のファイル（package\.json）が変わっています/);
     });
   });
   await withPlace(async (p) => {
@@ -1014,27 +1059,26 @@ test("fetch は、依存のファイル（dependencyFiles。名前を変えて�
     execFileSync("git", ["commit", "-q", "-m", "ホストの依存のファイル"], { cwd: p.repo });
     await withTemp((dir) => {
       // npm は npm-shrinkwrap.json を package-lock.json より先に使う。git は名前の変更として扱い、一覧には新しい名前だけを出す
-      const r = fetchChange(p, dir, (_clone, git) => git("mv", "package-lock.json", "npm-shrinkwrap.json"));
-      assert.match(r.stderr, /依存のファイル（package-lock\.json）が変わっています/);
+      const out = fetchChange(p, dir, (_clone, git) => git("mv", "package-lock.json", "npm-shrinkwrap.json"));
+      assert.match(out, /依存のファイル（人の承認が要る）: package-lock\.json/);
     });
   });
   await withPlace(async (p) => {
     // ホストは、作業ツリーの中のフックを使う（このリポジトリの .githooks と同じ）
     execFileSync("git", ["config", "core.hooksPath", ".githooks"], { cwd: p.repo });
     await withTemp((dir) => {
-      const r = fetchChange(p, dir, (clone) => {
+      const out = fetchChange(p, dir, (clone) => {
         mkdirSync(join(clone, ".githooks"));
         writeFileSync(join(clone, ".githooks", "post-merge"), "#!/bin/sh\necho 取り込みで動く\n", { mode: 0o755 });
       });
-      assert.match(r.stderr, /git のフック（\.githooks\/post-merge）が変わっています/);
-      assert.match(r.stderr, /取り込み（git merge）や push の時点で/);
+      assert.match(out, /git のフック（取り込みや push の時点で動く）: \.githooks\/post-merge/);
     });
   });
 });
 
 test("clean は、その Issue のコンテナ・プロキシ・ネットワーク・作業ツリーを消し、ログインのホームは残す。消せなければ 1 で終える", async () => {
   await withPlace((p) => {
-    const network = { "kit-sandbox-member-auth-7": { Internal: true, Options: HOSTLESS } };
+    const network = { [N.network]: { Internal: true, Options: HOSTLESS } };
     const busy = sandbox(p, ["clean", "7"], { volumes: [work], networks: network, volumeInUse: true });
     assert.equal(busy.status, 1, "使われているボリュームは消せない（run の検査の途中など）");
     assert.match(busy.stderr, new RegExp(`消せませんでした: ${work}（volume is in use）`));
@@ -1043,14 +1087,29 @@ test("clean は、その Issue のコンテナ・プロキシ・ネットワー�
     assert.equal(sandbox(p, ["clean", "7"], { volumes: [work], networks: network }).status, 0);
     const done = calls(p).map((c) => c.args.join(" "));
     for (const expectedCall of [
-      "rm -f kit-sandbox-member-auth-7",
-      "rm -f kit-sandbox-member-auth-7-proxy",
-      "network rm kit-sandbox-member-auth-7",
+      `rm -f ${N.agent}`,
+      `rm -f ${N.agent}-proxy`,
+      `network rm ${N.agent}`,
       `volume rm ${work}`,
     ]) {
       assert.ok(done.includes(expectedCall), expectedCall);
     }
-    assert.ok(!done.some((c) => c.includes("kit-sandbox-member-auth-home")), "ログインは残す");
+    assert.ok(!done.some((c) => c.includes(N.home)), "ログインは残す");
+  });
+});
+
+test("origin が無ければ、何も作らずに止まる（隔離環境の名前を、origin のリポジトリごとに分けるため）", async () => {
+  await withPlace((p) => {
+    execFileSync("git", ["remote", "remove", "origin"], { cwd: p.repo });
+    for (const args of [["login"], ["start", "7"], ["clean", "7"]]) {
+      const r = sandbox(p, args);
+      assert.equal(r.status, 1, args.join(" "));
+      assert.match(r.stderr, /origin がありません/);
+    }
+    assert.ok(
+      !calls(p).some((c) => ["build", "create", "volume", "network", "rm"].includes(c.args[0] ?? "")),
+      "何も作らず消さない",
+    );
   });
 });
 

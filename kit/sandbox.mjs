@@ -18,14 +18,13 @@
 //   node kit/sandbox.mjs resume <番号>            … 止めたところから続けさせる
 //   node kit/sandbox.mjs run <番号> -- <コマンド>…  … 同じ隔離で、作業ツリーでコマンドを動かす（検査など）
 //   node kit/sandbox.mjs fetch <番号>             … コンテナのコミットを refs/sandbox/<番号> に受け取り、差分とエージェントの報告を出す
-//                                                   （作業ツリーは変えない。取り込んだファイルはホストの権限で動くので、確かめてから取り込む。
-//                                                   依存のファイルが変わっていれば、人の承認が要るので止まる）
+//                                                   （作業ツリーは変えない。取り込みは、人が差分を読んでから行う）
 //   node kit/sandbox.mjs clean <番号>             … その Issue のコンテナ・ネットワーク・作業ツリーを消す（ログインとイメージは残す）
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadConfig } from "./load-config.mjs";
 import {
@@ -45,6 +44,7 @@ import {
   printable,
   privatePatterns,
   probeSpec,
+  projectName,
   publicRemote,
   resumePrompt,
   sandboxNames,
@@ -104,8 +104,12 @@ const root = git("rev-parse", "--show-toplevel").stdout.trim();
 if (!root) fail("git のリポジトリの中で実行してください。");
 const config = loadConfig(root);
 const sandbox = config.sandbox ?? fail("kit.config.json に sandbox がありません（docs/sandbox.md）。");
-// 作業ツリー（git worktree）が違っても同じプロジェクトにする（ログインとイメージを共有する）
-const project = basename(dirname(git("rev-parse", "--path-format=absolute", "--git-common-dir").stdout.trim()));
+// 名前は origin のリポジトリごとに分ける（Issue の番号はリポジトリごと。別の複製・worktree は同じプロジェクトで、ログインを共有する）
+const origin = git("remote", "get-url", "origin");
+if (!ok(origin))
+  fail("origin がありません。隔離環境は origin のリポジトリごとに作ります（git remote add origin <URL>）。");
+const remote = publicRemote(origin.stdout.trim());
+const project = projectName(remote);
 const names = sandboxNames(project, issue ?? "login");
 const env = containerEnv(names, sandbox.agent.env ?? {});
 
@@ -314,7 +318,7 @@ async function runAgent(args) {
   const result = await contained(names.agent, args);
   console.error(
     `エージェントが終わりました（終了コード ${result.status}）。` +
-      `取り込むなら node kit/sandbox.mjs fetch ${issue}、止めたのなら resume ${issue} で続けます。`,
+      `受け取るなら node kit/sandbox.mjs fetch ${issue}、止めたのなら resume ${issue} で続けます。`,
   );
   process.exit(result.status);
 }
@@ -370,7 +374,6 @@ if (action === "start") {
   if (!name || !email) fail("git の user.name と user.email を設定してください（コンテナの中のコミットに使います）。");
   if (!ok(git("rev-parse", "--verify", "-q", "refs/remotes/origin/main")))
     fail("origin/main がありません（git fetch origin）。");
-  const remote = publicRemote(git("remote", "get-url", "origin").stdout.trim());
   const view = run("gh", ["issue", "view", String(issue), "--json", "title,body,comments"]);
   if (!ok(view)) fail(`Issue #${issue} を読めません（${view.stderr.trim()}）。`);
   const dir = mkdtempSync(join(tmpdir(), "kit-sandbox-"));
@@ -432,9 +435,9 @@ if (action === "run") {
 }
 
 // fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
-// （中のエージェントが書いたフックやスクリプトを、確かめる前にホストの権限で動かさないため）。依存のファイル（dependencyFiles）か
-// git のフックが変わっていれば、取り込みを案内せずに止まる（依存の追加・更新は人の承認が要るが、中のエージェントは確認なしで
-// 動くので、承認を求められない。取り込めば、検査が新しい依存をホストで動かす。フックは取り込みや push の時点で動く）
+// （中のエージェントが書いたフック・エージェントのフック・スクリプトを、人が読む前にホストの権限で動かさないため）。取り込みは
+// 人が差分を読んでから行う（人の判断。#319 のコメント）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
+// 確認なしで動くので承認を求められない）と git のフック（取り込みや push の時点で動く）の変更は、特に読むファイルとして挙げる
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
@@ -452,7 +455,10 @@ const fetched = git("-c", "fetch.fsckObjects=true", "fetch", "-q", file, `+HEAD:
 rmSync(dir, { recursive: true, force: true });
 if (!ok(fetched)) fail(`受け取れませんでした（bundle を読めない）。${printable(fetched.stderr ?? "").trim()}`);
 // 取り込む分（今のブランチから先）だけを出す
-const shown = [git("log", "--oneline", `HEAD..${ref}`).stdout, git("diff", "--stat", `HEAD...${ref}`).stdout];
+const shown = [
+  git("log", "--oneline", `HEAD..${ref}`).stdout,
+  git("diff", "--no-relative", "--stat", `HEAD...${ref}`).stdout,
+];
 console.log(printable(`${ref} に受け取りました（作業ツリーは変えていません）:\n${shown.join("\n").trimEnd()}`));
 const report = await contained(`${names.agent}-report`, ["cat", `${WORK}/report.md`], {
   workdir: WORK,
@@ -461,30 +467,27 @@ const report = await contained(`${names.agent}-report`, ["cat", `${WORK}/report.
 console.log(
   ok(report) ? `\nエージェントの報告（${WORK}/report.md）:\n${report.stdout}` : "\nエージェントの報告はありません。",
 );
-// 名前の変更は、消したファイルと足したファイルに分けて挙げる（依存のファイルを別の名前にしても見逃さない）
-const changed = git("diff", "--no-renames", "--name-only", "-z", `HEAD...${ref}`).stdout.split("\0").filter(Boolean);
+// 人が特に読むファイル。名前の変更は、消したファイルと足したファイルに分けて挙げる（依存のファイルを別の名前にしても見逃さない）。
+// diff.relative の設定やサブディレクトリからの実行に依らず、リポジトリ全体を挙げる
+const changed = git("diff", "--no-relative", "--no-renames", "--name-only", "-z", `HEAD...${ref}`)
+  .stdout.split("\0")
+  .filter(Boolean);
 const dependencies = dependencyChanges(changed, config.dependencyFiles);
 const hookDir = git("rev-parse", "--path-format=absolute", "--git-path", "hooks").stdout.trim();
 const hooks = hookChanges(changed, relative(root, hookDir));
-const held = [
-  ...(dependencies.length
-    ? [`依存のファイル（${dependencies.join("、")}）が変わっています。依存の追加・更新は人の承認が要ります。`]
-    : []),
-  ...(hooks.length
-    ? [
-        `git のフック（${hooks.join("、")}）が変わっています。フックは取り込み（git merge）や push の時点で、審査の前にホストの権限で動きます。`,
-      ]
-    : []),
+const notes = [
+  ...(dependencies.length ? [`- 依存のファイル（人の承認が要る）: ${dependencies.join("、")}`] : []),
+  ...(hooks.length ? [`- git のフック（取り込みや push の時点で動く）: ${hooks.join("、")}`] : []),
 ];
-if (held.length) {
-  fail(
-    printable(
-      `${held.join("\n")}\n取り込みを案内せずに止めました。` +
-        `人が差分を見て承認するまで、取り込まないでください（git diff HEAD...${ref} -- ${[...dependencies, ...hooks].join(" ")}）。`,
-    ),
-  );
-}
 console.log(
-  "\n取り込んだファイル（フック・スクリプト・テスト）は、ホストの権限で動きます。差分を確かめてから、" +
-    `Issue のブランチで git merge --ff-only ${ref} で取り込んでください。`,
+  printable(
+    [
+      "",
+      "取り込み（git merge）は人が行います（AI エージェントは取り込みません）。取り込むと、git のフック・エージェントのフック・" +
+        "検査のテストなど、受け取ったファイルが審査の前にホストの権限で動くためです。",
+      `人が差分（git diff HEAD...${ref}）を読んでから、Issue のブランチで git merge --ff-only ${ref} で取り込み、` +
+        "/issue-run の手順 6（push と PR）から続けます。",
+      ...(notes.length ? ["特に読むファイル:", ...notes] : []),
+    ].join("\n"),
+  ),
 );

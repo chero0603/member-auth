@@ -268,9 +268,27 @@ export const dependencyChanges = (changed: string[], dependencyFiles: string[]) 
 /**
  * 変わったファイル（changed）のうち、git のフックのもの。hooks は、ホストで有効なフックの場所の、作業ツリーの直下からの相対パス
  * （git rev-parse --git-path hooks）。作業ツリーの中にあれば、取り込んだコミットのフックが、取り込み（post-merge など）や push
- * （pre-push）の時点で、審査の前にホストの権限で動く（作業ツリーの外（.. で始まる）なら、どの変更のパスとも合わない）
+ * （pre-push）の時点で、ホストの権限で動く（作業ツリーの外（.. で始まる）なら、どの変更のパスとも合わない）。空なら作業ツリーの直下
  */
-export const hookChanges = (changed: string[], hooks: string) => changed.filter((file) => file.startsWith(`${hooks}/`));
+export const hookChanges = (changed: string[], hooks: string) =>
+  changed.filter((file) => (hooks ? file.startsWith(`${hooks}/`) : !file.includes("/")));
+
+/** 32 ビットの FNV-1a を 16 進 8 桁で（名前を分けるための短い印。暗号の強さは要らない） */
+function shortHash(text: string) {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(text)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * プロジェクトの名前（sandboxNames に渡す）: origin（資格情報を除いた URL）の最後の部分と、URL 全体の短い印。Issue の番号は
+ * リポジトリごとなので、ディレクトリ名ではなく origin で分ける（名前が同じ別のリポジトリと、ログイン・会話・作業ツリーを取り違え
+ * ない）。同じリポジトリの別の複製と worktree は、同じプロジェクトになる
+ */
+export function projectName(remote: string) {
+  const last = remote.replace(/\/+$/, "").split(/[/:]/).at(-1) ?? "";
+  return `${last.replace(/\.git$/, "")}-${shortHash(remote)}`;
+}
 
 /** origin の URL から、利用者名とパスワード（トークン）を除いたもの。隔離環境に資格情報を渡さないため */
 export function publicRemote(url: string) {
