@@ -77,6 +77,16 @@ test("変更が残っていて検査が失敗すれば、出力を添えて作�
   assert.match(reason ?? "", /検査の出力/);
 });
 
+test("止めるときの文面は、説明しただけでは終えられないことと、上限（3 回）での扱いを伝える", (t) => {
+  const dir = repo(`node -e "process.exit(1)"`);
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const reason = kept(stop(dir)) ?? "";
+  assert.match(reason, /3 回/);
+  assert.match(reason, /説明しただけでは終えられません/);
+  assert.match(reason, /上限.*知らせて終わります/);
+  assert.doesNotMatch(reason, /説明して終えてください/);
+});
+
 test("kit.config.json を読めないときも、検査を動かさずに終わらせず、理由を出して作業を続けさせる", (t) => {
   const dir = repo(null);
   t.after(() => rmSync(dir, { recursive: true, force: true }));
