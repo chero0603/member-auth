@@ -61,6 +61,14 @@ export const FIELDS = {
     hint: `例：タロウ。${KANA_HINT}`,
     maxlength: 30,
   },
+  tenantName: {
+    id: "name",
+    label: "事業者名",
+    rule: "username",
+    hint: "1〜30文字。例：さくらゴルフ倶楽部",
+    autocomplete: "organization",
+    maxlength: 30,
+  },
   email: {
     id: "email",
     label: "メールアドレス",

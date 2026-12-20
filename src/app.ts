@@ -23,6 +23,7 @@ import { phoneChange } from "./features/phone-change/routes.ts";
 import { profile } from "./features/profile/routes.ts";
 import { reauth } from "./features/reauth/routes.ts";
 import { signup } from "./features/signup/routes.ts";
+import { staff } from "./features/staff/routes.ts";
 import { assets } from "./http/assets.ts";
 import type { AppEnv, Services } from "./http/context.ts";
 import { sealedCookies } from "./http/cookies.ts";
@@ -32,6 +33,7 @@ import { layout } from "./http/render.ts";
 import { messageBody } from "./http/views/pages.ts";
 import { createAdminAuth } from "./infra/admin-auth.ts";
 import { createAuth } from "./infra/auth.ts";
+import { createStaffAuth } from "./infra/staff-auth.ts";
 import { sendMail } from "./infra/mail.ts";
 import { notificationQueue } from "./infra/notification-outbox.ts";
 import { iconStore } from "./infra/icons.ts";
@@ -47,6 +49,7 @@ const servicesFor =
   (req, executionCtx) => ({
     auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon, log),
     adminAuth: createAdminAuth({ DB, config, secrets }, executionCtx, log),
+    staffAuth: createStaffAuth({ DB, config, secrets }, executionCtx, log),
     store: createStore(DB),
     queueMail: notificationQueue(
       DB,
@@ -74,6 +77,7 @@ app.use("*", async (c, next) => {
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
   c.set("adminAuth", services.adminAuth);
+  c.set("staffAuth", services.staffAuth);
   c.set("store", services.store);
   c.set("queueMail", services.queueMail);
   c.set("icons", services.icons);
@@ -129,6 +133,7 @@ for (const feature of [
   help,
   icons,
   admin,
+  staff,
 ]) {
   site.route("/", feature);
 }

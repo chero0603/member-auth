@@ -77,6 +77,24 @@ export const passkeyButton = (mode: "login" | "reauth", next: string, label: str
 <p class="passkey-status alert error" role="alert" hidden></p>
 </div>`;
 
+/**
+ * サービス管理者・事業者スタッフの画面のパスキーのボタン。会員とは別の API（api）を使い、失敗したときの案内（failed）も画面ごとに出す
+ */
+export const scopedPasskey = (v: {
+  api: string;
+  mode: "login" | "register";
+  next: string;
+  label: string;
+  name?: string;
+  failed: string;
+}) => html`
+<div class="passkey" data-passkey="${v.mode}" data-next="${v.next}" data-name="${v.name ?? ""}" data-api="${v.api}" data-failed="${v.failed}">
+<button type="button" class="btn btn-passkey" hidden>${v.label}</button>
+<p class="passkey-status alert error" role="alert" hidden></p>
+<p class="passkey-unsupported alert error" hidden>この端末・ブラウザはパスキーに対応していません。SafariやChromeで開き直してください。</p>
+</div>
+<noscript><p class="alert error">この機能はJavaScriptが有効なブラウザでだけ使えます。</p></noscript>`;
+
 export const mailHelp = () => html`
 <details class="help">
 <summary>メールが届かないとき</summary>

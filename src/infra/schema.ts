@@ -2,6 +2,7 @@
 // プラグインとして登録すると、マイグレーション生成（scripts/generate-migration.mjs）の対象になる。
 // このファイルは Node から直接読み込むため、相対 import を書かない。
 import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
+import type { OrganizationOptions } from "better-auth/plugins/organization";
 
 export const appTables = {
   id: "app-tables",
@@ -114,6 +115,48 @@ export const adminTables = {
       modelName: "adminPasskey",
       fields: {
         userId: { type: "string", required: true, unique: true, references: { model: "user", field: "id" } },
+      },
+    },
+  },
+} satisfies BetterAuthPlugin;
+
+/**
+ * 事業者スタッフのテーブル。会員・サービス管理者とはテーブルごと分ける（src/infra/staff-auth.ts）。
+ * 事業者・所属・招待は organization プラグインの標準のテーブルを、名前だけ変えて使う
+ */
+export const staffModels = {
+  user: { modelName: "staffUser" },
+  session: { modelName: "staffSession" },
+  account: { modelName: "staffAccount" },
+  verification: { modelName: "staffVerification" },
+} satisfies Pick<BetterAuthOptions, "user" | "session" | "account" | "verification">;
+
+/** organization プラグインに渡すテーブルの名前と、事業者の停止 */
+export const tenantSchema = {
+  organization: {
+    modelName: "tenant",
+    additionalFields: { disabledAt: { type: "date", required: false, input: false } },
+  },
+  member: { modelName: "tenantMember" },
+  invitation: { modelName: "tenantInvitation" },
+} satisfies OrganizationOptions["schema"];
+
+/**
+ * スタッフのパスキーのテーブル名と、代表者の招待。サービス管理者が送る代表者の招待には、招待したスタッフがいないので、
+ * 招待した人（inviterId）を空にできるようにする（誰が招待したかは操作の記録に残る）。organization・passkey プラグインの後に置く
+ */
+export const staffTables = {
+  id: "staff-tables",
+  schema: {
+    passkey: { modelName: "staffPasskey", fields: {} },
+    invitation: {
+      modelName: tenantSchema.invitation.modelName,
+      fields: {
+        inviterId: {
+          type: "string",
+          required: false,
+          references: { model: "user", field: "id", onDelete: "set null" },
+        },
       },
     },
   },

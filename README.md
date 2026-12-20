@@ -56,6 +56,7 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `docs/rules.md` | 業務ルールの正本（会員登録の流れ、設計書からの変更点・実装で決めたこと） |
 | `docs/security.md` | 画面と URL、登録・認証の守り（ルートごとの値・メール・ログ・Cookie、`/api/auth` で開いている API、観点ごとの守りとテスト、残る危険） |
 | `docs/security-admin.md` | サービス管理者の画面と URL、守り（ルートごとの値・メール・ログ・Cookie） |
+| `docs/security-staff.md` | 事業者スタッフの画面と URL、守り（ルートごとの値・メール・ログ・Cookie） |
 | `docs/production.md` | 本番環境に出す手順（人だけが行う）と運用メモ（お問い合わせを受けたときの手順） |
 | `docs/dev-process.md` | 開発の進め方（人と AI エージェントの分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度）。ほかのプロジェクトへも写す |
 | `PORTING.md` | ほかのプロジェクトの開発環境を、このリポジトリをもとに整える手順（前提、移植元の版、調査、計画と承認、導入と重なりの整理、更新）と、書き出しの仕組み（`kit/export.mjs`、`kit/manifest.json`）。書き出さない |
