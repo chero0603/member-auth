@@ -1105,8 +1105,7 @@ test("書き出した先（git のリポジトリ）で、AGENTS.md のひな形
         JSON.stringify({
           ...config,
           ...(github ? { project: { owner: "o", number: 1 } } : {}),
-          commands: { install: "true", check: "true", test: "true", secrets: "true", format: "true" },
-          formatExtensions: [".md"],
+          commands: { install: "true", check: "true", test: "true", secrets: "true" },
           dependencyFiles: ["deps.txt"],
           docs: { ...config["docs"], rules: "docs/rules.md" },
           bypass: { extensions: [".txt"], patterns: [{ pattern: "skip-this", why: "例" }] },
@@ -1279,13 +1278,11 @@ for (const preset of [
               check: "node probe.mjs check",
               secrets: "node probe.mjs secrets",
               test: "node --test",
-              format: "node format.mjs",
               ...(fail ? { decisions: "node probe.mjs fail" } : {}),
             },
             docs: { rules: "rules.md", devProcess: "docs/dev-process.md", shared: ["docs"] },
             mutation: { paths: ["src/"], extensions: [".js"], command: "node measure.mjs" },
             dependencyFiles: ["lock"],
-            formatExtensions: [".js"],
             bypass: { extensions: [".js"], patterns: [{ pattern: "ignore", why: "抑止" }] },
           }),
         );
@@ -1460,9 +1457,7 @@ const fillConfig = (dir: string, example: Example) => {
       check: example.command,
       test: example.command,
       secrets: "git --version",
-      format: "git --version",
     },
-    formatExtensions: example.extensions,
     dependencyFiles: [example.dependency],
     docs: { ...config["docs"], rules: "docs/rules.md" },
     // node のひな形は src/ と test/ を指すので、例のファイルに合わせる

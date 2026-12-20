@@ -2,7 +2,7 @@
 // 3 つが読める形で答えるかを確かめる。入力の形は 2026-12-19 に 3 つの CLI を動かして記録したもの（Codex の apply_patch は
 // 公式の資料）
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -224,39 +224,49 @@ test("日本語のリマインダーは、Copilot（COPILOT_PROJECT_DIR があ�
   assert.match(String(out.additionalContext), REMINDER);
 });
 
-test("整形のフックは、Copilot の path と Codex の apply_patch のファイルも整形する（kit.config.json の formatExtensions だけ）", (t) => {
-  const dir = mkdtempSync(join(tmpdir(), "format-hook-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  // 整形のコマンドの代わりに、受け取った引数を書き留めるスクリプトを置く
-  const recorder = join(dir, "record.mjs");
-  const log = join(dir, "formatted.txt");
-  writeFileSync(
-    recorder,
-    `import { appendFileSync } from "node:fs";\nappendFileSync(${JSON.stringify(log)}, process.argv.slice(2).join(" ") + "\\n");\n`,
-  );
+test("終了時の検査は、失敗を出力付きで知らせて直させ、通れば数え直す。直せないまま続けて失敗すれば、合格のように終えない", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "stop-recover-"));
+  const session = `agent-hooks-${dir.slice(-6)}`;
+  t.after(() => {
+    rmSync(dir, { recursive: true, force: true });
+    rmSync(join(tmpdir(), `kit-stop-${session}`), { force: true });
+  });
+  execFileSync("git", ["init", "-q"], { cwd: dir });
   const config: unknown = JSON.parse(readFileSync(join(ROOT, "kit.config.json"), "utf8"));
   assert.ok(typeof config === "object" && config !== null && "commands" in config);
   const commands = config.commands;
   assert.ok(typeof commands === "object" && commands !== null);
-  writeFileSync(
-    join(dir, "kit.config.json"),
-    JSON.stringify({
-      ...config,
-      commands: { ...commands, format: `node ${recorder}` },
-      formatExtensions: [".ts"],
-    }),
-  );
-  const format = (input: unknown) => run("format.mjs", input, { CLAUDE_PROJECT_DIR: dir });
-  assert.equal(format({ tool_name: "Edit", tool_input: { path: join(dir, "a.ts") } }).status, 0);
-  assert.equal(format({ tool_name: "Write", tool_input: { file_path: join(dir, "b.ts") } }).status, 0);
-  assert.equal(
-    format({
-      tool_name: "apply_patch",
-      tool_input: { command: patch("*** Update File: c.ts", "@@", "-a", "+b", "*** Add File: d.md", "+x") },
-      cwd: dir,
-    }).status,
-    0,
-  );
-  assert.equal(format({ tool_name: "Edit", tool_input: { path: join(dir, "e.md") } }).status, 0);
-  assert.equal(readFileSync(log, "utf8"), "a.ts\nb.ts\nc.ts\n");
+  // fixed があれば通り、無ければ出力を出して失敗する検査
+  const fast = `node -e "if (require('node:fs').existsSync('fixed')) process.exit(0); console.log('検査の出力'); process.exit(1)"`;
+  writeFileSync(join(dir, "kit.config.json"), JSON.stringify({ ...config, commands: { ...commands, fast } }));
+  const stop = (active: boolean) => {
+    const r = run(
+      "stop-check.mjs",
+      { session_id: session, stop_hook_active: active, hook_event_name: "Stop" },
+      { CLAUDE_PROJECT_DIR: dir },
+    );
+    assert.equal(r.status, 0, r.stderr);
+    const out: unknown = r.stdout.trim() ? JSON.parse(r.stdout) : {};
+    assert.ok(typeof out === "object" && out !== null && !Array.isArray(out), r.stdout);
+    return new Map(Object.entries(out));
+  };
+  const retry = (out: ReturnType<typeof stop>) => {
+    assert.equal(out.get("decision"), "block", JSON.stringify([...out]));
+    assert.match(String(out.get("reason")), /が失敗しています。原因を直してから終えてください/);
+    assert.match(String(out.get("reason")), /検査の出力/);
+  };
+
+  // 失敗: 出力を添えて直させる
+  retry(stop(false));
+  retry(stop(true));
+  // 復旧: 通れば止めない
+  writeFileSync(join(dir, "fixed"), "");
+  assert.equal(stop(true).size, 0);
+  // 再び失敗したときは、前の失敗を数えずに、もう一度 3 回まで直させる
+  rmSync(join(dir, "fixed"));
+  for (let i = 0; i < 3; i++) retry(stop(true));
+  // 連続失敗: 上限を超えたら止め続けず、失敗したまま終わったことを人に知らせる
+  const last = stop(true);
+  assert.notEqual(last.get("decision"), "block", JSON.stringify([...last]));
+  assert.match(String(last.get("systemMessage")), /3 回続けて失敗したまま終わりました/);
 });
