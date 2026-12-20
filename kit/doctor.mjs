@@ -2,7 +2,7 @@
 // 判定と区分は kit/doctor.ts。設定不足か参照切れがあれば 1 で終える
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diagnose, formatFindings, requiredCount } from "./doctor.ts";
 
@@ -10,16 +10,13 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const at = (path) => join(root, ...path.split("/"));
 
 const hooksPath = (() => {
-  if (spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: root, stdio: "ignore" }).status !== 0) return null;
-  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], {
-    cwd: root,
-    encoding: "utf8",
-  });
+  const r = spawnSync("git", ["config", "--path", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
   if (r.status !== 0) return null;
+  // 存在しない中間ディレクトリを .. で消さず、Git と同じパスを OS に渡す。
+  const path = r.stdout.replace(/\r?\n$/, "");
   try {
-    return realpathSync.native(r.stdout.replace(/\r?\n$/, "")) === realpathSync.native(at(".githooks"))
-      ? ".githooks"
-      : null;
+    const actual = realpathSync.native(isAbsolute(path) ? path : root + path);
+    return actual === realpathSync.native(at(".githooks")) ? ".githooks" : null;
   } catch {
     return null;
   }

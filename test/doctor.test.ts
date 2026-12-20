@@ -143,6 +143,8 @@ test("同じフックの相対・絶対指定を認め、別の場所は拒否�
   withInstalled((setup) => {
     for (const [path, expected] of [
       ["./.githooks/", 0],
+      ["frontend/../.githooks", 1],
+      ["docs/../.githooks", 0],
       [join(setup.dest, ".githooks"), 0],
       [join(setup.dest, ".git", "hooks"), 1],
     ] as const) {
