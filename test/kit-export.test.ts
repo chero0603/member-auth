@@ -2106,15 +2106,15 @@ test("書き出した先（.kit-version）へ、別の版から書き出そう�
   });
 });
 
-test("移植の手順は docs/porting.md の 1 か所にあり、移植元の README.md と AGENTS.md の両方から辿れ、固定の絶対パスと特定の CLI にしか無い道具に頼らない", () => {
-  for (const entry of ["README.md", "AGENTS.md"]) assert.match(read(entry), /`docs\/porting\.md`/, entry);
-  const text = read("docs/porting.md");
+test("移植の手順は PORTING.md の 1 か所にあり、移植元の README.md と AGENTS.md の両方から辿れ、固定の絶対パスと特定の CLI にしか無い道具に頼らない", () => {
+  for (const entry of ["README.md", "AGENTS.md"]) assert.match(read(entry), /`PORTING\.md`/, entry);
+  const text = read("PORTING.md");
   assert.doesNotMatch(text, /\/home\/|\/Users\/|~\/|[A-Za-z]:\\/, "固定の絶対パス");
   assert.doesNotMatch(text, /\b(AskUserQuestion|run_in_background|subagent_type)\b|\/code-review\b/);
   assert.doesNotMatch(read("docs/dev-process.md"), /node kit\/export\.mjs/, "書き出しの使い方を 2 か所に書かない");
 });
 
-test("docs/porting.md の移植元の版を取り出すコマンドは、移植元を変えずに、既定ブランチにマージ済みの版（作業中のブランチと未コミットの変更を含まない）を一時の場所に取り出す", () => {
+test("PORTING.md の移植元の版を取り出すコマンドは、移植元を変えずに、既定ブランチにマージ済みの版（作業中のブランチと未コミットの変更を含まない）を一時の場所に取り出す", () => {
   withTemp((dir) => {
     const origin = join(dir, "origin.git");
     const src = join(dir, "移植元");
@@ -2137,8 +2137,8 @@ test("docs/porting.md の移植元の版を取り出すコマンドは、移植�
     ];
     const before = state();
 
-    const block = /```sh\n(src=<移植元>\n[\s\S]*?)```/.exec(read("docs/porting.md"))?.[1];
-    assert.ok(block, "docs/porting.md に、src=<移植元> で始まる sh のコマンドがある");
+    const block = /```sh\n(src=<移植元>\n[\s\S]*?)```/.exec(read("PORTING.md"))?.[1];
+    assert.ok(block, "PORTING.md に、src=<移植元> で始まる sh のコマンドがある");
     const script = `${block.replace("<移植元>", JSON.stringify(src))}\nprintf '%s\\n' "$kit" "$sha"\n`;
     const r = spawnSync("bash", ["-euo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);

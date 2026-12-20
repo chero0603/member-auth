@@ -547,7 +547,7 @@ if (written.includes("kit.config.json")) {
 }
 if (mode === "export") {
   console.log(
-    "次に、元のリポジトリの docs/porting.md のとおり、コピー先で kit.config.json を埋め、node kit/doctor.mjs で確かめてください。",
+    "次に、元のリポジトリの PORTING.md のとおり、コピー先で kit.config.json を埋め、node kit/doctor.mjs で確かめてください。",
   );
 }
 const unfinishedSettings = before === null || (!settingsWritable && added.length > 0 && (mode === "update" || !linked));
