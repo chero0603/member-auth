@@ -358,6 +358,28 @@ test("中核だけでも全プリセットを選んでも操作の事前許可�
   }
 });
 
+/** dir の file（フックの設定）が呼ぶ .claude/hooks/ のスクリプトの名前（並べ替えて重なりを除く） */
+const hookScripts = (dir: string, file: string) =>
+  [...new Set(readFileSync(join(dir, file), "utf8").match(/(?<=\.claude\/hooks\/)[\w-]+\.mjs/g) ?? [])].sort();
+
+test("中核だけでも全プリセットを選んでも、表示・言語・プラグインの好みを配らず、Claude と Codex に同じ中核のフックだけを入れる。直後の --diff は違いを出さない", () => {
+  for (const names of [[], ["github", "node", "upkeep", "explain", "sandbox"]]) {
+    withTemp((dest) => {
+      const result = exportTo(dest, ...names.flatMap((name) => ["--preset", name]));
+      assert.equal(result.status, 0, result.stderr);
+      const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+      assert.ok(isRecord(settings));
+      assert.deepEqual(Object.keys(settings).sort(), ["hooks", "permissions"]);
+      const scripts = hookScripts(dest, ".claude/settings.json");
+      assert.deepEqual(scripts, ["merge-gate.mjs", "private-files.mjs", "stop-check.mjs"]);
+      assert.deepEqual(hookScripts(dest, ".codex/hooks.json"), scripts);
+      const diff = exportTo(dest, ...names.flatMap((name) => ["--preset", name]), "--diff");
+      assert.equal(diff.status, 0, diff.stderr);
+      assert.doesNotMatch(diff.stdout, /違う: \.codex\/hooks\.json/);
+    });
+  }
+});
+
 /** 書き出した先のフックの答え（止めたら deny、通したら allow、それ以外は終了コード） */
 const hookAt = (dest: string, script: string, input: unknown) => {
   const r = spawnSync("node", [join(dest, ".claude/hooks", script)], {
@@ -428,10 +450,7 @@ test("書き出したフックも確かめを飛ばすコミットだけを止�
 test("書き出した先でも、Codex のフックの配線（.codex/hooks.json）ができ、秘密の値のファイルの拒否はコピー先の deny の一覧で効く", () => {
   withTemp((dest) => {
     exportTo(dest);
-    assert.equal(
-      readFileSync(join(dest, ".codex/hooks.json"), "utf8"),
-      readFileSync(join(ROOT, ".codex/hooks.json"), "utf8"),
-    );
+    assert.deepEqual(hookScripts(dest, ".codex/hooks.json"), hookScripts(dest, ".claude/settings.json"));
     const open = (file: string) =>
       hookAt(dest, "private-files.mjs", { tool_name: "Read", tool_input: { path: join(dest, file) } });
     assert.equal(open(".env"), "deny");
@@ -467,10 +486,8 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
       permissions: { defaultMode: "acceptEdits" },
       enabledPlugins: { "code-review@claude-plugins-official": true },
     });
-    // 足りないのは、既存の値と違うので変えなかったプラグインの設定だけ
-    assert.deepEqual(missingSettings(json("kit/settings.core.json"), settings), [
-      "enabledPlugins.code-review@claude-plugins-official: false",
-    ]);
+    assert.deepEqual(missingSettings(json("kit/settings.core.json"), settings), []);
+    assert.doesNotMatch(r.stdout, /既存の値と違うので変えなかった/);
     assert.equal(text.split('"Bash(node kit/verify.mjs)"').length, 2, "すでにある規則は重ねない");
     assert.match(r.stdout, /足しました[^\n]*\n(?:.*\n)*?\s+permissions\.deny: Bash\(git commit -n\*\)/);
     assert.match(
@@ -1676,6 +1693,46 @@ test("--update は、選んだプリセット・コピー先で変えた kit.con
       assert.ok(allow.includes("Bash(b)"), "今の版の中核の規則を足す");
       assert.equal(allow.includes("Bash(gh pr view *)"), presets.length > 0, "github の規則は選んだときだけ");
     });
+});
+
+test("--update は、中核から外した言語のリマインダーとプラグインの好みを、既存の移植先の Claude と Codex の設定から消さない。新しく入れる先には配らない", () => {
+  withTemp((dir) => {
+    const core = { files: [".codex/hooks.json", ".claude/hooks/"], settings: "kit/settings.core.json", create: {} };
+    const { src, commit, runAt } = kitSource(dir, { core, presets: {} });
+    const hook = (name: string) => ({ hooks: [{ type: "command", command: `node .claude/hooks/${name}` }] });
+    const codex = { hooks: { PostToolUse: [hook("ja-reminder.mjs")], Stop: [hook("stop-check.mjs")] } };
+    write(src, ".codex/hooks.json", JSON.stringify(codex, null, 2));
+    for (const name of ["ja-reminder.mjs", "stop-check.mjs"]) write(src, `.claude/hooks/${name}`, "\n");
+    const plugins = { "p@m": false };
+    write(src, "kit/settings.core.json", JSON.stringify({ enabledPlugins: plugins, ...codex }));
+    commit("旧版");
+    const dest = join(dir, "dest");
+    mkdirSync(dest);
+    gitIn(dest, "init", "-q");
+    assert.equal(runAt(dest).status, 0);
+    assert.deepEqual(hookScripts(dest, ".codex/hooks.json"), ["ja-reminder.mjs", "stop-check.mjs"]);
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "旧版を入れた");
+    write(src, "kit/settings.core.json", JSON.stringify({ hooks: { Stop: [hook("stop-check.mjs")] } }));
+    commit("新版");
+
+    const r = runAt(dest, "--update");
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    for (const file of [".codex/hooks.json", ".claude/settings.json"])
+      assert.deepEqual(hookScripts(dest, file), ["ja-reminder.mjs", "stop-check.mjs"], `${file} の登録を残す`);
+    const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
+    assert.deepEqual(field(settings, "enabledPlugins"), plugins);
+
+    const fresh = join(dir, "fresh");
+    mkdirSync(fresh);
+    assert.equal(runAt(fresh).status, 0);
+    for (const file of [".codex/hooks.json", ".claude/settings.json"])
+      assert.deepEqual(hookScripts(fresh, file), ["stop-check.mjs"], `${file} に中核のフックだけ`);
+    assert.equal(
+      field(JSON.parse(readFileSync(join(fresh, ".claude/settings.json"), "utf8")), "enabledPlugins"),
+      undefined,
+    );
+  });
 });
 
 test("--update は、GitHub の流れが中核にあった旧版の書き出し先では github を選んだものとして扱い、記録し、そのファイルを移ったものと挙げずに今の版にする", () => {

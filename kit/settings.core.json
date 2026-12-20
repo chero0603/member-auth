@@ -1,8 +1,4 @@
 {
-  "enabledPlugins": {
-    "pr-review-toolkit@claude-plugins-official": false,
-    "code-review@claude-plugins-official": false
-  },
   "permissions": {
     "deny": [
       "Read(/.env)",
@@ -31,28 +27,6 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/private-files.mjs\"",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUse": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ja-reminder.mjs\"",
-            "timeout": 30
-          }
-        ]
-      }
-    ],
-    "PostToolUseFailure": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ja-reminder.mjs\"",
             "timeout": 30
           }
         ]
