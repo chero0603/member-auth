@@ -224,6 +224,27 @@ test("前の節の文中に 3 つのバッククォートがあっても、あ�
   assert.equal(decisionsBlocker("fix/318-x", body), null);
 });
 
+test("箇条書きの中のコードブロックも、行の頭の囲みと同じく組にする", () => {
+  const listBlock = "## What changed\n\n- ```text\n  example\n  ```\n\n";
+  const filled = `Closes #318\n\n${listBlock}## Decisions\n\nなし\n\n## Verification\n\n\`\`\`\n$ npm test\n\`\`\`\n`;
+  assert.equal(decisionsBlocker("fix/318-x", filled), null, "Decisions に内容がある");
+  const nested = "## What changed\n\n1. 手順\n   - ```sh\n     node a.mjs\n     ```\n\n";
+  assert.equal(
+    decisionsBlocker(
+      "fix/318-x",
+      `Closes #318\n\n${nested}## Decisions\n\nなし\n\n## Verification\n\n\`\`\`\nok\n\`\`\`\n`,
+    ),
+    null,
+    "入れ子の箇条書き",
+  );
+  const empty = `Closes #318\n\n${listBlock}## Decisions\n\n## Verification\n\n\`\`\`\n## Decisions\nなし\n\`\`\`\n`;
+  assert.match(
+    decisionsBlocker("fix/318-x", empty) ?? "",
+    /Decisions/,
+    "空の Decisions を、出力の中の見出しで通さない",
+  );
+});
+
 test("Issue のブランチでない PR（Dependabot など）は、Decisions の節を確かめない", () => {
   assert.equal(decisionsBlocker("dependabot/npm_and_yarn/hono-4.12.0", "Bumps hono"), null);
   assert.equal(
