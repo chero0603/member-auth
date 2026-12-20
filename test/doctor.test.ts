@@ -139,6 +139,23 @@ const withInstalled = (fn: (setup: Setup) => void, presets?: string[]) => {
 const has = (items: string[] | undefined, ...words: string[]) =>
   (items ?? []).some((item) => words.every((w) => item.includes(w)));
 
+test("同じフックの相対・絶対指定を認め、別の場所は拒否する", () => {
+  withInstalled((setup) => {
+    for (const [path, expected] of [
+      ["./.githooks/", 0],
+      ["frontend/../.githooks", 1],
+      ["docs/../.githooks", 0],
+      [join(setup.dest, ".githooks"), 0],
+      [join(setup.dest, ".git", "hooks"), 1],
+    ] as const) {
+      const r = spawnSync("git", ["config", "core.hooksPath", path], { cwd: setup.dest });
+      assert.equal(r.status, 0);
+      const report = doctor(setup);
+      assert.equal(report.status, expected, report.output);
+    }
+  });
+});
+
 test("導入を済ませた状態では必須の不足が無く 0 で終え、人が確かめる項目を挙げる", () => {
   withInstalled((setup) => {
     const r = doctor(setup);
