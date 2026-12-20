@@ -21,9 +21,28 @@ const REGISTERED = 'EXISTS (SELECT 1 FROM "adminPasskey" WHERE "userId" = "admin
 const ADMIN_COLUMNS = `"id", "email", ${REGISTERED} AS "registered", "inviteExpiresAt", "disabledAt"`;
 const registerBy = (now: Date) => new Date(now.getTime() + ADMIN_INVITE_DAYS * 864e5).toISOString();
 
-/** 管理者の行のあるテーブルから消す文。where は、対象の管理者を選ぶ条件（? に value が入る） */
-const removeWhere = (db: D1Database, table: "adminSession" | "adminPasskey", where: string, value: string) =>
-  db.prepare(`DELETE FROM "${table}" WHERE "userId" IN (SELECT "id" FROM "adminUser" WHERE ${where})`).bind(value);
+/** 管理者の行のあるテーブルから消す文。where は、対象の管理者を選ぶ条件（? に values が入る） */
+const removeWhere = (db: D1Database, table: "adminSession" | "adminPasskey", where: string, ...values: string[]) =>
+  db.prepare(`DELETE FROM "${table}" WHERE "userId" IN (SELECT "id" FROM "adminUser" WHERE ${where})`).bind(...values);
+
+/** 招待する。停止中の人に、停止と重なった登録のパスキーが残っていれば、登録からやり直せるように先に消す */
+async function invite(db: D1Database, email: string, actorId: string, now: Date) {
+  const [, invited] = await db.batch([
+    removeWhere(db, "adminPasskey", '"email" = ? AND "disabledAt" IS NOT NULL', email),
+    db
+      .prepare(
+        `INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "inviteExpiresAt", "createdAt", "updatedAt")
+             VALUES (?1, ?2, ?2, 0, 0, ?3, ?4, ?4)
+             ON CONFLICT ("email") DO UPDATE SET "disabledAt" = NULL,
+               "joinedBefore" = max("joinedBefore", "disabledAt" IS NOT NULL),
+               "inviteExpiresAt" = excluded."inviteExpiresAt", "updatedAt" = excluded."updatedAt"
+             WHERE "disabledAt" IS NOT NULL OR NOT ${REGISTERED}`,
+      )
+      .bind(crypto.randomUUID(), email, registerBy(now), now.toISOString()),
+    recordIfChanged(db, "admin.invite", actorId, email, now, '(SELECT "id" FROM "adminUser" WHERE "email" = ?)'),
+  ]);
+  return (invited?.meta.changes ?? 0) > 0;
+}
 
 /**
  * パスキーを登録する前の招待を取り消す。前に管理者だった人は、誰の操作かが分かるように、行を消さずに停止中へ戻す
@@ -90,20 +109,7 @@ export const adminStore = (db: D1Database) => {
     list: () => all(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" ORDER BY "createdAt", "id"`), adminRow),
 
     /** 招待する。登録待ち・期限切れ・停止中なら招待し直す。パスキーを登録済みの管理者なら何もせず false */
-    invite: (email: string, actorId: string, now = new Date()) =>
-      change(
-        db
-          .prepare(
-            `INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "inviteExpiresAt", "createdAt", "updatedAt")
-             VALUES (?1, ?2, ?2, 0, 0, ?3, ?4, ?4)
-             ON CONFLICT ("email") DO UPDATE SET "disabledAt" = NULL,
-               "joinedBefore" = max("joinedBefore", "disabledAt" IS NOT NULL),
-               "inviteExpiresAt" = excluded."inviteExpiresAt", "updatedAt" = excluded."updatedAt"
-             WHERE "disabledAt" IS NOT NULL OR NOT ${REGISTERED}`,
-          )
-          .bind(crypto.randomUUID(), email, registerBy(now), now.toISOString()),
-        recordIfChanged(db, "admin.invite", actorId, email, now, '(SELECT "id" FROM "adminUser" WHERE "email" = ?)'),
-      ),
+    invite: (email: string, actorId: string, now = new Date()) => invite(db, email, actorId, now),
 
     /** パスキーを登録する前の招待を取り消す */
     cancelInvite: (id: string, actorId: string, now = new Date()) => cancelInvite(db, id, actorId, now),
@@ -125,21 +131,23 @@ export const adminStore = (db: D1Database) => {
         ),
       ),
 
-    /** ほかの管理者のパスキーを消してログアウトし、期限内に登録し直してもらう。パスキーが無ければ何もせず false */
+    /**
+     * ほかの管理者のパスキーを消してログアウトし、期限内に登録し直してもらう。パスキーが無ければ何もせず false。
+     * 同時に互いのものを消して、有効な管理者がいなくならないよう、操作した人のパスキーが今もあることを確かめる
+     */
     resetPasskey: async (id: string, actorId: string, now = new Date()) => {
       if (id === actorId) return false;
+      // 断るときは何も消さないように、どの文にも同じ条件を付ける。条件に使うパスキーは最後に消す
+      const target = `"id" = ?1 AND "disabledAt" IS NULL AND ${REGISTERED}
+        AND EXISTS (SELECT 1 FROM "adminPasskey" WHERE "userId" = ?2)`;
       return change(
         db
           .prepare(
-            `UPDATE "adminUser" SET "inviteExpiresAt" = ?1, "joinedBefore" = 1, "updatedAt" = ?2
-             WHERE "id" = ?3 AND "disabledAt" IS NULL AND ${REGISTERED}`,
+            `UPDATE "adminUser" SET "inviteExpiresAt" = ?3, "joinedBefore" = 1, "updatedAt" = ?4 WHERE ${target}`,
           )
-          .bind(registerBy(now), now.toISOString(), id),
+          .bind(id, actorId, registerBy(now), now.toISOString()),
         recordIfChanged(db, "admin.reset_passkey", actorId, id, now),
-        // パスキーを先に消すと、登録済みかどうかで選べなくなる
-        (["adminSession", "adminPasskey"] as const).map((table) =>
-          removeWhere(db, table, `"id" = ? AND ${REGISTERED}`, id),
-        ),
+        (["adminSession", "adminPasskey"] as const).map((table) => removeWhere(db, table, target, id, actorId)),
       );
     },
   };

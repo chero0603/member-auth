@@ -134,6 +134,33 @@ test("パスキーのやり直しのあとは、7 日以内に登録しなけれ
   assert.equal(await status(T0), "disabled");
 });
 
+test("2 人の管理者が同時に互いのパスキーをやり直しても、1 人は有効なまま残る", async () => {
+  const { store, hook, ids, logs } = admins();
+  let other: boolean | undefined;
+  // 1 回目が書き込む直前に、相手からのやり直しを終わらせる
+  hook.before = async (sql) => {
+    if (sql !== "BEGIN") return;
+    hook.before = () => {};
+    other = await store.resetPasskey("a1", "a2", NOW);
+  };
+  assert.deepEqual([await store.resetPasskey("a2", "a1", NOW), other], [false, true]);
+  assert.deepEqual([ids("adminSession"), ids("adminPasskey")], [["a2"], ["a2"]]);
+  assert.deepEqual(logs(), ["a2 admin.reset_passkey a1"]);
+});
+
+test("停止中の人にパスキーが残っていても、招待し直したら、登録からやり直す", async () => {
+  const { store, db, ids } = admins();
+  // 停止と重なった登録の後始末が、障害で動かなかったとき
+  db.exec(`UPDATE "adminUser" SET "disabledAt" = '${NOW.toISOString()}' WHERE "id" = 'a2'`);
+  assert.equal(await store.invite("a2@example.jp", "a1", NOW), true);
+  const invited = await store.findByEmail("a2@example.jp");
+  assert.ok(invited);
+  assert.equal(adminStatus(invited, T0), "invited");
+  // 有効な管理者のものは、招待しようとしても消えない
+  assert.equal(await store.invite("a1@example.jp", "a1", NOW), false);
+  assert.deepEqual([ids("adminSession"), ids("adminPasskey")], [["a1"], ["a1"]]);
+});
+
 test("招待の取り消し: 参加したことのない人は消し、前に管理者だった人は停止中に戻す", async () => {
   const { store } = admins();
   await store.invite("new@example.jp", "a1", NOW);
