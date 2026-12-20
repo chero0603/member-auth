@@ -106,6 +106,12 @@ test("CSP は、その画面で使うスクリプトだけを許す", async (t) 
     await csp(app.browser(), "/login/email"),
     `${BASE}; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com`,
   );
+  // 管理画面のログインは、パスキーの API（自分のサイト）と Turnstile の両方を使う
+  assert.equal(await csp(plain, "/admin/login"), `${BASE}; script-src 'self'; connect-src 'self'`);
+  assert.match(
+    (await csp(app.browser(), "/admin/login")) ?? "",
+    /connect-src https:\/\/challenges\.cloudflare\.com 'self'$/,
+  );
   // 確認コードの画面（再送ボタンの残り時間のスクリプト）
   await plain.post("/login/email", { email: TARO });
   assert.equal(await csp(plain, "/login/email/code"), `${BASE}; script-src 'self'`);

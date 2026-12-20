@@ -6,12 +6,12 @@ import { lastCode } from "./flows.ts";
 
 const ADMIN = "boss@example.jp";
 
-/** 参加済みの管理者を置く */
-function addAdmin({ db }: App, id: string, email: string) {
+/** パスキーの登録を待っている管理者を置く */
+function addAdmin({ db }: App, id: string, email: string, registerBy = Date.now() + 60_000) {
   const now = new Date().toISOString();
   db.prepare(
-    'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, 0, ?, ?)',
-  ).run(id, email, email, now, now);
+    'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "inviteExpiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, 0, ?, ?, ?)',
+  ).run(id, email, email, new Date(registerBy).toISOString(), now, now);
 }
 
 function addPasskey({ db }: App, userId: string) {
@@ -72,6 +72,20 @@ test("パスキーを登録した管理者には、応答は同じままコー�
   assert.equal(app.db.prepare('SELECT 1 FROM "adminSession"').all().length, 0);
 });
 
+test("メールを確かめた人でも、登録の期限を過ぎたら、応答は同じままコードを送らず、届いていたコードも使えない", async (t) => {
+  const app = startApp(t);
+  addAdmin(app, "boss", ADMIN);
+  const tab = app.browser();
+  await tab.post("/admin/login", { email: ADMIN });
+  await app.settle();
+  app.db.prepare('UPDATE "adminUser" SET "inviteExpiresAt" = ?').run(new Date(Date.now() - 1).toISOString());
+  assert.equal((await tab.post("/admin/login/verify", { otp: lastCode(app) })).status, 400);
+  app.db.exec('DELETE FROM "throttle"');
+  assert.equal((await tab.post("/admin/login", { email: ADMIN })).location, "/admin/login/code");
+  await app.settle();
+  assert.equal(app.mails().length, 1);
+});
+
 test("コードだけで入った人は、パスキーが登録されたら、登録の画面にも API にも進めない", async (t) => {
   const app = startApp(t);
   addAdmin(app, "boss", ADMIN);
@@ -81,6 +95,8 @@ test("コードだけで入った人は、パスキーが登録されたら、�
   await tab.post("/admin/login/verify", { otp: lastCode(app) });
   assert.equal((await tab.get("/admin")).location, "/admin/passkey");
   assert.equal((await tab.get("/admin/passkey")).status, 200);
+  const register = { response: {}, createSession: true };
+  assert.equal((await tab.json("/admin/api/auth/passkey/verify-registration", register)).status, 403);
   addPasskey(app, "boss");
   assert.equal((await tab.get("/admin/passkey")).location, "/admin/login");
   assert.equal((await tab.get("/admin/api/auth/passkey/generate-register-options")).status, 403);

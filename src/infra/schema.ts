@@ -77,7 +77,7 @@ export const appTables = {
 
 /**
  * サービス管理者のテーブル。会員とはテーブルごと分ける（src/infra/admin-auth.ts）。
- * 招待は、メールアドレスを確かめていない（emailVerified が偽の）管理者の行と、その期限で表す
+ * 招待は、パスキーの無い管理者の行と、登録の期限（inviteExpiresAt）で表す
  */
 export const adminModels = {
   user: {

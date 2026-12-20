@@ -258,17 +258,17 @@ http.request.uri.path in {"/login/email" "/login/email/resend" "/admin/login" "/
 2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、「はじめて使う方」にそのメールアドレスを入力して、届いたコードを入れ、パスキーを登録します。
 
 ```sh
-npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, joinedBefore, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt WHERE emailVerified = 0"
+npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, joinedBefore, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt"
 ```
 
 7 日を過ぎてしまったら、同じコマンドをもう一度流すと、期限が延びます。1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
 
 ### 管理者が全員入れなくなったとき
 
-パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。本人は、はじめて使うときと同じ手順で登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
+パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。本人は、7 日以内に、はじめて使うときと同じ手順で登録し直します。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
 
 ```sh
-npx wrangler d1 execute DB --remote --command "DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>'); DELETE FROM adminSession WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
+npx wrangler d1 execute DB --remote --command "UPDATE adminUser SET inviteExpiresAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), joinedBefore = 1 WHERE email = '<メールアドレス>'; DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>'); DELETE FROM adminSession WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
 ```
 
 ### 不適切なアイコンを消すとき

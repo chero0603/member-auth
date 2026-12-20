@@ -20,7 +20,7 @@ const DONE_NOTICES = new Map(
     invited: "招待のメールを送りました。管理画面のアドレスは、本人に直接伝えてください。",
     cancelled: "招待を取り消しました。",
     disabled: "管理者を停止しました。",
-    reset: "パスキーを消しました。本人が次にログインするとき、登録し直します。",
+    reset: "パスキーを消しました。7日以内に、本人が登録し直します。",
     failed: "操作できませんでした。今の状態を確かめて、もう一度お試しください。最後の管理者は停止できません。",
   }),
 );
@@ -39,8 +39,8 @@ const RESET = { path: "reset-passkey", label: "パスキーをやり直す" };
 /** 状態ごとの呼び名と、できる操作 */
 const STATUSES: Record<AdminStatus, { label: string; operations: AdminRow["operations"] }> = {
   active: { label: "有効", operations: [DISABLE, RESET] },
-  invited: { label: "招待中", operations: [CANCEL] },
-  expired: { label: "招待の期限切れ", operations: [CANCEL] },
+  invited: { label: "登録待ち", operations: [CANCEL] },
+  expired: { label: "登録の期限切れ", operations: [CANCEL] },
   disabled: { label: "停止中", operations: [] },
 };
 

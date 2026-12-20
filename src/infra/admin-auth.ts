@@ -17,6 +17,7 @@ import { sendCodeMail } from "./mail.ts";
 import { adminModels, adminTables } from "./schema.ts";
 
 const SESSION_SEC = 12 * 60 * 60;
+const VERIFY_REGISTRATION = "/passkey/verify-registration";
 
 type AuthContext = Parameters<typeof getSessionFromCtx>[0];
 
@@ -37,11 +38,20 @@ const passkeyGuards = (DB: D1Database) =>
   ({
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        const registering = ["/passkey/generate-register-options", "/passkey/verify-registration"].includes(ctx.path);
-        if (!registering) return;
+        if (ctx.path !== "/passkey/generate-register-options" && ctx.path !== VERIFY_REGISTRATION) return;
         const current = await currentSession(ctx);
         if (!current || adminStep(current) !== "passkey") throw new APIError("UNAUTHORIZED");
-        if ((await adminStore(DB).passkeyCount(current.user.id)) > 0) throw new APIError("FORBIDDEN");
+        // 登録と同時にログインさせない（新しいログインができると、登録のあとの確かめをすり抜ける）
+        const withSession = z.object({ createSession: z.unknown() }).safeParse(ctx.body).data?.createSession;
+        if (withSession || (await adminStore(DB).hasPasskey(current.user.id))) throw new APIError("FORBIDDEN");
+      }),
+      after: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== VERIFY_REGISTRATION) return;
+        const passkey = z.object({ id: z.string() }).safeParse(ctx.context.returned);
+        if (!passkey.success) return;
+        // 登録しているあいだに、停止・やり直し・取り消しでログインが消されていれば、登録も取り消す
+        const token = (await currentSession(ctx))?.session.token ?? "";
+        if (await adminStore(DB).dropPasskeyUnlessSignedIn(passkey.data.id, token)) throw new APIError("UNAUTHORIZED");
       }),
     },
     databaseHooks: {

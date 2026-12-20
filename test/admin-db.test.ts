@@ -82,8 +82,7 @@ test("招待の取り消しは参加前だけ。パスキーのやり直しは�
   assert.deepEqual([ids("adminSession"), ids("adminPasskey"), logs()], [["a1", "a2"], ["a1", "a2"], []]);
   assert.equal(await store.resetPasskey("a2", "a1", NOW), true);
   assert.deepEqual([ids("adminSession"), ids("adminPasskey")], [["a1"], ["a1"]]);
-  assert.equal(await store.passkeyCount("a2"), 0);
-  assert.equal(await store.passkeyCount("a1"), 1);
+  assert.deepEqual([await store.hasPasskey("a2"), await store.hasPasskey("a1")], [false, true]);
   assert.equal((await store.list()).length, 2);
 });
 
@@ -112,12 +111,27 @@ test("操作の記録は新しい順に 50 件ずつ返し、1 年を過ぎた�
   );
 });
 
-test("パスキーの無い管理者にやり直しを頼んでも、操作できたことと、ログアウトと、記録が食い違わない", async () => {
-  const { store, db, ids, logs } = admins();
-  db.exec(`DELETE FROM "adminPasskey" WHERE "userId" = 'a2'`);
+test("パスキーのやり直しのあとは、7 日以内に登録しなければ、もう一度招待が要る", async () => {
+  const { store, ids, logs } = admins();
+  const status = async (at: number) => {
+    const a2 = await store.findByEmail("a2@example.jp");
+    return a2 && adminStatus(a2, at);
+  };
+  assert.equal(await status(T0), "active");
   assert.equal(await store.resetPasskey("a2", "a1", NOW), true);
-  assert.deepEqual([ids("adminSession"), logs()], [["a1"], ["a1 admin.reset_passkey a2"]]);
+  assert.deepEqual([await status(T0 + 7 * DAY - 1), await status(T0 + 7 * DAY)], ["invited", "expired"]);
+  // 登録を待っているあいだは、有効な管理者に数えない
+  assert.equal(await store.disable("a1", "a2", NOW), false);
+  // パスキーが無ければ、やり直しは何もしない
+  assert.equal(await store.resetPasskey("a2", "a1", NOW), false);
   assert.equal(await store.resetPasskey("none", "a1", NOW), false);
+  assert.deepEqual([ids("adminSession"), logs()], [["a1"], ["a1 admin.reset_passkey a2"]]);
+
+  assert.equal(await store.invite("a2@example.jp", "a1", new Date(T0 + 8 * DAY)), true);
+  assert.equal(await status(T0 + 9 * DAY), "invited");
+  // 前に管理者だったので、取り消すと停止中になる
+  assert.equal(await store.cancelInvite("a2", "a1", NOW), true);
+  assert.equal(await status(T0), "disabled");
 });
 
 test("招待の取り消し: 参加したことのない人は消し、前に管理者だった人は停止中に戻す", async () => {
@@ -157,12 +171,10 @@ test("パスキーは 1 人 1 つで、消したパスキーではログイン�
     /FOREIGN KEY/,
   );
 
-  // 停止と同時に登録されたパスキーは使えず、招待し直すと消える
-  await store.disable("a2", "a1", NOW);
+  // 停止した管理者のものは使えない
   passkey.run("a2", "k", "a2", "a2", "multiDevice");
+  db.exec(`UPDATE "adminUser" SET "disabledAt" = '${NOW.toISOString()}' WHERE "id" = 'a2'`);
   assert.equal(await store.activePasskeyId("a2", "a2"), null);
-  await store.invite("a2@example.jp", "a1", NOW);
-  assert.equal(await store.passkeyCount("a2"), 0);
 });
 
 test("同じ人の招待が同時に 2 回届いても、どちらも受け付け、同じ 1 人の招待として記録する", async () => {

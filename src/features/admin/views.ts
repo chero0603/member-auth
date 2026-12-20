@@ -93,7 +93,7 @@ export const adminsBody = (v: {
 ${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
 <section><ul class="rows">${v.admins.map(adminRow)}</ul></section>
 <section><h2>管理者を招待する</h2>
-<p class="small">招待は7日間有効です。期限切れや停止中の管理者も、もう一度招待できます。</p>
+<p class="small">招待された人は、7日以内にパスキーを登録します。期限切れや停止中の管理者も、もう一度招待できます。</p>
 <form method="post" action="/admin/admins/invite" class="stack" novalidate>
 ${textField(FIELDS.email, v.email, v.errors)}
 <button type="submit" class="btn">招待する</button>

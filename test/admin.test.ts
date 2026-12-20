@@ -1,27 +1,27 @@
 // サービス管理者の判定（src/domain/admin.ts）
 import assert from "node:assert/strict";
-import { adminStatus, adminStep, canSignInAsAdmin } from "../src/domain/admin.ts";
+import { adminStatus, adminStep, canRegisterAsAdmin } from "../src/domain/admin.ts";
 import { decision as test } from "./decision.ts";
 import { T0 } from "./helpers.ts";
 
 const NOW = new Date(T0);
 const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60_000;
-const account = { emailVerified: false, inviteExpiresAt: null, disabledAt: null };
+const account = { registered: false, inviteExpiresAt: null, disabledAt: null };
 
-test("管理者の状態: 招待は期限まで、参加後は期限に関わらず有効、停止が最優先", () => {
+test("管理者の状態: 登録は期限まで、登録後は期限に関わらず有効、停止が最優先。コードを使えるのは期限内の登録だけ", () => {
   const cases = [
     [{ ...account, inviteExpiresAt: new Date(T0 + 1) }, "invited", true],
     [{ ...account, inviteExpiresAt: new Date(T0) }, "expired", false],
     [account, "expired", false],
-    [{ ...account, emailVerified: true, inviteExpiresAt: new Date(T0 - DAY) }, "active", true],
-    [{ ...account, emailVerified: true, disabledAt: NOW }, "disabled", false],
+    [{ ...account, registered: true, inviteExpiresAt: new Date(T0 - DAY) }, "active", false],
+    [{ ...account, registered: true, disabledAt: NOW }, "disabled", false],
   ] as const;
   for (const [admin, status, allowed] of cases) {
     assert.equal(adminStatus(admin, T0), status);
-    assert.equal(canSignInAsAdmin(admin, T0), allowed, status);
+    assert.equal(canRegisterAsAdmin(admin, T0), allowed, status);
   }
-  assert.equal(canSignInAsAdmin(null, T0), false);
+  assert.equal(canRegisterAsAdmin(null, T0), false);
 });
 
 test("管理の操作に進めるのは、パスキーでのログインだけ。コードだけのログインは 10 分で無効", () => {

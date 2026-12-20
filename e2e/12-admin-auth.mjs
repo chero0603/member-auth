@@ -1,9 +1,10 @@
 // e2e の項目: サービス管理者のログイン（パスキーと、登録のときのメールのコード）、招待・停止・パスキーのやり直し、操作の記録。scripts/e2e.mjs が順に読む
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
-import { B, db, log, one, q, resetThrottle } from "./harness.mjs";
+import { B, ENV_FILE, PERSIST, db, log, one, q, resetThrottle, restartDev } from "./harness.mjs";
 import { Client, EMAIL, OTHER, UA, codeOf, mails, step, waitMail } from "./helpers.mjs";
 
 const FIRST = "admin1@example.com";
@@ -212,6 +213,16 @@ await step("パスキーのやり直しで、失くした管理者が登録し�
     "/admin/login?next=/admin",
     "ログアウトする",
   );
+  // 登録しているあいだに、別のやり直しでログインが消されたら、パスキーは残らない
+  await enterCode(two.page, SECOND);
+  db.exec(
+    'CREATE TRIGGER "resetWhileRegistering" BEFORE INSERT ON "adminPasskey" BEGIN DELETE FROM "adminSession" WHERE "userId" = NEW."userId"; END',
+  );
+  await two.page.click("text=パスキーを登録する");
+  await two.page.waitForSelector(".passkey-status:has-text('最初からやり直してください')");
+  db.exec('DROP TRIGGER "resetWhileRegistering"');
+  assert.equal(one('SELECT count(*) AS "n" FROM "adminPasskey"').n, 1, "1 人目のものだけ");
+
   // コードの入力から 10 分を過ぎたら、最初からやり直すよう案内する
   await enterCode(two.page, SECOND);
   ageSessions();
@@ -297,6 +308,39 @@ await step("管理者が全員入れなくなったときの手順で、パス�
   const fresh = await openBrowser();
   await enterCode(fresh.page, FIRST);
   await registerPasskey(fresh.page);
+  await fresh.context.close();
+});
+
+await step("Turnstile を使う設定でも、パスキーでログインと本人確認ができる", async () => {
+  const file = join(PERSIST, "turnstile.env");
+  const env = readFileSync(ENV_FILE, "utf8");
+  writeFileSync(
+    file,
+    env
+      .replace(/^TURNSTILE_SITE_KEY=$/m, "TURNSTILE_SITE_KEY=dummy")
+      .replace(/^TURNSTILE_SECRET_KEY=$/m, "TURNSTILE_SECRET_KEY=dummy"),
+  );
+  // 登録は Turnstile の外部の応答が要るので、起動し直す前に済ませる
+  db.exec('DELETE FROM "adminPasskey"');
+  db.prepare('UPDATE "adminUser" SET "inviteExpiresAt" = ?').run(new Date(Date.now() + 3600_000).toISOString());
+  const { context, page, problems } = await openBrowser();
+  await enterCode(page, FIRST);
+  await registerPasskey(page);
+  await page.click("text=ログアウト");
+  await page.waitForURL(`${B}/admin/login`);
+
+  await restartDev(file);
+  await context.route("https://challenges.cloudflare.com/**", (route) =>
+    route.fulfill({ contentType: "text/javascript", body: "" }),
+  );
+  await page.goto(`${B}/admin/login`);
+  assert.equal(await page.locator(".cf-turnstile").count(), 1);
+  await page.click("text=パスキーでログインする");
+  await page.waitForURL(`${B}/admin`);
+  ageSessions();
+  await confirmAgain(page);
+  assert.deepEqual(problems, [], "CSP 違反がない");
+  await restartDev(ENV_FILE);
 });
 
 await browser.close();

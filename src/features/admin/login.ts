@@ -1,6 +1,6 @@
 // サービス管理者のログイン（パスキー）と、パスキーの登録（メールのコードで本人を確かめてから）、ログアウト
 import { Hono } from "hono";
-import { adminStep, canSignInAsAdmin } from "../../domain/admin.ts";
+import { adminStep, canRegisterAsAdmin } from "../../domain/admin.ts";
 import { maskEmail } from "../../domain/email.ts";
 import { deviceLabel } from "../../domain/ua.ts";
 import { checkCode, otpError, redirectWithCookies } from "../../http/auth-response.ts";
@@ -22,12 +22,7 @@ const OTP_COOKIE = "admin_otp_email";
 /** 回数制限の記録での宛先。同じアドレスの会員のログインとは、分けて数える */
 const throttleName = (email: string) => `admin:${email}`;
 
-/** メールのコードを使える人か。パスキーを登録したあとは、コードではログインできない */
-async function canUseCode(c: C, email: string) {
-  const { admins } = c.var.store;
-  const admin = await admins.findByEmail(email);
-  return admin !== null && canSignInAsAdmin(admin) && (await admins.passkeyCount(admin.id)) === 0;
-}
+const canUseCode = async (c: C, email: string) => canRegisterAsAdmin(await c.var.store.admins.findByEmail(email));
 
 /**
  * コードを送る。使える人でなければ、作るだけで送らない。画面の応答（間違えた回数・有効期限を含む）を同じにして、
@@ -54,7 +49,7 @@ const loginPage = async (c: C, errors: FieldError[] = [], email = "") => {
   const confirming = adminStep(await adminSession(c)) === "ready";
   const next = adminReturnPath(c.req.query("next"));
   return render(c, "管理画面にログイン", adminLoginBody({ confirming, next, email, errors, turnstileSiteKey }), {
-    turnstile: Boolean(turnstileSiteKey),
+    turnstile: Boolean(turnstileSiteKey) && !confirming,
     passkey: true,
     form: true,
     status: errors.length ? 400 : 200,
@@ -127,7 +122,7 @@ adminLogin.post("/admin/login/verify", async (c) => {
 adminLogin.get("/admin/passkey", async (c) => {
   const current = await adminSession(c);
   if (!current || adminStep(current) !== "passkey") return c.redirect("/admin/login");
-  if ((await c.var.store.admins.passkeyCount(current.user.id)) > 0) return c.redirect("/admin/login");
+  if (await c.var.store.admins.hasPasskey(current.user.id)) return c.redirect("/admin/login");
   const body = adminPasskeyBody(deviceLabel(c.req.header("user-agent")));
   return render(c, "パスキーの登録", body, { passkey: true });
 });
