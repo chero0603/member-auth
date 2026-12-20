@@ -1490,6 +1490,47 @@ const fillConfig = (dir: string, example: Example) => {
   write(dir, "docs/rules.md", "# 業務ルール\n");
 };
 
+for (const example of [NODE, PYTHON]) {
+  test(`${example.command} の既存環境へ中核を追加し、更新後もアプリと設定を保ち、失敗時にコミットを止める`, () => {
+    withTemp((dir) => {
+      const dest = join(dir, "existing");
+      mkdirSync(dest);
+      gitIn(dest, "init", "-q");
+      for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
+      write(dest, "AGENTS.md", "# 移植先の手順\n");
+      write(dest, ".claude/settings.json", JSON.stringify({ permissions: { deny: ["Bash(private *)"] } }));
+      gitIn(dest, "add", "-A");
+      gitIn(dest, "commit", "-qm", "導入前");
+      assert.equal(exportTo(dest).status, 0);
+      fillConfig(dest, example);
+      gitIn(dest, "config", "core.hooksPath", join(dest, ".githooks"));
+      for (const stage of ["導入", "更新"]) {
+        if (stage === "更新") {
+          const updated = exportTo(dest, "--update");
+          assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+        }
+        const report = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
+        assert.equal(report.status, 0, report.stdout + report.stderr);
+        assert.equal(readFileSync(join(dest, "AGENTS.md"), "utf8"), "# 移植先の手順\n");
+        assert.ok(permissionsOf(dest, "deny").includes("Bash(private *)"));
+        for (const [file, text] of Object.entries(example.files))
+          assert.equal(readFileSync(join(dest, file), "utf8"), text);
+        for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
+        gitIn(dest, "add", "-A");
+        const failed = spawnSync(
+          "git",
+          ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", stage],
+          { cwd: dest },
+        );
+        assert.notEqual(failed.status, 0);
+        for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
+        gitIn(dest, "add", "-A");
+        gitIn(dest, "commit", "--allow-empty", "-qm", stage);
+      }
+    });
+  });
+}
+
 for (const [label, example, presets] of [
   ["Python 検査だけ", PYTHON, []],
   ["Python＋github", PYTHON, ["github"]],

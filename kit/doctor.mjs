@@ -1,7 +1,7 @@
 // kit の導入状態を診断する（読み取りだけ。ファイルは変えない）。書き出した先のリポジトリで node kit/doctor.mjs を実行する。
 // 判定と区分は kit/doctor.ts。設定不足か参照切れがあれば 1 で終える
 import { spawnSync } from "node:child_process";
-import { accessSync, constants, existsSync, lstatSync, readFileSync, statSync } from "node:fs";
+import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { diagnose, formatFindings, requiredCount } from "./doctor.ts";
@@ -10,8 +10,19 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const at = (path) => join(root, ...path.split("/"));
 
 const hooksPath = (() => {
-  const r = spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: root, encoding: "utf8" });
-  return r.status === 0 ? r.stdout.trim() : null;
+  if (spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd: root, stdio: "ignore" }).status !== 0) return null;
+  const r = spawnSync("git", ["rev-parse", "--path-format=absolute", "--git-path", "hooks"], {
+    cwd: root,
+    encoding: "utf8",
+  });
+  if (r.status !== 0) return null;
+  try {
+    return realpathSync.native(r.stdout.replace(/\r?\n$/, "")) === realpathSync.native(at(".githooks"))
+      ? ".githooks"
+      : null;
+  } catch {
+    return null;
+  }
 })();
 
 const executable = (path) => {
