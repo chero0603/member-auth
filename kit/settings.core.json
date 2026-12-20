@@ -11,13 +11,6 @@
       "Bash(git commit --no-verify*)",
       "Bash(git push --force*)",
       "Bash(git push -f*)"
-    ],
-    "allow": [
-      "Bash(node kit/worktree-setup.mjs)",
-      "Bash(git add *)",
-      "Bash(git commit *)",
-      "Bash(git push -u origin *)",
-      "Bash(git push origin *)"
     ]
   },
   "hooks": {

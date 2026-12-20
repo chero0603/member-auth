@@ -167,8 +167,8 @@ const runHook = (cli: Cli, command: string, input: unknown, dir = ROOT) =>
     { cwd: dir, input: JSON.stringify(input), encoding: "utf8" },
   );
 
-type Decision = { decision: "deny" | "ask" | "allow"; reason: string };
-/** PreToolUse のフックの答え。何も返さなければ、CLI 自身の権限の判定に任せる（allow） */
+type Decision = { decision: "deny" | "ask" | "defer"; reason: string };
+/** PreToolUse のフックの答え。何も返さなければ、CLI 自身の権限の判定に任せる（defer）。実際に確認が出るかは CLI で確かめる */
 const decide = (cli: Cli, input: { tool_name: string }): Decision => {
   const commands = commandsFor(cli, "PreToolUse", input.tool_name);
   assert.ok(commands.length, `${cli} に ${input.tool_name} のフックが無い`);
@@ -184,7 +184,7 @@ const decide = (cli: Cli, input: { tool_name: string }): Decision => {
     assert.ok((decision === "deny" || decision === "ask") && typeof reason === "string", r.stdout);
     return { decision, reason };
   }
-  return { decision: "allow", reason: "" };
+  return { decision: "defer", reason: "" };
 };
 
 const permissions = () => {
@@ -192,6 +192,10 @@ const permissions = () => {
   assert.ok(isRecord(json) && isRecord(json["permissions"]));
   return json["permissions"];
 };
+test("共有設定は通常の操作を事前許可せず、各 CLI の承認に任せる", () => {
+  assert.equal(permissions()["allow"], undefined);
+});
+
 const codexPatch = (file: string) => ({
   tool_name: "apply_patch",
   tool_input: {
@@ -235,7 +239,7 @@ test("依存の変更は、Claude Code は permissions.ask で、Copilot はフ�
     shellInput("npm update"),
   ]) {
     // Claude Code は自分の permissions.ask で尋ねるので、フックは答えない（同じ確認を 2 回出さない）
-    assert.equal(decide("claude", input).decision, "allow", input.tool_input.command);
+    assert.equal(decide("claude", input).decision, "defer", input.tool_input.command);
     const copilot = decide("copilot", input);
     assert.equal(copilot.decision, "ask", input.tool_input.command);
     assert.match(copilot.reason, /依存/);
@@ -245,7 +249,7 @@ test("依存の変更は、Claude Code は permissions.ask で、Copilot はフ�
     assert.match(codex.reason, /Codex/);
   }
   for (const file of ["package.json", "package-lock.json"]) {
-    assert.equal(decide("claude", editInput("claude", file)).decision, "allow", file);
+    assert.equal(decide("claude", editInput("claude", file)).decision, "defer", file);
     assert.equal(decide("copilot", editInput("copilot", file)).decision, "ask", file);
     assert.equal(decide("codex", editInput("codex", file)).decision, "deny", file);
   }
@@ -257,11 +261,16 @@ test("通常の編集とコマンド（依存を読むだけのものを含む�
       editInput(cli, "src/app.ts"),
       editInput(cli, "docs/package.json.md"),
       shellInput("git status"),
+      shellInput("git commit -F -"),
+      shellInput("git push -u origin HEAD"),
+      shellInput("gh pr view 1"),
+      shellInput("node kit/project.mjs --review-due"),
+      shellInput("node kit/metrics.mjs --mutation"),
       shellInput("npm run check"),
       shellInput("npm ls zod"),
       shellInput("echo npm install"),
     ]) {
-      assert.deepEqual(decide(cli, input), { decision: "allow", reason: "" }, `${cli}: ${JSON.stringify(input)}`);
+      assert.deepEqual(decide(cli, input), { decision: "defer", reason: "" }, `${cli}: ${JSON.stringify(input)}`);
     }
   }
 });

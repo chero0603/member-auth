@@ -47,7 +47,6 @@
         ".claude/skills",
         "docs/dev-process.md",
         "kit/github/",
-        "kit/github.settings.json",
         "kit/deploy-check.mjs",
         "kit/deploy-pending.mjs",
         "kit/finish-branch.mjs",
@@ -67,7 +66,6 @@
         "kit/start-branch.mjs",
         "kit/verify.mjs"
       ],
-      "settings": "kit/github.settings.json",
       "create": {
         "kit.config.json": {
           "project": { "owner": "", "number": 0 },
@@ -101,23 +99,19 @@
         "kit/metrics.ts",
         "kit/project.mjs",
         "kit/review-due.ts",
-        "kit/upkeep.settings.json",
         "kit/weekly.mjs",
         "kit/weekly.ts"
-      ],
-      "settings": "kit/upkeep.settings.json"
+      ]
     },
     "explain": {
       "description": "マージした変更の、人向けの解説（PR が閉じた Issue の artifact に出す。gh 2.103.0 以上）",
       "requires": ["github"],
-      "files": [".agents/skills/explain-changes/", "kit/explain-publish.mjs", "kit/explain.settings.json"],
-      "settings": "kit/explain.settings.json"
+      "files": [".agents/skills/explain-changes/", "kit/explain-publish.mjs"]
     },
     "sandbox": {
       "requires": ["github"],
       "description": "無人実行の隔離環境（Docker のコンテナで AI エージェントを確認なしに動かし、Issue を PR の作成の前まで進める。ホストのファイルと資格情報を見せず、許可リストの通信先だけを通す。Docker が要る。使い方と限界は docs/sandbox.md）",
-      "files": ["docs/sandbox.md", "kit/sandbox/", "kit/sandbox.mjs", "kit/sandbox.ts", "kit/sandbox.settings.json"],
-      "settings": "kit/sandbox.settings.json",
+      "files": ["docs/sandbox.md", "kit/sandbox/", "kit/sandbox.mjs", "kit/sandbox.ts"],
       "create": { "kit.config.json": "kit/sandbox/kit.config.template.json" }
     }
   }
