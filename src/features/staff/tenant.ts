@@ -117,8 +117,9 @@ tenantPages.post("/staff/t/:id/invite", async (c) => {
   });
   const invitation = z.object({ id: z.string() }).safeParse(res.ok ? await res.json() : null);
   if (!invitation.success) return finish(c, o, "failed");
-  await c.var.store.auditLog.record("staff.invite", o.userId, invitation.data.id);
+  // 招待はもうできているので、記録より先にメールを送る（記録が失敗しても、メールの届かない招待を残さない）
   await c.var.queueMail(tenantInviteMail(c.env.config, email, o.tenant.name, role));
+  await c.var.store.auditLog.record("staff.invite", o.userId, invitation.data.id);
   return finish(c, o, "invited");
 });
 
