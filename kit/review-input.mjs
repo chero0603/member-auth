@@ -11,6 +11,7 @@
 // pr-<番号>-blocking.md のファイルだけ（このコマンドは permissions で許可しているので、Read を拒否したファイルを写させない）。
 // 再現テスト（kit.config.json の regressionTests。判定は kit/regression.ts）: バグ修正（fix/）の PR では、はじめに、足した・
 // 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
+import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
@@ -48,7 +49,9 @@ if (noted !== undefined) {
   }
 }
 
-const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "headRefName,headRefOid,author,body"]));
+const primary = defaultBranch();
+const pr = JSON.parse(run("gh", ["pr", "view", number, "--json", "baseRefName,headRefName,headRefOid,author,body"]));
+if (pr.baseRefName !== primary) fail("PR の対象が既定ブランチと違います。");
 const branch = run("git", ["branch", "--show-current"]).trim();
 if (branch !== pr.headRefName) {
   fail(
@@ -65,16 +68,17 @@ if (head !== pr.headRefOid) {
 
 if (run("git", ["status", "--porcelain"]).trim()) fail("作業ツリーに未コミットの変更があります。");
 const config = loadConfig();
-// 差分は main と分かれたところから。main を手元に取り込んだときは、今の main との差分になる（gh pr diff と同じ範囲）
-run("git", ["fetch", "--quiet", "origin", "main"]);
-const diff = run("git", ["diff", "origin/main...HEAD"]);
-if (!diff.trim()) fail("PR の差分が空です（main との違いがありません）。審査する中身が無いので、合格にはできません。");
+// 差分は 既定ブランチ と分かれたところから。既定ブランチ を手元に取り込んだときは、今の 既定ブランチ との差分になる（gh pr diff と同じ範囲）
+run("git", ["fetch", "--quiet", "origin", primary]);
+const diff = run("git", ["diff", `origin/${primary}...HEAD`]);
+if (!diff.trim())
+  fail(`PR の差分が空です（${primary} との違いがありません）。審査する中身が無いので、合格にはできません。`);
 const gitDir = resolve(run("git", ["rev-parse", "--git-dir"]).trim());
 
 /** 再現テストを修正前のコードで流した出力。行わないときは null */
 const regression = (() => {
   try {
-    return runRegression(branch, config.regressionTests);
+    return runRegression(branch, config.regressionTests, primary);
   } catch (e) {
     return fail(e.message);
   }
@@ -109,14 +113,16 @@ if (pr.author.login === "app/dependabot") {
   const comments = run("gh", ["issue", "view", issue, "--comments"]);
   write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
 }
-// セキュリティの審査が要るか。PR の全体（main と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
+// セキュリティの審査が要るか。PR の全体（既定ブランチ と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
 // 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
-const changed = run("git", ["diff", "--name-only", "--no-renames", "origin/main...HEAD"]).split("\n").filter(Boolean);
-// 一覧は、審査する PR の kit.config.json だけでなく main のものも合わせる（PR が一覧からパスを消して外れないように）
+const changed = run("git", ["diff", "--name-only", "--no-renames", `origin/${primary}...HEAD`])
+  .split("\n")
+  .filter(Boolean);
+// 一覧は、審査する PR の kit.config.json だけでなく 既定ブランチのものも合わせる（PR が一覧からパスを消して外れないように）
 const mainPaths = (() => {
   try {
-    // main にまだ kit.config.json が無いとき（入れる PR）は、git の誤りの文を出さずに空の一覧にする
-    const text = execFileSync("git", ["show", "origin/main:kit.config.json"], {
+    // 既定ブランチ にまだ kit.config.json が無いとき（入れる PR）は、git の誤りの文を出さずに空の一覧にする
+    const text = execFileSync("git", ["show", `origin/${primary}:kit.config.json`], {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
@@ -134,7 +140,7 @@ console.error(
     ? `セキュリティの審査: 要る（差分は ${files} ファイル。${sensitive.slice(0, 3).join("、")}${sensitive.length > 3 ? ` ほか ${sensitive.length - 3} 件` : ""}）`
     : "セキュリティの審査: 要らない",
 );
-const fingerprint = diffFingerprint("origin/main", head);
+const fingerprint = diffFingerprint(`origin/${primary}`, head);
 if (!fingerprint) fail("審査する差分の指紋を作れません。");
 const verdict = reviewVerdict({ head, fingerprint, security: sensitive.length > 0 });
 console.error("審査は各役を別文脈・読み取り専用で起動。利用できない場合は停止。");

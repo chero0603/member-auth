@@ -29,10 +29,10 @@ test("Dependabot でない人の PR は数えない", () => {
   assert.doesNotMatch(result.reasons.join("\n"), /#20/);
 });
 
-test("main の CI の最新が失敗なら 0", () => {
+test("既定ブランチの CI の最新が失敗なら 0", () => {
   const result = attention(none, latest("failure"), quiet);
   assert.equal(result.code, 0);
-  assert.match(result.reasons.join("\n"), /main の CI/);
+  assert.match(result.reasons.join("\n"), /既定ブランチの CI/);
 });
 
 test("どちらも無ければ 1（CI の最新が成功・実行中・まだ無い）", () => {
@@ -67,17 +67,17 @@ test("gh の出力が JSON でない・形が違うときも、調べられな�
     assert.equal(attention(broken, latest("success"), quiet).code, 2, `Dependabot の PR: ${broken}`);
   }
   for (const broken of ["", "{}", '[{"conclusion":1}]', '[{"status":"completed"}]']) {
-    assert.equal(attention(none, broken, quiet).code, 2, `main の CI: ${broken}`);
+    assert.equal(attention(none, broken, quiet).code, 2, `既定ブランチの CI: ${broken}`);
   }
 });
 
 test("理由には、何を調べられなかったか、何も無かったことを書く", () => {
   assert.deepEqual(attention(null, null, quiet).reasons, [
     "開いている Dependabot の PR を調べられなかった",
-    "main の CI の最新を調べられなかった",
+    "既定ブランチの CI の最新を調べられなかった",
   ]);
   assert.deepEqual(attention(none, none, quiet).reasons, [
-    "開いている Dependabot の PR も、main の CI の失敗も、週次の変異テストの起票も無い",
+    "開いている Dependabot の PR も、既定ブランチの CI の失敗も、週次の変異テストの起票も無い",
   ]);
 });
 

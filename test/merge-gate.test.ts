@@ -283,3 +283,15 @@ test("PR の必須ジョブと工程はすべて完了・成功した場合だ�
   for (const step of ci.steps) assert.ok(!ciPassed({ ...ci, steps: ci.steps.filter((s) => s !== step) }, decisions));
   assert.ok(!ciPassed(ci, { ...decisions, steps: ci.steps }));
 });
+
+test("同じ SHA でも別の既定ブランチの検査結果を流用しない", () => {
+  const master = { ...passed, description: localTestDescription(MAIN, "master") };
+  assert.match(passed.description, /main /);
+  assert.match(master.description, /master /);
+  assert.equal(localTestBlocker(master, MAIN, "master"), null);
+  assert.ok(localTestBlocker(passed, MAIN, "master"));
+  assert.ok(localTestBlocker(master, MAIN));
+  assert.ok(localTestBlocker(master, "d".repeat(40), "master"));
+  assert.equal(mergeGap(master, MAIN, "master"), null);
+  assert.ok(mergeGap(passed, MAIN, "master"));
+});

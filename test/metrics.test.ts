@@ -1,5 +1,5 @@
 // 開発環境の数字（kit/metrics.mjs）の計算（kit/metrics.ts）。中央値・割合と、PR のコメントから 2 回目の審査に入ったかの判定、
-// permissions の規則とフックの数え方、生き残った変異の行、main の CI の工程ごとの所要時間の行
+// permissions の規則とフックの数え方、生き残った変異の行、既定ブランチの CI の工程ごとの所要時間の行
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -321,7 +321,7 @@ const TARGET = 2 * 60 * 1000;
 test("CI の工程: ジョブと工程ごとの所要時間の中央値を、工程の順に出す（ほかのジョブは数えない）", () => {
   const lines = ciStepLines([run([20, 70, 5]), run([30, 80, 3]), run([10, 60, 4])], "ci", TARGET);
   assert.deepEqual(lines, [
-    "- main の CI の ci ジョブの所要時間（直近の成功 3 回の中央値）: 1 分 35 秒（目標 2 分以内）",
+    "- 既定ブランチの CI の ci ジョブの所要時間（直近の成功 3 回の中央値）: 1 分 35 秒（目標 2 分以内）",
     "  - Install dependencies: 20 秒",
     "  - Check code and tests: 1 分 10 秒",
     "  - Check secrets: 4 秒",
@@ -335,7 +335,7 @@ test("CI の工程: 目標を超えたら、超えた時間と、長い工程を
     TARGET,
   );
   assert.deepEqual(lines, [
-    "- main の CI の ci ジョブの所要時間（直近の成功 2 回の中央値）: 2 分 25 秒（目標 2 分を 25 秒超えた。長いのは Check code and tests 1 分 45 秒・Install dependencies 35 秒・Check secrets 5 秒）",
+    "- 既定ブランチの CI の ci ジョブの所要時間（直近の成功 2 回の中央値）: 2 分 25 秒（目標 2 分を 25 秒超えた。長いのは Check code and tests 1 分 45 秒・Install dependencies 35 秒・Check secrets 5 秒）",
     "  - Install dependencies: 35 秒",
     "  - Check code and tests: 1 分 45 秒",
     "  - Check secrets: 5 秒",
@@ -379,10 +379,10 @@ test("CI の工程: 成功しなかった実行と、始まりと終わりの時
 });
 
 test("CI の工程: 成功した実行が無いか、ジョブが見つからなければ、無いと 1 行で出す", () => {
-  const none = ["- main の CI の ci ジョブの所要時間: —（成功した実行が無い）"];
+  const none = ["- 既定ブランチの CI の ci ジョブの所要時間: —（成功した実行が無い）"];
   assert.deepEqual(ciStepLines([], "ci", TARGET), none);
   assert.deepEqual(ciStepLines([run([1, 1, 1])], "check", TARGET), [
-    "- main の CI の check ジョブの所要時間: —（成功した実行が無い）",
+    "- 既定ブランチの CI の check ジョブの所要時間: —（成功した実行が無い）",
   ]);
   assert.deepEqual(ciStepLines([null, [{ name: "ci" }]], "ci", TARGET), none, "形の違う値は数えない");
 });

@@ -92,6 +92,8 @@ const work = (gate: Gate): Event<State>[] => [
         dirty: s.dirty,
         head: id(s.local),
         prHead: id(s.pushed),
+        primary: "main",
+        base: "main",
         containsMain: contains(s.local, s.main),
       });
       return blockers.length ? null : { ...s, verifying: { head: s.local, main: s.main } };

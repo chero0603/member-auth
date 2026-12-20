@@ -87,6 +87,7 @@ function check(t: { after: (fn: () => void) => void }, files: Record<string, str
   commit({ "test/fixture.test.ts": 'throw new Error("fixture failure");\n', "test/pass.test.ts": "export {};\n" });
   commit({ "src/add.ts": "export const add = (a: number, b: number) => a - b;\n", "src/old.ts": "export {};\n" });
   git("update-ref", "refs/remotes/origin/main", "HEAD");
+  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
   git("switch", "-q", "-c", "fix/9-add");
   commit(files);
   const module = new URL("../kit/run-regression.mjs", import.meta.url).href;

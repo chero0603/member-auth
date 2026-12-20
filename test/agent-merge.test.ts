@@ -38,6 +38,7 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "gh -R o/r pr merge 9",
     "gh api repos/o/r/statuses/" + head,
     "git push origin HEAD:main",
+    "git push origin HEAD:master",
     "git commit --no-verify",
     "npm run deploy",
     "npm run dev",
@@ -159,18 +160,24 @@ const [mode, head, base, merged, local, review]=JSON.parse(require("node:fs").re
 const audit = process.argv.includes("--audit");
 const ok={status:"completed",conclusion:"success"};
 const number=9;
-const pr={number,state:"OPEN",headRefOid:mode==="changed"?base:head,baseRefName:"main",headRefName:"chore/1-task",
+const target=mode==="master"||mode==="wrong-base"?"master":"main";
+const pr={number,state:"OPEN",headRefOid:mode==="changed"?base:head,baseRefName:mode==="master"?"master":"main",headRefName:"chore/1-task",
   isDraft:false,body:"Closes #1"+(mode==="body"?"":"\\n## Decisions\\nなし"),commits:[],
-  head:{sha:head,ref:"chore/1-task"},base:{ref:"main"},merged_at:"today",merge_commit_sha:merged};
+  head:{sha:head,ref:"chore/1-task"},base:{ref:mode==="master"?"master":"main"},merged_at:"today",merge_commit_sha:merged};
 const encode=JSON.stringify;
 cp.spawnSync=(cmd,args)=>{
+  if (cmd==="git" && args[0]==="ls-remote" && args[1]==="--symref") return {status:0,stdout:"ref: refs/heads/"+target+"\\tHEAD\\n"};
+  if (cmd==="git" && args[0]==="symbolic-ref") return {status:0,stdout:"refs/remotes/origin/"+target};
+  if (cmd==="git" && args[0]==="remote") return {status:0,stdout:"https://github.com/o/r.git"};
+  if (cmd==="gh" && args.includes("defaultBranchRef")) return {status:0,stdout:mode==="conflict"?"master":mode==="unknown"?"":target};
+
   if(cmd==="gh" && args[0]==="repo") return {status:0,stdout:"o/r"};
   if(cmd==="git" && args[0]==="diff") return {status:0,stdout:mode==="diff"?"other":"reviewed"};
   throw Error(args.join(" "));
 };
 cp.execFileSync=(cmd,args)=>{
   if(cmd==="git"){
-    if(args[0]==="rev-parse") return args[1]==="origin/main"?base:audit?merged:head;
+    if(args[0]==="rev-parse") return args[1]==="origin/"+target?base:audit?merged:head;
     if(args[0]==="status") return mode==="dirty"?" M file":"";
     if(args[0]==="rev-list") return merged;
     if(args[0]==="show") return base;
@@ -224,7 +231,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
         head,
         base,
         merged,
-        localTestDescription(base),
+        localTestDescription(base, mode === "master" ? "master" : "main"),
         agentReviewDescription(createHash("sha256").update("reviewed").digest("hex")),
       ]),
     );
@@ -234,12 +241,15 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
       { cwd: dir, encoding: "utf8" },
     );
   };
-  for (const mode of ["pass", "merged", "retry-ci", "retry-decisions"]) {
+  for (const mode of ["pass", "master", "merged", "retry-ci", "retry-decisions"]) {
     const r = invoke(mode);
     assert.equal(r.status, 0, mode + r.stderr);
     assert.equal(r.stdout.trim(), `MERGE pr merge 9 --repo o/r --squash --match-head-commit ${head}`);
   }
   for (const mode of [
+    "conflict",
+    "unknown",
+    "wrong-base",
     "dirty",
     "body",
     "changed",
@@ -267,6 +277,10 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "merged",
     "retry-ci",
     "retry-decisions",
+    "conflict",
+    "unknown",
+    "wrong-base",
+    "master",
     "direct",
     "local-test",
     "diff",
@@ -278,7 +292,11 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "skip-decisions",
   ]) {
     const r = invoke(mode, true);
-    assert.equal(r.status, ["pass", "merged", "retry-ci", "retry-decisions"].includes(mode) ? 0 : 1, mode + r.stderr);
+    assert.equal(
+      r.status,
+      ["pass", "master", "merged", "retry-ci", "retry-decisions"].includes(mode) ? 0 : 1,
+      mode + r.stderr,
+    );
     assert.doesNotMatch(r.stdout, /MERGE/);
   }
 });
@@ -290,8 +308,16 @@ test("PR・main の検査と両エージェントのフックを登録する", (
     assert.match(read(path), /Stop[^]*stop-check\.mjs/);
   }
   const ci = read(".github/workflows/ci.yml");
-  assert.match(ci, /pull_request:\s+branches: \[main\]\s+types: \[opened, reopened, synchronize, ready_for_review\]/);
-  assert.match(ci, /push:\s+branches: \[main\]/);
+  assert.match(
+    ci,
+    /pull_request:\s+branches: \[main, master\]\s+types: \[opened, reopened, synchronize, ready_for_review\]/,
+  );
+  assert.match(ci, /push:\s+branches: \[main, master\]/);
+  for (const condition of [
+    "github.base_ref == github.event.repository.default_branch",
+    "github.ref_name == github.event.repository.default_branch",
+  ])
+    assert.ok(ci.includes(condition));
   assert.match(ci, /node kit\/merge\.mjs --audit/);
   for (const cmd of ["node kit/run.mjs ciInstall", "node kit/run.mjs check", "node kit/run.mjs secrets"])
     assert.ok(ci.includes(`run: ${cmd}\n`));
@@ -305,13 +331,19 @@ const cp = require("node:child_process");
 const result = (stdout="",status=0)=>({stdout,status,stderr:""});
 const { fail, recorded } = JSON.parse(require("node:fs").readFileSync(__dirname + "/args.json", "utf8"));
 cp.spawnSync = (command,args)=>{
+  const target="main";
+  if (command==="git" && args[0]==="ls-remote" && args[1]==="--symref") return {status:0,stdout:"ref: refs/heads/"+target+"\\tHEAD\\n"};
+  if (command==="git" && args[0]==="symbolic-ref") return {status:0,stdout:"refs/remotes/origin/"+target};
+  if (command==="git" && args[0]==="remote") return {status:0,stdout:"https://github.com/o/r.git"};
+  if (command==="gh" && args.includes("defaultBranchRef")) return {status:0,stdout:target};
+
   if(command==="git"){
     if(args[0]==="rev-parse") return result(args[1]==="HEAD"?"${head}":"${base}");
     if(["status","fetch","merge-base"].includes(args[0])) return result();
   }
   if(command==="gh"){
     if(args[0]==="repo") return result("o/r");
-    if(args[0]==="pr") return result(JSON.stringify({number:9,headRefOid:"${head}"}));
+    if(args[0]==="pr") return result(JSON.stringify({number:9,baseRefName:fail==="wrong-base"?"master":"main",headRefOid:"${head}"}));
     if(args[0]==="api" && args[1]==="repos/o/r/commits/${head}/status" && args.length===2){
       if(recorded==="read-error") return result("",1);
       if(recorded==="broken") return result("<html>");
@@ -370,6 +402,7 @@ test("verify は HEAD が同じ main の上で合格済みなら省き、そう�
       description: localTestDescription(main),
     });
 
+  assert.equal(run({ fail: "wrong-base" }).status, 1);
   const skipped = run({ recorded: status("success") });
   assert.equal(skipped.status, 0, skipped.stderr);
   assert.ok(!steps.some((s) => skipped.lines.includes(s)), skipped.stdout);

@@ -398,7 +398,12 @@ const gateReason = (dest: string, input: unknown) => {
   assert.equal(r.status, 0, r.stderr);
   return /"permissionDecision":"deny"/.test(r.stdout) ? r.stdout : null;
 };
-const FLOW_COMMANDS = ["gh pr merge 1", "git push origin main", "gh api repos/o/r/statuses/" + "a".repeat(40)];
+const FLOW_COMMANDS = [
+  "git push origin HEAD:refs/heads/master",
+  "gh pr merge 1",
+  "git push origin main",
+  "gh api repos/o/r/statuses/" + "a".repeat(40),
+];
 
 test("書き出したフックは、直接マージ・合格の記録の手書き・main への push・強制 push・フックの迂回をどの構成でも止め、kit/merge.mjs は GitHub の流れを入れた先でだけ案内する", () => {
   for (const github of [false, true])
@@ -1812,4 +1817,19 @@ test("ほかのプリセットが要るプリセット（upkeep・explain は gi
       assert.match(r.stderr + r.stdout, new RegExp(`一緒に選んでください: ${name}（github）`));
       assert.deepEqual(readdirSync(dest), []);
     });
+});
+
+test("移植先の Git フックは main と master の直接更新を拒否し、作業ブランチを許す", () => {
+  withTemp((dest) => {
+    assert.equal(exportTo(dest, "--preset", "github").status, 0);
+    for (const name of ["main", "master", "chore/work"]) {
+      const ref = "refs/heads/" + name;
+      const result = spawnSync("sh", [".githooks/pre-push"], {
+        cwd: dest,
+        input: `refs/heads/work ${"a".repeat(40)} ${ref} ${"b".repeat(40)}\n`,
+        encoding: "utf8",
+      });
+      assert.equal(result.status, name === "chore/work" ? 0 : 1, result.stderr);
+    }
+  });
 });

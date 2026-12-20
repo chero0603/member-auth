@@ -27,6 +27,7 @@ function repo(): string {
   git(dir, "commit", "-q", "-m", "init");
   git(dir, "remote", "add", "origin", dir);
   git(dir, "fetch", "-q", "origin");
+  git(dir, "remote", "set-head", "origin", "main");
   git(dir, "switch", "-q", "-c", "feature");
   return dir;
 }

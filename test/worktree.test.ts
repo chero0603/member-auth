@@ -274,7 +274,7 @@ syncBuiltinESMExports();
 function withGh(base: string, dir: string, pr: object, script: string, ...args: string[]) {
   const fake = mkdtempSync(join(base, "gh-"));
   writeFileSync(join(fake, "gh.cjs"), FAKE_GH);
-  writeFileSync(join(fake, "pr.json"), JSON.stringify(pr));
+  writeFileSync(join(fake, "pr.json"), JSON.stringify({ baseRefName: "main", ...pr }));
   return spawnSync("node", ["--require", join(fake, "gh.cjs"), script, ...args], { cwd: dir, encoding: "utf8" });
 }
 
@@ -474,4 +474,59 @@ test("先頭の / はいくつあっても取る。名前の途中の : と ! �
     { path: "memo:1.txt", copy: true, reason: "" },
     { path: "a!b.txt", copy: true, reason: "" },
   ]);
+});
+
+test("両方ある移植先でも origin の既定が master ならそこから開始し、判定不能・矛盾なら停止する", (t) => {
+  const { base, origin, main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  publish(main, "HEAD:refs/heads/master");
+  const master = git(main, "rev-parse", "HEAD").trim();
+  advanceMain(main);
+  const start = () => spawnSync("node", [START, "chore/8-test"], { cwd: worktree, encoding: "utf8" });
+  git(base, "--git-dir", origin, "symbolic-ref", "HEAD", "refs/heads/unknown");
+  assert.notEqual(start().status, 0);
+  git(base, "--git-dir", origin, "symbolic-ref", "HEAD", "refs/heads/master");
+  git(worktree, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+  assert.notEqual(start().status, 0);
+  git(worktree, "remote", "set-head", "origin", "master");
+  const result = start();
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(worktree, "rev-parse", "HEAD").trim(), master);
+  const head = commitFile(worktree, "extra.txt", "x");
+  const pr = { headRefName: "chore/8-test", headRefOid: head, author: { login: "someone" }, body: "Closes #8" };
+  assert.equal(withGh(base, worktree, { ...pr, baseRefName: "main" }, INPUT, "8").status, 1);
+  const input = withGh(base, worktree, { ...pr, baseRefName: "master" }, INPUT, "8");
+  assert.equal(input.status, 0, input.stderr);
+});
+
+test("master だけの移植先は作業開始から後始末まで master を使う", (t) => {
+  const { base, origin, main, worktree, cleanup } = repoWithWorktree();
+  t.after(cleanup);
+  publish(main, "HEAD:refs/heads/master");
+  git(base, "--git-dir", origin, "symbolic-ref", "HEAD", "refs/heads/master");
+  git(worktree, "remote", "set-head", "origin", "master");
+  publish(main, ":main");
+  git(main, "fetch", "-q", "--prune", "origin");
+  const start = spawnSync("node", [START, "chore/9-work"], { cwd: worktree, encoding: "utf8" });
+  assert.equal(start.status, 0, start.stderr);
+  const parent = git(worktree, "rev-parse", "HEAD").trim();
+  const head = commitFile(worktree, "extra.txt", "x");
+  publish(worktree, "HEAD:refs/heads/master");
+  const result = withGh(
+    base,
+    worktree,
+    {
+      state: "MERGED",
+      baseRefName: "master",
+      headRefName: "chore/9-work",
+      headRefOid: head,
+      mergeCommit: { oid: head },
+      statuses: [{ context: "local-test", state: "success", description: localTestDescription(parent, "master") }],
+    },
+    FINISH,
+    "9",
+  );
+  assert.equal(result.status, 0, result.stderr);
+  assert.equal(git(worktree, "rev-parse", "HEAD").trim(), head);
+  assert.equal(git(worktree, "branch", "--show-current").trim(), "");
 });

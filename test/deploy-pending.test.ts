@@ -145,3 +145,18 @@ test("マージ後は監査した SHA のデプロイ要否だけを報告し、
   assert.equal(stale.status, 1);
   assert.doesNotMatch(stale.stdout, /デプロイが要ります|デプロイするものはありません/);
 });
+
+test("両方のブランチがあるときは既定の master の変更だけを数える", (t) => {
+  const { work, deployer, cleanup } = repos();
+  t.after(cleanup);
+  deploy(deployer);
+  git(work, "push", "origin", "HEAD:refs/heads/master");
+  commit(work, "src/a.ts", "別のブランチ");
+  const origin = git(work, "remote", "get-url", "origin").trim();
+  git(origin, "symbolic-ref", "HEAD", "refs/heads/master");
+  git(work, "remote", "set-head", "origin", "master");
+  const result = pending(work);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /デプロイするものはありません/);
+  assert.doesNotMatch(result.stdout, /別のブランチ/);
+});

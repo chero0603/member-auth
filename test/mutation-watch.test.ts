@@ -127,3 +127,16 @@ test("直近20件が手動でも定期起動を別に確認する", () => {
   assert.equal(check(null), 2);
   assert.equal(check("[]"), 0);
 });
+
+test("既定が master の場合は照会も再実行の案内も master を使う", () => {
+  const result = mutationWatchStatus(
+    true,
+    (args) => {
+      assert.equal(args[args.indexOf("--branch") + 1], "master");
+      return JSON.stringify([run("failure", 1)]);
+    },
+    now,
+    "master",
+  );
+  assert.match(result.reason, /--ref master/);
+});

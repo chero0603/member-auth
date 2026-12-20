@@ -698,10 +698,14 @@ const withPlace = async (fn: (p: Place) => Promise<void> | void) =>
     git("commit", "-q", "-m", "init");
     const base = git("rev-parse", "HEAD").trim();
     git("update-ref", "refs/remotes/origin/main", base);
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
     git("remote", "add", "origin", `https://x-access-token:${DUMMY}@github.com/o/r.git`);
     git("switch", "-q", "-c", "chore/7-x");
     writeFileSync(join(bin, "docker"), `#!${execPath}\n${FAKE_DOCKER}`);
-    writeFileSync(join(bin, "gh"), `#!/bin/sh\necho '{"title":"題","body":"本文","comments":[]}'\n`);
+    writeFileSync(
+      join(bin, "gh"),
+      `#!/bin/sh\nif [ "$1" = repo ]; then echo main; exit; fi\necho '{"title":"題","body":"本文","comments":[]}'\n`,
+    );
     chmodSync(join(bin, "docker"), 0o755);
     chmodSync(join(bin, "gh"), 0o755);
     const gitPath = execFileSync("sh", ["-c", "command -v git"], { encoding: "utf8" }).trim();
@@ -1138,5 +1142,28 @@ test("引数が違えば使い方を出して 1 で終え、kit.config.json に 
     delete config["sandbox"];
     writeFileSync(join(p.repo, "kit.config.json"), JSON.stringify(config));
     assert.match(sandbox(p, ["start", "7"]).stderr, /sandbox がありません/);
+  });
+});
+
+test("隔離環境は GitHub と origin/HEAD が違えば停止し、一致すれば master を bundle で渡す", async () => {
+  await withPlace((p) => {
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: p.repo });
+    git("update-ref", "refs/remotes/origin/master", p.base);
+    const gh = join(p.bin, "gh");
+    writeFileSync(gh, readFileSync(gh, "utf8").replace("echo main", "echo master"));
+    const conflict = sandbox(p, ["start", "7"]);
+    assert.notEqual(conflict.status, 0);
+    assert.match(conflict.stderr, /一致しません/);
+    git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/master");
+    const started = sandbox(p, ["start", "7"]);
+    assert.equal(started.status, 0, started.stderr);
+    const clone = calls(p).find((c) => c.args[0] === "start" && c.args.at(-1)?.endsWith("-clone"));
+    assert.ok(clone?.stdin.includes("refs/remotes/origin/master"));
+    assert.ok(!clone?.stdin.includes("refs/remotes/origin/main"));
+    assert.ok(
+      calls(p).some((c) =>
+        c.args.join(" ").includes("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master"),
+      ),
+    );
   });
 });
