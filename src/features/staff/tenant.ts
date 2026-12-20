@@ -32,6 +32,8 @@ const DONE_NOTICES = new Map(
       "操作できませんでした。今の状態を確かめて、もう一度お試しください。最後の代表者は、解除も役割の変更もできません。",
   }),
 );
+const ALREADY_INVITED =
+  "この人はすでに招待中です。招待し直すときは、先に招待を取り消してから、もう一度招待してください。";
 const roleForm = z.object({ role: z.enum(TENANT_ROLE_IDS).catch("member") });
 /** 選べる役割。うっかり強い役割を選ばないように、権限の低い順に並べる（最初が既定） */
 const choices = (roles: readonly TenantRole[]) => roles.map((id) => ({ id, label: TENANT_ROLES[id] })).reverse();
@@ -103,6 +105,11 @@ tenantPages.post("/staff/t/:id/invite", async (c) => {
       email,
     );
   if (!canManageStaff(o.role, role)) return finish(c, o, "failed");
+  // 招待し直しで前の招待を黙って取り消さない（扱えない役割の招待を消せてしまい、途中で失敗すると前の招待だけが消えるため）
+  const invited = o.tenant.invitations.some(
+    (i) => invitationState(i) === "pending" && i.email.toLowerCase() === email.toLowerCase(),
+  );
+  if (invited) return tenantPage(c, o, errorOn("email", ALREADY_INVITED), email);
   const res = await c.var.staffAuth.api.createInvitation({
     body: { email, role, organizationId: o.tenant.id },
     headers: c.req.raw.headers,

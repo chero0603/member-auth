@@ -103,6 +103,14 @@ await step("管理者は、代表者の変更・解除も、誰かを代表者�
   assert.equal(await act(admin, "/umi/invite", { email: "umi-boss@example.com", role: "owner" }), "failed");
   assert.equal(pending("umi-boss@example.com"), undefined);
   assert.deepEqual([roleOf("umi", OWNER), roleOf("umi", MEMBER)], ["owner", "member"]);
+  // 代表者として招待中の人を招待し直して、代表者の招待を取り消すこともできない
+  assert.equal(await act(owner, "/umi/invite", { email: "umi-boss@example.com", role: "owner" }), "invited");
+  const boss = pending("umi-boss@example.com");
+  const retry = await admin.post("/staff/t/umi/invite", { email: "umi-boss@example.com", role: "member" });
+  assert.equal(retry.status, 400);
+  assert.match(retry.text, /先に招待を取り消してから/);
+  assert.equal(pending("umi-boss@example.com"), boss);
+  assert.equal(one('SELECT "role" FROM "tenantInvitation" WHERE "id" = ?', boss).role, "owner");
 });
 
 await step("最後の代表者は、解除も役割の変更もできない", async () => {
