@@ -53,5 +53,7 @@ export const AUDIT_ACTIONS = {
   "staff.remove": "スタッフを解除",
   "member.change_email": "会員のメールアドレスを変更",
   "member.remove_phone": "会員の電話番号を外す",
+  "member.suspend": "会員の利用を停止",
+  "member.resume": "会員の利用を再開",
 } as const;
 export type AuditAction = keyof typeof AUDIT_ACTIONS;

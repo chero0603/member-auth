@@ -132,6 +132,8 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     tenantInviteMail(config, "taro@example.jp", "さくら", "member"),
     supportChangedMail(config, "taro@example.jp", WHEN, "email"),
     supportChangedMail(config, "taro@example.jp", WHEN, "phone"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "suspend"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "resume"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -209,4 +211,21 @@ test("運営が連絡先を直したときの通知: 運営が変えたこと、
       /心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の案内に従ってお問い合わせください。/,
     );
   }
+});
+
+test("利用の停止・再開の通知: 運営が止めたこと・戻したことと、次にすることを書く", () => {
+  const suspend = supportChangedMail(config, "taro@example.jp", WHEN, "suspend");
+  assert.equal(suspend?.subject, "【テスト会員】会員情報の利用を停止しました");
+  assert.match(
+    suspend?.text ?? "",
+    /^テスト会員の会員情報の利用を、運営が停止しました。ログイン中の端末は、すべてログアウトしました。\n\n日時：/,
+  );
+  assert.match(
+    suspend?.text ?? "",
+    /停止中は、どの方法でもログインできません。ログインしようとすると、お問い合わせ先をご案内します。/,
+  );
+  const resume = supportChangedMail(config, "taro@example.jp", WHEN, "resume");
+  assert.equal(resume?.subject, "【テスト会員】会員情報の利用を再開しました");
+  assert.match(resume?.text ?? "", /^テスト会員の会員情報の利用を、運営が再開しました。\n\n日時：/);
+  assert.match(resume?.text ?? "", /これまでと同じ方法で、ログインしてご利用ください。/);
 });

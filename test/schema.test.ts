@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { passkey } from "@better-auth/passkey";
 import { getMigrations } from "better-auth/db/migration";
+import { admin as suspension } from "better-auth/plugins/admin";
 import { adminModels, adminTables, appTables } from "../src/infra/schema.ts";
 import { memoryD1 } from "./d1.ts";
 
@@ -28,7 +29,8 @@ test("マイグレーションを当てた表は、定義（src/infra/schema.ts�
   const { runMigrations } = await getMigrations({
     database: defined,
     telemetry: { enabled: false },
-    plugins: [appTables],
+    // 会員の利用停止に使う admin プラグインの列（src/infra/auth.ts と揃える）
+    plugins: [appTables, suspension()],
   });
   await runMigrations();
   const admin = await getMigrations({

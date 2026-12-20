@@ -10,6 +10,7 @@ import {
   missing,
   onboarded,
   phoneOf,
+  SUSPENDED,
 } from "../src/domain/member.ts";
 import { appConfig, member, PLACEHOLDER_EMAIL } from "./helpers.ts";
 
@@ -120,4 +121,9 @@ test("メールアドレスのほかのログイン方法の名前は、設定�
   assert.deepEqual(otherLoginLabels(appConfig()), ["顔・指紋", "LINE", "Google"]);
   assert.deepEqual(otherLoginLabels(appConfig({ providers: { line: false, google: true } })), ["顔・指紋", "Google"]);
   assert.deepEqual(otherLoginLabels(appConfig({ providers: { line: false, google: false } })), ["顔・指紋"]);
+});
+
+test("利用停止のコードは、Better Auth の admin プラグインが停止中の会員のログインを断るときのコード", () => {
+  // better-auth/dist/plugins/admin/admin.mjs の session.create.before が投げる APIError の code
+  assert.equal(SUSPENDED, "BANNED_USER");
 });

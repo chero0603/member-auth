@@ -5,6 +5,7 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { getMigrations } from "better-auth/db/migration";
+import { admin } from "better-auth/plugins/admin";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { organization } from "better-auth/plugins/organization";
 import { passkey } from "@better-auth/passkey";
@@ -23,7 +24,7 @@ for (const f of files) db.exec(readFileSync(join(dir, f), "utf8"));
 const common = { database: db, telemetry: { enabled: false }, rateLimit: { storage: "database" } };
 const emailCode = emailOTP({ sendVerificationOTP: async () => {} });
 const systems = [
-  { ...common, plugins: [emailCode, passkey(), appTables] },
+  { ...common, plugins: [emailCode, passkey(), appTables, admin()] },
   { ...common, ...adminModels, plugins: [emailCode, passkey(), adminTables] },
   { ...common, ...staffModels, plugins: [emailCode, passkey(), organization({ schema: tenantSchema }), staffTables] },
 ];

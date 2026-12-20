@@ -116,6 +116,8 @@
         else await authenticate();
         location.assign(box.dataset.next || "/mypage");
       } catch (err) {
+        // 利用を停止した会員は、ほかのログイン方法と同じ案内（ログイン画面）へ
+        if (err && err.code === "BANNED_USER") return location.assign("/?error=BANNED_USER");
         status.textContent = message(err, mode, box.dataset.failed);
         status.hidden = false;
         button.disabled = false;
