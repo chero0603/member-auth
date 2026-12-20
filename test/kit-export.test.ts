@@ -186,6 +186,13 @@ test(".claude/settings.json は、kit/settings.core.json の規則をすべて�
     missingSettings(addSettings(core, json("kit/node/settings.json")), json(".claude/settings.json")),
     [],
   );
+  // 依存の変更の承認（ask）は Node のプリセットの規則。このリポジトリにだけ足すと、書き出した先では尋ねない
+  const settings = json(".claude/settings.json");
+  assert.ok(isRecord(settings) && isRecord(settings["permissions"]));
+  assert.deepEqual(
+    missingSettings({ permissions: { ask: settings["permissions"]["ask"] } }, json("kit/node/settings.json")),
+    [],
+  );
   withTemp((dest) => {
     exportTo(dest);
     assert.deepEqual(missingSettings(core, JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"))), []);
@@ -197,7 +204,8 @@ test("Node のプリセットを選ぶと、.claude/settings.json に依存の�
     exportTo(dest, "--preset", "node");
     const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
     assert.deepEqual(missingSettings(json("kit/settings.core.json"), settings), []);
-    for (const rule of ["Bash(npm install*)", "Edit(/package.json)", "Edit(/package-lock.json)"]) {
+    assert.deepEqual(missingSettings(json("kit/node/settings.json"), settings), []);
+    for (const rule of ["Edit(/package.json)", "Edit(/package-lock.json)"]) {
       assert.ok(!missingSettings({ permissions: { ask: [rule] } }, settings).length, `${rule} を ask に入れる`);
     }
   });

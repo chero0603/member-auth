@@ -230,14 +230,20 @@ test("保護対象（秘密の値のファイル・本番への操作・直接�
 });
 
 test("依存の変更は、Claude Code は permissions.ask で、Copilot はフックの ask で人に尋ね、ask を返せない Codex では止めて人に頼ませる", () => {
+  // Bash の規則が依存を変えるコマンドのどの形に当たるかは、test/agent-policy.test.ts が同じ permissions.ask で確かめる
   const ask = listOf(permissions()["ask"]);
-  for (const rule of ["Bash(npm install*)", "Edit(/package.json)", "Edit(/package-lock.json)"])
+  for (const rule of ["Edit(/package.json)", "Edit(/package-lock.json)"])
     assert.ok(ask.includes(rule), `permissions.ask に ${rule} が無い`);
   for (const input of [
     shellInput("npm install zod"),
     shellInput("cd kit && npm i zod"),
     shellInput("npm uninstall zod"),
     shellInput("npm update"),
+    // 別名と、前に npm の設定を付けた形（#340）
+    shellInput("npm add zod"),
+    shellInput("npm --prefix kit install"),
+    shellInput("npm rm zod"),
+    shellInput("npm up"),
   ]) {
     // Claude Code は自分の permissions.ask で尋ねるので、フックは答えない（同じ確認を 2 回出さない）
     assert.equal(decide("claude", input).decision, "defer", input.tool_input.command);
@@ -267,7 +273,9 @@ test("通常の編集とコマンド（依存を読むだけのものを含む�
       shellInput("gh pr view 1"),
       shellInput("node kit/project.mjs --review-due"),
       shellInput("node kit/metrics.mjs --mutation"),
+      shellInput("npm test"),
       shellInput("npm run check"),
+      shellInput("npm ci"),
       shellInput("npm ls zod"),
       shellInput("echo npm install"),
     ]) {
