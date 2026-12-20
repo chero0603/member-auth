@@ -6,13 +6,23 @@ import { all } from "./rows.ts";
 const PAGE_SIZE = 50;
 const actionLabels = new Map<string, string>(Object.entries(AUDIT_ACTIONS));
 
-/** 直前の文が 1 行でも変えたときだけ記録する文。操作と同じトランザクション（batch）の、操作のすぐ後に置く */
-export const recordIfChanged = (db: D1Database, action: AuditAction, actorId: string, targetId: string, now: Date) =>
+/**
+ * 直前の文が 1 行でも変えたときだけ記録する文。操作と同じトランザクション（batch）の、操作のすぐ後に置く。
+ * target は対象の ID。ID を先に決められないときは、targetSql に target から ID を引く式を渡す
+ */
+export const recordIfChanged = (
+  db: D1Database,
+  action: AuditAction,
+  actorId: string,
+  target: string,
+  now: Date,
+  targetSql = "?",
+) =>
   db
     .prepare(
-      'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") SELECT ?, ?, ?, ?, ? WHERE changes() > 0',
+      `INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") SELECT ?, ?, ?, ${targetSql}, ? WHERE changes() > 0`,
     )
-    .bind(crypto.randomUUID(), actorId, action, targetId, now.toISOString());
+    .bind(crypto.randomUUID(), actorId, action, target, now.toISOString());
 
 export const auditLogStore = (db: D1Database) => ({
   /** 新しい順に 1 ページ分返す。page は 1 から */

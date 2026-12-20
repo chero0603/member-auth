@@ -14,7 +14,7 @@ const THIRD = "admin3@example.com";
 function runDocumentedSql(heading, email) {
   const section = readFileSync("docs/production.md", "utf8").split(`### ${heading}\n`)[1].split("\n### ")[0];
   const sql = section.match(/--command "([^"]+)"/)[1];
-  assert.equal(db.prepare(sql.replaceAll("<メールアドレス>", email)).run().changes, 1, sql);
+  db.exec(sql.replaceAll("<メールアドレス>", email));
 }
 const adminId = (email) => one('SELECT "id" FROM "adminUser" WHERE "email" = ?', email)?.id;
 const adminMail = (email, mark) => waitMail((m) => m.to === email && /管理画面】認証コード/.test(m.subject), mark);
@@ -57,6 +57,15 @@ async function registerPasskey(page) {
   await page.click("text=パスキーを登録する");
   await page.click("text=パスキーで確認する");
   await page.waitForURL(`${B}/admin`);
+}
+/** どのログインも、確認から 1 時間たったことにする */
+const ageSessions = () =>
+  db.prepare('UPDATE "adminSession" SET "createdAt" = ?').run(new Date(Date.now() - 3600_000).toISOString());
+/** 10 分を過ぎた確認を、パスキーでやり直して管理者の一覧に戻る */
+async function confirmAgain(page) {
+  await page.goto(`${B}/admin/admins`);
+  await page.click("text=パスキーで確認する");
+  await page.waitForURL(`${B}/admin/admins`);
 }
 const rowOf = (page, email) => page.locator("li", { hasText: email });
 const invite = async (page, email) => {
@@ -129,7 +138,7 @@ await step("会員と管理者のログイン状態は、互いに使えない",
 
 await step("管理者の操作には、10 分以内のパスキーでの確認が要る", async () => {
   const { page } = main;
-  db.prepare('UPDATE "adminSession" SET "createdAt" = ?').run(new Date(Date.now() - 3600_000).toISOString());
+  ageSessions();
   assert.equal((await callApi(main.context, "/admin")).status(), 200);
   const post = await main.context.request.post(`${B}/admin/admins/invite`, {
     form: { email: SECOND },
@@ -138,9 +147,7 @@ await step("管理者の操作には、10 分以内のパスキーでの確認�
   });
   assert.equal(post.headers()["location"], "/admin/passkey?next=/admin/admins");
   assert.equal(adminId(SECOND), undefined);
-  await page.goto(`${B}/admin/admins`);
-  await page.click("text=パスキーで確認する");
-  await page.waitForURL(`${B}/admin/admins`);
+  await confirmAgain(page);
 });
 
 await step("管理者を招待でき、期限切れ・取り消し済みの招待は使えない", async () => {
@@ -183,8 +190,43 @@ await step("パスキーのやり直しで、失くした管理者が登録し�
   await rowOf(main.page, SECOND).locator("text=パスキーをやり直す").click();
   await main.page.waitForURL(`${B}/admin/admins?done=reset`);
   assert.equal((await callApi(two.context, "/admin")).headers()["location"], "/admin/login", "ログアウトする");
+  // コードの入力から 10 分を過ぎたら、ログインからやり直すよう案内する
+  await enterCode(two.page, SECOND);
+  ageSessions();
+  await two.page.click("text=パスキーを登録する");
+  await two.page.waitForSelector(".passkey-status:has-text('最初からログインし直してください')");
+  await two.page.click("button:has-text('ログアウト')");
+  await two.page.waitForURL(`${B}/admin/login`);
   await enterCode(two.page, SECOND);
   await registerPasskey(two.page);
+  await confirmAgain(main.page);
+});
+
+await step("停止・パスキーのやり直し・招待の取り消しにも、10 分以内のパスキーでの確認が要る", async () => {
+  await invite(main.page, THIRD);
+  await main.page.waitForURL(`${B}/admin/admins?done=invited`);
+  const state = () => [
+    q('SELECT "id", "disabledAt" FROM "adminUser" ORDER BY "id"'),
+    q('SELECT "id" FROM "adminPasskey" ORDER BY "id"'),
+    q('SELECT "id" FROM "auditLog" ORDER BY "id"'),
+  ];
+  ageSessions();
+  const before = state();
+  for (const [email, operation] of [
+    [SECOND, "disable"],
+    [SECOND, "reset-passkey"],
+    [THIRD, "cancel"],
+  ]) {
+    const post = await main.context.request.post(`${B}/admin/admins/${adminId(email)}/${operation}`, {
+      headers: { origin: B },
+      maxRedirects: 0,
+    });
+    assert.equal(post.headers()["location"], "/admin/passkey?next=/admin/admins", operation);
+  }
+  assert.deepEqual(state(), before);
+  await confirmAgain(main.page);
+  await rowOf(main.page, THIRD).locator("text=招待を取り消す").click();
+  await main.page.waitForURL(`${B}/admin/admins?done=cancelled`);
 });
 
 await step("コードで確かめた本人と違う管理者のパスキーでは、確認が通らない", async () => {
@@ -230,6 +272,8 @@ await step("操作の記録に、誰が・何を・対象の ID が残り、対�
   const entries = await page.locator(".rows li").allTextContents();
   const labels = [
     "管理者を停止",
+    "管理者の招待を取り消し",
+    "管理者を招待",
     "管理者のパスキーをやり直し",
     "管理者を招待",
     "管理者の招待を取り消し",
@@ -243,6 +287,7 @@ await step("操作の記録に、誰が・何を・対象の ID が残り、対�
 
 await step("管理者が全員入れなくなったときの手順で、パスキーを登録し直せる", async () => {
   runDocumentedSql("管理者が全員入れなくなったとき", FIRST);
+  assert.equal((await callApi(main.context, "/admin")).headers()["location"], "/admin/login", "失くした端末は使えない");
   const fresh = await openBrowser();
   await enterCode(fresh.page, FIRST);
   await registerPasskey(fresh.page);

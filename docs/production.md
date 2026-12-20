@@ -150,7 +150,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
   3. [SMTP 認証のアクセス制限](https://www.xserver.ne.jp/manual/man_mail_smtpsecurity.php)を維持して試します。Workers の接続元によっては拒否されます。対象ドメインの他のメール利用者にも影響するので、一律に解除せず、安全に分離できない場合は別の送信経路を検討します。
   4. 公開前に管理者が検証用 Worker で、自分の宛先に画面から確認コードを送り、送信待ちのテスト通知も 5 分ごとの処理から送ります。TLS 接続後の AUTH PLAIN の成功、実受信、受信ヘッダーの SPF・DKIM・DMARC の判定を確認します。認証文字列や本文を記録せず、送信開始から SMTP の受付までと受信までを分けて測ります。遅延試験はダミーの SMTP で行い、タイムアウト時に送信処理がその場で再送しないことを確かめます。
   5. [送信数の目安](https://www.xserver.ne.jp/support/faq/service_mail_transmission_limit.php)は 1 時間 1,500 通、1 日 15,000 通です。契約条件を確認し、他用途・再送も含む直近 1 時間と 1 日の通数が各目安の 70% に達したら原因を調べます。送信量の増加、確認コードの遅延・不達、認証拒否が続く場合は専用の送信サービスへの移行を検討します。
-- **Cloudflare Turnstile**（任意）：メールアドレスでのログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
+- **Cloudflare Turnstile**（任意）：会員のメールアドレスでのログイン画面と、管理画面のログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
 
 ### 5. デプロイ
 
@@ -258,17 +258,17 @@ http.request.uri.path in {"/login/email" "/login/email/resend"}
 2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、そのメールアドレスでログインしてパスキーを登録します。
 
 ```sh
-npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt WHERE emailVerified = 0"
 ```
 
-1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
+7 日を過ぎてしまったら、同じコマンドをもう一度流すと、期限が延びます。1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
 
 ### 管理者が全員入れなくなったとき
 
-パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーを消します。次のログインで、メールのコードのあとに登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
+パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。次のログインで、メールのコードのあとに登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
 
 ```sh
-npx wrangler d1 execute DB --remote --command "DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
+npx wrangler d1 execute DB --remote --command "DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>'); DELETE FROM adminSession WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
 ```
 
 ### 不適切なアイコンを消すとき

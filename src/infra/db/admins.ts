@@ -17,16 +17,35 @@ const adminRow = z.object({
 });
 const ADMIN_COLUMNS = '"id", "email", "emailVerified", "inviteExpiresAt", "disabledAt"';
 
-export const adminStore = (db: D1Database) => {
-  const findByEmail = (email: string) =>
-    one(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" WHERE "email" = ?`).bind(email), adminRow);
+/**
+ * まだ参加していない招待を取り消す。前に管理者だった人（操作の記録がある人）は、誰の操作かが分かるように、
+ * 行を消さずに停止中へ戻す
+ */
+async function cancelInvite(db: D1Database, id: string, actorId: string, now: Date) {
+  const acted = 'EXISTS (SELECT 1 FROM "auditLog" WHERE "actorId" = "adminUser"."id")';
+  const log = recordIfChanged(db, "admin.cancel_invite", actorId, id, now);
+  const results = await db.batch([
+    db
+      .prepare(
+        `UPDATE "adminUser" SET "disabledAt" = ?1, "updatedAt" = ?1
+         WHERE "id" = ?2 AND "emailVerified" = 0 AND "disabledAt" IS NULL AND ${acted}`,
+      )
+      .bind(now.toISOString(), id),
+    log,
+    db.prepare(`DELETE FROM "adminUser" WHERE "id" = ? AND "emailVerified" = 0 AND NOT ${acted}`).bind(id),
+    log,
+  ]);
+  return results.some((r) => r.meta.changes > 0);
+}
 
+export const adminStore = (db: D1Database) => {
   /** 操作と記録をまとめて行い、操作できたかを返す。after は、操作できたかによらず行う後始末 */
   const change = async (operation: D1PreparedStatement, log: D1PreparedStatement, after: D1PreparedStatement[] = []) =>
     ((await db.batch([operation, log, ...after]))[0]?.meta.changes ?? 0) > 0;
 
   return {
-    findByEmail,
+    findByEmail: (email: string) =>
+      one(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" WHERE "email" = ?`).bind(email), adminRow),
 
     list: () => all(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" ORDER BY "createdAt", "id"`), adminRow),
 
@@ -39,31 +58,27 @@ export const adminStore = (db: D1Database) => {
       )?.n ?? 0,
 
     /** 招待する。期限切れ・招待中・停止中なら招待し直す。参加済みの管理者なら何もせず false */
-    invite: async (email: string, actorId: string, now = new Date()) => {
-      const at = now.toISOString();
-      const expires = new Date(now.getTime() + ADMIN_INVITE_DAYS * 864e5).toISOString();
-      const existing = await findByEmail(email);
-      const id = existing?.id ?? crypto.randomUUID();
-      const operation = existing
-        ? db
-            .prepare(
-              'UPDATE "adminUser" SET "emailVerified" = 0, "disabledAt" = NULL, "inviteExpiresAt" = ?, "updatedAt" = ? WHERE "id" = ? AND ("emailVerified" = 0 OR "disabledAt" IS NOT NULL)',
-            )
-            .bind(expires, at, id)
-        : db
-            .prepare(
-              'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "inviteExpiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, 0, ?, ?, ?)',
-            )
-            .bind(id, email, email, expires, at, at);
-      return change(operation, recordIfChanged(db, "admin.invite", actorId, id, now));
-    },
+    invite: (email: string, actorId: string, now = new Date()) =>
+      change(
+        db
+          .prepare(
+            `INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "inviteExpiresAt", "createdAt", "updatedAt")
+             VALUES (?1, ?2, ?2, 0, ?3, ?4, ?4)
+             ON CONFLICT ("email") DO UPDATE SET "emailVerified" = 0, "disabledAt" = NULL,
+               "inviteExpiresAt" = excluded."inviteExpiresAt", "updatedAt" = excluded."updatedAt"
+             WHERE "emailVerified" = 0 OR "disabledAt" IS NOT NULL`,
+          )
+          .bind(
+            crypto.randomUUID(),
+            email,
+            new Date(now.getTime() + ADMIN_INVITE_DAYS * 864e5).toISOString(),
+            now.toISOString(),
+          ),
+        recordIfChanged(db, "admin.invite", actorId, email, now, '(SELECT "id" FROM "adminUser" WHERE "email" = ?)'),
+      ),
 
     /** まだ参加していない招待を取り消す */
-    cancelInvite: (id: string, actorId: string, now = new Date()) =>
-      change(
-        db.prepare('DELETE FROM "adminUser" WHERE "id" = ? AND "emailVerified" = 0').bind(id),
-        recordIfChanged(db, "admin.cancel_invite", actorId, id, now),
-      ),
+    cancelInvite: (id: string, actorId: string, now = new Date()) => cancelInvite(db, id, actorId, now),
 
     /** 参加済みの管理者を停止し、ログイン中の端末とパスキーを消す。ほかに有効な管理者がいなければ何もせず false */
     disable: (id: string, actorId: string, now = new Date()) =>
@@ -89,9 +104,15 @@ export const adminStore = (db: D1Database) => {
     resetPasskey: async (id: string, actorId: string, now = new Date()) => {
       if (id === actorId) return false;
       return change(
-        db.prepare('DELETE FROM "adminPasskey" WHERE "userId" = ?').bind(id),
+        db
+          .prepare(
+            'UPDATE "adminUser" SET "updatedAt" = ? WHERE "id" = ? AND "emailVerified" = 1 AND "disabledAt" IS NULL',
+          )
+          .bind(now.toISOString(), id),
         recordIfChanged(db, "admin.reset_passkey", actorId, id, now),
-        [db.prepare('DELETE FROM "adminSession" WHERE "userId" = ?').bind(id)],
+        ["adminSession", "adminPasskey"].map((table) =>
+          db.prepare(`DELETE FROM "${table}" WHERE "userId" = ?`).bind(id),
+        ),
       );
     },
   };

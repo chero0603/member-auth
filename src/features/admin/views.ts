@@ -1,17 +1,23 @@
 import { html } from "hono/html";
 import { type FieldError, FIELDS } from "../../http/fields.ts";
 import { errorSummary, textField } from "../../http/views/fields.ts";
+import { turnstileWidget } from "../../http/views/pages.ts";
 import { alert, type Html, mailHelp, passkeyButton, postButton } from "../../http/views/layout.ts";
 
 const AUTH_API = "/admin/api/auth";
 const homeLink = html`<p><a href="/admin">管理画面に戻る</a></p>`;
 
-export const adminLoginBody = (email: string, errors: FieldError[]): Html => html`
+export const adminLoginBody = (v: {
+  email: string;
+  errors: FieldError[];
+  turnstileSiteKey: string | undefined;
+}): Html => html`
 <h1>管理画面にログイン</h1>
 <p>管理者のメールアドレスに、6桁の認証コードを送ります。続けてパスキーで確認します。</p>
-${errorSummary(errors)}
+${errorSummary(v.errors)}
 <form method="post" action="/admin/login" class="stack" novalidate>
-${textField(FIELDS.email, email, errors)}
+${textField(FIELDS.email, v.email, v.errors)}
+${turnstileWidget(v.turnstileSiteKey)}
 <button type="submit" class="btn">コードを送る</button>
 </form>
 ${mailHelp()}`;

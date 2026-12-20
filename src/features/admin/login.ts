@@ -7,7 +7,7 @@ import { checkCode, otpError, redirectWithCookies } from "../../http/auth-respon
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
-import { emailForm, otpForm, readForm } from "../../http/forms.ts";
+import { emailLoginForm, otpForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { clientIp, NOTICE_OTP_TYPE } from "../../http/send-code.ts";
 import { codeBody, type CodeState } from "../../http/views/pages.ts";
@@ -19,8 +19,11 @@ export const adminLogin = new Hono<AppEnv>();
 
 const OTP_COOKIE = "admin_otp_email";
 
-/** 回数制限の記録での宛先。同じアドレスの会員のログインとは、再送の間隔を分けて数える */
-const throttleName = (email: string) => `admin:${email}`;
+/**
+ * 回数制限の記録での宛先。会員のログインとは分けて数える。送り元ごとにも分けるのは、宛先だけで数えると、
+ * 他人が上限まで使い切って、管理者をログインできなくできるため（管理者には、メールのほかの入口が無い）
+ */
+const throttleName = (c: C, email: string) => `admin:${clientIp(c)}:${email}`;
 
 const canSignIn = async (c: C, email: string) => canSignInAsAdmin(await c.var.store.admins.findByEmail(email));
 
@@ -31,7 +34,7 @@ const canSignIn = async (c: C, email: string) => canSignInAsAdmin(await c.var.st
 const sendCode = (c: C, email: string) =>
   sendEmailCode(
     c.var.store.throttle,
-    throttleName(email),
+    throttleName(c, email),
     clientIp(c),
     async () => {
       const { api } = c.var.adminAuth;
@@ -43,15 +46,23 @@ const sendCode = (c: C, email: string) =>
     c.var.count,
   );
 
-const loginPage = (c: C, errors: FieldError[] = [], email = "") =>
-  render(c, "管理画面にログイン", adminLoginBody(email, errors), { form: true, status: errors.length ? 400 : 200 });
+const loginPage = (c: C, errors: FieldError[] = [], email = "") => {
+  const { turnstileSiteKey } = c.env.config;
+  return render(c, "管理画面にログイン", adminLoginBody({ email, errors, turnstileSiteKey }), {
+    turnstile: Boolean(turnstileSiteKey),
+    form: true,
+    status: errors.length ? 400 : 200,
+  });
+};
 
 adminLogin.get("/admin/login", (c) => loginPage(c));
 
 adminLogin.post("/admin/login", async (c) => {
-  const { email } = await readForm(c, emailForm);
+  const { email, "cf-turnstile-response": token } = await readForm(c, emailLoginForm);
   const invalid = checkFields([FIELDS.email], { email });
   if (invalid.length) return loginPage(c, invalid, email);
+  if (!(await c.var.verifyTurnstile(token)))
+    return loginPage(c, pageError("確認が完了しませんでした。もう一度お試しください。"), email);
   const error = sendError(await sendCode(c, email));
   if (error) return loginPage(c, errorOn("email", error), email);
   await setCodeCookie(c, OTP_COOKIE, email);
@@ -67,7 +78,7 @@ const codePage = async (c: C, email: string, state: CodeState = {}) =>
       destination: maskEmail(email),
       action: "/admin/login/verify",
       resendAction: "/admin/login/resend",
-      resendWait: await emailWait(c.var.store.throttle, throttleName(email)),
+      resendWait: await emailWait(c.var.store.throttle, throttleName(c, email)),
       backHref: "/admin/login",
       ...state,
     }),

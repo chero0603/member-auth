@@ -71,6 +71,14 @@ admin.post(`${ADMINS}/invite`, async (c) => {
   const { email } = await readForm(c, emailForm);
   const invalid = checkFields([FIELDS.email], { email });
   if (invalid.length) return adminsPage(c, s.user.id, invalid, email);
+  // Better Auth がコードを送れない形（ピリオドの連続など）は、招待しても参加できない
+  if (!z.email().safeParse(email).success)
+    return adminsPage(
+      c,
+      s.user.id,
+      errorOn("email", "このメールアドレスは管理画面では使えません。別のメールアドレスを入力してください。"),
+      email,
+    );
   if (!(await c.var.store.admins.invite(email, s.user.id)))
     return adminsPage(c, s.user.id, errorOn("email", "このメールアドレスは、すでに管理者です。"), email);
   await c.var.queueMail(adminInviteMail(c.env.config, email));

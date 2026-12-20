@@ -14,7 +14,7 @@ const MINUTE = 60_000;
 
 /** 参加済みの管理者 a1・a2（それぞれログイン中で、パスキーがある）がいる DB */
 function admins() {
-  const { db, binding } = memoryD1();
+  const { db, hook, binding } = memoryD1();
   const iso = NOW.toISOString();
   for (const id of ["a1", "a2"]) {
     db.prepare(
@@ -37,7 +37,7 @@ function admins() {
       .prepare('SELECT "actorId", "action", "targetId" FROM "auditLog" ORDER BY rowid')
       .all()
       .map((r) => Object.values(r).join(" "));
-  return { db, binding, store: adminStore(binding), ids, logs };
+  return { db, hook, binding, store: adminStore(binding), ids, logs };
 }
 
 test("停止: ログイン状態とパスキーを消して記録する。最後の有効な管理者は停止せず、何も消さず、記録もしない", async () => {
@@ -110,4 +110,44 @@ test("操作の記録は新しい順に 50 件ずつ返し、1 年を過ぎた�
       ["left", "old.action", "t"],
     ],
   );
+});
+
+test("パスキーの無い管理者にやり直しを頼んでも、操作できたことと、ログアウトと、記録が食い違わない", async () => {
+  const { store, db, ids, logs } = admins();
+  db.exec(`DELETE FROM "adminPasskey" WHERE "userId" = 'a2'`);
+  assert.equal(await store.resetPasskey("a2", "a1", NOW), true);
+  assert.deepEqual([ids("adminSession"), logs()], [["a1"], ["a1 admin.reset_passkey a2"]]);
+  assert.equal(await store.resetPasskey("none", "a1", NOW), false);
+});
+
+test("招待の取り消し: 操作の記録がある管理者は、招待し直してから取り消しても残り、誰の操作かが分かる", async () => {
+  const { store, binding } = admins();
+  await store.invite("new@example.jp", "a2", NOW);
+  const invited = await store.findByEmail("new@example.jp");
+  assert.ok(invited);
+  assert.equal(await store.cancelInvite(invited.id, "a1", NOW), true);
+  assert.equal(await store.findByEmail("new@example.jp"), null, "何もしていない人は消す");
+
+  await store.disable("a2", "a1", NOW);
+  await store.invite("a2@example.jp", "a1", NOW);
+  assert.equal(await store.cancelInvite("a2", "a1", NOW), true);
+  const cancelled = await store.findByEmail("a2@example.jp");
+  assert.ok(cancelled);
+  assert.equal(adminStatus(cancelled, T0), "disabled");
+  const { entries } = await auditLogStore(binding).list(1);
+  assert.ok(entries.some((e) => e.actor === "a2@example.jp"));
+});
+
+test("同じ人の招待が同時に 2 回届いても、どちらも受け付け、同じ 1 人の招待として記録する", async () => {
+  const { store, hook, logs } = admins();
+  let other: boolean | undefined;
+  // 1 回目が書き込む直前に、2 回目の招待を終わらせる
+  hook.before = async (sql) => {
+    if (sql !== "BEGIN") return;
+    hook.before = () => {};
+    other = await store.invite("new@example.jp", "a2", NOW);
+  };
+  assert.deepEqual([await store.invite("new@example.jp", "a1", NOW), other], [true, true]);
+  const id = (await store.findByEmail("new@example.jp"))?.id;
+  assert.deepEqual(logs(), [`a2 admin.invite ${id}`, `a1 admin.invite ${id}`]);
 });
