@@ -2060,12 +2060,78 @@ test("移植先の .githooks/ がまだ有効でなく、kit と違うフック�
         assert.doesNotMatch(r.stdout, /core\.hooksPath/);
       } else {
         assert.equal(r.status, 1, r.stdout + r.stderr);
-        const listed = r.stdout.split(/kit と違うフックがある[^\n]*\n/)[1] ?? "";
+        const listed = r.stdout.split(/kit と違うフックがあります[^\n]*\n/)[1] ?? "";
         assert.equal(listed.split("\n")[0]?.trim(), file, r.stdout);
       }
       assert.equal(hooksPath(dest), active ? ".githooks" : "", name);
       assert.equal(readFileSync(join(dest, file), "utf8"), "#!/bin/sh\necho own\n", "移植先のフックを変えない");
     }
+  });
+});
+
+test("書き出しは、Git のフックの場所を、本体と設定を共有する worktree・リポジトリの直下でない先・承認済みの別の場所では変えずに理由を出して 1 で終え、git でない先では理由を出すだけにする。git と同じく書いたとおりのパスで比べ、前に書き出した先では設定が無いときだけ向け、--update で手元の変更を合わせたフックは確かめずに有効にしない", () => {
+  withTemp((dir) => {
+    const hooksPath = (cwd: string) =>
+      spawnSync("git", ["config", "--get", "core.hooksPath"], { cwd, encoding: "utf8" }).stdout.trim();
+    const repo = (name: string) => {
+      const path = join(dir, name);
+      mkdirSync(path);
+      gitIn(path, "init", "-q");
+      write(path, "README.md", "x\n");
+      gitIn(path, "add", "-A");
+      gitIn(path, "commit", "-qm", "導入前");
+      return path;
+    };
+    const skipped = (r: ReturnType<typeof exportTo>, why: string, status: number) => {
+      assert.equal(r.status, status, r.stdout + r.stderr);
+      assert.ok(r.stdout.includes(`core.hooksPath を .githooks に向けませんでした（${why}`), r.stdout);
+    };
+
+    // リンクされた worktree の git config は本体と共有するので、本体の設定を変えない
+    const main = repo("main");
+    gitIn(main, "worktree", "add", "-q", join(dir, "wt"));
+    skipped(exportTo(join(dir, "wt")), "リンクされた worktree", 1);
+    assert.equal(hooksPath(main), "");
+
+    const sub = join(repo("mono"), "packages");
+    mkdirSync(sub);
+    skipped(exportTo(sub), "コピー先が git のリポジトリの直下ではありません", 1);
+    assert.equal(hooksPath(sub), "");
+
+    const plain = join(dir, "plain");
+    mkdirSync(plain);
+    skipped(exportTo(plain), "コピー先が git のリポジトリではありません", 0);
+
+    // 無いディレクトリを .. で越えるパスは、git と同じく .githooks を指さないとみなして向け直す
+    const odd = repo("odd");
+    gitIn(odd, "config", "core.hooksPath", "nohooks/../.githooks");
+    const first = exportTo(odd);
+    assert.equal(first.status, 0, first.stdout + first.stderr);
+    assert.match(first.stdout, /nohooks\/\.\.\/\.githooks から \.githooks に変えました/);
+    assert.equal(hooksPath(odd), ".githooks");
+    gitIn(odd, "add", "-A");
+    gitIn(odd, "commit", "--no-verify", "-qm", "導入");
+
+    // 前に書き出した先では、承認した別の場所を変えない。設定が無ければ（clone し直したなど）向ける
+    gitIn(odd, "config", "core.hooksPath", ".husky");
+    skipped(exportTo(odd), "今は .husky を指しています", 1);
+    assert.equal(hooksPath(odd), ".husky");
+    gitIn(odd, "config", "--unset", "core.hooksPath");
+    assert.equal(exportTo(odd).status, 0);
+    assert.equal(hooksPath(odd), ".githooks");
+
+    // --update で手元の変更をぶつからずに合わせたフックは、中身が kit と違うので、確かめずに有効にしない
+    gitIn(odd, "config", "--unset", "core.hooksPath");
+    write(
+      odd,
+      ".githooks/pre-commit",
+      `${readFileSync(join(odd, ".githooks/pre-commit"), "utf8")}# 移植先で足した行\n`,
+    );
+    gitIn(odd, "commit", "-qam", "フックを変えた");
+    const updated = exportTo(odd, "--update");
+    skipped(updated, "移植先の .githooks/ に kit と違うフックがあります", 1);
+    assert.match(updated.stdout, /kit と違うフックがあります[^\n]*\n\s+\.githooks\/pre-commit\n/);
+    assert.equal(hooksPath(odd), "");
   });
 });
 

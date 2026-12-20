@@ -38,7 +38,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { guardsIn, isRecord, parseKitConfig } from "./config.ts";
 import {
@@ -505,35 +505,52 @@ else
   report(".claude/settings.json はシンボリックリンクなどで書けません。足りない次の規則を、手で足してください:", added);
 report(".claude/settings.json に、既存の値と違うので変えなかった規則:", conflicting);
 // Git のフックは .githooks/ に 1 つにまとめる（omit で外せない）。core.hooksPath がそこを指していなければ向け、元の値を出す
-// （戻すため）。kit のフックは core.hooksPath を変えるコマンドを止めるので、書き出しの道具が設定する
+// （戻すため）。kit のフックは core.hooksPath を変えるコマンドを止めるので、書き出しの道具が設定する。向けないときは理由を出して 1 で終える
 const hooksSet = (() => {
+  const skip = (why, list = []) => {
+    console.log(
+      `git の core.hooksPath を .githooks に向けませんでした（${why}）。確かめてから、git config core.hooksPath .githooks を人に頼んでください${list.length ? ":" : "。"}`,
+    );
+    for (const item of list) console.log(`  ${item}`);
+    return false;
+  };
+  const kitHooks = files.filter((file) => file.startsWith(".githooks/"));
+  if (!kitHooks.length) return true;
   const prefix = destGit("rev-parse", "--show-prefix");
-  if (prefix.status !== 0 || prefix.stdout.trim() || !found(".githooks")?.isDirectory()) return true;
+  // git のリポジトリでない先へは、ファイルを写すだけ（理由は出す）
+  if (prefix.status !== 0) {
+    skip("コピー先が git のリポジトリではありません");
+    return true;
+  }
+  if (prefix.stdout.trim()) return skip("コピー先が git のリポジトリの直下ではありません");
+  // リンクされた worktree の git config は本体と共有するので、ここからは書かない
+  const dirs = destGit("rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir")
+    .stdout.trim()
+    .split("\n");
+  if (dirs.length !== 2 || dirs[0] !== dirs[1]) return skip("リンクされた worktree なので、設定が本体と共有されます");
+  if (!found(".githooks")?.isDirectory()) return skip(".githooks がディレクトリではありません");
   const now = destGit("config", "--path", "--get", "core.hooksPath");
   const previous = now.status === 0 ? now.stdout.replace(/\r?\n$/, "") : null;
-  try {
-    if (previous !== null && realpathSync(resolve(dest, previous)) === realpathSync(target(".githooks"))) return true;
-  } catch {
-    // 指す先が無い。下で向け直す
-  }
-  // まだ有効でない .githooks/ に、kit と違うフック（上書きしなかった・ぶつかった・kit に無いもの）があれば、黙って有効にしない
-  const unsure = new Set([...kept, ...blocked, ...conflicts]);
-  const own = readdirSync(target(".githooks"))
-    .map((name) => `.githooks/${name}`)
-    .filter((file) => !files.includes(file) || unsure.has(file));
-  if (own.length) {
-    report(
-      "移植先の .githooks/ に kit と違うフックがあるので、git の core.hooksPath を変えませんでした。中身を確かめてから、git config core.hooksPath .githooks を人に頼んでください:",
-      own,
-    );
-    return false;
-  }
-  if (destGit("config", "core.hooksPath", ".githooks").status !== 0) {
-    console.log(
-      "git の core.hooksPath を .githooks に向けられませんでした。git config core.hooksPath .githooks を人に頼んでください。",
-    );
-    return false;
-  }
+  // git と同じく、書いたとおりのパスを OS に渡して比べる（.. を文字列で消さない。kit/doctor.mjs と同じ）
+  const pointsHere = (path) => {
+    try {
+      return (
+        realpathSync.native(isAbsolute(path) ? path : `${dest}${sep}${path}`) ===
+        realpathSync.native(target(".githooks"))
+      );
+    } catch {
+      return false;
+    }
+  };
+  if (previous !== null && pointsHere(previous)) return true;
+  // 前に書き出した先では、承認した別の場所を書き換えない（clone し直したなどで設定が無いときだけ向ける）
+  if (previous !== null && kitVersion !== undefined) return skip(`今は ${previous} を指しています`);
+  // まだ有効でない .githooks/ に、kit の今の版と中身が違うフック・kit に無いフック・足りない kit のフックがあれば、黙って有効にしない
+  const own = [
+    ...new Set([...kitHooks, ...readdirSync(target(".githooks")).map((name) => `.githooks/${name}`)]),
+  ].filter((file) => !kitHooks.includes(file) || !found(file)?.isFile() || !holds(file, content(file)));
+  if (own.length) return skip("移植先の .githooks/ に kit と違うフックがあります", own);
+  if (destGit("config", "core.hooksPath", ".githooks").status !== 0) return skip("git config が失敗しました");
   const undo =
     previous === null
       ? "git config --unset core.hooksPath"
