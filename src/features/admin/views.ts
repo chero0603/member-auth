@@ -136,7 +136,7 @@ ${homeLink}`;
 export const tenantBody = (v: {
   tenant: { id: string; name: string; status: string; disabled: boolean };
   members: { email: string; role: string }[];
-  invitations: { id: string; email: string; status: string; expires: string; cancellable: boolean }[];
+  invitations: { id: string; email: string; role: string; status: string; expires: string; cancellable: boolean }[];
   errors: FieldError[];
   email: string;
   notice: string | null;
@@ -154,10 +154,12 @@ ${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
       ? html`<ul class="rows">${v.members.map((m) => html`<li><div>${m.email}<span class="tag">${m.role}</span></div></li>`)}</ul>`
       : html`<p>まだ誰も参加していません。</p>`
   }</section>
-<section><h2>代表者の招待</h2>${
+<section><h2>招待</h2>${
     v.invitations.length
       ? html`<ul class="rows">${v.invitations.map(
-          (i) => html`<li class="with-actions"><div>${i.email}<span class="tag">${i.status}</span>
+          (
+            i,
+          ) => html`<li class="with-actions"><div>${i.email}<span class="tag">${i.role}</span><span class="tag">${i.status}</span>
 <p class="small">期限: ${i.expires}</p></div>
 <div class="actions">${i.cancellable ? postButton(`${base}/invitations/${i.id}/cancel`, "招待を取り消す", "btn btn-small btn-danger-outline") : ""}</div></li>`,
         )}</ul>`
@@ -166,7 +168,7 @@ ${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
 ${
   v.tenant.disabled
     ? html`<p>停止中の事業者には招待できません。</p>`
-    : html`<p class="small">招待された人は、7日以内に事業者の画面（${v.staffLoginUrl}）にログインして参加します。このアドレスは、本人に直接伝えてください。同じ人を招待し直すと、前の招待は使えなくなります。</p>
+    : html`<p class="small">招待された人は、7日以内に事業者の画面（${v.staffLoginUrl}）にログインして参加します。このアドレスは、本人に直接伝えてください。ここから送るのは代表者への招待です。同じ人を招待し直すと、前の招待は使えなくなります。</p>
 <form method="post" action="${base}/invite" class="stack" novalidate>
 ${textField(FIELDS.email, v.email, v.errors)}
 <button type="submit" class="btn">招待する</button>

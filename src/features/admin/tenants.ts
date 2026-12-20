@@ -56,6 +56,7 @@ const tenantPage = async (c: C, id: string, errors: FieldError[] = [], email = "
       const state = invitationState(i);
       return {
         ...i,
+        role: TENANT_ROLES[i.role],
         status: INVITATION_LABELS[state],
         expires: formatJst(i.expiresAt),
         cancellable: state === "pending",

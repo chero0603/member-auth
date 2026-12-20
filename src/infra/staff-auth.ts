@@ -68,7 +68,9 @@ export function createStaffAuth(
         disableOrganizationDeletion: true,
         invitationExpiresIn: TENANT_INVITE_DAYS * 24 * 60 * 60,
         requireEmailVerificationOnInvitation: true,
-        // 同じ人を招待し直すと、前の招待は使えなくする（サービス管理者からの代表者の招待と同じ）
+        // cancelPendingInvitationsOnReInvite は付けない: 既定のまま、招待中の人への招待し直しを断る。
+        // 付けると前の招待が役割を確かめずに取り消されるため（features/staff/tenant.ts で先に取り消しを求める）
+
         organizationHooks: {
           // 停止中の事業者の招待では、参加できない
           beforeAcceptInvitation: async ({ organization: tenant }) => {
