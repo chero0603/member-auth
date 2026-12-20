@@ -24,14 +24,14 @@ test("管理者の状態: 招待は期限まで、参加後は期限に関わら
   assert.equal(canSignInAsAdmin(null, T0), false);
 });
 
-test("管理の操作に進めるのは、パスキーまで確かめたログインだけ。コードだけのログインは 10 分で無効", () => {
-  const at = (ago: number, passkeyVerified: boolean, disabledAt: Date | null = null) => ({
+test("管理の操作に進めるのは、パスキーでのログインだけ。コードだけのログインは 10 分で無効", () => {
+  const at = (ago: number, passkeyId: string | null, disabledAt: Date | null = null) => ({
     user: { disabledAt },
-    session: { createdAt: new Date(T0 - ago), passkeyVerified },
+    session: { createdAt: new Date(T0 - ago), passkeyId },
   });
   assert.equal(adminStep(null, T0), "login");
-  assert.equal(adminStep(at(0, false), T0), "passkey");
-  assert.equal(adminStep(at(10 * MINUTE, false), T0), "login");
-  assert.equal(adminStep(at(60 * MINUTE, true), T0), "ready");
-  assert.equal(adminStep(at(0, true, NOW), T0), "login");
+  assert.equal(adminStep(at(0, null), T0), "passkey");
+  assert.equal(adminStep(at(10 * MINUTE, null), T0), "login");
+  assert.equal(adminStep(at(60 * MINUTE, "p"), T0), "ready");
+  assert.equal(adminStep(at(0, "p", NOW), T0), "login");
 });

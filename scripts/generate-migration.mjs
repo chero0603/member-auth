@@ -7,7 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { getMigrations } from "better-auth/db/migration";
 import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
-import { adminModels, adminPasskeySchema, appTables } from "../src/infra/schema.ts";
+import { adminModels, adminTables, appTables } from "../src/infra/schema.ts";
 
 const dir = new URL("../migrations/", import.meta.url).pathname;
 const name = (process.argv[2] ?? "update").replace(/[^a-z0-9_]/gi, "_");
@@ -23,7 +23,7 @@ const common = { database: db, telemetry: { enabled: false }, rateLimit: { stora
 const emailCode = emailOTP({ sendVerificationOTP: async () => {} });
 const systems = [
   { ...common, plugins: [emailCode, passkey(), appTables] },
-  { ...common, ...adminModels, plugins: [emailCode, passkey({ schema: adminPasskeySchema })] },
+  { ...common, ...adminModels, plugins: [emailCode, passkey(), adminTables] },
 ];
 const statements = [];
 for (const options of systems) {

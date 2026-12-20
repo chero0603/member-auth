@@ -230,10 +230,10 @@ npx wrangler whoami
 
 ### 4. 無料のレート制限を試す
 
-[Rate Limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) の Free 枠はゾーンで 1 ルールです。既存の用途があれば上書きしません。候補は IP ごとに次の 2 パスを完全一致でまとめて数える設定です。
+[Rate Limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) の Free 枠はゾーンで 1 ルールです。既存の用途があれば上書きしません。候補は IP ごとに次の 4 パスを完全一致でまとめて数える設定です。
 
 ```text
-http.request.uri.path in {"/login/email" "/login/email/resend"}
+http.request.uri.path in {"/login/email" "/login/email/resend" "/admin/login" "/admin/login/resend"}
 ```
 
 ホストや HTTP メソッドで絞れません。送信の POST に加えて画面の GET・再表示、同じ出口 IP の別端末、同じゾーンの別ホストの同一パスも対象です。先に同一 IP の複数端末でこれらを試し、通常ピークに余裕を持たせて期間・回数・遮断時間を決めます。検証用ゾーンだけで一時的に低い回数にして少数の GET で遮断と解除後の回復を確認し、候補値に戻して再試験します。衝突する場合は再送だけに絞り、それでも影響があれば適用を見送ります。認証 API 全体には掛けず、D1 の宛先別・IP 別制限と Better Auth の制限も維持します。
@@ -255,17 +255,17 @@ http.request.uri.path in {"/login/email" "/login/email/resend"}
 
 ### 最初のサービス管理者を招待するとき
 
-2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、そのメールアドレスでログインしてパスキーを登録します。
+2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、「はじめて使う方」にそのメールアドレスを入力して、届いたコードを入れ、パスキーを登録します。
 
 ```sh
-npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt WHERE emailVerified = 0"
+npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, joinedBefore, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt WHERE emailVerified = 0"
 ```
 
 7 日を過ぎてしまったら、同じコマンドをもう一度流すと、期限が延びます。1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
 
 ### 管理者が全員入れなくなったとき
 
-パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。次のログインで、メールのコードのあとに登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
+パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。本人は、はじめて使うときと同じ手順で登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
 
 ```sh
 npx wrangler d1 execute DB --remote --command "DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>'); DELETE FROM adminSession WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"

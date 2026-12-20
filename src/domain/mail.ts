@@ -138,7 +138,7 @@ export function adminInviteMail(config: AppConfig, to: string): Mail {
     subject: `【${app}】管理者への招待`,
     text:
       `${app}の管理者に招待されました。\n\n` +
-      `${ADMIN_INVITE_DAYS}日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、このメールアドレスでログインしてください。\n` +
+      `${ADMIN_INVITE_DAYS}日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、「はじめて使う方」にこのメールアドレスを入力してください。\n` +
       `心当たりがない場合は、このメールを削除してください。` +
       FOOTER(app),
   };

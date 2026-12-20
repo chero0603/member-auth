@@ -16,8 +16,7 @@
   };
 
   // サービス管理者の画面は、会員と別の API を使う（data-api）
-  const adminApi = document.querySelector("[data-passkey][data-api]")?.dataset.api;
-  const base = adminApi || "/api/auth";
+  const base = document.querySelector("[data-passkey][data-api]")?.dataset.api || "/api/auth";
 
   async function api(path, body) {
     const res = await fetch(base + path, {
@@ -86,15 +85,14 @@
     await api("/passkey/verify-authentication", { response });
   }
 
-  function message(err, mode) {
+  function message(err, mode, failed) {
     if (err && err.name === "NotAllowedError") return "キャンセルされました。もう一度お試しください。";
     if (err && err.name === "InvalidStateError") return "この端末には、すでにパスキーが保存されています。";
-    // 管理画面には、ほかのログイン方法もマイページも無い
-    if (adminApi && err && (err.status === 401 || err.code === "SESSION_NOT_FRESH"))
-      return "確認できませんでした。「ログアウト」を押して、最初からログインし直してください。";
+    if (err && err.status === 429) return "操作が多すぎます。しばらく待ってからお試しください。";
+    // サービス管理者の画面は、ログイン方法が会員と違うので、画面が案内を渡す（data-failed）
+    if (failed) return failed;
     if (err && err.code === "SESSION_NOT_FRESH")
       return "時間がたったため、もう一度本人確認が必要です。マイページからやり直してください。";
-    if (err && err.status === 429) return "操作が多すぎます。しばらく待ってからお試しください。";
     if (mode === "register") return "保存できませんでした。もう一度お試しください。";
     return "このパスキーではログインできませんでした。ほかの方法でログインしてください。";
   }
@@ -118,7 +116,7 @@
         else await authenticate();
         location.assign(box.dataset.next || "/mypage");
       } catch (err) {
-        status.textContent = message(err, mode);
+        status.textContent = message(err, mode, box.dataset.failed);
         status.hidden = false;
         button.disabled = false;
       }

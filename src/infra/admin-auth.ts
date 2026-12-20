@@ -1,5 +1,6 @@
 // サービス管理者の認証（Better Auth）。会員の認証（auth.ts）とは、テーブル・Cookie・API の経路を分ける。
-// メールのコードのあと、パスキーまで確かめたセッションだけが管理の操作をできる（src/domain/admin.ts の adminStep）
+// ログインはパスキーだけで行い、メールのコードは、パスキーを登録するときの本人確認にだけ使う。
+// 管理の操作ができるのは、パスキーでのログインだけ（src/domain/admin.ts の adminStep）
 import { connect } from "cloudflare:sockets";
 import { betterAuth, type BetterAuthOptions } from "better-auth";
 import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
@@ -13,46 +14,48 @@ import { FRESH_AGE_SEC } from "../domain/session.ts";
 import { adminStore } from "./db/admins.ts";
 import type { Logger } from "./log.ts";
 import { sendCodeMail } from "./mail.ts";
-import { adminModels, adminPasskeySchema } from "./schema.ts";
+import { adminModels, adminTables } from "./schema.ts";
 
 const SESSION_SEC = 12 * 60 * 60;
-const VERIFY_PASSKEY = "/passkey/verify-authentication";
 
 type AuthContext = Parameters<typeof getSessionFromCtx>[0];
 
 /** 今のセッション。追加した列も含めて形を確かめる */
 const currentSchema = z.object({
   user: z.object({ id: z.string(), disabledAt: z.date().nullish() }),
-  session: z.object({ token: z.string(), createdAt: z.date(), passkeyVerified: z.boolean() }),
+  session: z.object({ token: z.string(), createdAt: z.date(), passkeyId: z.string().nullish() }),
 });
+/** パスキーでのログインの本文のうち、使ったパスキーを引く項目 */
+const verifiedSchema = z.object({ response: z.object({ id: z.string() }) });
 async function currentSession(ctx: AuthContext) {
   const current = await getSessionFromCtx(ctx);
   return current ? currentSchema.parse(current) : null;
 }
 
-/** パスキーの API を、メールのコードで確かめた本人だけに開く */
+/** パスキーの登録はメールのコードで確かめた本人だけに開き、ログインは使ったパスキーに結び付ける */
 const passkeyGuards = (DB: D1Database) =>
   ({
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
-        if (!ctx.path.startsWith("/passkey/")) return;
+        const registering = ["/passkey/generate-register-options", "/passkey/verify-registration"].includes(ctx.path);
+        if (!registering) return;
         const current = await currentSession(ctx);
-        if (!current || adminStep(current) === "login") throw new APIError("UNAUTHORIZED");
-        // 2 つ目以降の登録を許すと、メールのコードだけで新しいパスキーを足して、確認をすり抜けられる
-        const registering = ctx.path.endsWith("-registration") || ctx.path.endsWith("-register-options");
-        if (registering && (await adminStore(DB).passkeyCount(current.user.id)) > 0) throw new APIError("FORBIDDEN");
+        if (!current || adminStep(current) !== "passkey") throw new APIError("UNAUTHORIZED");
+        if ((await adminStore(DB).passkeyCount(current.user.id)) > 0) throw new APIError("FORBIDDEN");
       }),
     },
     databaseHooks: {
       session: {
         create: {
-          // パスキーで確かめたら、メールのコードで確かめた本人の新しいセッションに置き換える
+          // 確かめているあいだにパスキーが消されていれば、外部キーの制約でセッションを作れない
           before: async (session, ctx) => {
-            if (ctx?.path !== VERIFY_PASSKEY) return;
+            if (ctx?.path !== "/passkey/verify-authentication") return;
+            const { response } = verifiedSchema.parse(ctx.body);
+            const passkeyId = await adminStore(DB).activePasskeyId(session.userId, response.id);
+            if (!passkeyId) throw new APIError("UNAUTHORIZED");
             const current = await currentSession(ctx);
-            if (current?.user.id !== session.userId) throw new APIError("UNAUTHORIZED");
-            await ctx.context.internalAdapter.deleteSession(current.session.token);
-            return { data: { ...session, passkeyVerified: true } };
+            if (current) await ctx.context.internalAdapter.deleteSession(current.session.token);
+            return { data: { ...session, passkeyId } };
           },
         },
       },
@@ -108,12 +111,12 @@ export function createAdminAuth(
         },
       }),
       passkey({
-        schema: adminPasskeySchema,
         rpID: new URL(config.baseUrl).hostname,
         rpName: appName,
         origin,
         authenticatorSelection: { residentKey: "required", userVerification: "required" },
       }),
+      adminTables,
     ],
   });
   return {

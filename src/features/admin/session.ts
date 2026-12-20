@@ -7,13 +7,13 @@ import type { AppEnv, C } from "../../http/context.ts";
 export const adminSession = (c: C) => c.var.adminAuth.api.getSession({ headers: c.req.raw.headers });
 type AdminSession = NonNullable<Awaited<ReturnType<typeof adminSession>>>;
 
-/** パスキーの確認のあとに戻る先として受け付けるパス（オープンリダイレクト防止） */
+/** ログインのあとに戻る先として受け付けるパス（オープンリダイレクト防止） */
 export const adminReturnPath = (path: string | undefined) =>
   path && /^\/admin(\/[a-z]+)*$/.test(path) ? path : "/admin";
 
 /**
- * パスキーまで確かめた管理者だけを通す。足りなければ、ログインかパスキーの確認へ回す。
- * fresh なら、最後の確認から 10 分以内であることも求める（過ぎていれば、確認のあと next に戻る）
+ * パスキーでログインした管理者だけを通す。足りなければ、ログインかパスキーの登録へ回す。
+ * fresh なら、最後の確認から 10 分以内であることも求める（過ぎていれば、ログイン画面で確かめ直して next に戻る）
  */
 export async function requireAdmin(
   c: Context<AppEnv>,
@@ -21,8 +21,8 @@ export async function requireAdmin(
 ): Promise<AdminSession | Response> {
   const current = await adminSession(c);
   const step = adminStep(current);
-  if (!current || step === "login") return c.redirect("/admin/login");
-  if (step === "passkey" || (fresh && !isFresh(current.session.createdAt)))
-    return c.redirect(`/admin/passkey?next=${next}`);
+  if (step === "passkey") return c.redirect("/admin/passkey");
+  if (!current || step === "login" || (fresh && !isFresh(current.session.createdAt)))
+    return c.redirect(`/admin/login?next=${next}`);
   return current;
 }

@@ -1,4 +1,4 @@
-// e2e の項目: サービス管理者のログイン（メールのコードとパスキー）、招待・停止・パスキーのやり直し、操作の記録。scripts/e2e.mjs が順に読む
+// e2e の項目: サービス管理者のログイン（パスキーと、登録のときのメールのコード）、招待・停止・パスキーのやり直し、操作の記録。scripts/e2e.mjs が順に読む
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -41,7 +41,7 @@ async function openBrowser() {
   });
   return { context, page, problems };
 }
-/** メールのコードまで済ませて、パスキーの画面を開く */
+/** メールのコードまで済ませて、パスキーの登録の画面を開く */
 async function enterCode(page, email) {
   resetThrottle();
   const mark = log.length;
@@ -55,7 +55,8 @@ async function enterCode(page, email) {
 }
 async function registerPasskey(page) {
   await page.click("text=パスキーを登録する");
-  await page.click("text=パスキーで確認する");
+  await page.waitForURL(`${B}/admin/login`);
+  await page.click("text=パスキーでログインする");
   await page.waitForURL(`${B}/admin`);
 }
 /** どのログインも、確認から 1 時間たったことにする */
@@ -101,39 +102,56 @@ await step("招待されていないアドレスでも応答は同じで、コ�
   assert.match(replies[0].wrong[3][1], /3回間違えた/);
 });
 
-await step("招待された人は、パスキーを登録して確かめるまで、管理の操作ができない", async () => {
+/** 1 人目がパスキーを登録する前に、1 人目のメールのコードで入った端末 */
+const thief = await openBrowser();
+
+await step("招待された人は、パスキーを登録してログインするまで、管理の操作ができない", async () => {
+  await enterCode(thief.page, FIRST);
   const { context, page, problems } = main;
   await enterCode(page, FIRST);
   for (const path of ["/admin", "/admin/admins", "/admin/log"])
-    assert.match((await callApi(context, path)).headers()["location"], /^\/admin\/passkey/, path);
+    assert.match((await callApi(context, path)).headers()["location"], /^\/admin\/passkey$/, path);
   await registerPasskey(page);
   assert.match(await page.content(), new RegExp(`${FIRST} でログイン`));
   assert.deepEqual(problems, [], "ブラウザのエラー（CSP 違反を含む）がない");
-  assert.equal(q('SELECT 1 FROM "adminSession"').length, 1, "コードだけのセッションは残らない");
+  assert.equal(
+    q('SELECT 1 FROM "adminSession" WHERE "passkeyId" IS NULL').length,
+    1,
+    "自分のコードだけのログインは残らない",
+  );
 });
 
 await step("パスキーの登録後は、メールのコードだけでは入れず、新しいパスキーも足せない", async () => {
-  const thief = await openBrowser();
-  await enterCode(thief.page, FIRST);
-  assert.equal(await thief.page.locator("text=パスキーを登録する").count(), 0);
-  assert.equal((await callApi(thief.context, "/admin")).headers()["location"], "/admin/passkey?next=/admin");
   const options = await callApi(thief.context, "/admin/api/auth/passkey/generate-register-options");
   assert.equal(options.status(), 403);
+  assert.equal((await callApi(thief.context, "/admin/passkey")).headers()["location"], "/admin/login");
   const closed = await callApi(thief.context, "/admin/api/auth/get-session");
   assert.equal(closed.status(), 404, "使わない API は開かない");
   await thief.context.close();
+
+  resetThrottle();
+  const mark = log.length;
+  assert.equal((await new Client(UA.windows).post("/admin/login", { email: FIRST })).location, "/admin/login/code");
+  await sleep(500);
+  assert.equal(mails(mark).length, 0, "コードは届かない");
+
+  // ログアウトしても、パスキーだけでログインできる
+  await main.page.click("text=ログアウト");
+  await main.page.waitForURL(`${B}/admin/login`);
+  await main.page.click("text=パスキーでログインする");
+  await main.page.waitForURL(`${B}/admin`);
 });
 
 await step("会員と管理者のログイン状態は、互いに使えない", async () => {
   const member = new Client(UA.iphone);
   await member.loginByEmail(OTHER);
-  assert.equal((await member.get("/admin")).location, "/admin/login");
+  assert.equal((await member.get("/admin")).location, "/admin/login?next=/admin");
   assert.equal((await callApi(main.context, "/mypage")).headers()["location"], "/");
   // 会員の Cookie を管理者の名前に付け替えても通らない
   const token = member.cookies.get("better-auth.session_token");
   assert.ok(token);
   member.cookies.set("admin.session_token", token);
-  assert.equal((await member.get("/admin")).location, "/admin/login");
+  assert.equal((await member.get("/admin")).location, "/admin/login?next=/admin");
 });
 
 await step("管理者の操作には、10 分以内のパスキーでの確認が要る", async () => {
@@ -145,7 +163,7 @@ await step("管理者の操作には、10 分以内のパスキーでの確認�
     headers: { origin: B },
     maxRedirects: 0,
   });
-  assert.equal(post.headers()["location"], "/admin/passkey?next=/admin/admins");
+  assert.equal(post.headers()["location"], "/admin/login?next=/admin/admins");
   assert.equal(adminId(SECOND), undefined);
   await confirmAgain(page);
 });
@@ -189,12 +207,16 @@ await step("パスキーのやり直しで、失くした管理者が登録し�
   assert.equal(await rowOf(main.page, FIRST).locator("text=パスキーをやり直す").count(), 0, "自分には出さない");
   await rowOf(main.page, SECOND).locator("text=パスキーをやり直す").click();
   await main.page.waitForURL(`${B}/admin/admins?done=reset`);
-  assert.equal((await callApi(two.context, "/admin")).headers()["location"], "/admin/login", "ログアウトする");
-  // コードの入力から 10 分を過ぎたら、ログインからやり直すよう案内する
+  assert.equal(
+    (await callApi(two.context, "/admin")).headers()["location"],
+    "/admin/login?next=/admin",
+    "ログアウトする",
+  );
+  // コードの入力から 10 分を過ぎたら、最初からやり直すよう案内する
   await enterCode(two.page, SECOND);
   ageSessions();
   await two.page.click("text=パスキーを登録する");
-  await two.page.waitForSelector(".passkey-status:has-text('最初からログインし直してください')");
+  await two.page.waitForSelector(".passkey-status:has-text('最初からやり直してください')");
   await two.page.click("button:has-text('ログアウト')");
   await two.page.waitForURL(`${B}/admin/login`);
   await enterCode(two.page, SECOND);
@@ -221,7 +243,7 @@ await step("停止・パスキーのやり直し・招待の取り消しにも�
       headers: { origin: B },
       maxRedirects: 0,
     });
-    assert.equal(post.headers()["location"], "/admin/passkey?next=/admin/admins", operation);
+    assert.equal(post.headers()["location"], "/admin/login?next=/admin/admins", operation);
   }
   assert.deepEqual(state(), before);
   await confirmAgain(main.page);
@@ -229,32 +251,12 @@ await step("停止・パスキーのやり直し・招待の取り消しにも�
   await main.page.waitForURL(`${B}/admin/admins?done=cancelled`);
 });
 
-await step("コードで確かめた本人と違う管理者のパスキーでは、確認が通らない", async () => {
-  // 2 人目の端末（2 人目のパスキーがある）で、1 人目のコードを入れ、サーバーが求めるパスキーの指定を外して確認する
-  const { context, page } = two;
-  await enterCode(page, FIRST);
-  await page.route("**/passkey/generate-authenticate-options", async (route) => {
-    const response = await route.fetch();
-    const { allowCredentials, ...options } = await response.json();
-    assert.equal(allowCredentials.length, 1);
-    await route.fulfill({ response, json: options });
-  });
-  const verified = page.waitForResponse("**/passkey/verify-authentication");
-  await page.click("text=パスキーで確認する");
-  assert.equal((await verified).status(), 401);
-  assert.equal((await callApi(context, "/admin")).headers()["location"], "/admin/passkey?next=/admin");
-  await page.unroute("**/passkey/generate-authenticate-options");
-  await enterCode(page, SECOND);
-  await page.click("text=パスキーで確認する");
-  await page.waitForURL(`${B}/admin`);
-});
-
 await step("停止するとログイン中でもすぐ使えず、コードも届かない。最後の管理者は停止できない", async () => {
   const { page } = main;
   await page.goto(`${B}/admin/admins`);
   await rowOf(page, SECOND).locator("text=停止する").click();
   await page.waitForURL(`${B}/admin/admins?done=disabled`);
-  assert.equal((await callApi(two.context, "/admin")).headers()["location"], "/admin/login");
+  assert.equal((await callApi(two.context, "/admin")).headers()["location"], "/admin/login?next=/admin");
   resetThrottle();
   const mark = log.length;
   await new Client(UA.windows).post("/admin/login", { email: SECOND });
@@ -287,7 +289,11 @@ await step("操作の記録に、誰が・何を・対象の ID が残り、対�
 
 await step("管理者が全員入れなくなったときの手順で、パスキーを登録し直せる", async () => {
   runDocumentedSql("管理者が全員入れなくなったとき", FIRST);
-  assert.equal((await callApi(main.context, "/admin")).headers()["location"], "/admin/login", "失くした端末は使えない");
+  assert.equal(
+    (await callApi(main.context, "/admin")).headers()["location"],
+    "/admin/login?next=/admin",
+    "失くした端末は使えない",
+  );
   const fresh = await openBrowser();
   await enterCode(fresh.page, FIRST);
   await registerPasskey(fresh.page);

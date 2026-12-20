@@ -18,25 +18,48 @@ const adminRow = z.object({
 const ADMIN_COLUMNS = '"id", "email", "emailVerified", "inviteExpiresAt", "disabledAt"';
 
 /**
- * まだ参加していない招待を取り消す。前に管理者だった人（操作の記録がある人）は、誰の操作かが分かるように、
- * 行を消さずに停止中へ戻す
+ * まだ参加していない招待を取り消す。前に管理者だった人は、誰の操作かが分かるように、行を消さずに停止中へ戻す
  */
 async function cancelInvite(db: D1Database, id: string, actorId: string, now: Date) {
-  const acted = 'EXISTS (SELECT 1 FROM "auditLog" WHERE "actorId" = "adminUser"."id")';
   const log = recordIfChanged(db, "admin.cancel_invite", actorId, id, now);
   const results = await db.batch([
     db
       .prepare(
         `UPDATE "adminUser" SET "disabledAt" = ?1, "updatedAt" = ?1
-         WHERE "id" = ?2 AND "emailVerified" = 0 AND "disabledAt" IS NULL AND ${acted}`,
+         WHERE "id" = ?2 AND "emailVerified" = 0 AND "disabledAt" IS NULL AND "joinedBefore" = 1`,
       )
       .bind(now.toISOString(), id),
     log,
-    db.prepare(`DELETE FROM "adminUser" WHERE "id" = ? AND "emailVerified" = 0 AND NOT ${acted}`).bind(id),
+    db.prepare('DELETE FROM "adminUser" WHERE "id" = ? AND "emailVerified" = 0 AND "joinedBefore" = 0').bind(id),
     log,
   ]);
   return results.some((r) => r.meta.changes > 0);
 }
+
+/** 管理者のパスキーを引く */
+const passkeyQueries = (db: D1Database) => ({
+  passkeyCount: async (id: string) =>
+    (
+      await one(
+        db.prepare('SELECT COUNT(*) AS "n" FROM "adminPasskey" WHERE "userId" = ?').bind(id),
+        z.object({ n: z.number() }),
+      )
+    )?.n ?? 0,
+
+  /** 有効な管理者のパスキーの ID を、認証器の ID（credentialID）から引く */
+  activePasskeyId: async (userId: string, credentialId: string) =>
+    (
+      await one(
+        db
+          .prepare(
+            `SELECT p."id" FROM "adminPasskey" p JOIN "adminUser" u ON u."id" = p."userId"
+             WHERE p."userId" = ? AND p."credentialID" = ? AND u."emailVerified" = 1 AND u."disabledAt" IS NULL`,
+          )
+          .bind(userId, credentialId),
+        z.object({ id: z.string() }),
+      )
+    )?.id ?? null,
+});
 
 export const adminStore = (db: D1Database) => {
   /** 操作と記録をまとめて行い、操作できたかを返す。after は、操作できたかによらず行う後始末 */
@@ -44,27 +67,22 @@ export const adminStore = (db: D1Database) => {
     ((await db.batch([operation, log, ...after]))[0]?.meta.changes ?? 0) > 0;
 
   return {
+    ...passkeyQueries(db),
+
     findByEmail: (email: string) =>
       one(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" WHERE "email" = ?`).bind(email), adminRow),
 
     list: () => all(db.prepare(`SELECT ${ADMIN_COLUMNS} FROM "adminUser" ORDER BY "createdAt", "id"`), adminRow),
-
-    passkeyCount: async (id: string) =>
-      (
-        await one(
-          db.prepare('SELECT COUNT(*) AS "n" FROM "adminPasskey" WHERE "userId" = ?').bind(id),
-          z.object({ n: z.number() }),
-        )
-      )?.n ?? 0,
 
     /** 招待する。期限切れ・招待中・停止中なら招待し直す。参加済みの管理者なら何もせず false */
     invite: (email: string, actorId: string, now = new Date()) =>
       change(
         db
           .prepare(
-            `INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "inviteExpiresAt", "createdAt", "updatedAt")
-             VALUES (?1, ?2, ?2, 0, ?3, ?4, ?4)
+            `INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "inviteExpiresAt", "createdAt", "updatedAt")
+             VALUES (?1, ?2, ?2, 0, 0, ?3, ?4, ?4)
              ON CONFLICT ("email") DO UPDATE SET "emailVerified" = 0, "disabledAt" = NULL,
+               "joinedBefore" = max("joinedBefore", "disabledAt" IS NOT NULL),
                "inviteExpiresAt" = excluded."inviteExpiresAt", "updatedAt" = excluded."updatedAt"
              WHERE "emailVerified" = 0 OR "disabledAt" IS NOT NULL`,
           )
@@ -75,6 +93,14 @@ export const adminStore = (db: D1Database) => {
             now.toISOString(),
           ),
         recordIfChanged(db, "admin.invite", actorId, email, now, '(SELECT "id" FROM "adminUser" WHERE "email" = ?)'),
+        // 停止と同時に登録されたパスキーが残っていても、招待し直した人は登録からやり直す
+        [
+          db
+            .prepare(
+              'DELETE FROM "adminPasskey" WHERE "userId" IN (SELECT "id" FROM "adminUser" WHERE "email" = ? AND "emailVerified" = 0)',
+            )
+            .bind(email),
+        ],
       ),
 
     /** まだ参加していない招待を取り消す */

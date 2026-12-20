@@ -10,11 +10,17 @@ const ADMIN = "boss@example.jp";
 function addAdmin({ db }: App, id: string, email: string) {
   const now = new Date().toISOString();
   db.prepare(
-    'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+    'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, 0, ?, ?)',
   ).run(id, email, email, now, now);
 }
 
-/** メールのコードでログインし、パスキーまで確かめたことにする */
+function addPasskey({ db }: App, userId: string) {
+  db.prepare(
+    'INSERT INTO "adminPasskey" ("id", "publicKey", "userId", "credentialID", "counter", "deviceType", "backedUp") VALUES (?, ?, ?, ?, 0, ?, 1)',
+  ).run(`passkey-${userId}`, "k", userId, `credential-${userId}`, "multiDevice");
+}
+
+/** メールのコードで入ったあと、パスキーでログインしたことにする */
 async function signedInAdmin(t: TestContext) {
   const app = startApp(t);
   addAdmin(app, "boss", ADMIN);
@@ -22,7 +28,8 @@ async function signedInAdmin(t: TestContext) {
   assert.equal((await tab.post("/admin/login", { email: ADMIN })).location, "/admin/login/code");
   await app.settle();
   assert.equal((await tab.post("/admin/login/verify", { otp: lastCode(app) })).location, "/admin/passkey");
-  app.db.exec('UPDATE "adminSession" SET "passkeyVerified" = 1');
+  addPasskey(app, "boss");
+  app.db.exec('UPDATE "adminSession" SET "passkeyId" = \'passkey-boss\'');
   return { app, tab };
 }
 
@@ -34,20 +41,49 @@ test("ログインに使えない形のメールアドレスは招待しない",
   assert.equal(app.db.prepare('SELECT 1 FROM "adminUser" WHERE "id" <> ?').all("boss").length, 0);
 });
 
-test("ほかの送り元がコードを何度も頼んでも、管理者は自分の端末からログインできる", async (t) => {
+test("コードは、送り元を変えても、同じアドレスに 1 時間 5 通まで", async (t) => {
   const app = startApp(t);
   addAdmin(app, "boss", ADMIN);
-  const other = app.browser();
-  other.headers.set("cf-connecting-ip", "198.51.100.7");
+  const replies = [];
   for (let i = 0; i < 6; i++) {
-    await other.post("/admin/login", { email: ADMIN });
+    const tab = app.browser();
+    tab.headers.set("cf-connecting-ip", `198.51.100.${i}`);
+    replies.push((await tab.post("/admin/login", { email: ADMIN })).status);
     app.db.exec('UPDATE "throttle" SET "lastAt" = "lastAt" - 200000');
   }
-  assert.equal((await other.post("/admin/login", { email: ADMIN })).status, 400, "同じ送り元は上限で止める");
+  await app.settle();
+  assert.deepEqual(replies, [302, 302, 302, 302, 302, 400]);
+  assert.equal(app.mails().length, 5);
+});
+
+test("パスキーを登録した管理者には、応答は同じままコードを送らず、先に届いたコードも使えない", async (t) => {
+  const app = startApp(t);
+  addAdmin(app, "boss", ADMIN);
   const tab = app.browser();
+  await tab.post("/admin/login", { email: ADMIN });
+  await app.settle();
+  const otp = lastCode(app);
+  addPasskey(app, "boss");
+  assert.equal((await tab.post("/admin/login/verify", { otp })).status, 400);
+  app.db.exec('DELETE FROM "throttle"');
   assert.equal((await tab.post("/admin/login", { email: ADMIN })).location, "/admin/login/code");
   await app.settle();
-  assert.equal((await tab.post("/admin/login/verify", { otp: lastCode(app) })).location, "/admin/passkey");
+  assert.equal(app.mails().length, 1);
+  assert.equal(app.db.prepare('SELECT 1 FROM "adminSession"').all().length, 0);
+});
+
+test("コードだけで入った人は、パスキーが登録されたら、登録の画面にも API にも進めない", async (t) => {
+  const app = startApp(t);
+  addAdmin(app, "boss", ADMIN);
+  const tab = app.browser();
+  await tab.post("/admin/login", { email: ADMIN });
+  await app.settle();
+  await tab.post("/admin/login/verify", { otp: lastCode(app) });
+  assert.equal((await tab.get("/admin")).location, "/admin/passkey");
+  assert.equal((await tab.get("/admin/passkey")).status, 200);
+  addPasskey(app, "boss");
+  assert.equal((await tab.get("/admin/passkey")).location, "/admin/login");
+  assert.equal((await tab.get("/admin/api/auth/passkey/generate-register-options")).status, 403);
 });
 
 test("Turnstile を設定していれば、確認が通らないとコードを送らない", async (t) => {

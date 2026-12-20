@@ -85,17 +85,36 @@ export const adminModels = {
     additionalFields: {
       inviteExpiresAt: { type: "date", required: false, input: false },
       disabledAt: { type: "date", required: false, input: false },
+      // 前に管理者だった人の、招待し直しか。取り消しても、誰の操作かが分かるように行を残す
+      joinedBefore: { type: "boolean", required: true, defaultValue: false, input: false },
     },
   },
   session: {
     modelName: "adminSession",
     additionalFields: {
-      // パスキーまで確かめたログインか。メールのコードだけのログインでは偽で、管理の操作はできない
-      passkeyVerified: { type: "boolean", required: true, defaultValue: false, input: false },
+      // ログインに使ったパスキー。メールのコードだけのログインでは空で、管理の操作はできない。
+      // パスキーを消すと、そのパスキーでのログインも DB が消す
+      passkeyId: {
+        type: "string",
+        required: false,
+        input: false,
+        references: { model: "passkey", field: "id", onDelete: "cascade" },
+      },
     },
   },
   account: { modelName: "adminAccount" },
   verification: { modelName: "adminVerification" },
 } satisfies Pick<BetterAuthOptions, "user" | "session" | "account" | "verification">;
 
-export const adminPasskeySchema = { passkey: { modelName: "adminPasskey" } };
+/** サービス管理者のパスキーは 1 人 1 つ（同時に登録しても、DB が 2 つ目を断る）。passkey プラグインの後に置く */
+export const adminTables = {
+  id: "admin-tables",
+  schema: {
+    passkey: {
+      modelName: "adminPasskey",
+      fields: {
+        userId: { type: "string", required: true, unique: true, references: { model: "user", field: "id" } },
+      },
+    },
+  },
+} satisfies BetterAuthPlugin;

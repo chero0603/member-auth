@@ -18,14 +18,14 @@ function admins() {
   const iso = NOW.toISOString();
   for (const id of ["a1", "a2"]) {
     db.prepare(
-      'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+      'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, 0, ?, ?)',
     ).run(id, "", `${id}@example.jp`, iso, iso);
-    db.prepare(
-      'INSERT INTO "adminSession" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId", "passkeyVerified") VALUES (?, ?, ?, ?, ?, ?, 1)',
-    ).run(id, new Date(T0 + DAY).toISOString(), id, iso, iso, id);
     db.prepare(
       'INSERT INTO "adminPasskey" ("id", "publicKey", "userId", "credentialID", "counter", "deviceType", "backedUp") VALUES (?, ?, ?, ?, 0, ?, 1)',
     ).run(id, "k", id, id, "multiDevice");
+    db.prepare(
+      'INSERT INTO "adminSession" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId", "passkeyId") VALUES (?, ?, ?, ?, ?, ?, ?)',
+    ).run(id, new Date(T0 + DAY).toISOString(), id, iso, iso, id, id);
   }
   const ids = (table: string) =>
     db
@@ -120,22 +120,49 @@ test("パスキーの無い管理者にやり直しを頼んでも、操作で�
   assert.equal(await store.resetPasskey("none", "a1", NOW), false);
 });
 
-test("招待の取り消し: 操作の記録がある管理者は、招待し直してから取り消しても残り、誰の操作かが分かる", async () => {
-  const { store, binding } = admins();
-  await store.invite("new@example.jp", "a2", NOW);
+test("招待の取り消し: 参加したことのない人は消し、前に管理者だった人は停止中に戻す", async () => {
+  const { store } = admins();
+  await store.invite("new@example.jp", "a1", NOW);
   const invited = await store.findByEmail("new@example.jp");
   assert.ok(invited);
   assert.equal(await store.cancelInvite(invited.id, "a1", NOW), true);
-  assert.equal(await store.findByEmail("new@example.jp"), null, "何もしていない人は消す");
+  assert.equal(await store.findByEmail("new@example.jp"), null);
 
   await store.disable("a2", "a1", NOW);
-  await store.invite("a2@example.jp", "a1", NOW);
+  // 招待し直しの期限を延ばしても、前に管理者だったことは変わらない
+  for (let i = 0; i < 2; i++) await store.invite("a2@example.jp", "a1", NOW);
   assert.equal(await store.cancelInvite("a2", "a1", NOW), true);
+  assert.equal(await store.cancelInvite("a2", "a1", NOW), false, "取り消し済み");
   const cancelled = await store.findByEmail("a2@example.jp");
   assert.ok(cancelled);
   assert.equal(adminStatus(cancelled, T0), "disabled");
-  const { entries } = await auditLogStore(binding).list(1);
-  assert.ok(entries.some((e) => e.actor === "a2@example.jp"));
+});
+
+test("パスキーは 1 人 1 つで、消したパスキーではログイン状態を残せず、作れない", async () => {
+  const { store, db, ids } = admins();
+  const passkey = db.prepare(
+    'INSERT INTO "adminPasskey" ("id", "publicKey", "userId", "credentialID", "counter", "deviceType", "backedUp") VALUES (?, ?, ?, ?, 0, ?, 1)',
+  );
+  assert.throws(() => passkey.run("second", "k", "a2", "second", "multiDevice"), /UNIQUE/);
+  assert.equal(await store.activePasskeyId("a2", "a2"), "a2");
+  assert.equal(await store.activePasskeyId("a1", "a2"), null, "ほかの管理者のもの");
+
+  db.exec(`DELETE FROM "adminPasskey" WHERE "userId" = 'a2'`);
+  assert.deepEqual(ids("adminSession"), ["a1"]);
+  // 確認の途中でパスキーが消されたとき
+  assert.throws(
+    () =>
+      db.exec(`INSERT INTO "adminSession" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId", "passkeyId")
+        VALUES ('late', '', 'late', '', '', 'a2', 'a2')`),
+    /FOREIGN KEY/,
+  );
+
+  // 停止と同時に登録されたパスキーは使えず、招待し直すと消える
+  await store.disable("a2", "a1", NOW);
+  passkey.run("a2", "k", "a2", "a2", "multiDevice");
+  assert.equal(await store.activePasskeyId("a2", "a2"), null);
+  await store.invite("a2@example.jp", "a1", NOW);
+  assert.equal(await store.passkeyCount("a2"), 0);
 });
 
 test("同じ人の招待が同時に 2 回届いても、どちらも受け付け、同じ 1 人の招待として記録する", async () => {

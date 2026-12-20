@@ -8,7 +8,7 @@ export const AUDIT_LOG_DAYS = 365;
 type AdminAccount = { emailVerified: boolean; inviteExpiresAt: Date | null; disabledAt: Date | null };
 type AdminSession = {
   user: { disabledAt?: Date | null | undefined };
-  session: { createdAt: Date; passkeyVerified: boolean };
+  session: { createdAt: Date; passkeyId?: string | null | undefined };
 };
 
 export type AdminStatus = "active" | "invited" | "expired" | "disabled";
@@ -19,17 +19,17 @@ export function adminStatus(admin: AdminAccount, now = Date.now()): AdminStatus 
   return admin.inviteExpiresAt && admin.inviteExpiresAt.getTime() > now ? "invited" : "expired";
 }
 
-/** ログインのコードを送ってよいか（参加済みか、期限内の招待） */
+/** 管理画面に入ってよい人か（参加済みか、期限内の招待） */
 export const canSignInAsAdmin = (admin: AdminAccount | null, now = Date.now()) =>
   admin !== null && ["active", "invited"].includes(adminStatus(admin, now));
 
 /**
- * 次にしてもらうこと。login = メールのコードから、passkey = パスキーの登録か確認、ready = 管理の操作ができる。
- * メールのコードだけのログインは、パスキーに進むための 10 分間だけ有効
+ * 次にしてもらうこと。login = ログイン、passkey = パスキーの登録、ready = 管理の操作ができる。
+ * メールのコードだけのログインは、パスキーを登録するための 10 分間だけ有効
  */
 export function adminStep(current: AdminSession | null, now = Date.now()): "login" | "passkey" | "ready" {
   if (!current || current.user.disabledAt) return "login";
-  if (current.session.passkeyVerified) return "ready";
+  if (current.session.passkeyId) return "ready";
   return isFresh(current.session.createdAt, now) ? "passkey" : "login";
 }
 
