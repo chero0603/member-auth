@@ -8,8 +8,7 @@ export type KitConfig = {
   /** Issue を管理する GitHub の Project（owner はユーザーか organization）。GitHub の流れ（github のプリセット）を使わなければ書かない */
   project?: { owner: string; number: number };
   /**
-   * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）と、
-   * 1 ファイルの整形（空白で区切ったコマンド。シェルを通さず、後ろにファイルの名前を付けて実行する）
+   * 依存を入れる・検査（Stop フック）・通しの確かめ（node kit/verify.mjs）・秘密の値の検査（どれもシェルで実行する）
    */
   commands: {
     install: string;
@@ -19,10 +18,7 @@ export type KitConfig = {
     check: string;
     test: string;
     secrets: string;
-    format: string;
   };
-  /** 編集したときに commands.format で整形するファイルの拡張子 */
-  formatExtensions: string[];
   /** 依存を決めるファイル（変えると依存の承認が要り、node kit/verify.mjs が入れ直す） */
   dependencyFiles: string[];
   /** 手元の確かめを CI と同じ Node の版で行うための、版を書いたファイル（Node を使わないプロジェクトでは書かない） */
@@ -170,9 +166,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
       fast: commands["fast"] === undefined ? undefined : command("fast"),
       test: command("test"),
       secrets: command("secrets"),
-      format: command("format"),
     },
-    formatExtensions: need("formatExtensions", root["formatExtensions"], isTexts, "文字列の配列"),
     dependencyFiles: need("dependencyFiles", root["dependencyFiles"], isTexts, "文字列の配列"),
     securityReviewPaths: need("securityReviewPaths", root["securityReviewPaths"], isTexts, "文字列の配列"),
     docs: {
@@ -200,9 +194,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
         ...(config.commands.fast ? { fast: config.commands.fast } : {}),
         test: checked(config.commands.test),
         secrets: checked(config.commands.secrets),
-        format: checked(config.commands.format),
       },
-      formatExtensions: checked(config.formatExtensions),
       dependencyFiles: checked(config.dependencyFiles),
       ...(isText(nodeVersionFile) ? { nodeVersionFile } : {}),
       securityReviewPaths: checked(config.securityReviewPaths),

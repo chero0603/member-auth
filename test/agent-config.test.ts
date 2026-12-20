@@ -95,21 +95,11 @@ const scriptsOf = (w: Wiring, event: string) => [...new Set((w.get(event) ?? [])
 const matcherOf = (w: Wiring, event: string, script: string) =>
   w.get(event)?.find((g) => g.scripts.includes(script))?.matcher;
 
-/** Codex に無い出来事（公式の資料の一覧に無い）。Codex では、道具の失敗も PostToolUse で届く */
-const NOT_IN_CODEX = new Set(["PostToolUseFailure"]);
-
 test("フックは、.claude/settings.json（Claude Code・Copilot）と .codex/hooks.json（Codex）で、同じ出来事に同じスクリプトを呼ぶ", () => {
   const claude = wiring(".claude/settings.json");
   const codex = wiring(".codex/hooks.json");
-  for (const event of new Set([...claude.keys(), ...codex.keys()])) {
-    if (NOT_IN_CODEX.has(event))
-      assert.ok(!codex.has(event), `Codex に無い出来事 ${event} を .codex/hooks.json に書いている`);
-    else assert.deepEqual(scriptsOf(codex, event), scriptsOf(claude, event), `${event} で呼ぶスクリプトが違う`);
-  }
-  // 日本語のリマインダーは、道具を使った後（失敗も）に毎回
-  for (const event of ["PostToolUse", "PostToolUseFailure"])
-    assert.equal(matcherOf(claude, event, "ja-reminder.mjs"), "");
-  assert.equal(matcherOf(codex, "PostToolUse", "ja-reminder.mjs"), "");
+  for (const event of new Set([...claude.keys(), ...codex.keys()]))
+    assert.deepEqual(scriptsOf(codex, event), scriptsOf(claude, event), `${event} で呼ぶスクリプトが違う`);
   // 秘密の値のファイルの拒否は、ファイルを開く道具に当てる（Copilot は matcher を名前全体に当てる正規表現として読む）
   const files = new RegExp(`^(?:${matcherOf(claude, "PreToolUse", "private-files.mjs")})$`);
   for (const tool of ["Read", "Edit", "Write", "Grep", "Glob"]) assert.match(tool, files);

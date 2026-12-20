@@ -9,10 +9,8 @@
           "decisions": "node kit/analyze-mutation.mjs --all",
           "check": "",
           "test": "",
-          "secrets": "",
-          "format": ""
+          "secrets": ""
         },
-        "formatExtensions": [],
         "dependencyFiles": [],
         "securityReviewPaths": [
           ".nvmrc",

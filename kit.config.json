@@ -7,10 +7,8 @@
     "fast": "npm run -s check:fast",
     "check": "npm run -s check",
     "test": "npm test",
-    "secrets": "npm run -s check:secrets",
-    "format": "node node_modules/@biomejs/biome/bin/biome format --write --no-errors-on-unmatched"
+    "secrets": "npm run -s check:secrets"
   },
-  "formatExtensions": [".js", ".cjs", ".mjs", ".ts", ".cts", ".mts", ".json", ".jsonc", ".css"],
   "dependencyFiles": ["package.json", "package-lock.json"],
   "nodeVersionFile": ".nvmrc",
   "securityReviewPaths": [
