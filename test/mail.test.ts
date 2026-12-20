@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
 import {
+  adminInviteMail,
   emailChangedMail,
   type Mail,
   newDeviceMail,
@@ -125,6 +126,7 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     accountDeletedMail(config, "taro@example.jp", WHEN),
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
+    adminInviteMail(config, "taro@example.jp"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -154,5 +156,11 @@ test("通知のメールの本文: 何があったか、日時と内容、操作
   assert.equal(
     emailChangedMail(config, to, WHEN, "ne*@example.jp")?.text,
     `テスト会員の会員情報のメールアドレスを変更しました。このアドレスには、今後はお知らせが届きません。\n\n日時：${WHEN}（日本時間）\n新しいメールアドレス：ne*@example.jp\n\nご自身の操作であれば、対応は不要です。\n心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の「メールアドレスが使えなくなった方」をご覧ください。顔・指紋、LINE、Google のどれかでログインできれば、マイページでメールアドレスを戻せます。${footer}`,
+  );
+  const invite = adminInviteMail(config, to);
+  assert.deepEqual([invite?.to, invite?.subject], [to, "【テスト会員】管理者への招待"]);
+  assert.equal(
+    invite?.text,
+    `テスト会員の管理者に招待されました。\n\n7日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、「はじめて使う方」にこのメールアドレスを入力してください。\n心当たりがない場合は、このメールを削除してください。${footer}`,
   );
 });

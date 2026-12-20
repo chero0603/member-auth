@@ -1,7 +1,7 @@
 // Better Auth が管理しないアプリ側のテーブル。
 // プラグインとして登録すると、マイグレーション生成（scripts/generate-migration.mjs）の対象になる。
 // このファイルは Node から直接読み込むため、相対 import を書かない。
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 
 export const appTables = {
   id: "app-tables",
@@ -61,6 +61,59 @@ export const appTables = {
         state: { type: "string", required: true, index: true },
         nextAttemptAt: { type: "date", required: true, index: true },
         lockedUntil: { type: "date", required: false },
+      },
+    },
+    // サービス管理者の操作の記録。管理者や対象を消しても残すので、ID は参照（外部キー）にしない。連絡先などの値は入れない
+    auditLog: {
+      fields: {
+        actorId: { type: "string", required: true },
+        action: { type: "string", required: true },
+        targetId: { type: "string", required: true },
+        createdAt: { type: "date", required: true, index: true },
+      },
+    },
+  },
+} satisfies BetterAuthPlugin;
+
+/**
+ * サービス管理者のテーブル。会員とはテーブルごと分ける（src/infra/admin-auth.ts）。
+ * 招待は、パスキーの無い管理者の行と、登録の期限（inviteExpiresAt）で表す
+ */
+export const adminModels = {
+  user: {
+    modelName: "adminUser",
+    additionalFields: {
+      inviteExpiresAt: { type: "date", required: false, input: false },
+      disabledAt: { type: "date", required: false, input: false },
+      // 前に管理者だった人の、招待し直しか。取り消しても、誰の操作かが分かるように行を残す
+      joinedBefore: { type: "boolean", required: true, defaultValue: false, input: false },
+    },
+  },
+  session: {
+    modelName: "adminSession",
+    additionalFields: {
+      // ログインに使ったパスキー。メールのコードだけのログインでは空で、管理の操作はできない。
+      // パスキーを消すと、そのパスキーでのログインも DB が消す
+      passkeyId: {
+        type: "string",
+        required: false,
+        input: false,
+        references: { model: "passkey", field: "id", onDelete: "cascade" },
+      },
+    },
+  },
+  account: { modelName: "adminAccount" },
+  verification: { modelName: "adminVerification" },
+} satisfies Pick<BetterAuthOptions, "user" | "session" | "account" | "verification">;
+
+/** サービス管理者のパスキーは 1 人 1 つ（同時に登録しても、DB が 2 つ目を断る）。passkey プラグインの後に置く */
+export const adminTables = {
+  id: "admin-tables",
+  schema: {
+    passkey: {
+      modelName: "adminPasskey",
+      fields: {
+        userId: { type: "string", required: true, unique: true, references: { model: "user", field: "id" } },
       },
     },
   },

@@ -150,7 +150,7 @@ npx wrangler secret put TURNSTILE_SECRET_KEY
   3. [SMTP 認証のアクセス制限](https://www.xserver.ne.jp/manual/man_mail_smtpsecurity.php)を維持して試します。Workers の接続元によっては拒否されます。対象ドメインの他のメール利用者にも影響するので、一律に解除せず、安全に分離できない場合は別の送信経路を検討します。
   4. 公開前に管理者が検証用 Worker で、自分の宛先に画面から確認コードを送り、送信待ちのテスト通知も 5 分ごとの処理から送ります。TLS 接続後の AUTH PLAIN の成功、実受信、受信ヘッダーの SPF・DKIM・DMARC の判定を確認します。認証文字列や本文を記録せず、送信開始から SMTP の受付までと受信までを分けて測ります。遅延試験はダミーの SMTP で行い、タイムアウト時に送信処理がその場で再送しないことを確かめます。
   5. [送信数の目安](https://www.xserver.ne.jp/support/faq/service_mail_transmission_limit.php)は 1 時間 1,500 通、1 日 15,000 通です。契約条件を確認し、他用途・再送も含む直近 1 時間と 1 日の通数が各目安の 70% に達したら原因を調べます。送信量の増加、確認コードの遅延・不達、認証拒否が続く場合は専用の送信サービスへの移行を検討します。
-- **Cloudflare Turnstile**（任意）：メールアドレスでのログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
+- **Cloudflare Turnstile**（任意）：会員のメールアドレスでのログイン画面と、管理画面のログイン画面のボット対策です。使うとその画面だけ外部の JavaScript を読み込みます。
 
 ### 5. デプロイ
 
@@ -230,10 +230,10 @@ npx wrangler whoami
 
 ### 4. 無料のレート制限を試す
 
-[Rate Limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) の Free 枠はゾーンで 1 ルールです。既存の用途があれば上書きしません。候補は IP ごとに次の 2 パスを完全一致でまとめて数える設定です。
+[Rate Limiting](https://developers.cloudflare.com/waf/rate-limiting-rules/) の Free 枠はゾーンで 1 ルールです。既存の用途があれば上書きしません。候補は IP ごとに次の 4 パスを完全一致でまとめて数える設定です。
 
 ```text
-http.request.uri.path in {"/login/email" "/login/email/resend"}
+http.request.uri.path in {"/login/email" "/login/email/resend" "/admin/login" "/admin/login/resend"}
 ```
 
 ホストや HTTP メソッドで絞れません。送信の POST に加えて画面の GET・再表示、同じ出口 IP の別端末、同じゾーンの別ホストの同一パスも対象です。先に同一 IP の複数端末でこれらを試し、通常ピークに余裕を持たせて期間・回数・遮断時間を決めます。検証用ゾーンだけで一時的に低い回数にして少数の GET で遮断と解除後の回復を確認し、候補値に戻して再試験します。衝突する場合は再送だけに絞り、それでも影響があれば適用を見送ります。認証 API 全体には掛けず、D1 の宛先別・IP 別制限と Better Auth の制限も維持します。
@@ -252,6 +252,24 @@ http.request.uri.path in {"/login/email" "/login/email/resend"}
 - メールアドレスの登録・変更では、ほかの会員が使っているアドレスにはコードを送らないので、送るアドレスより早く応答します。応答時間の差から、そのアドレスが使われているかを推測できます（すでにいる会員が `/onboarding` でメールアドレスを登録するときは、その場で「すでに別の会員情報で使われています」と出します。どちらも `docs/security.md` の「残る危険」で受け入れています）。回数制限（アドレスごと・IP アドレスごと）で、試せる回数を抑えています。
 - `BASE_URL` が `https://` のとき、Cookie は `Secure` 付き（端末の識別 Cookie は `__Host-` 付き）になり、HSTS ヘッダーも付きます。
 - LINE アプリ内のブラウザではパスキーが使えない場合があります。その場合は Safari や Chrome で開き直すよう画面に案内しています。
+
+### 最初のサービス管理者を招待するとき
+
+2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、「はじめて使う方」にそのメールアドレスを入力して、届いたコードを入れ、パスキーを登録します。
+
+```sh
+npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, joinedBefore, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now')) ON CONFLICT (email) DO UPDATE SET inviteExpiresAt = excluded.inviteExpiresAt"
+```
+
+7 日を過ぎてしまったら、同じコマンドをもう一度流すと、期限が延びます。1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
+
+### 管理者が全員入れなくなったとき
+
+パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーとログイン状態を消します（失くした端末がログイン中のことがあるため）。本人は、7 日以内に、はじめて使うときと同じ手順で登録し直します。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
+
+```sh
+npx wrangler d1 execute DB --remote --command "UPDATE adminUser SET inviteExpiresAt = strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), joinedBefore = 1 WHERE email = '<メールアドレス>'; DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>'); DELETE FROM adminSession WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
+```
 
 ### 不適切なアイコンを消すとき
 

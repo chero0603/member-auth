@@ -3,8 +3,9 @@
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { passkey } from "@better-auth/passkey";
 import { getMigrations } from "better-auth/db/migration";
-import { appTables } from "../src/infra/schema.ts";
+import { adminModels, adminTables, appTables } from "../src/infra/schema.ts";
 import { memoryD1 } from "./d1.ts";
 
 /** 表の形: 列（名前・型・必須か）、索引（一意か・列）、参照（列・参照先・消したとき）。並び順と索引の名前は問わない */
@@ -30,8 +31,15 @@ test("マイグレーションを当てた表は、定義（src/infra/schema.ts�
     plugins: [appTables],
   });
   await runMigrations();
+  const admin = await getMigrations({
+    database: defined,
+    telemetry: { enabled: false },
+    ...adminModels,
+    plugins: [passkey(), adminTables],
+  });
+  await admin.runMigrations();
   const { db: migrated } = memoryD1();
-  for (const table of ["user", "knownDevice", "throttle"]) {
+  for (const table of ["user", "knownDevice", "throttle", "auditLog", "adminUser", "adminSession", "adminPasskey"]) {
     const expected = shape(defined, table);
     assert.ok(expected.columns.length >= 5, table);
     assert.deepEqual(shape(migrated, table), expected, table);

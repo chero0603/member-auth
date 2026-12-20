@@ -7,6 +7,7 @@ import type { Count } from "../domain/code-outcome.ts";
 import type { Context } from "hono";
 import type { AppConfig } from "../config.ts";
 import type { Mail } from "../domain/mail.ts";
+import type { AdminAuth } from "../infra/admin-auth.ts";
 import type { Auth } from "../infra/auth.ts";
 import type { IconStore } from "../infra/icons.ts";
 import type { Store } from "../infra/store.ts";
@@ -18,6 +19,8 @@ export type Session = NonNullable<Awaited<ReturnType<Auth["api"]["getSession"]>>
 export type Services = {
   /** Better Auth の API とリクエストの処理（options は src/infra/auth.ts の外に出さない） */
   auth: Auth;
+  /** サービス管理者の認証。会員とはテーブルも Cookie も別（src/infra/admin-auth.ts） */
+  adminAuth: AdminAuth;
   /** D1 の読み書き（src/infra/store.ts） */
   store: Store;
   /** 通知メールを送信待ちに保存して、バックグラウンドで送る */
