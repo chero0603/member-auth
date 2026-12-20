@@ -40,7 +40,12 @@ export function defaultBranch() {
 
 // オフライン検査用。隔離環境には origin/HEAD も渡す。
 export function localBranch() {
-  return cached() ?? defaultBranch();
+  // CI と隔離環境の使い捨ての複製にだけ、取得時に照合した参照がある。
+  const checkout = read("git", "symbolic-ref", "-q", "refs/kit/checkout");
+  if (!checkout) return defaultBranch();
+  const name = checked(cached());
+  if (checkout !== `refs/remotes/origin/${name}`) throw new Error("取得時の既定と origin/HEAD が一致しません。");
+  return name;
 }
 
 if (import.meta.main) console.log(defaultBranch());

@@ -22,13 +22,17 @@ function evidence(repo, number, head, branch, base, tree, primary) {
   check(!review, review);
 
   // 別のワークフローや手動実行、以前の成功、ジョブのスキップを合格として扱わない。
-  // run の pull_requests はマージ後に空になるので見ない。ci.yml の pull_request は 既定ブランチ 向けの PR だけで動くため、
-  // event と、PR のブランチ（同じ SHA の別の PR と分ける）と最新コミット（head）で、この PR の CI と分かる（#223）
+  // マージ後は run の pull_requests が空になる。対象変更前の成功を使わないよう、
+  // ci.yml が実行時に記録した PR 番号・対象ブランチも照合する。
   const query = `event=pull_request&branch=${encodeURIComponent(branch)}&head_sha=${head}&per_page=1`;
   const [latest] = api(`actions/workflows/ci.yml/runs?${query}`).workflow_runs;
   const success = (item) => item?.status === "completed" && item.conclusion === "success";
   check(
-    success(latest) && latest.head_sha === head && latest.head_branch === branch && latest.event === "pull_request",
+    success(latest) &&
+      latest.display_title === `ci pull_request ${number} ${primary}` &&
+      latest.head_sha === head &&
+      latest.head_branch === branch &&
+      latest.event === "pull_request",
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
   // 失敗ジョブだけを再実行すると、成功済みの別ジョブは最新回に含まれない。

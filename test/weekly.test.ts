@@ -1,6 +1,10 @@
 // 週 1 回の定期の起動（kit/weekly.mjs）の判定と、Claude Code に渡す指示の文（kit/weekly.ts）
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { WEEKLY_PROMPT, weeklyStep } from "../kit/weekly.ts";
 
@@ -37,4 +41,63 @@ test("指示の文に書いたリポジトリのパスは、すべて実在す�
     "指示の文のパスを拾える",
   );
   for (const path of paths) assert.ok(existsSync(path), `${path} が無い`);
+});
+
+test("週次処理は両方あっても既定の master を使い、判定不能や矛盾時は起動しない", (t) => {
+  const base = mkdtempSync(join(tmpdir(), "weekly-"));
+  t.after(() => rmSync(base, { recursive: true, force: true }));
+  const remote = join(base, "remote.git");
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], {
+      cwd: base,
+      encoding: "utf8",
+    }).trim();
+  git("init", "-q", "--bare", "-b", "master", remote);
+  git("init", "-q", "-b", "main");
+  git("remote", "add", "origin", remote);
+  mkdirSync(join(base, "kit"));
+  writeFileSync(join(base, "kit/attention.mjs"), "process.exit(0);");
+  writeFileSync(join(base, "kit/worktree-setup.mjs"), "process.exit(0);");
+  git("add", "kit");
+  git("commit", "-qm", "既定の版");
+  const master = git("rev-parse", "HEAD");
+  git("push", "-q", "origin", "HEAD:refs/heads/master");
+  git("commit", "--allow-empty", "-qm", "別の版");
+  git("push", "-q", "origin", "main");
+  const stub = join(base, "cli.cjs");
+  writeFileSync(
+    stub,
+    `
+    const cp=require("node:child_process");
+    const run=cp.spawnSync;
+    cp.spawnSync=(cmd,args,options)=>{
+      if(cmd!=="claude") return run(cmd,args,options);
+      console.log("起動 "+cp.execFileSync("git",["rev-parse","HEAD"],{cwd:options.cwd,encoding:"utf8"}).trim());
+      return {status:0};
+    };
+    require("node:module").syncBuiltinESMExports();`,
+  );
+  const start = () =>
+    spawnSync("node", ["--require", stub, fileURLToPath(new URL("../kit/weekly.mjs", import.meta.url))], {
+      cwd: base,
+      encoding: "utf8",
+    });
+  git("remote", "set-head", "origin", "main");
+  const mismatch = start();
+  assert.notEqual(mismatch.status, 0);
+  assert.doesNotMatch(mismatch.stdout, /起動 [0-9a-f]{40}/);
+  git("remote", "set-head", "origin", "master");
+  const result = start();
+  assert.equal(result.status, 0, result.stderr);
+  assert.ok(result.stdout.includes("起動 " + master), result.stdout);
+  git("--git-dir", remote, "symbolic-ref", "HEAD", "refs/heads/unknown");
+  const unknown = start();
+  assert.notEqual(unknown.status, 0);
+  assert.doesNotMatch(unknown.stdout, /起動 [0-9a-f]{40}/);
+});
+
+test("Windows でも既定ブランチをシェルの環境変数として参照する", () => {
+  const workflow = readFileSync(new URL("../.github/workflows/cross-platform.yml", import.meta.url), "utf8");
+  assert.match(workflow, /Set origin HEAD\s+shell: bash\s+env:\s+PRIMARY: [^\n]+\s+run: [|]/);
+  assert.ok(workflow.includes('git remote set-head origin "$PRIMARY"'));
 });

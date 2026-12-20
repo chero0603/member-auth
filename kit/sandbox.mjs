@@ -402,6 +402,7 @@ if (action === "start") {
     `git init -q ${names.repo} && cd ${names.repo}`,
     `git fetch -q /tmp/repo.bundle "refs/heads/$1:refs/heads/$1" "refs/remotes/origin/${primary}:refs/remotes/origin/${primary}"`,
     `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/${primary}`,
+    `git symbolic-ref refs/kit/checkout refs/remotes/origin/${primary}`,
     'git checkout -q "$1" && git remote add origin "$2" && git config user.name "$3" && git config user.email "$4"',
   ].join("\n");
   const steps = [

@@ -198,7 +198,7 @@ cp.execFileSync=(cmd,args)=>{
         if(mode==="offline") throw Error("offline");
         if(!url.includes("branch=chore%2F1-task&")) throw Error("PR のブランチで絞っていない: "+url);
         // マージ後は GitHub が pull_requests を空にする（merged）。other は同じ SHA の別ブランチの PR の run
-        return encode({workflow_runs:mode==="absent"?[]:[{...ok,id:42,run_attempt:2,
+        return encode({workflow_runs:mode==="absent"?[]:[{...ok,id:42,run_attempt:2,display_title:mode==="missing-title"?null:"ci pull_request 9 "+(mode==="old-target"?"master":target),
           head_branch:mode==="other"?"chore/2-copy":"chore/1-task",
           event:mode==="dispatch"?"workflow_dispatch":"pull_request",
           conclusion:mode==="red"?"failure":"success",head_sha:mode==="old"?base:head,pull_requests:mode==="merged"?[]:[pr]}]});
@@ -247,6 +247,8 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     assert.equal(r.stdout.trim(), `MERGE pr merge 9 --repo o/r --squash --match-head-commit ${head}`);
   }
   for (const mode of [
+    "old-target",
+    "missing-title",
     "conflict",
     "unknown",
     "wrong-base",
@@ -277,6 +279,8 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "merged",
     "retry-ci",
     "retry-decisions",
+    "old-target",
+    "missing-title",
     "conflict",
     "unknown",
     "wrong-base",
@@ -310,7 +314,12 @@ test("PR・main の検査と両エージェントのフックを登録する", (
   const ci = read(".github/workflows/ci.yml");
   assert.match(
     ci,
-    /pull_request:\s+branches: \[main, master\]\s+types: \[opened, reopened, synchronize, ready_for_review\]/,
+    /pull_request:\s+branches: \[main, master\]\s+types: \[opened, reopened, synchronize, ready_for_review, edited\]/,
+  );
+  assert.ok(
+    ci.includes(
+      "run-name: ci ${{ github.event_name }} ${{ github.event.pull_request.number || github.sha }} ${{ github.base_ref || github.ref_name }}",
+    ),
   );
   assert.match(ci, /push:\s+branches: \[main, master\]/);
   for (const condition of [

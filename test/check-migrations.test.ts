@@ -25,7 +25,9 @@ function repo(): string {
   writeFileSync(join(dir, "migrations/0001_init.sql"), 'create table "a" ("id" text);\n');
   git(dir, "add", ".");
   git(dir, "commit", "-q", "-m", "init");
-  git(dir, "remote", "add", "origin", dir);
+  const origin = join(dir, ".git", "remote.git");
+  git(dir, "clone", "-q", "--bare", dir, origin);
+  git(dir, "remote", "add", "origin", origin);
   git(dir, "fetch", "-q", "origin");
   git(dir, "remote", "set-head", "origin", "main");
   git(dir, "switch", "-q", "-c", "feature");
@@ -58,4 +60,14 @@ test("当て済みのマイグレーションを書き換える・消す・名�
     assert.match(r.stderr, /当て済みのマイグレーションを変えています/);
     assert.match(r.stderr, /0001_init\.sql/);
   }
+});
+
+test("リモートの既定と古い origin/HEAD が食い違うときは移行ファイルの検査を止める", (t) => {
+  const dir = repo();
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  git(dir, "update-ref", "refs/remotes/origin/master", "HEAD");
+  git(dir, "remote", "set-head", "origin", "master");
+  const result = check(dir);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /一致しません/);
 });
