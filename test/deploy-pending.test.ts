@@ -13,13 +13,20 @@ import { isRecord } from "../kit/config.ts";
 const PENDING = fileURLToPath(new URL("../kit/deploy-pending.mjs", import.meta.url));
 const CONFIG = fileURLToPath(new URL("../kit.config.json", import.meta.url));
 
-/** dir のリポジトリで git を動かす（コミットの名前は仮のもの） */
+/**
+ * dir のリポジトリで git を動かす（コミットの名前は仮のもの）。Copilot CLI と同じく safe.bareRepository=explicit を付け、
+ * bare リポジトリ（origin）は作業ディレクトリにせず --git-dir で指す
+ */
 const git = (dir: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.com", ...args], {
-    cwd: dir,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
+  execFileSync(
+    "git",
+    ["-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "safe.bareRepository=explicit", ...args],
+    {
+      cwd: dir,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    },
+  );
 
 /** dir で path を書いてコミットし、origin の main に送る */
 function commit(dir: string, path: string, subject: string) {
@@ -153,7 +160,7 @@ test("両方のブランチがあるときは既定の master の変更だけを
   git(work, "push", "origin", "HEAD:refs/heads/master");
   commit(work, "src/a.ts", "別のブランチ");
   const origin = git(work, "remote", "get-url", "origin").trim();
-  git(origin, "symbolic-ref", "HEAD", "refs/heads/master");
+  git(work, "--git-dir", origin, "symbolic-ref", "HEAD", "refs/heads/master");
   git(work, "remote", "set-head", "origin", "master");
   const result = pending(work);
   assert.equal(result.status, 0, result.stderr);
