@@ -263,10 +263,19 @@ test("PR の必須ジョブと工程はすべて完了・成功した場合だ�
     steps: ["Install dependencies", "Check code and tests", "Check secrets"].map((name) => ({ name, ...ok })),
   };
   const decisions = { ...ok, steps: [{ name: "Measure decisions", ...ok }] };
+  const audit = { ...ok, steps: [{ name: "Verify merge evidence", ...ok }] };
+  assert.ok(ciPassed(ci, audit, "push"));
+  assert.ok(!ciPassed(ci, decisions, "push"));
+  assert.ok(!ciPassed(ci, audit));
+  assert.ok(!ciPassed(undefined, audit, "push"));
+  assert.ok(!ciPassed(ci, undefined, "push"));
   assert.ok(ciPassed(ci, decisions));
   assert.ok(!ciPassed(undefined, decisions));
   assert.ok(!ciPassed(ci, undefined));
   for (const change of [{ status: "in_progress" }, { conclusion: "skipped" }, { conclusion: "failure" }]) {
+    assert.ok(!ciPassed(ci, { ...audit, ...change }, "push"));
+    assert.ok(!ciPassed(ci, { ...audit, steps: audit.steps.map((s) => ({ ...s, ...change })) }, "push"));
+    assert.ok(!ciPassed({ ...ci, ...change }, audit, "push"));
     assert.ok(!ciPassed({ ...ci, ...change }, decisions));
     assert.ok(!ciPassed(ci, { ...decisions, ...change }));
     assert.ok(!ciPassed(ci, { ...decisions, steps: decisions.steps.map((s) => ({ ...s, ...change })) }));

@@ -131,3 +131,17 @@ test("kit.config.json に本番に出るファイル（deployPaths）が無け�
   assert.equal(r.status, 1, r.stdout);
   assert.match(r.stderr, /deployPaths/);
 });
+
+test("マージ後は監査した SHA のデプロイ要否だけを報告し、タグ無しや main の進行は未完了にする", (t) => {
+  const { work, deployer, cleanup } = repos();
+  t.after(cleanup);
+  const sha = git(work, "rev-parse", "HEAD").trim();
+  const report = () => spawnSync("node", [PENDING, sha], { cwd: work, encoding: "utf8" });
+  assert.equal(report().status, 1);
+  deploy(deployer);
+  assert.equal(report().status, 0);
+  commit(work, "src/app.ts", "後続の変更");
+  const stale = report();
+  assert.equal(stale.status, 1);
+  assert.doesNotMatch(stale.stdout, /デプロイが要ります|デプロイするものはありません/);
+});

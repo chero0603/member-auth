@@ -6,6 +6,8 @@
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "./load-config.mjs";
 
+// マージ後だけ、監査した SHA と比較先をそろえ、要否が分からなければ未完了にする。
+const [expected] = process.argv.slice(2);
 const TAG = "refs/tags/deployed";
 
 const stop = (message) => {
@@ -34,23 +36,30 @@ if (remote.status !== 0) stop(`origin を読めませんでした（${remote.std
 const tagged = remote.stdout.split("\n").find((line) => line.endsWith(`\t${TAG}`));
 if (!tagged) {
   console.log("まだ分かりません（次のデプロイの後から分かります）。");
-  process.exit(0);
+  process.exit(expected === undefined ? 0 : 1);
 }
 const deployed = tagged.split("\t")[0];
 
 // タグの指すコミットと origin の main を取ってくる。手元のタグは書き換えない（--no-tags）
 const fetched = git("fetch", "-q", "--no-tags", "origin", "main", TAG);
 if (fetched.status !== 0) stop(`origin から取ってこられませんでした（${fetched.stderr.trim()}）。`);
-const log = git("log", "--format=%h %s", `${deployed}..origin/main`, "--", ...paths);
+if (
+  expected !== undefined &&
+  (!/^[a-f0-9]{40}$/.test(expected) || git("rev-parse", "origin/main").stdout.trim() !== expected)
+)
+  stop("監査した SHA と origin/main が違うためデプロイ要否は未確認です。");
+const target = expected ?? "origin/main";
+const log = git("log", "--format=%h %s", `${deployed}..${target}`, "--", ...paths);
 if (log.status !== 0) stop(`deployed タグから origin/main までを読めませんでした（${log.stderr.trim()}）。`);
 // main 以外（ブランチや、main に入れていないコミット）からデプロイしたときは、本番に main に無いものがあり、
 // 上の一覧（main にあってタグに無いもの）だけでは足りない。0 は入っている、1 は入っていない
-const merged = git("merge-base", "--is-ancestor", deployed, "origin/main");
+const merged = git("merge-base", "--is-ancestor", deployed, target);
 if (merged.status !== 0 && merged.status !== 1)
   stop(`deployed タグのコミットを読めませんでした（${merged.stderr.trim()}）。`);
 
 const commits = log.stdout.trim();
 if (merged.status === 1) {
+  if (expected !== undefined) stop("deployed タグが監査した main に含まれず、デプロイ要否は未確認です。");
   console.log(
     "deployed タグのコミットは origin/main に入っていません（main 以外からデプロイした）。本番と origin/main は中身が違うので、origin/main をデプロイし直すかを人が確かめてください。",
   );
