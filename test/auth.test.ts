@@ -906,3 +906,34 @@ test("利用を停止した会員は、メールのコードでも LINE・Google
   const before = await app.browser().post("/login/email", { email: TARO });
   assert.doesNotMatch(before.text ?? "", /停止/);
 });
+
+test("利用を停止した会員には、Google の自動のつなぎ込みでもログイン方法を足さず、追加の通知も送らない", async (t) => {
+  const app = startAt(t, { config: { supportUrl: "mailto:support@example.jp" } });
+  addMember(app, "1", TARO);
+  app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("1");
+  const sent = app.mails().length;
+  // 会員の確認済みのアドレスと同じ、Workspace の確認済みのアドレス（自動でつなぐ条件を満たす）
+  answerAs(t, { sub: "google-new", name: "太郎", email: TARO, email_verified: true, hd: "example.jp" });
+  const back = await signInWith(app.browser(), "google");
+  await app.settle();
+  assert.match(back.location ?? "", /^\/\?error=BANNED_USER/);
+  assert.deepEqual(rows(app, "account", "providerId"), [], "ログイン方法を足さない");
+  assert.equal(app.mails().length, sent, "ログイン方法の追加を知らせない");
+  assert.deepEqual(rows(app, "session", "userId"), []);
+});
+
+test("ログインの途中で利用を停止されても、ログインの状態を残さない", async (t) => {
+  const app = startAt(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  await tab.post("/login/email", { email: TARO });
+  // 停止の判定を読んだ後、ログインの状態を書く直前に、管理者が停止する
+  app.hook.before = (sql) => {
+    if (/^insert into "session"/i.test(sql)) app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("1");
+  };
+  t.mock.method(console, "error", () => {});
+  await tab.post("/login/email/verify", { otp: lastCode(app) });
+  app.hook.before = () => {};
+  assert.deepEqual(rows(app, "session", "userId"), [], "停止した会員のログインの状態を残さない");
+  assert.equal((await tab.get("/api/me")).status, 401);
+});

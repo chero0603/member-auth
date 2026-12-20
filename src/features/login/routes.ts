@@ -2,7 +2,8 @@
 import { Hono } from "hono";
 import { mailEnabled, providerSchema } from "../../domain/member.ts";
 import { SIGNUP_REQUIRED } from "../../domain/signup.ts";
-import { loginError, redirectUrl, redirectWithCookies, SUSPENDED } from "../../http/auth-response.ts";
+import { SUSPENDED } from "../../domain/member.ts";
+import { loginError, redirectUrl, redirectWithCookies } from "../../http/auth-response.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { render } from "../../http/render.ts";
 import { getSession } from "../../http/session.ts";

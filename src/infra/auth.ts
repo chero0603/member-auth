@@ -11,11 +11,12 @@ import type { Bindings } from "../config.ts";
 import { isPlaceholderEmail } from "../domain/email.ts";
 import { randomToken, sha256 } from "../domain/hash.ts";
 import { accountDeletedMail, memberChangedMail, newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
-import { canUseEmailLogin, mailEnabled, providerSchema } from "../domain/member.ts";
+import { canUseEmailLogin, mailEnabled, providerSchema, SUSPENDED } from "../domain/member.ts";
 import { deviceCookieName, FRESH_AGE_SEC, isFresh } from "../domain/session.ts";
 import { signUpGate } from "../domain/signup.ts";
 import { deviceLabel, formatJst, regionLabel } from "../domain/ua.ts";
 import { deviceStore } from "./db/devices.ts";
+import { memberStore } from "./db/members.ts";
 import { userStore } from "./db/users.ts";
 import { activateMail, prepareMail, dispatch } from "./notification-outbox.ts";
 import { throttleStore } from "./db/throttle.ts";
@@ -223,6 +224,10 @@ function accountDatabaseHooks(
     before: async (account: { providerId: string; userId: string }, context: { path: string } | null) => {
       const path = action === "create" ? "/callback/:id" : "/unlink-account";
       if (context?.path !== path || !providerSchema.safeParse(account.providerId).success) return;
+      // 停止中の会員には、LINE・Google の自動のつなぎ込みでもログイン方法を足さず、ほかのログイン方法と同じ案内にする
+      // （同時の停止は、DB のトリガーでも断る。migrations/0014_member_suspension_guard.sql）
+      if (action === "create" && (await memberStore(DB).find(account.userId))?.suspended)
+        throw new APIError("FORBIDDEN", { code: SUSPENDED, message: SUSPENDED });
       const email = await userStore(DB).notificationEmail(account.userId);
       if (!email || !mailEnabled(config)) return;
       const mail = memberChangedMail(config, email, formatJst(new Date()), "ログイン方法");
