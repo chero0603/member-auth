@@ -49,8 +49,10 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 | `.kit-version` | 場合 | すること |
 | --- | --- | --- |
 | 無い | 初回の導入 | 4・5・6 |
-| 1 行目のコミットが `$sha` | 再実行 | `node <kit>/kit/export.mjs <移植先> --diff`。違い・足りない規則が無く、4 で新しい重なりも見つからなければ、何も変えずに「今の版で導入済み」と報告して終える。あれば 4 から |
+| 1 行目のコミットが `$sha` | 再実行 | `node <kit>/kit/export.mjs <移植先> --diff`。違い・足りない規則が無く、前の導入の後に移植先に増えた重なりも無ければ、何も変えずに「今の版で導入済み」と報告して終える。あれば 4 から |
 | ほかのコミット | 版の更新 | 4・5・7 |
+
+再実行では、前に承認した判断（`omit` に書いたもの、残した既存のフック・設定、入れなかったプリセット）を変える案を出しません（人が見直しを頼んだときだけ。版の更新の後の見直しは 7 の 4）。どの場合も、kit に無い移植元のファイル・設定を写す案は出しません。
 
 `--diff` と書き出しは、`--preset` を付けなければ `.kit-version` に記録したプリセットを使います。書き出した先へ別の版から書き出すと、何も書かずに止まります（版を混ぜない）。
 
@@ -70,7 +72,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 | 役割 | kit | 重なりの解き方 |
 | --- | --- | --- |
 | コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は消す案にする）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
-| 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックがあれば残し、kit のものを `omit` に書く（既存の検査を外す変更は、CLI の自動承認が承認の後も断る） |
+| 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックがあれば残し、kit のものを `omit` に書く（既存の検査を外す変更は、Copilot CLI の自動承認が承認の後も断った）。既存のフックが失敗で作業を止めないとき（Claude Code は終了コード 2 で止める）は、計画にそう書く |
 | 全体の検査 | `node kit/run.mjs check` が `commands.check` を実行 | CI は既存の工程のまま、同じコマンドを呼ぶ |
 | 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
 | 操作の事前許可 | 置かない（CLI の標準の自動承認を使う。`docs/dev-process.md` の「開発の進め方」） | 既存の allow の一覧は、標準の自動承認で足りるなら消す案にする |
