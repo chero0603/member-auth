@@ -53,6 +53,7 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `docs/production.md` | 本番環境に出す手順（人だけが行う）と運用メモ（お問い合わせを受けたときの手順） |
 | `docs/dev-process.md` | 開発の進め方（人と AI エージェントの分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度、ほかのプロジェクトへの書き出し方）。ほかのプロジェクトへも写す |
 | `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
+| `docs/sandbox.md` | 無人実行の隔離環境（Docker のコンテナで AI エージェントに確認なしで Issue を進めさせる。渡すもの、使い方、限界）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/dependency-review.md` | 依存の更新の PR を審査するときの、このリポジトリに固有の観点 |
 | `AGENTS.md`、`.agents/`、`.claude/` | AI エージェントへの指示（`AGENTS.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.agents/skills/`。`.claude/skills` はそこを指すリンク）、審査役（`.claude/agents/`） |
 

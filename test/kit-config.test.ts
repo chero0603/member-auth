@@ -127,6 +127,42 @@ test("正しさの審査のコマンド（codeReview）は、書くなら文字�
   assert.ok("config" in parsed && !("codeReview" in parsed.config), JSON.stringify(parsed));
 });
 
+test("無人実行の隔離環境（sandbox）は、書くなら許可リストとエージェントのコマンドが要り、形が違えば項目の名前で挙げる。書かなければ config に無い", () => {
+  assert.ok(isRecord(real) && isRecord(real["sandbox"]));
+  const sandbox = real["sandbox"];
+  const agent = isRecord(sandbox["agent"]) ? sandbox["agent"] : {};
+  const right = parseKitConfig(real);
+  assert.ok("config" in right && right.config.sandbox, JSON.stringify(right));
+  assert.deepEqual(right.config.sandbox, sandbox, "このリポジトリの値をそのまま読む");
+  const { packages: _p, ...minimal } = sandbox;
+  const { env: _e, ...minimalAgent } = agent;
+  const least = parseKitConfig({ ...real, sandbox: { ...minimal, agent: minimalAgent } });
+  assert.ok("config" in least && least.config.sandbox, JSON.stringify(least));
+  assert.ok(!("packages" in least.config.sandbox) && !("env" in least.config.sandbox.agent), "書かなくてよい項目");
+  const cases: [string, unknown][] = [
+    ["sandbox.allow（文字列の配列）", { ...sandbox, allow: [] }],
+    ["sandbox.allow（文字列の配列）", { ...sandbox, allow: "github.com" }],
+    ["sandbox.packages（文字列の配列）", { ...sandbox, packages: "python3" }],
+    ["sandbox.agent.install（文字列）", { ...sandbox, agent: { ...agent, install: "" } }],
+    ["sandbox.agent.env（環境変数の名前から文字列への対応）", { ...sandbox, agent: { ...agent, env: { A: 1 } } }],
+    ["sandbox.agent.env（環境変数の名前から文字列への対応）", { ...sandbox, agent: { ...agent, env: { "A-B": "1" } } }],
+    ["sandbox.agent.login（文字列の配列）", { ...sandbox, agent: { ...agent, login: "claude auth login" } }],
+    ["sandbox.agent.status（文字列の配列）", { ...sandbox, agent: { ...agent, status: [] } }],
+    ["sandbox.agent.run（文字列の配列）", { ...sandbox, agent: { ...agent, run: [""] } }],
+    ["sandbox.agent.resume（文字列の配列）", { ...sandbox, agent: { ...agent, resume: undefined } }],
+    ["sandbox.agent.install（文字列）", { ...sandbox, agent: "claude" }],
+    ["sandbox.allow（文字列の配列）", "docker"],
+  ];
+  for (const [problem, wrong] of cases) {
+    const parsed = parseKitConfig({ ...real, sandbox: wrong });
+    assert.ok("problems" in parsed && parsed.problems.includes(problem), `${problem}: ${JSON.stringify(parsed)}`);
+  }
+  const none: Record<string, unknown> = { ...real };
+  delete none["sandbox"];
+  const parsed = parseKitConfig(none);
+  assert.ok("config" in parsed && !("sandbox" in parsed.config), JSON.stringify(parsed));
+});
+
 test("抑止の書き方は、正規表現として読めないと止める", () => {
   assert.ok(typeof real === "object" && real !== null);
   const parsed = parseKitConfig({

@@ -63,6 +63,25 @@ export type KitConfig = {
    * 無くても進められる形で使う）
    */
   codeReview?: string;
+  /**
+   * 無人実行の隔離環境（kit/sandbox.mjs。書かなければ使えない）。packages はイメージに足す OS のパッケージ（検査に要るもの）、
+   * allow はコンテナから外へ通す「ホスト[:port]」（エージェントの API とログイン、パッケージの取得元。ほかは断る）。agent は中で
+   * 動かすエージェントの CLI で、install はイメージに入れるシェルのコマンド（版を固定する）、env は渡す環境変数、login・status・
+   * run・resume は、ログイン・ログイン済みか（0 で済み）・最初の指示を後ろに付けて動かす・続きの指示を付けて動かすコマンド
+   * （シェルを通さない配列）
+   */
+  sandbox?: {
+    packages?: string[];
+    allow: string[];
+    agent: {
+      install: string;
+      env?: Record<string, string>;
+      login: string[];
+      status: string[];
+      run: string[];
+      resume: string[];
+    };
+  };
 };
 
 export const isRecord = (v: unknown): v is Record<string, unknown> =>
@@ -137,6 +156,7 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
         });
   const codeReview = root["codeReview"];
   if (codeReview !== undefined) need("codeReview", codeReview, isText, "文字列");
+  const sandbox = root["sandbox"] === undefined ? undefined : parseSandbox(section("sandbox"), need);
   const config = {
     project: project && {
       owner: need("project.owner", project["owner"], isText, "文字列"),
@@ -215,6 +235,32 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
           }
         : {}),
       ...(isText(codeReview) ? { codeReview } : {}),
+      ...(sandbox ? { sandbox } : {}),
     },
+  };
+}
+
+type Need = <T>(path: string, value: unknown, ok: (v: unknown) => v is T, kind: string) => T | undefined;
+/** 環境変数の名前から値（文字列）への対応 */
+const isEnv = (v: unknown): v is Record<string, string> =>
+  isRecord(v) && Object.entries(v).every(([key, value]) => /^[A-Za-z_]\w*$/.test(key) && typeof value === "string");
+
+/** kit.config.json の sandbox。形が違う項目は need で problems に足し、そのときは undefined */
+function parseSandbox(sandbox: Record<string, unknown>, need: Need): KitConfig["sandbox"] {
+  const packages = sandbox["packages"];
+  if (packages !== undefined) need("sandbox.packages", packages, isTexts, "文字列の配列");
+  const allow = need("sandbox.allow", sandbox["allow"], isTexts, "文字列の配列");
+  const agent = isRecord(sandbox["agent"]) ? sandbox["agent"] : {};
+  const install = need("sandbox.agent.install", agent["install"], isText, "文字列");
+  const env = agent["env"];
+  if (env !== undefined) need("sandbox.agent.env", env, isEnv, "環境変数の名前から文字列への対応");
+  const [login, status, run, resume] = ["login", "status", "run", "resume"].map((name) =>
+    need(`sandbox.agent.${name}`, agent[name], isTexts, "文字列の配列"),
+  );
+  if (!allow || !install || !login || !status || !run || !resume) return undefined;
+  return {
+    ...(isTexts(packages) ? { packages } : {}),
+    allow,
+    agent: { install, ...(isEnv(env) ? { env } : {}), login, status, run, resume },
   };
 }

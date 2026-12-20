@@ -68,6 +68,18 @@
     }
   ],
   "codeReview": "node scripts/codex-review.mjs",
+  "sandbox": {
+    "packages": ["python3"],
+    "allow": ["api.anthropic.com", "platform.claude.com", "claude.ai", "registry.npmjs.org"],
+    "agent": {
+      "install": "npm install -g @anthropic-ai/claude-code@2.1.353",
+      "env": { "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1" },
+      "login": ["claude", "auth", "login", "--claudeai"],
+      "status": ["claude", "auth", "status"],
+      "run": ["claude", "-p", "--dangerously-skip-permissions"],
+      "resume": ["claude", "-p", "--continue", "--dangerously-skip-permissions"]
+    }
+  },
   "docs": {
     "rules": "docs/rules.md",
     "devProcess": "docs/dev-process.md",
