@@ -34,6 +34,8 @@ input.code{letter-spacing:.4em;font-size:28px;text-align:center}
 .rows li>div{min-width:0;overflow-wrap:anywhere}
 dd,.alert,p{overflow-wrap:anywhere}
 .rows li:last-child{border-bottom:0}
+.rows li.with-actions{display:block}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
 .tag{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;background:#e7f0fe;color:#0b3d91;font-size:14px}
 dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .help{margin:16px 0;font-size:16px}

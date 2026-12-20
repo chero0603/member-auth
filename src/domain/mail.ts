@@ -1,5 +1,6 @@
 // メールの文面（送信は src/infra/mail.ts）
 import type { AppConfig } from "../config.ts";
+import { ADMIN_INVITE_DAYS } from "./admin.ts";
 import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
@@ -125,6 +126,20 @@ export function accountDeletedMail(config: AppConfig, to: string, when: string):
       `日時：${when}（日本時間）\n\n` +
       `ご自身の操作であれば、対応は不要です。\n` +
       `心当たりがない場合は、${config.supportUrl ? "お問い合わせ先へご連絡ください。" : "運営へお問い合わせください。"}` +
+      FOOTER(app),
+  };
+}
+
+/** サービス管理者への招待。リンクは入れず、管理画面のアドレスは招待した人から伝えてもらう */
+export function adminInviteMail(config: AppConfig, to: string): Mail {
+  const app = config.appName;
+  return {
+    to,
+    subject: `【${app}】管理者への招待`,
+    text:
+      `${app}の管理者に招待されました。\n\n` +
+      `${ADMIN_INVITE_DAYS}日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、このメールアドレスでログインしてください。\n` +
+      `心当たりがない場合は、このメールを削除してください。` +
       FOOTER(app),
   };
 }

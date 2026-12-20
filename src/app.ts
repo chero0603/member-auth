@@ -9,6 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import type { AppConfig, Bindings } from "./config.ts";
 import { onboarded } from "./domain/member.ts";
 import { account } from "./features/account/routes.ts";
+import { admin } from "./features/admin/routes.ts";
 import { api } from "./features/api/routes.ts";
 import { emailChange } from "./features/email-change/routes.ts";
 import { help } from "./features/help/routes.ts";
@@ -29,6 +30,7 @@ import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { getSession } from "./http/session.ts";
 import { layout } from "./http/render.ts";
 import { messageBody } from "./http/views/pages.ts";
+import { createAdminAuth } from "./infra/admin-auth.ts";
 import { createAuth } from "./infra/auth.ts";
 import { sendMail } from "./infra/mail.ts";
 import { notificationQueue } from "./infra/notification-outbox.ts";
@@ -44,6 +46,7 @@ const servicesFor =
   ({ DB, ICONS, IMAGES, METRICS, config, secrets }: Bindings, log: Logger): CreateServices =>
   (req, executionCtx) => ({
     auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon, log),
+    adminAuth: createAdminAuth({ DB, config, secrets }, executionCtx, log),
     store: createStore(DB),
     queueMail: notificationQueue(
       DB,
@@ -70,6 +73,7 @@ app.use("*", async (c, next) => {
   // Hono の中で作る（ここで出た例外も app.onError が受ける）
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
+  c.set("adminAuth", services.adminAuth);
   c.set("store", services.store);
   c.set("queueMail", services.queueMail);
   c.set("icons", services.icons);
@@ -124,6 +128,7 @@ for (const feature of [
   account,
   help,
   icons,
+  admin,
 ]) {
   site.route("/", feature);
 }

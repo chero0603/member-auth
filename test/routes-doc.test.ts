@@ -1,4 +1,4 @@
-// docs/security.md「登録・認証の守り」の表が、アプリのルート（src/features の Hono の経路）と、/api/auth で開いている Better Auth の
+// docs/security.md（会員）・docs/security-admin.md（サービス管理者）の「登録・認証の守り」の表が、アプリのルート（src/features の Hono の経路）と、/api/auth で開いている Better Auth の
 // API と一致するか。ルートを足したり、Better Auth の更新で API が増えたりして、表に書き忘れると落ちる
 // （表には、受け取る値・返す値・送るメール・残すログ・置く Cookie を書く）
 import assert from "node:assert/strict";
@@ -34,9 +34,9 @@ async function codeRoutes(): Promise<string[]> {
   return [...new Set(routes)].sort();
 }
 
-/** docs/security.md の節「登録・認証の守り」の表（見出し heading の下）から、1 列目の「`GET` `POST` `/path`」を「メソッド パス」の形で集める */
-function docRoutes(heading: string): string[] {
-  const doc = readFileSync(join(root, "docs/security.md"), "utf8");
+/** 文書 file の節「登録・認証の守り」の表（見出し heading の下）から、1 列目の「`GET` `POST` `/path`」を「メソッド パス」の形で集める */
+function docRoutes(heading: string, file = "docs/security.md"): string[] {
+  const doc = readFileSync(join(root, file), "utf8");
   const section = doc.match(/\n## 登録・認証の守り\n([\s\S]*?)(?=\n## |$)/)?.[1] ?? "";
   const table = section.split(`\n### ${heading}\n`)[1]?.split("\n### ")[0] ?? "";
   const routes: string[] = [];
@@ -86,10 +86,11 @@ function openAuthRoutes(): string[] {
   return [...new Set(routes)].sort();
 }
 
-test("docs/security.md「登録・認証の守り」のルートの表は、アプリのルートとちょうど一致する", async () => {
+test("docs/security.md・docs/security-admin.md「登録・認証の守り」のルートの表は、アプリのルートとちょうど一致する", async () => {
   const code = await codeRoutes();
   assert.ok(code.includes("POST /signup") && code.length > 40, `ルートを読めていない: ${code.join(", ")}`);
-  const doc = docRoutes("ルートごとの値・メール・ログ・Cookie");
+  const heading = "ルートごとの値・メール・ログ・Cookie";
+  const doc = [...docRoutes(heading), ...docRoutes(heading, "docs/security-admin.md")];
   assert.deepEqual(
     { 表に無い: code.filter((r) => !doc.includes(r)), アプリに無い: doc.filter((r) => !code.includes(r)) },
     { 表に無い: [], アプリに無い: [] },

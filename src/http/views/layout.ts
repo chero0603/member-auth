@@ -70,8 +70,9 @@ ${Object.entries(hidden).map(([k, v]) => html`<input type="hidden" name="${k}" v
 <button type="submit" class="btn btn-plain"${wait > 0 ? html` data-wait="${wait}"` : ""}>${label}</button>
 </form>`;
 
-export const passkeyButton = (mode: "login" | "reauth", next: string, label: string) => html`
-<div class="passkey" data-passkey="${mode}" data-next="${next}" hidden>
+/** api は、会員と別の Better Auth の API を使う画面（サービス管理者）だけが渡す */
+export const passkeyButton = (mode: "login" | "reauth", next: string, label: string, api?: string) => html`
+<div class="passkey" data-passkey="${mode}" data-next="${next}"${api ? html` data-api="${api}"` : ""} hidden>
 <button type="button" class="btn btn-passkey">${label}</button>
 <p class="hint">パスキーを使います。スマホの顔認証・指紋認証・画面ロックで確認します。</p>
 <p class="passkey-status alert error" role="alert" hidden></p>

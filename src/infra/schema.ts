@@ -1,7 +1,7 @@
 // Better Auth が管理しないアプリ側のテーブル。
 // プラグインとして登録すると、マイグレーション生成（scripts/generate-migration.mjs）の対象になる。
 // このファイルは Node から直接読み込むため、相対 import を書かない。
-import type { BetterAuthPlugin } from "better-auth";
+import type { BetterAuthOptions, BetterAuthPlugin } from "better-auth";
 
 export const appTables = {
   id: "app-tables",
@@ -63,5 +63,39 @@ export const appTables = {
         lockedUntil: { type: "date", required: false },
       },
     },
+    // サービス管理者の操作の記録。管理者や対象を消しても残すので、ID は参照（外部キー）にしない。連絡先などの値は入れない
+    auditLog: {
+      fields: {
+        actorId: { type: "string", required: true },
+        action: { type: "string", required: true },
+        targetId: { type: "string", required: true },
+        createdAt: { type: "date", required: true, index: true },
+      },
+    },
   },
 } satisfies BetterAuthPlugin;
+
+/**
+ * サービス管理者のテーブル。会員とはテーブルごと分ける（src/infra/admin-auth.ts）。
+ * 招待は、メールアドレスを確かめていない（emailVerified が偽の）管理者の行と、その期限で表す
+ */
+export const adminModels = {
+  user: {
+    modelName: "adminUser",
+    additionalFields: {
+      inviteExpiresAt: { type: "date", required: false, input: false },
+      disabledAt: { type: "date", required: false, input: false },
+    },
+  },
+  session: {
+    modelName: "adminSession",
+    additionalFields: {
+      // パスキーまで確かめたログインか。メールのコードだけのログインでは偽で、管理の操作はできない
+      passkeyVerified: { type: "boolean", required: true, defaultValue: false, input: false },
+    },
+  },
+  account: { modelName: "adminAccount" },
+  verification: { modelName: "adminVerification" },
+} satisfies Pick<BetterAuthOptions, "user" | "session" | "account" | "verification">;
+
+export const adminPasskeySchema = { passkey: { modelName: "adminPasskey" } };

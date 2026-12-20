@@ -44,6 +44,7 @@
     "extensions": [".ts"],
     "exclude": [
       "src/http/views/",
+      "src/features/admin/views.ts",
       "src/features/help/views.ts",
       "src/features/login/views.ts",
       "src/features/mypage/views.ts",

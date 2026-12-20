@@ -15,8 +15,11 @@
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   };
 
+  // サービス管理者の画面は、会員と別の API を使う（data-api）
+  const base = document.querySelector("[data-passkey][data-api]")?.dataset.api || "/api/auth";
+
   async function api(path, body) {
-    const res = await fetch("/api/auth" + path, {
+    const res = await fetch(base + path, {
       method: body ? "POST" : "GET",
       credentials: "same-origin",
       headers: body ? { "content-type": "application/json" } : {},

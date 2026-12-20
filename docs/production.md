@@ -253,6 +253,24 @@ http.request.uri.path in {"/login/email" "/login/email/resend"}
 - `BASE_URL` が `https://` のとき、Cookie は `Secure` 付き（端末の識別 Cookie は `__Host-` 付き）になり、HSTS ヘッダーも付きます。
 - LINE アプリ内のブラウザではパスキーが使えない場合があります。その場合は Safari や Chrome で開き直すよう画面に案内しています。
 
+### 最初のサービス管理者を招待するとき
+
+2 人目からは管理画面（`/admin/admins`）で招待します。最初の 1 人だけ、人が本番の D1 に招待を足します（メールアドレスは小文字で書く）。招待のメールは送られないので、7 日以内に `/admin` を開き、そのメールアドレスでログインしてパスキーを登録します。
+
+```sh
+npx wrangler d1 execute DB --remote --command "INSERT INTO adminUser (id, name, email, emailVerified, inviteExpiresAt, createdAt, updatedAt) VALUES (lower(hex(randomblob(16))), '<メールアドレス>', '<メールアドレス>', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '+7 days'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))"
+```
+
+1 人だけだと、パスキーを失くしたときに画面から戻せません。早めに 2 人目を招待します。
+
+### 管理者が全員入れなくなったとき
+
+パスキーを失くした管理者は、ほかの管理者が管理画面の「パスキーをやり直す」で戻します。ほかに入れる管理者がいないときだけ、人が本番の D1 でパスキーを消します。次のログインで、メールのコードのあとに登録し直せます。この操作は画面の「操作の記録」に残らないので、日時と理由を別に控えます。
+
+```sh
+npx wrangler d1 execute DB --remote --command "DELETE FROM adminPasskey WHERE userId = (SELECT id FROM adminUser WHERE email = '<メールアドレス>')"
+```
+
 ### 不適切なアイコンを消すとき
 
 管理機能ができるまでは、人が本番の R2 と D1 を直します（本番に届くコマンドは人が実行する）。配信の画像は、見るたびに確かめ直させているので、消せばすぐに見られなくなります。
