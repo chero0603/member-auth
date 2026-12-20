@@ -1,3 +1,4 @@
+import { githubBranch } from "./default-branch.mjs";
 // 無人実行の隔離環境（#310）。AI エージェントを Docker のコンテナの中で確認なしに動かし、Issue を PR の作成の前まで進めさせる。
 // 同じユーザーのままでは、エージェントとその子プロセスがホストの秘密（~/.ssh、資格情報、秘密の値のファイル）と本番の権限に
 // 届くので、コンテナには次だけを渡す（人が決めた方式。#310 のコメント。判定は kit/sandbox.ts）:
@@ -363,6 +364,7 @@ if (action === "clean") {
 }
 
 if (action === "start") {
+  const primary = githubBranch();
   const branch = requireBranch();
   requireNoAgent();
   if (exists("volume", names.work)) {
@@ -372,13 +374,13 @@ if (action === "start") {
   }
   const [name, email] = ["user.name", "user.email"].map((key) => git("config", key).stdout.trim());
   if (!name || !email) fail("git の user.name と user.email を設定してください（コンテナの中のコミットに使います）。");
-  if (!ok(git("rev-parse", "--verify", "-q", "refs/remotes/origin/main")))
-    fail("origin/main がありません（git fetch origin）。");
+  if (!ok(git("rev-parse", "--verify", "-q", `refs/remotes/origin/${primary}`)))
+    fail(`origin/${primary} がありません（git fetch origin）。`);
   const view = run("gh", ["issue", "view", String(issue), "--json", "title,body,comments"]);
   if (!ok(view)) fail(`Issue #${issue} を読めません（${view.stderr.trim()}）。`);
   const dir = mkdtempSync(join(tmpdir(), "kit-sandbox-"));
   const bundle = join(dir, "repo.bundle");
-  const bundled = git("bundle", "create", bundle, branch, "refs/remotes/origin/main");
+  const bundled = git("bundle", "create", bundle, branch, `refs/remotes/origin/${primary}`);
   const bytes = ok(bundled) ? readFileSync(bundle) : null;
   rmSync(dir, { recursive: true, force: true });
   if (!bytes) fail(`作業ツリーを bundle にできませんでした（${bundled.stderr.trim()}）。`);
@@ -398,7 +400,9 @@ if (action === "start") {
     "set -e",
     `cat > /tmp/repo.bundle`,
     `git init -q ${names.repo} && cd ${names.repo}`,
-    'git fetch -q /tmp/repo.bundle "refs/heads/$1:refs/heads/$1" "refs/remotes/origin/main:refs/remotes/origin/main"',
+    `git fetch -q /tmp/repo.bundle "refs/heads/$1:refs/heads/$1" "refs/remotes/origin/${primary}:refs/remotes/origin/${primary}"`,
+    `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/${primary}`,
+    `git symbolic-ref refs/kit/checkout refs/remotes/origin/${primary}`,
     'git checkout -q "$1" && git remote add origin "$2" && git config user.name "$3" && git config user.email "$4"',
   ].join("\n");
   const steps = [
@@ -434,14 +438,19 @@ if (action === "run") {
   process.exit((await contained(`${names.agent}-run`, command)).status);
 }
 
-// fetch: コンテナのコミット（origin/main から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
+// fetch: コンテナのコミット（origin/<既定> から先）を bundle にして受け取り、refs/sandbox/<番号> に置く。作業ツリーは変えない
 // （中のエージェントが書いたフック・エージェントのフック・スクリプトを、人が読む前にホストの権限で動かさないため）。取り込みは
 // 人が差分を読んでから行う（2026-12-20 に人が決定、#310）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
 // 確認なしで動くので承認を求められない）と git のフック（取り込みや push の時点で動く）の変更は、特に読むファイルとして挙げる
+// origin/HEAD を渡す前の start で作った作業ツリーには origin/HEAD が無く、origin/main だけを渡していた（#328）
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
-  ["sh", "-c", "git bundle create /tmp/out.bundle origin/main..HEAD >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle"],
+  [
+    "sh",
+    "-c",
+    'base=$(git symbolic-ref -q refs/remotes/origin/HEAD || echo refs/remotes/origin/main); git bundle create /tmp/out.bundle "$base..HEAD" >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle',
+  ],
   { output: "bytes" },
 );
 if (exported.status === 3) fail("受け取る新しいコミットがありません。");

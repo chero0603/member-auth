@@ -68,7 +68,7 @@ function span(item: Record<string, unknown>): number | null {
 }
 
 /**
- * main の CI の、名前が job のジョブの所要時間と、工程（ステップ）ごとの所要時間の中央値の行。runs は実行ごとの jobs
+ * 既定ブランチの CI の、名前が job のジョブの所要時間と、工程（ステップ）ごとの所要時間の中央値の行。runs は実行ごとの jobs
  * （`gh run view <id> --json jobs` の jobs）で、数えるのは成功したジョブと、飛ばしていない工程だけ。工程は最初に出てきた順に並べる。
  * ジョブの中央値が target（ミリ秒）を超えたら、超えた時間と、長い工程を長い順に 3 つまで添える
  */
@@ -88,7 +88,7 @@ export function ciStepLines(runs: unknown[], job: string, target: number): strin
     }
   }
   const total = median(totals);
-  const head = `- main の CI の ${job} ジョブの所要時間`;
+  const head = `- 既定ブランチの CI の ${job} ジョブの所要時間`;
   if (total === null) return [`${head}: —（成功した実行が無い）`];
   const each = [...steps].map(([name, values]) => ({ name, ms: median(values) ?? 0 }));
   // 写してから並べる（工程の順の each を変えない）

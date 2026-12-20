@@ -1,4 +1,5 @@
-// AI と人の共通入口。合格を確認した SHA だけをマージする。--audit は main への push 後の読み取り専用検査。
+// AI と人の共通入口。合格を確認した SHA だけをマージする。--audit は 既定ブランチ への push 後の読み取り専用検査。
+import { defaultBranch, githubBranch } from "./default-branch.mjs";
 import { execFileSync } from "node:child_process";
 import { agentReviewBlocker, ciPassed, closesBlocker, decisionsBlocker, localTestBlocker } from "./gate.ts";
 import { repoName } from "./load-config.mjs";
@@ -11,23 +12,27 @@ function check(ok, reason) {
   if (!ok) throw new Error(reason);
 }
 
-function evidence(repo, number, head, branch, base, tree) {
+function evidence(repo, number, head, branch, base, tree, primary) {
   const api = (path) => JSON.parse(run("gh", "api", `repos/${repo}/${path}`));
   const { statuses } = api(`commits/${head}/status`);
   const status = (name) => statuses.find((s) => s.context === name);
-  const local = localTestBlocker(status("local-test"), base);
+  const local = localTestBlocker(status("local-test"), base, primary);
   check(!local, local);
   const review = agentReviewBlocker(status("agent-review"), diffFingerprint(base, tree));
   check(!review, review);
 
   // 別のワークフローや手動実行、以前の成功、ジョブのスキップを合格として扱わない。
-  // run の pull_requests はマージ後に空になるので見ない。ci.yml の pull_request は main 向けの PR だけで動くため、
-  // event と、PR のブランチ（同じ SHA の別の PR と分ける）と最新コミット（head）で、この PR の CI と分かる（#223）
+  // マージ後は run の pull_requests が空になる。対象変更前の成功を使わないよう、
+  // ci.yml が実行時に記録した PR 番号・対象ブランチも照合する。
   const query = `event=pull_request&branch=${encodeURIComponent(branch)}&head_sha=${head}&per_page=1`;
   const [latest] = api(`actions/workflows/ci.yml/runs?${query}`).workflow_runs;
   const success = (item) => item?.status === "completed" && item.conclusion === "success";
   check(
-    success(latest) && latest.head_sha === head && latest.head_branch === branch && latest.event === "pull_request",
+    success(latest) &&
+      latest.display_title === `ci pull_request ${number} ${primary}` &&
+      latest.head_sha === head &&
+      latest.head_branch === branch &&
+      latest.event === "pull_request",
     `#${number} の最新コミットの PR CI が未確認です。実行状況と対象 SHA を確認してください。`,
   );
   // 失敗ジョブだけを再実行すると、成功済みの別ジョブは最新回に含まれない。
@@ -51,6 +56,7 @@ function evidence(repo, number, head, branch, base, tree) {
 }
 
 function merge(number, head) {
+  const primary = defaultBranch();
   const repo = repoName();
   check(
     git("rev-parse", "HEAD") === head && !git("status", "--porcelain"),
@@ -72,7 +78,7 @@ function merge(number, head) {
     pr.number === Number(number) &&
       pr.state === "OPEN" &&
       pr.isDraft === false &&
-      pr.baseRefName === "main" &&
+      pr.baseRefName === primary &&
       pr.headRefOid === head,
     "PR の状態・対象ブランチ・最新 SHA が一致しません。",
   );
@@ -87,13 +93,13 @@ function merge(number, head) {
   const reason =
     closesBlocker(pr.headRefName, pr.body, messages, repo, isOpen) ?? decisionsBlocker(pr.headRefName, pr.body);
   check(!reason, reason);
-  git("fetch", "-q", "origin", "main");
-  const base = git("rev-parse", "origin/main");
+  git("fetch", "-q", "origin", primary);
+  const base = git("rev-parse", `origin/${primary}`);
   git("merge-base", "--is-ancestor", base, head);
-  evidence(repo, pr.number, head, pr.headRefName, base, head);
+  evidence(repo, pr.number, head, pr.headRefName, base, head, primary);
   check(
-    git("ls-remote", "origin", "refs/heads/main").split(/\s/)[0] === base,
-    "検査中に main が進みました。取り込んで再検査してください。",
+    defaultBranch() === primary && git("ls-remote", "origin", `refs/heads/${primary}`).split(/\s/)[0] === base,
+    `検査中に ${primary} が進みました。取り込んで再検査してください。`,
   );
   execFileSync("gh", ["pr", "merge", number, "--repo", repo, "--squash", "--match-head-commit", head], {
     stdio: "inherit",
@@ -101,19 +107,20 @@ function merge(number, head) {
 }
 
 function audit(before, after) {
+  const primary = githubBranch();
   const repo = repoName();
-  check(git("rev-parse", "HEAD") === after, "検査対象が main の更新と一致しません。");
+  check(git("rev-parse", "HEAD") === after, `検査対象が ${primary} の更新と一致しません。`);
   const commits = git("rev-list", "--reverse", "--first-parent", `${before}..${after}`).split("\n");
   let base = before;
   for (const commit of commits) {
     check(
       shaPattern.test(commit) && git("show", "-s", "--format=%P", commit) === base,
-      "main の更新が単一親の履歴と一致しません。",
+      `${primary} の更新が単一親の履歴と一致しません。`,
     );
     const prs = JSON.parse(run("gh", "api", `repos/${repo}/commits/${commit}/pulls`));
-    const pr = prs.find((p) => p.merged_at && p.merge_commit_sha === commit && p.base.ref === "main");
+    const pr = prs.find((p) => p.merged_at && p.merge_commit_sha === commit && p.base.ref === primary);
     check(pr && shaPattern.test(pr.head.sha), `${commit} のマージ済み PR がありません。`);
-    evidence(repo, pr.number, pr.head.sha, pr.head.ref, base, commit);
+    evidence(repo, pr.number, pr.head.sha, pr.head.ref, base, commit, primary);
     base = commit;
   }
 }

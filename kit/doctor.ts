@@ -203,7 +203,7 @@ export function diagnose(probe: Probe): Findings {
   if (github)
     f.manual.push(
       "GitHub の Project の Settings の Workflows で、「Item added to project」と「Item closed」が有効か（API では読めません）",
-      "main のマージの条件（ブランチの保護かルールセット）で、CI の ci と decisions のジョブを必須にしているか",
+      "既定ブランチのマージの条件（ブランチの保護かルールセット）で、CI の ci と decisions のジョブを必須にしているか",
     );
   f.manual.push("使う AI エージェントの CLI で、フックが動くか（拒否される操作を 1 回試す）");
   if (probe.exists(".codex/hooks.json"))

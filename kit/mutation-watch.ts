@@ -22,7 +22,12 @@ const isRun = (value: unknown): value is Run =>
  * （成功がまだ無ければ、読んだ実行のうち最も古いものの作成から数える）。
  * まだ 1 度も終わっていなければ（ワークフローを足した直後）1
  */
-export function mutationWatch(runsJson: string | null, now: Date, latestSchedule?: () => string | null): MutationWatch {
+export function mutationWatch(
+  runsJson: string | null,
+  now: Date,
+  latestSchedule?: () => string | null,
+  branch = "main",
+): MutationWatch {
   let runs: unknown;
   try {
     runs = runsJson === null ? null : JSON.parse(runsJson);
@@ -33,13 +38,13 @@ export function mutationWatch(runsJson: string | null, now: Date, latestSchedule
     return { code: 2, reason: "週次の変異テストの実行を調べられなかった" };
   }
   const completed = runs.filter((run) => run.status === "completed");
-  if (!completed.length) return { code: 1, reason: "週次の変異テストは、main でまだ 1 度も実行が終わっていない" };
+  if (!completed.length) return { code: 1, reason: `週次の変異テストは、${branch} でまだ 1 度も実行が終わっていない` };
   const latest = completed[0];
   // より新しい実行が動いている・待っているなら（流し直し、同じ concurrency group で取り消された古い実行）、その結果を待つ
   if (latest && latest === runs[0] && latest.conclusion !== "success") {
     return {
       code: 0,
-      reason: `週次の変異テストの main での最新の実行が ${latest.conclusion}（${latest.createdAt}、${latest.url}）。直したら \`gh workflow run mutation --ref main\` で流し直す（成功するまで、同じ失敗を知らせ続ける）`,
+      reason: `週次の変異テストの ${branch} での最新の実行が ${latest.conclusion}（${latest.createdAt}、${latest.url}）。直したら \`gh workflow run mutation --ref ${branch}\` で流し直す（成功するまで、同じ失敗を知らせ続ける）`,
     };
   }
   const success = completed.find((run) => run.conclusion === "success");
@@ -86,11 +91,14 @@ type Gh = (args: string[]) => string | null;
  * 週次の変異テストのワークフローがあれば（hasWorkflow）、main での実行（定期・手動）を gh で調べて判定する。無ければ見張らない（1）。
  * kit/mutation-watch.mjs（/issue-run）と、週 1 回の定期の起動（プリセット upkeep）が使う
  */
-export function mutationWatchStatus(hasWorkflow: boolean, gh: Gh, now = new Date()): MutationWatch {
+export function mutationWatchStatus(hasWorkflow: boolean, gh: Gh, now = new Date(), branch = "main"): MutationWatch {
   if (!hasWorkflow) return { code: 1, reason: "週次の変異テストのワークフローが無いので見張らない" };
-  const args = ["run", "list", "--workflow", "mutation.yml", "--branch", "main"];
+  const args = ["run", "list", "--workflow", "mutation.yml", "--branch", branch];
   const fields = ["--json", "event,conclusion,status,createdAt,url"];
-  return mutationWatch(gh([...args, "--limit", String(LIMIT), ...fields]), now, () =>
-    gh([...args, "--event", "schedule", "--limit", "1", ...fields]),
+  return mutationWatch(
+    gh([...args, "--limit", String(LIMIT), ...fields]),
+    now,
+    () => gh([...args, "--event", "schedule", "--limit", "1", ...fields]),
+    branch,
   );
 }

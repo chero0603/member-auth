@@ -7,7 +7,7 @@ import { nodeVersionBlocker, securityReviewFiles, type VerifyState, verifyBlocke
 import { lockfileProblems, needsCleanInstall } from "../kit/npm.ts";
 
 const SHA = "a".repeat(40);
-const READY: VerifyState = { dirty: false, head: SHA, prHead: SHA, containsMain: true };
+const READY: VerifyState = { primary: "main", base: "main", dirty: false, head: SHA, prHead: SHA, containsMain: true };
 
 test("未コミットの変更が無く、push 済みで PR の最新のコミットと同じで、最新の main が入っていれば始められる", () => {
   assert.deepEqual(verifyBlockers(READY), []);
@@ -27,7 +27,7 @@ test("始められないときは、それぞれの理由と次にすること�
     assert.match(blockers[0] ?? "", expected);
   }
   assert.equal(
-    verifyBlockers({ dirty: true, head: SHA, prHead: null, containsMain: false }).length,
+    verifyBlockers({ ...READY, dirty: true, head: SHA, prHead: null, containsMain: false }).length,
     3,
     "まとめて知らせる",
   );
@@ -197,4 +197,15 @@ test("lockfile の問題には、あるべき URL と今の値を出す。決ま
   const query = { ...ok, resolved: `${R}/a?x/-/a?x-5.0.1.tgz` };
   assert.equal(problems(query, "node_modules/a?x").length, 1, "名前の後ろに URL の区切り");
   assert.deepEqual(problems(null), ["node_modules/hono: 形が違います"]);
+});
+
+test("PR の対象が既定と一致しなければ検査を開始しない", () => {
+  for (const [primary, other] of [
+    ["main", "master"],
+    ["master", "main"],
+  ] as const) {
+    assert.deepEqual(verifyBlockers({ ...READY, primary, base: primary }), []);
+    assert.match(verifyBlockers({ ...READY, primary, base: other }).join(""), /既定ブランチ/);
+    assert.match(verifyBlockers({ ...READY, primary, base: null }).join(""), /既定ブランチ/);
+  }
 });

@@ -247,7 +247,13 @@ function reviewInput(base: string, dir: string, args: string[], { author = "some
   const fake = mkdtempSync(join(base, "gh-"));
   writeFileSync(join(fake, "gh.cjs"), FAKE_GH);
   const head = git(dir, "rev-parse", "HEAD").trim();
-  const pr = { headRefName: "fix/9-sample", headRefOid: head, author: { login: author }, body: "Closes #9" };
+  const pr = {
+    baseRefName: "main",
+    headRefName: "fix/9-sample",
+    headRefOid: head,
+    author: { login: author },
+    body: "Closes #9",
+  };
   writeFileSync(join(fake, "pr.json"), JSON.stringify(pr));
   const r = spawnSync("node", ["--require", join(fake, "gh.cjs"), INPUT, ...args], {
     cwd: dir,
@@ -545,7 +551,10 @@ function record(base: string, dir: string, args: string[] = [], verdict = true, 
         },
       ]
     : [];
-  writeFileSync(join(base, "pr.json"), JSON.stringify({ headRefName: "fix/9-sample", headRefOid, comments }));
+  writeFileSync(
+    join(base, "pr.json"),
+    JSON.stringify({ baseRefName: "main", headRefName: "fix/9-sample", headRefOid, comments }),
+  );
   const r = spawnSync("node", ["--require", join(base, "record-gh.cjs"), RECORD, "9", ...args], {
     cwd: dir,
     encoding: "utf8",

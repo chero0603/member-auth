@@ -1,5 +1,6 @@
 // バグ修正の PR の再現テストを、修正前のコードで流す（kit/review-input.mjs が使う。判定は kit/regression.ts）。
-// 依存を入れ直さずに済むよう、作業ツリーのテスト以外のファイルを、その場で main と分かれたところの中身にし、終わったら戻す
+// 依存を入れ直さずに済むよう、作業ツリーのテスト以外のファイルを、その場で 既定ブランチ と分かれたところの中身にし、終わったら戻す
+import { localBranch } from "./default-branch.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, rmSync } from "node:fs";
 import { regressionBlocker, regressionPlan } from "./regression.ts";
@@ -20,12 +21,12 @@ function checkout(commit, files) {
  * 修正前のコードで再現テストを流した出力。行わないときは null。落ちるテストが無ければ、理由を投げる。
  * tests は kit.config.json の regressionTests
  */
-export function runRegression(branch, tests) {
-  const changed = list(git("diff", "-z", "--name-only", "--no-renames", "origin/main...HEAD"));
+export function runRegression(branch, tests, primary = localBranch()) {
+  const changed = list(git("diff", "-z", "--name-only", "--no-renames", `origin/${primary}...HEAD`));
   const plan = regressionPlan(branch, tests, changed, existsSync);
   if (plan === null) return null;
   if (typeof plan === "string") throw new Error(plan);
-  const base = git("merge-base", "origin/main", "HEAD").trim();
+  const base = git("merge-base", `origin/${primary}`, "HEAD").trim();
   const targets = new Set(plan.runs.flatMap((run) => run.files));
   const compare =
     changed.every((file) => targets.has(file)) &&

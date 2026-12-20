@@ -1,10 +1,11 @@
 // 週 1 回の定期の起動の入口（OS の定期実行か Orca の automation から動かす。docs/upkeep.md「週 1 回の定期の起動」）。
 // 判定と指示の文は kit/weekly.ts。
-// 使い方: node kit/weekly.mjs … kit/attention.mjs が 0 のときだけ、origin/main の新しい worktree で Claude Code を頭のない形
+// 使い方: node kit/weekly.mjs … kit/attention.mjs が 0 のときだけ、origin/<既定> の新しい worktree で Claude Code を頭のない形
 //         （claude -p）で起動し、指示の文を渡す。何も無ければ起動せずに 0、調べられなければ起動せずに 2 で終わる
 // 新しい worktree で動かすのは、/pr-merge がブランチを切り替えるので、人が使っている作業ツリーに触れないため。終わったら消す。
 // Claude Code の出力は、画面に出さずにログのファイル（git の共通のディレクトリの kit-weekly/）に書き、終了コードとその場所だけを出す。
 // 出力は外の人が書いた PR の本文やリリースノートを引用しうるので、これを動かした側（Orca のすべてを許した Claude Code）に渡さないため
+import { defaultBranch } from "./default-branch.mjs";
 import { spawnSync } from "node:child_process";
 import { closeSync, mkdirSync, mkdtempSync, openSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -40,9 +41,11 @@ if (step === "skip") {
 }
 if (step === "stop") stop("処理するものがあるかを調べられませんでした。Claude Code を起動せずに終わります。", 2);
 
-if (!git("fetch", "-q", "origin", "main")) stop("origin の main を取得できませんでした。");
+const primary = defaultBranch();
+if (!git("fetch", "-q", "origin", primary)) stop(`origin の ${primary} を取得できませんでした。`);
 const dir = mkdtempSync(join(tmpdir(), "kit-weekly-"));
-if (!git("worktree", "add", "-q", "--detach", dir, "origin/main")) stop(`worktree を作れませんでした（${dir}）。`);
+if (!git("worktree", "add", "-q", "--detach", dir, `origin/${primary}`))
+  stop(`worktree を作れませんでした（${dir}）。`);
 let code = 1;
 try {
   // Claude Code の起動の前に準備する（.worktreeinclude の手元の設定は、起動したときに読まれるため）

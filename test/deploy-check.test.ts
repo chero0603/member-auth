@@ -21,13 +21,19 @@ require("node:timers/promises").setTimeout=async()=>{};
 const ok={status:"completed",conclusion:"success"};
 const out=(stdout,status=0)=>({status,stdout,stderr:status?"失敗":""});
 cp.spawnSync=(cmd,args)=>{
+  const target=mode==="master"?"master":"main";
+  if (cmd==="git" && args[0]==="ls-remote" && args[1]==="--symref") return {status:0,stdout:"ref: refs/heads/"+target+"\\tHEAD\\n"};
+  if (cmd==="git" && args[0]==="symbolic-ref") return {status:0,stdout:"refs/remotes/origin/"+target};
+  if (cmd==="git" && args[0]==="remote") return {status:0,stdout:"https://github.com/o/r.git"};
+  if (cmd==="gh" && args.includes("defaultBranchRef")) return {status:0,stdout:target};
+
   if(cmd==="gh" && args[0]==="repo") return out("o/r");
   if(cmd===process.execPath && args[0].endsWith("deploy-pending.mjs") && args[1]==="${head}"){
     console.log("デプロイ要否を照合");
     return out("",mode==="unknown"?1:0);
   }
   if(cmd==="gh" && args[0]==="pr" && args[2]==="9") return out(JSON.stringify({
-    state:"MERGED",baseRefName:"main",headRefOid:"${other}",mergeCommit:{oid:mode==="wrong"?"${other}":"${head}"}
+    state:"MERGED",baseRefName:target,headRefOid:"${other}",mergeCommit:{oid:mode==="wrong"?"${other}":"${head}"}
   }));
   if(cmd==="git"){
     if(args[0]==="status"){
@@ -43,10 +49,10 @@ cp.spawnSync=(cmd,args)=>{
     const url=args[1];
     if(url.includes("/workflows/ci.yml/runs?")){
       if(mode==="gh") return out("",1);
-      if(!url.includes("event=push") || !url.includes("branch=main") || !url.includes("head_sha=${head}")) return out("",1);
+      if(!url.includes("event=push") || !url.includes("branch="+target+"&") || !url.includes("head_sha=${head}")) return out("",1);
       polls++;
       if(mode==="absent" || (mode==="wait" && polls===1)) return out(JSON.stringify({workflow_runs:[]}));
-      const run={id:7,run_attempt:1,head_sha:"${head}",event:"push",head_branch:"main",...ok};
+      const run={id:7,run_attempt:1,head_sha:"${head}",event:"push",head_branch:target,...ok};
       if(mode==="running" || (mode==="wait" && polls===2)) Object.assign(run,{status:"in_progress",conclusion:null});
       if(mode==="red") run.conclusion="failure";
       if(mode==="cancelled") run.conclusion="cancelled";
@@ -93,6 +99,7 @@ test("デプロイの前に、手元が最新の main と同じで、その main
   assert.equal(run("running", ...after).status, 1);
   assert.equal(run("absent", ...after).status, 1);
   assert.equal(run("wait", ...after).status, 0);
+  assert.match(run("master", ...after).stdout, /master .*ci・audit 成功/);
   const report = run("pass", ...after);
   assert.equal(report.status, 0, report.stderr);
   assert.ok(report.stdout.includes(head));

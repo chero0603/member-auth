@@ -1,8 +1,9 @@
 // 本番へのデプロイが要るか（/issue-run の手順 8、/issue-loop の最後のまとめが使う）。使い方: node kit/deploy-pending.mjs
-// 人がデプロイしたときに動かす deployed タグ（origin のもの）から origin/main までに、本番に出るファイル（kit.config.json の
+// 人がデプロイしたときに動かす deployed タグ（origin のもの）から origin/<既定> までに、本番に出るファイル（kit.config.json の
 // deployPaths）を変えたコミットがあれば、その一覧を出す。無ければ無いと、タグが無ければまだ分からないと、タグのコミットが
-// origin/main に入っていなければ本番と main が違うと出す（どれも 0 で終わる）。
+// origin/<既定> に入っていなければ本番と 既定ブランチ が違うと出す（どれも 0 で終わる）。
 // deployPaths が無いときと、origin を読めないときは 1 で止まる
+import { defaultBranch } from "./default-branch.mjs";
 import { spawnSync } from "node:child_process";
 import { loadConfig } from "./load-config.mjs";
 
@@ -31,6 +32,7 @@ if (!paths) stop("kit.config.json に本番に出るファイル（deployPaths�
 
 // 手元のタグではなく origin のタグを見る（ほかの場所でデプロイすると手元のタグは古いままで、動いたタグは git fetch でも
 // 取り直されないため）
+const primary = defaultBranch();
 const remote = git("ls-remote", "origin", TAG);
 if (remote.status !== 0) stop(`origin を読めませんでした（${remote.stderr.trim()}）。`);
 const tagged = remote.stdout.split("\n").find((line) => line.endsWith(`\t${TAG}`));
@@ -40,33 +42,35 @@ if (!tagged) {
 }
 const deployed = tagged.split("\t")[0];
 
-// タグの指すコミットと origin の main を取ってくる。手元のタグは書き換えない（--no-tags）
-const fetched = git("fetch", "-q", "--no-tags", "origin", "main", TAG);
+// タグの指すコミットと origin の 既定ブランチ を取ってくる。手元のタグは書き換えない（--no-tags）
+const fetched = git("fetch", "-q", "--no-tags", "origin", primary, TAG);
 if (fetched.status !== 0) stop(`origin から取ってこられませんでした（${fetched.stderr.trim()}）。`);
 if (
   expected !== undefined &&
-  (!/^[a-f0-9]{40}$/.test(expected) || git("rev-parse", "origin/main").stdout.trim() !== expected)
+  (!/^[a-f0-9]{40}$/.test(expected) || git("rev-parse", `origin/${primary}`).stdout.trim() !== expected)
 )
-  stop("監査した SHA と origin/main が違うためデプロイ要否は未確認です。");
-const target = expected ?? "origin/main";
+  stop(`監査した SHA と origin/${primary} が違うためデプロイ要否は未確認です。`);
+const target = expected ?? `origin/${primary}`;
 const log = git("log", "--format=%h %s", `${deployed}..${target}`, "--", ...paths);
-if (log.status !== 0) stop(`deployed タグから origin/main までを読めませんでした（${log.stderr.trim()}）。`);
-// main 以外（ブランチや、main に入れていないコミット）からデプロイしたときは、本番に main に無いものがあり、
-// 上の一覧（main にあってタグに無いもの）だけでは足りない。0 は入っている、1 は入っていない
+if (log.status !== 0) stop(`deployed タグから origin/${primary} までを読めませんでした（${log.stderr.trim()}）。`);
+// 既定ブランチ 以外（ブランチや、既定ブランチ に入れていないコミット）からデプロイしたときは、本番に 既定ブランチ に無いものがあり、
+// 上の一覧（既定ブランチ にあってタグに無いもの）だけでは足りない。0 は入っている、1 は入っていない
 const merged = git("merge-base", "--is-ancestor", deployed, target);
 if (merged.status !== 0 && merged.status !== 1)
   stop(`deployed タグのコミットを読めませんでした（${merged.stderr.trim()}）。`);
 
 const commits = log.stdout.trim();
 if (merged.status === 1) {
-  if (expected !== undefined) stop("deployed タグが監査した main に含まれず、デプロイ要否は未確認です。");
+  if (expected !== undefined) stop(`deployed タグが監査した ${primary} に含まれず、デプロイ要否は未確認です。`);
   console.log(
-    "deployed タグのコミットは origin/main に入っていません（main 以外からデプロイした）。本番と origin/main は中身が違うので、origin/main をデプロイし直すかを人が確かめてください。",
+    `deployed タグのコミットは origin/${primary} に入っていません（${primary} 以外からデプロイした）。本番と origin/${primary} は中身が違うので、origin/${primary} をデプロイし直すかを人が確かめてください。`,
   );
 }
 if (commits) {
-  console.log(`デプロイが要ります。deployed タグから origin/main までに ${paths.join("・")} を変えたコミット:`);
+  console.log(`デプロイが要ります。deployed タグから origin/${primary} までに ${paths.join("・")} を変えたコミット:`);
   for (const line of commits.split("\n")) console.log(`  ${line}`);
 } else if (merged.status === 0) {
-  console.log(`デプロイするものはありません（deployed タグから origin/main まで、${paths.join("・")} の変更は無い）。`);
+  console.log(
+    `デプロイするものはありません（deployed タグから origin/${primary} まで、${paths.join("・")} の変更は無い）。`,
+  );
 }

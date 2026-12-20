@@ -1,4 +1,5 @@
-// 通常は main との分岐点から。週次は前回成功した計測のコミットから（無ければ実行の遅れを考慮して 8 日分）、全体は手動のみ。
+// 通常は 既定ブランチ との分岐点から。週次は前回成功した計測のコミットから（無ければ実行の遅れを考慮して 8 日分）、全体は手動のみ。
+import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync } from "node:child_process";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
 import { allowedTemplate, checkSurvivors, mutationRanges, survivorsMessage, wholeRanges } from "./mutation.ts";
@@ -43,7 +44,9 @@ const base =
     : mode === "--recent"
       ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim() ||
         git("rev-list", "--first-parent", "--max-parents=0", head).trim()
-      : `origin/main...${head}`;
+      : mode === "--all"
+        ? null
+        : `origin/${defaultBranch()}...${head}`;
 const ranges =
   mode === "--all"
     ? wholeRanges(git("ls-tree", "-r", "--name-only", "-z", head).split("\0").filter(Boolean), mutation, read)

@@ -11,6 +11,8 @@ export type VerifyState = {
   prHead: string | null;
   /** HEAD に最新の origin/main が入っているか */
   containsMain: boolean;
+  primary: string;
+  base: string | null;
 };
 
 /** 手元の確かめ（node kit/verify.mjs）を始められない理由と、次にすること。始められるなら空 */
@@ -23,8 +25,11 @@ export function verifyBlockers(s: VerifyState): string[] {
       "HEAD が PR の最新のコミットと違います。push するか、gh pr checkout で最新にしてから実行してください",
     );
   }
+  if (s.base !== s.primary) blockers.push("PR の対象が既定ブランチと違います。");
   if (!s.containsMain) {
-    blockers.push("最新の origin/main が入っていません。main を取り込んで push してから実行してください");
+    blockers.push(
+      `最新の origin/${s.primary} が入っていません。${s.primary} を取り込んで push してから実行してください`,
+    );
   }
   return blockers;
 }
@@ -42,17 +47,18 @@ export function nodeVersionBlocker(nvmrc: string, version: string): string | nul
 }
 
 /** local-test の記録の説明。確かめたときの main の SHA を入れ、関門が今の main と比べる */
-export const localTestDescription = (mainSha: string) => `手元の確かめが合格（main ${mainSha}）`;
+export const localTestDescription = (mainSha: string, branch = "main") => `手元の確かめが合格（${branch} ${mainSha}）`;
 
 /** マージの関門で、最新のコミットの local-test の記録を見て、止める理由を返す。通すなら null */
 export function localTestBlocker(
   status: { state: string; description: string } | undefined,
   mainSha: string,
+  branch = "main",
 ): string | null {
   if (!status) return "local-test の記録がありません。node kit/verify.mjs を実行してください";
   if (status.state !== "success") return "local-test が合格していません。node kit/verify.mjs の失敗を直してください";
-  if (status.description !== localTestDescription(mainSha)) {
-    return "local-test を確かめた後に main が進んでいます。main を取り込んで push し、node kit/verify.mjs をやり直してください";
+  if (status.description !== localTestDescription(mainSha, branch)) {
+    return `local-test を確かめた後に ${branch} が進んでいます。${branch} を取り込んで push し、node kit/verify.mjs をやり直してください`;
   }
   return null;
 }
@@ -65,12 +71,13 @@ export function localTestBlocker(
 export function mergeGap(
   status: { state: string; description: string } | undefined,
   mergedOnto: string | null,
+  branch = "main",
 ): string | null {
   if (status?.state !== "success") return "手元の確かめ（local-test）の合格を読めません";
-  if (!mergedOnto) return "マージされた直前の main を調べられません";
-  return status.description === localTestDescription(mergedOnto)
+  if (!mergedOnto) return `マージされた直前の ${branch} を調べられません`;
+  return status.description === localTestDescription(mergedOnto, branch)
     ? null
-    : "手元で確かめてからマージされるまでに、別の変更が main に入っています（確かめた main と違う）";
+    : `手元で確かめてからマージされるまでに、別の変更が ${branch} に入っています（確かめた ${branch} と違う）`;
 }
 
 /**
@@ -90,7 +97,8 @@ export function agentReviewBlocker(
 ): string | null {
   if (!status) return "agent-review の記録がありません。/pr-merge の手順で審査を通してください";
   if (status.state !== "success") return "agent-review が合格していません。/pr-merge の手順で審査を通してください";
-  if (!fingerprint) return "PR の差分を読めませんでした。main を取り込んで push してから、もう一度実行してください";
+  if (!fingerprint)
+    return "PR の差分を読めませんでした。既定ブランチを取り込んで push してから、もう一度実行してください";
   if (status.description !== agentReviewDescription(fingerprint)) {
     return "審査した後に PR の差分が変わっています。/pr-merge の 2 回目の審査を行ってください";
   }
@@ -162,8 +170,8 @@ export function closesBlocker(
   const inCommits = others(commitMessages);
   if (inCommits.length > 0) {
     return (
-      `コミットのメッセージが開いている ${list(inCommits)} も閉じます（squash マージのコミットに入り、main で閉じる）。` +
-      "force push はできないので、新しいブランチ（origin/main から）にコミットを cherry-pick し、git commit --amend で" +
+      `コミットのメッセージが開いている ${list(inCommits)} も閉じます（squash マージのコミットに入り、既定ブランチで閉じる）。` +
+      "force push はできないので、新しいブランチ（既定ブランチから）にコミットを cherry-pick し、git commit --amend で" +
       "メッセージを直して、PR を作り直してください。"
     );
   }

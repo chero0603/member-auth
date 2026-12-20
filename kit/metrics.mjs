@@ -5,6 +5,7 @@
 // （kit/run-mutation.mjs）。理由を記録していない生き残りがあれば、人に聞かずに Issue を作って Backlog に置く（同じ題名の開いている
 // Issue があれば、コメントで足す）。動かすときの目安は docs/upkeep.md
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方・CI の工程ごとの所要時間）は kit/metrics.ts、文書の一覧は kit/docs.mjs
+import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { agentDocs, charCount, sharedDocs } from "./docs.mjs";
@@ -14,7 +15,8 @@ import { runMutation } from "./run-mutation.mjs";
 
 const DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
-// main の CI のワークフロー（/issue-run が着手の前に確かめるものと同じ）
+// 既定ブランチの CI のワークフロー（/issue-run が着手の前に確かめるものと同じ）
+const primary = defaultBranch();
 const CI_WORKFLOW = "ci";
 // その中の、検査を行うジョブ（.github/workflows/ci.yml）と、通常の検査の所要時間の目標（#220）。工程ごとの時間は直近の成功の
 // 実行から数える（1 回ごとに gh を呼ぶので、数を限る）
@@ -86,7 +88,7 @@ const runs = gh([
   "--workflow",
   CI_WORKFLOW,
   "--branch",
-  "main",
+  primary,
   "--created",
   `>=${day(since)}`,
   "--limit",
@@ -134,7 +136,7 @@ console.log(
     `- マージした PR: ${merged.length}`,
     `- PR の作成からマージまでの時間（中央値）: ${duration(toMerge)}`,
     `- 2 回目の審査に入った PR: ${reviewedTwice} / ${merged.length}（${percent(ratio(reviewedTwice, merged.length))}）`,
-    `- main の CI（${CI_WORKFLOW}）の失敗: ${failures} / ${runs.length} 回`,
+    `- ${primary} の CI（${CI_WORKFLOW}）の失敗: ${failures} / ${runs.length} 回`,
     ...ciStepLines(stepRuns, CI_JOB, CHECK_TARGET),
     `- 開いている Dependabot の PR の最も古いもの: ${oldest ? `${Math.floor((now - Date.parse(oldest.createdAt)) / DAY)} 日（#${oldest.number}）` : "なし"}`,
     `- AI エージェント向けの文書: ${number(sum(agents))} 字（${agents.length} ファイル）`,
