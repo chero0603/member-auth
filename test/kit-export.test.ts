@@ -1858,7 +1858,7 @@ const editJson = (dest: string, file: string, fn: (value: Record<string, unknown
   write(dest, file, `${JSON.stringify(fn(value), null, 2)}\n`);
 };
 
-test("移植先が kit.config.json の omit に記録して外したもの（重複を解消したフックとひな形）は、もう一度の書き出しと --update で戻らず、--diff と診断は足りないものとせずに外したものとして挙げ、1 つにまとめた Git のフックはテストの失敗でコミットを止め続ける。omit が保護を外そうとすれば、書き出しは何も書かずに止まり、診断は設定不足にする", () => {
+test("移植先が kit.config.json の omit に記録して外したもの（重複を解消したフックとひな形）は、もう一度の書き出しと --update で戻らず、--diff と診断は足りないものとせずに外したものとして挙げ、1 つにまとめた Git のフックはテストの失敗でコミットを止め続ける。omit が保護を外そうとするか kit.config.json を読めなければ、書き出しは何も書かずに止まり、診断は設定不足にする", () => {
   withTemp((dir) => {
     const dest = join(dir, "existing");
     mkdirSync(dest);
@@ -1931,6 +1931,19 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
       assert.equal(readFileSync(join(dest, ".nvmrc"), "utf8"), "node\n", "移植先の .nvmrc を変えない");
       assert.equal(readFileSync(join(dest, ".claude/settings.json"), "utf8"), settings, "外したフックを足さない");
     }
+
+    // kit.config.json が JSON として読めなければ（omit が分からない）、書き出し・--update・--diff は何も書かずに止まる
+    const config = readFileSync(join(dest, "kit.config.json"), "utf8");
+    write(dest, "kit.config.json", config.replace(/\n}\s*$/, ",\n}\n"));
+    gitIn(dest, "commit", "-qam", "壊れた設定", "--no-verify");
+    for (const args of [[], ["--update"], ["--diff"]]) {
+      const unreadable = exportTo(dest, ...args);
+      assert.equal(unreadable.status, 1, unreadable.stdout + unreadable.stderr);
+      assert.match(unreadable.stderr, /kit\.config\.json/);
+      clean();
+      assert.ok(!existsSync(join(dest, ".claude/hooks/stop-check.mjs")), "外したものを写し直さない");
+    }
+    gitIn(dest, "reset", "-q", "--hard", "HEAD~1");
 
     // 1 つにまとめた Git のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
     for (const [file, text] of Object.entries(PYTHON.broken)) write(dest, file, text);

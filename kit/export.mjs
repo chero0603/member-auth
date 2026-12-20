@@ -189,12 +189,18 @@ if (lacking.length) {
 const listed = git("ls-files", "-z", "--cached", "--others", "--exclude-standard")
   .split("\0")
   .filter((f) => f && existsSync(join(root, f)));
-/** コピー先の kit.config.json の omit（移植先が外したもの。読めなければ空） */
+/**
+ * コピー先の kit.config.json の omit（移植先が外したもの。無ければ空）。あるのに読めなければ、外したものが分からず写し直して
+ * しまうので、何も書かずに止まる
+ */
 const omit = (() => {
+  if (!existsSync(target("kit.config.json"))) return [];
   try {
     return omitOf(JSON.parse(readFileSync(target("kit.config.json"), "utf8")));
-  } catch {
-    return [];
+  } catch (e) {
+    return stop(
+      `コピー先の kit.config.json を JSON として読めません（${e.message}）。omit で外したものが分からないので、何も書かずに止まります。直してから実行してください。`,
+    );
   }
 })();
 const guards = guardsIn(omit);
