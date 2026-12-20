@@ -131,6 +131,40 @@ export function accountDeletedMail(config: AppConfig, to: string, when: string):
   };
 }
 
+const SUPPORT_CHANGES = {
+  email: {
+    subject: "運営がメールアドレスを変更しました",
+    text: "会員情報のメールアドレスを、お問い合わせを受けて運営が変更しました。ログイン中の端末は、すべてログアウトしました。",
+    next: "今後は、新しいメールアドレスでログインしてください。",
+  },
+  phone: {
+    subject: "運営が電話番号の登録を外しました",
+    text: "会員情報の電話番号の登録を、お問い合わせを受けて運営が外しました。",
+    next: "次にログインしたときに、お使いの携帯電話番号を入力してください。",
+  },
+} as const;
+
+/** 運営がお問い合わせを受けて連絡先を直したときの通知。メールアドレスは前と新しいアドレスの両方に、電話番号は確認済みのアドレスに送る */
+export function supportChangedMail(
+  config: AppConfig,
+  to: string,
+  when: string,
+  change: keyof typeof SUPPORT_CHANGES,
+): Mail {
+  const app = config.appName;
+  const m = SUPPORT_CHANGES[change];
+  return {
+    to,
+    subject: `【${app}】${m.subject}`,
+    text:
+      `${app}の${m.text}\n\n` +
+      `日時：${when}（日本時間）\n\n` +
+      `${m.next}\n` +
+      `心当たりがない場合は、ブックマークか検索から${app}を開き、ログイン画面の案内に従ってお問い合わせください。` +
+      FOOTER(app),
+  };
+}
+
 /** サービス管理者への招待。リンクは入れず、管理画面のアドレスは招待した人から伝えてもらう */
 export function adminInviteMail(config: AppConfig, to: string): Mail {
   const app = config.appName;

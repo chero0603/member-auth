@@ -64,12 +64,14 @@ export const appTables = {
         lockedUntil: { type: "date", required: false },
       },
     },
-    // サービス管理者の操作の記録。管理者や対象を消しても残すので、ID は参照（外部キー）にしない。連絡先などの値は入れない
+    // サービス管理者の操作の記録。管理者や対象を消しても残すので、ID は参照（外部キー）にしない。連絡先などの値は入れない。
+    // reason は、管理者が入力した操作の理由（会員の連絡先の修正のときだけ）
     auditLog: {
       fields: {
         actorId: { type: "string", required: true },
         action: { type: "string", required: true },
         targetId: { type: "string", required: true },
+        reason: { type: "string", required: false },
         createdAt: { type: "date", required: true, index: true },
       },
     },

@@ -57,6 +57,7 @@ export const adminHomeBody = (email: string): Html => html`
 <h1>管理画面</h1>
 <p>${email} でログインしています。</p>
 <div class="stack">
+<a class="btn btn-plain" href="/admin/members">会員</a>
 <a class="btn btn-plain" href="/admin/tenants">事業者</a>
 <a class="btn btn-plain" href="/admin/admins">管理者</a>
 <a class="btn btn-plain" href="/admin/log">操作の記録</a>
@@ -91,7 +92,7 @@ ${textField(FIELDS.email, v.email, v.errors)}
 ${homeLink}`;
 
 export const auditLogBody = (v: {
-  entries: { action: string; targetId: string; at: string; actor: string }[];
+  entries: { action: string; targetId: string; reason: string | null; at: string; actor: string }[];
   page: number;
   hasNext: boolean;
 }): Html => html`
@@ -101,13 +102,82 @@ export const auditLogBody = (v: {
   v.entries.length
     ? html`<ul class="rows">${v.entries.map(
         (e) =>
-          html`<li><div>${e.action}<p class="small">${e.at}　${e.actor}<br>対象の ID: ${e.targetId}</p></div></li>`,
+          html`<li><div>${e.action}<p class="small">${e.at}　${e.actor}<br>対象の ID: ${e.targetId}${
+            e.reason ? html`<br>理由: ${e.reason}` : ""
+          }</p></div></li>`,
       )}</ul>`
     : html`<p>記録はありません。</p>`
 }</section>
 ${v.page > 1 ? html`<p><a href="/admin/log?page=${v.page - 1}">新しい記録</a></p>` : ""}
 ${v.hasNext ? html`<p><a href="/admin/log?page=${v.page + 1}">前の記録</a></p>` : ""}
 ${homeLink}`;
+
+/** 会員の検索。members の連絡先は伏せた形で渡す */
+export const membersBody = (v: {
+  query: string;
+  members: { id: string; email: string; phone: string; name: string }[] | null;
+}): Html => html`
+<h1>会員</h1>
+<form method="get" action="/admin/members" class="stack">
+<label for="q">メールアドレス・携帯電話番号・会員の ID</label>
+<p class="hint">どれかと完全に一致する会員を探します（一部だけでは探せません）。</p>
+<input id="q" name="q" type="text" value="${v.query}" autocomplete="off" maxlength="254">
+<button type="submit" class="btn">探す</button>
+</form>
+${
+  v.members === null
+    ? ""
+    : v.members.length
+      ? html`<section><ul class="rows">${v.members.map(
+          (m) =>
+            html`<li><div><a href="/admin/members/${m.id}">${m.name}</a><p class="small">${m.email}　${m.phone}<br>ID: ${m.id}</p></div></li>`,
+        )}</ul></section>`
+      : html`<p>見つかりませんでした。</p>`
+}
+${homeLink}`;
+
+/** 電話番号を外すフォームの理由の欄（同じ画面のメールアドレスのフォームと id を分ける） */
+const PHONE_REASON = { ...FIELDS.reason, id: "phoneReason" };
+
+/** 会員 1 人の画面: 連絡先と、メールアドレスの書き換え・電話番号の解除 */
+export const memberBody = (v: {
+  member: { id: string; name: string; email: string; emailVerified: boolean; phone: string | null; createdAt: string };
+  notice: string | null;
+  failed: boolean;
+  errors: FieldError[];
+  email: string;
+  reason: string;
+  phoneReason: string;
+}): Html => {
+  const base = `/admin/members/${v.member.id}`;
+  return html`
+<h1>${v.member.name}</h1>
+${alert(v.notice, v.failed ? "error" : "info")}${errorSummary(v.errors)}
+<dl>
+<dt>メールアドレス</dt><dd>${v.member.email}${v.member.emailVerified ? "" : html`<span class="tag">未確認</span>`}</dd>
+<dt>携帯電話番号</dt><dd>${v.member.phone ?? "電話番号は登録されていません"}</dd>
+<dt>登録日時</dt><dd>${v.member.createdAt}</dd>
+<dt>ID</dt><dd>${v.member.id}</dd>
+</dl>
+<section><h2>メールアドレスを書き換える</h2>
+<p class="small">メールアドレスが使えなくなった会員から、お問い合わせを受けて本人と確かめたときに使います。書き換えると、会員のログイン中の端末はすべてログアウトし、前と新しいアドレスの両方に知らせます。</p>
+<form method="post" action="${base}/email" class="stack" novalidate>
+${textField({ ...FIELDS.email, label: "新しいメールアドレス" }, v.email, v.errors)}
+${textField(FIELDS.reason, v.reason, v.errors)}
+<button type="submit" class="btn">書き換える</button>
+</form></section>
+${
+  v.member.phone
+    ? html`<section><h2>電話番号を外す</h2>
+<p class="small">ほかの方が使っている番号だと分かったときに使います。外すと、確認済みのアドレスに知らせ、会員は次にログインしたときに電話番号を入力します。</p>
+<form method="post" action="${base}/phone/remove" class="stack" novalidate>
+${textField(PHONE_REASON, v.phoneReason, v.errors)}
+<button type="submit" class="btn btn-danger">電話番号を外す</button>
+</form></section>`
+    : ""
+}
+<p><a href="/admin/members">会員の検索に戻る</a></p>`;
+};
 
 export const tenantsBody = (v: {
   tenants: { id: string; name: string; status: string }[];

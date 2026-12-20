@@ -1,4 +1,4 @@
-// サービス管理者の画面: 管理者の招待・停止と、操作の記録。ログインは login.ts
+// サービス管理者の画面: 管理者の招待・停止と、操作の記録。ログインは login.ts、事業者は tenants.ts、会員は members.ts
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AdminStatus, adminStatus } from "../../domain/admin.ts";
@@ -9,6 +9,7 @@ import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields
 import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { adminLogin } from "./login.ts";
+import { members } from "./members.ts";
 import { requireAdmin } from "./session.ts";
 import { tenants } from "./tenants.ts";
 import { type AdminRow, adminHomeBody, adminsBody, auditLogBody } from "./views.ts";
@@ -28,6 +29,7 @@ const DONE_NOTICES = new Map(
 
 admin.route("/", adminLogin);
 admin.route("/", tenants);
+admin.route("/", members);
 
 admin.get("/admin", async (c) => {
   const s = await requireAdmin(c);

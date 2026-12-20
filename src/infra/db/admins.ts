@@ -39,7 +39,9 @@ async function invite(db: D1Database, email: string, actorId: string, now: Date)
              WHERE "disabledAt" IS NOT NULL OR NOT ${REGISTERED}`,
       )
       .bind(crypto.randomUUID(), email, registerBy(now), now.toISOString()),
-    recordIfChanged(db, "admin.invite", actorId, email, now, '(SELECT "id" FROM "adminUser" WHERE "email" = ?)'),
+    recordIfChanged(db, "admin.invite", actorId, email, now, {
+      targetSql: '(SELECT "id" FROM "adminUser" WHERE "email" = ?)',
+    }),
   ]);
   return (invited?.meta.changes ?? 0) > 0;
 }

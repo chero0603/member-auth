@@ -575,6 +575,7 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
       ["familyNameKana", "セイ", "kana", undefined, undefined, undefined, 30, undefined],
       ["givenNameKana", "メイ", "kana", undefined, undefined, undefined, 30, undefined],
       ["name", "事業者名", "username", undefined, "organization", undefined, 30, undefined],
+      ["reason", "理由", "username", undefined, undefined, undefined, 30, undefined],
       ["email", "メールアドレス", "email", "email", "email", "email", undefined, undefined],
       ["phone", "携帯電話番号", "phone", "tel", "tel-national", "tel", undefined, undefined],
       ["otp", "確認コード", "code", undefined, "one-time-code", "numeric", 12, true],
@@ -588,11 +589,12 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
     "familyNameKana",
     "givenNameKana",
     "tenantName",
+    "reason",
     "email",
     "phone",
   ]);
   assert.deepEqual(
-    fields.slice(0, 9).map((f) => f.hint),
+    fields.slice(0, 10).map((f) => f.hint),
     [
       "1〜30文字。日本語、記号、絵文字が使えます。",
       "例：山田",
@@ -600,6 +602,7 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
       "例：ヤマダ。ひらがなで入力しても、カタカナに直します",
       "例：タロウ。ひらがなで入力しても、カタカナに直します",
       "1〜30文字。例：さくらゴルフ倶楽部",
+      "1〜30文字。例：問い合わせ番号 1234、本人確認済み。お名前・連絡先などの個人情報は書かないでください（操作の記録に残ります）。",
       "例：taro@example.com",
       "例：09012345678（ハイフンなしの11桁。入れても取り除きます）",
       "メールに届いた6桁の数字",
