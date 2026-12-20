@@ -162,7 +162,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、読め
     const { server, port: echo } = await echoServer();
     const proxy = await startProxy(`127.0.0.1:${echo}`);
     try {
-      const locked = join(dir, "locked");
+      const locked = join(dir, "locked-NG"); // パス中の NG は失敗を表さない
       mkdirSync(locked);
       chmodSync(locked, 0o555);
       const r = probe({
@@ -177,7 +177,7 @@ test("ダミー値の隔離・書込制限・通信制限: 確かめは、読め
         allowed: `127.0.0.1:${echo}`,
       });
       assert.equal(r.status, 0, r.stdout + r.stderr);
-      assert.ok(!r.stdout.includes("NG"), r.stdout);
+      assert.doesNotMatch(r.stdout, /^NG /m);
       for (const line of [
         "ok 読めない:",
         "ok 書けない:",
