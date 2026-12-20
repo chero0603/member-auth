@@ -33,6 +33,33 @@ test("依存を追加・削除・更新する npm のコマンドは、別名で
   }
 });
 
+/** install・uninstall・update 以外で package.json・package-lock.json の依存を変える npm のコマンド（#345） */
+const OTHER_DEPENDENCY_FORMS = [
+  "audit fix",
+  "audit fix --force",
+  "audit --audit-level=high fix",
+  "dedupe",
+  "ddp",
+  "link zod",
+  "ln zod",
+  "link",
+  "it zod",
+  "install-test zod",
+  "pkg set dependencies.zod=1.0.0",
+  "pkg delete dependencies.zod",
+  "pkg fix",
+  "prune",
+  "approve-scripts esbuild",
+];
+
+test("install・uninstall・update 以外で依存を変える npm のコマンドも、前に npm の設定を付けても ask", () => {
+  for (const form of OTHER_DEPENDENCY_FORMS) {
+    for (const plain of [`npm ${form}`, `npm --prefix kit ${form}`, `npm -w kit ${form}`]) {
+      assert.equal(shellDecision(plain), "ask", plain);
+    }
+  }
+});
+
 test("npm install で始まるコマンド（install-test など）は、前からの規則のとおり ask", () => {
   for (const plain of ["npm install-test zod", "npm install-ci-test"]) {
     assert.equal(shellDecision(plain), "ask", plain);
@@ -53,6 +80,15 @@ test("依存を変えない npm のコマンド（確かめ・入れ直し・一
     "npm --prefix kit run check",
     "npm --prefix kit ci",
     "npm -C kit ls zod",
+    "npm audit",
+    "npm audit --json",
+    "npm audit signatures",
+    "npm pkg get dependencies",
+    "npm pkg get",
+    "npm --prefix kit ls dedupe-library",
+    "npm --prefix kit audit",
+    "npm ls dedupe",
+    "npm view prune version",
   ]) {
     assert.equal(shellDecision(plain), "allow", plain);
   }
