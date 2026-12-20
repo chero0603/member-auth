@@ -62,7 +62,7 @@ try {
       .split("\n")
       .slice(-60)
       .join("\n");
-    failure = `${command} が失敗しています。原因を直してから終えてください（抑止コメントや as で黙らせない）。直せない理由があるときは、それを説明して終えてください。\n\n${output}`;
+    failure = `${command} が失敗しています。原因を直してから終えてください（抑止コメントや as で黙らせない）。理由を説明しただけでは終えられません。直せないまま ${MAX_STOP_BLOCKS} 回続けて失敗すると、知らせて終えます。\n\n${output}`;
   }
 } catch (e) {
   failure = `検査のコマンドを kit.config.json から読めないので、検査を動かせません（${e.message}）。kit.config.json と kit/ を直してから終えてください。`;
