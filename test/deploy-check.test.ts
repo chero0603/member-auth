@@ -16,10 +16,19 @@ const other = "b".repeat(40);
 const mock = `
 const cp=require("node:child_process");
 const mode=require("node:fs").readFileSync(__dirname+"/mode","utf8");
+let polls=0;
+require("node:timers/promises").setTimeout=async()=>{};
 const ok={status:"completed",conclusion:"success"};
 const out=(stdout,status=0)=>({status,stdout,stderr:status?"失敗":""});
 cp.spawnSync=(cmd,args)=>{
   if(cmd==="gh" && args[0]==="repo") return out("o/r");
+  if(cmd===process.execPath && args[0].endsWith("deploy-pending.mjs") && args[1]==="${head}"){
+    console.log("デプロイ要否を照合");
+    return out("",mode==="unknown"?1:0);
+  }
+  if(cmd==="gh" && args[0]==="pr" && args[2]==="9") return out(JSON.stringify({
+    state:"MERGED",baseRefName:"main",headRefOid:"${other}",mergeCommit:{oid:mode==="wrong"?"${other}":"${head}"}
+  }));
   if(cmd==="git"){
     if(args[0]==="status"){
       if(mode==="status-error") return out("",128);
@@ -35,16 +44,21 @@ cp.spawnSync=(cmd,args)=>{
     if(url.includes("/workflows/ci.yml/runs?")){
       if(mode==="gh") return out("",1);
       if(!url.includes("event=push") || !url.includes("branch=main") || !url.includes("head_sha=${head}")) return out("",1);
-      if(mode==="absent") return out(JSON.stringify({workflow_runs:[]}));
+      polls++;
+      if(mode==="absent" || (mode==="wait" && polls===1)) return out(JSON.stringify({workflow_runs:[]}));
       const run={id:7,run_attempt:1,head_sha:"${head}",event:"push",head_branch:"main",...ok};
-      if(mode==="running") Object.assign(run,{status:"in_progress",conclusion:null});
+      if(mode==="running" || (mode==="wait" && polls===2)) Object.assign(run,{status:"in_progress",conclusion:null});
       if(mode==="red") run.conclusion="failure";
       if(mode==="cancelled") run.conclusion="cancelled";
+      if(mode==="branch") run.head_branch="other";
+      if(mode==="quota") run.conclusion="action_required";
       if(mode==="manual") run.event="workflow_dispatch";
       return out(JSON.stringify({workflow_runs:[run]}));
     }
     if(url.endsWith("/runs/7/attempts/1/jobs")){
-      const jobs=[{name:"ci",...ok},{name:"audit",...ok}];
+      const jobs=[{name:"ci",...ok,steps:["Install dependencies","Check code and tests","Check secrets"].map(name=>({name,...ok}))},
+        {name:"audit",...ok,steps:[{name:"Verify merge evidence",...ok}]}];
+      if(mode==="step") jobs[1].steps[0].conclusion="skipped";
       if(mode==="audit-skipped") jobs[1].conclusion="skipped";
       if(mode==="audit-missing") jobs.pop();
       if(mode==="ci-skipped") jobs[0].conclusion="skipped";
@@ -61,13 +75,28 @@ test("デプロイの前に、手元が最新の main と同じで、その main
   const dir = mkdtempSync(join(tmpdir(), "deploy-check-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   writeFileSync(join(dir, "mock.cjs"), mock);
-  const run = (mode: string) => {
+  const run = (mode: string, ...args: string[]) => {
     writeFileSync(join(dir, "mode"), mode);
-    return spawnSync("node", ["--require", join(dir, "mock.cjs"), join(root, "kit/deploy-check.mjs")], {
+    return spawnSync("node", ["--require", join(dir, "mock.cjs"), join(root, "kit/deploy-check.mjs"), ...args], {
       cwd: root,
       encoding: "utf8",
     });
   };
+  const after = ["--after-merge", "9", other];
+  for (const mode of ["wrong", "branch", "quota", "step", "red", "gh", "audit-missing", "ci-skipped", "manual"]) {
+    const result = run(mode, ...after);
+    assert.equal(result.status, 1, mode);
+    assert.doesNotMatch(result.stdout, /デプロイ要否を照合/);
+  }
+  assert.equal(run("pass", "--after-merge", "9", head).status, 1);
+  assert.equal(run("unknown", ...after).status, 1);
+  assert.equal(run("running", ...after).status, 1);
+  assert.equal(run("absent", ...after).status, 1);
+  assert.equal(run("wait", ...after).status, 0);
+  const report = run("pass", ...after);
+  assert.equal(report.status, 0, report.stderr);
+  assert.ok(report.stdout.includes(head));
+  assert.match(report.stdout, /デプロイ要否を照合/);
   const pass = run("pass");
   assert.equal(pass.status, 0, pass.stderr);
   assert.match(pass.stdout, /aaaaaaa/);

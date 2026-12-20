@@ -5,10 +5,15 @@
 // そのコミットの main への push の ci の run が無い・終わっていない・成功していない / ci・audit のジョブが成功していない /
 // GitHub を読めない
 import { spawnSync } from "node:child_process";
+import { setTimeout } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { ciPassed } from "./gate.ts";
 import { repoName } from "./load-config.mjs";
 
+const [mode, number, reviewed, ...extra] = process.argv.slice(2);
+const after = mode === "--after-merge";
 const stop = (reason, fix) => {
-  console.error(`デプロイを止めました: ${reason}\n${fix}`);
+  console.error(`${after ? "マージ後の確認は未完了です" : "デプロイを止めました"}: ${reason}\n${fix}`);
   process.exit(1);
 };
 const run = (cmd, args) => {
@@ -48,10 +53,37 @@ const api = (path) => {
   if (!r.ok) stop(`GitHub を読めませんでした（${r.err}）。`, "gh のログインとネットワークを確かめてください。");
   return JSON.parse(r.out);
 };
+if (mode !== undefined) {
+  if (!after || !/^[1-9]\d*$/.test(number ?? "") || !/^[a-f0-9]{40}$/.test(reviewed ?? "") || extra.length)
+    stop("引数が違います。", "マージ後は --after-merge <PR> <審査した SHA> を指定してください。");
+  const result = run("gh", [
+    "pr",
+    "view",
+    number,
+    "--repo",
+    repo,
+    "--json",
+    "state,baseRefName,headRefOid,mergeCommit",
+  ]);
+  const pr = result.ok && JSON.parse(result.out);
+  if (pr.state !== "MERGED" || pr.baseRefName !== "main" || pr.headRefOid !== reviewed || pr.mergeCommit?.oid !== head)
+    stop("審査した PR のマージコミットと最新の main を照合できません。", "PR と main の SHA を確認してください。");
+}
 const success = (item) => item?.status === "completed" && item.conclusion === "success";
-const [latest] = api(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${head}&per_page=1`).workflow_runs;
+// Actions への登録待ちを含め、マージ後だけ最長約 15 分待つ。人のデプロイ前検査は即答する。
+let latest;
+for (let i = 0; ; i++) {
+  [latest] = api(`actions/workflows/ci.yml/runs?event=push&branch=main&head_sha=${head}&per_page=1`).workflow_runs;
+  if (
+    !after ||
+    i >= 60 ||
+    (latest && !["queued", "in_progress", "waiting", "pending", "requested"].includes(latest.status))
+  )
+    break;
+  await setTimeout(15000);
+}
 const url = `https://github.com/${repo}/actions/workflows/ci.yml`;
-if (!latest || latest.event !== "push" || latest.head_sha !== head) {
+if (!latest || latest.head_branch !== "main" || latest.event !== "push" || latest.head_sha !== head) {
   stop(
     `${head.slice(0, 7)} の main の ci がありません。`,
     `GitHub の Actions（${url}）で、この main の ci を確かめてください。`,
@@ -63,12 +95,27 @@ if (latest.status !== "completed") {
     "終わるのを待ってから、もう一度実行してください。",
   );
 }
-const { jobs } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
+const { jobs, total_count } = api(`actions/runs/${latest.id}/attempts/${latest.run_attempt}/jobs`);
 const failed = ["ci", "audit"].filter((name) => !jobs.some((job) => job.name === name && success(job)));
-if (!success(latest) || failed.length) {
+if (
+  !success(latest) ||
+  failed.length ||
+  (total_count !== undefined && total_count !== jobs.length) ||
+  !ciPassed(
+    jobs.find((job) => job.name === "ci"),
+    jobs.find((job) => job.name === "audit"),
+    "push",
+  )
+) {
   stop(
-    `${head.slice(0, 7)} の main の ci が成功していません（${failed.join("・") || latest.conclusion}）。`,
+    `${head.slice(0, 7)} の main の ci が成功していません（${failed.join("・") || (success(latest) ? "必須工程が未確認" : latest.conclusion)}）。`,
     `原因を ${url} で確かめ、main を直す PR をマージして、その main の ci が成功してから、もう一度実行してください。`,
   );
 }
-console.log(`${head.slice(0, 7)} の main の ci・audit の成功を確かめました。デプロイを続けます。`);
+if (after) {
+  console.log(`main ${head} の ci・audit 成功 https://github.com/${repo}/actions/runs/${latest.id}`);
+  const report = spawnSync(process.execPath, [fileURLToPath(new URL("./deploy-pending.mjs", import.meta.url)), head], {
+    stdio: "inherit",
+  });
+  if (report.status !== 0) stop("デプロイ要否が未確認です。", "本番操作は行いません。");
+} else console.log(`${head.slice(0, 7)} の main の ci・audit の成功を確かめました。デプロイを続けます。`);
