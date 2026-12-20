@@ -124,6 +124,7 @@ test("審査役は .claude/agents/ の 1 か所にだけ置き（Copilot も同�
     const head =
       /^---\n([\s\S]*?)\n---\n/.exec(readFileSync(join(ROOT, ".claude/agents", `${name}.md`), "utf8"))?.[1] ?? "";
     assert.match(head, new RegExp(`^name: ${name}$`, "m"));
+    assert.doesNotMatch(head, /^model:/m);
     assert.match(head, /^tools: Read, Grep, Glob$/m, `${name} の道具が読み取りだけでない`);
     // Copilot は .github/agents/ を先に読むので、同じ名前の写しがあると、そちらが使われる
     for (const copy of [`.github/agents/${name}.md`, `.github/agents/${name}.agent.md`, `.codex/agents/${name}.toml`]) {

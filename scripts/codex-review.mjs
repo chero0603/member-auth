@@ -1,4 +1,4 @@
-// /pr-merge の正しさの審査を、Codex（gpt-6.3-astra、effort は medium）で行う（kit.config.json の codeReview。#156）。
+// /pr-merge の正しさの審査を、Codex（既定モデル、effort は medium）で行う（kit.config.json の codeReview。#156）。
 // --agent <名前> を付けると、審査役（.claude/agents/<名前>.md の本文）を同じ形で動かす。読み取りだけのサブエージェントを
 // 持たない CLI（Codex）で、審査役を別の文脈で動かすため（#293）。
 // 使い方: node scripts/codex-review.mjs [--agent <名前>] <kit/review-input.mjs が出したパス>...
@@ -37,7 +37,6 @@ const realpath = (path) => realpathSync.native(path);
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
-const MODEL = "gpt-6.3-astra";
 const TIMEOUT_MINUTES = 15;
 const SECRET = /^(?:\.env|\.dev\.vars)/i;
 /** ~/.codex のうち、ログインのファイル（auth.json と、ログインを更新するときの鍵） */
@@ -348,8 +347,6 @@ const started = Date.now();
 const r = run(
   [
     "exec",
-    "-m",
-    MODEL,
     ...POLICY,
     "-c",
     "model_reasoning_effort=medium",
@@ -378,7 +375,7 @@ if (r.error && "code" in r.error && r.error.code === "ETIMEDOUT") fallBack(`${TI
 if (r.status !== 0) {
   if (/usage limit|rate limit|too many requests|quota/i.test(lastError)) fallBack(`上限に当たった。${lastError}`);
   if (/model/i.test(lastError) && /not supported|not found|does not exist|access/i.test(lastError)) {
-    fallBack(`モデル（${MODEL}）が使えない。${lastError}`);
+    fallBack(`既定モデルが使えない。${lastError}`);
   }
   fallBack(`Codex が失敗した（終了コード ${r.status ?? r.signal}）${lastError ? `。${lastError}` : ""}`);
 }
@@ -391,5 +388,5 @@ if (mode !== "read-only") {
   );
 }
 const tokens = /tokens used\s*\n\s*([\d,]+)/.exec(r.stderr ?? "")?.[1];
-console.error(`Codex（${MODEL}）が bwrap の中で審査しました（${seconds} 秒${tokens ? `、${tokens} トークン` : ""}）`);
+console.error(`Codex（既定モデル）が bwrap の中で審査しました（${seconds} 秒${tokens ? `、${tokens} トークン` : ""}）`);
 console.log(r.stdout.trim());

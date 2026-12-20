@@ -7,7 +7,7 @@ argument-hint: <やりたいこと>
 
 要望: $ARGUMENTS
 
-人が決めるのは要件（何を、なぜ、どこまで、どう確かめるか）。実装の方法は人に聞かずに決める。
+人が決めた計画・設計は下書きに残し、未指定の実装方法は自分で決める。
 
 1. 関わるコード、業務ルール（`kit.config.json` の `docs.rules` の文書）、重複する Issue（`gh issue list --state open --search "<語>"`）を調べる。重複があれば番号を伝えて止まる。今の振る舞いが分からなければ、`AGENTS.md` の画面の動かし方で動かして確かめる
 2. 種類（Bug・Feature・Task）を決め、`.github/ISSUE_TEMPLATE/` の同じ種類のファイルの `label` を見出しにして下書きする
