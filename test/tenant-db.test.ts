@@ -126,3 +126,19 @@ test("スタッフの所属先と参加できる招待。ほかの事業者の�
   assert.equal((await memberships.membership("s1", "t1"))?.role, "owner");
   assert.equal(await memberships.membership("s1", t2), null);
 });
+
+test("最後の代表者は、DB でも解除・ほかの役割への変更を断る。代表者がほかにいれば変えられる", () => {
+  const { db } = tenants();
+  const iso = NOW.toISOString();
+  assert.throws(() => db.prepare(`UPDATE "tenantMember" SET "role" = 'admin' WHERE "id" = 'm1'`).run(), /last owner/);
+  assert.throws(() => db.prepare(`DELETE FROM "tenantMember" WHERE "id" = 'm1'`).run(), /last owner/);
+  db.prepare(
+    'INSERT INTO "staffUser" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+  ).run("s2", "", "s2@example.jp", iso, iso);
+  db.prepare(
+    'INSERT INTO "tenantMember" ("id", "organizationId", "userId", "role", "createdAt") VALUES (?, ?, ?, ?, ?)',
+  ).run("m2", "t1", "s2", "owner", iso);
+  db.prepare(`UPDATE "tenantMember" SET "role" = 'admin' WHERE "id" = 'm1'`).run();
+  assert.throws(() => db.prepare(`DELETE FROM "tenantMember" WHERE "id" = 'm2'`).run(), /last owner/);
+  db.prepare(`DELETE FROM "tenantMember" WHERE "id" = 'm1'`).run();
+});

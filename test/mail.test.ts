@@ -128,7 +128,7 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
     adminInviteMail(config, "taro@example.jp"),
-    tenantInviteMail(config, "taro@example.jp", "さくら"),
+    tenantInviteMail(config, "taro@example.jp", "さくら", "member"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -167,13 +167,17 @@ test("通知のメールの本文: 何があったか、日時と内容、操作
   );
 });
 
-test("事業者の代表者への招待: 事業者の名前と、7 日以内にログインして参加することを書く", () => {
-  const m = tenantInviteMail(config, "taro@example.jp", "さくらゴルフ");
+test("事業者のスタッフへの招待: 事業者の名前と役割、7 日以内にログインして参加することを書く", () => {
+  assert.equal(
+    tenantInviteMail(config, "taro@example.jp", "さくら", "admin")?.subject,
+    "【テスト会員】事業者の管理者への招待",
+  );
+  const m = tenantInviteMail(config, "taro@example.jp", "さくらゴルフ", "owner");
   assert.equal(m?.to, "taro@example.jp");
   assert.equal(m?.subject, "【テスト会員】事業者の代表者への招待");
   assert.match(
     m.text,
-    /^テスト会員で、「さくらゴルフ」の代表者に招待されました。\n\n7日以内に、サービスの運営から伝えられた事業者の画面のアドレスを開き、/,
+    /^テスト会員で、「さくらゴルフ」の代表者に招待されました。\n\n7日以内に、招待した方から伝えられた事業者の画面のアドレスを開き、/,
   );
   assert.match(
     m.text,

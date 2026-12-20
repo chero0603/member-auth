@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import { chromium } from "playwright";
 import { B, db, log, one, q, resetThrottle } from "./harness.mjs";
-import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey } from "./browser.mjs";
+import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey, staffLogin, staffMail } from "./browser.mjs";
 import { Client, OTHER, UA, codeOf, mails, step, waitMail } from "./helpers.mjs";
 
 const ADMIN = "tenant-admin@example.com";
@@ -13,22 +13,12 @@ const STAFF = "staff@example.com";
 const STRANGER = "stranger@example.com";
 
 const browser = await chromium.launch();
-const staffMail = (email, mark) => waitMail((m) => m.to === email && /事業者】認証コード/.test(m.subject), mark);
 const tenantId = (name) => one('SELECT "id" FROM "tenant" WHERE "name" = ?', name)?.id;
 const invitationId = (email, status = "pending") =>
   one('SELECT "id" FROM "tenantInvitation" WHERE "email" = ? AND "status" = ? ORDER BY rowid DESC', email, status)?.id;
 /** ブラウザのログイン状態で、画面を通さずに呼ぶ */
 const callApi = (context, path) => context.request.get(`${B}${path}`, { maxRedirects: 0 });
 const postApi = (context, path) => context.request.post(`${B}${path}`, { headers: { origin: B }, maxRedirects: 0 });
-
-/** スタッフの画面に、メールのコードでログインする（ブラウザを使わない） */
-async function staffLogin(client, email) {
-  resetThrottle();
-  const mark = log.length;
-  assert.equal((await client.post("/staff/login", { email })).location, "/staff/login/code");
-  const res = await client.post("/staff/login/verify", { otp: codeOf(await staffMail(email, mark)) });
-  assert.equal(res.location, "/staff", email);
-}
 
 // サービス管理者（パスキーを登録済み）
 db.prepare(

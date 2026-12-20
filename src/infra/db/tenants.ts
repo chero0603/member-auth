@@ -1,7 +1,7 @@
 // 事業者（organization プラグインの tenant・tenantMember・tenantInvitation）の読み書き。
 // サービス管理者の操作は、操作の記録（audit-log.ts）と一緒に行う。スタッフの参加は Better Auth（src/infra/staff-auth.ts）が行う
 import { z } from "zod";
-import { TENANT_INVITE_DAYS, type TenantRole } from "../../domain/tenant.ts";
+import { TENANT_INVITE_DAYS, TENANT_ROLE_IDS } from "../../domain/tenant.ts";
 import { recordIfChanged } from "./audit-log.ts";
 import { all, flag, one } from "./rows.ts";
 
@@ -9,7 +9,7 @@ const date = z
   .string()
   .nullable()
   .transform((v) => (v === null ? null : new Date(v)));
-const role = z.enum(["owner", "admin", "member"]) satisfies z.ZodType<TenantRole>;
+const role = z.enum(TENANT_ROLE_IDS);
 const tenantRow = z.object({ id: z.string(), name: z.string(), disabledAt: date });
 const membershipRow = tenantRow.extend({ role });
 
@@ -53,7 +53,7 @@ export const tenantStore = (db: D1Database) => ({
   list: () =>
     all(db.prepare(`SELECT "id", "name", "disabledAt" FROM "tenant" ORDER BY "createdAt" DESC, "id"`), tenantRow),
 
-  /** 事業者と、そのスタッフ・招待（管理画面で見る） */
+  /** 事業者と、そのスタッフ・招待（管理画面と、事業者の画面のスタッフの管理で見る） */
   find: async (id: string) => {
     const tenant = await one(
       db.prepare(`SELECT "id", "name", "disabledAt" FROM "tenant" WHERE "id" = ?`).bind(id),
@@ -63,22 +63,23 @@ export const tenantStore = (db: D1Database) => ({
     const members = await all(
       db
         .prepare(
-          `SELECT u."email", m."role" FROM "tenantMember" m JOIN "staffUser" u ON u."id" = m."userId"
+          `SELECT m."id", m."userId", u."email", m."role" FROM "tenantMember" m JOIN "staffUser" u ON u."id" = m."userId"
            WHERE m."organizationId" = ? ORDER BY m."createdAt", m."id"`,
         )
         .bind(id),
-      z.object({ email: z.string(), role }),
+      z.object({ id: z.string(), userId: z.string(), email: z.string(), role }),
     );
     const invitations = await all(
       db
         .prepare(
-          `SELECT "id", "email", "status", "expiresAt" FROM "tenantInvitation"
+          `SELECT "id", "email", "role", "status", "expiresAt" FROM "tenantInvitation"
            WHERE "organizationId" = ? ORDER BY "createdAt" DESC, "id"`,
         )
         .bind(id),
       z.object({
         id: z.string(),
         email: z.string(),
+        role,
         status: z.string(),
         expiresAt: z.string().transform((v) => new Date(v)),
       }),

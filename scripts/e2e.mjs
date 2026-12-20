@@ -22,6 +22,7 @@ await import("../e2e/07-google-signup.mjs");
 await import("../e2e/08-login-methods.mjs");
 await import("../e2e/12-admin-auth.mjs");
 await import("../e2e/13-tenants.mjs");
+await import("../e2e/14-staff.mjs");
 await import("../e2e/09-leaks-and-mail.mjs");
 await import("../e2e/11-guide.mjs");
 
