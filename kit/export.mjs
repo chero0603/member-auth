@@ -11,9 +11,9 @@
 //   ぶつかったところには印が付く）。合わせた後の確かめも、途中で止まったときのやり直しも、コピー先の git で行えるように、
 //   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す。記録した版の manifest に
 //   github のプリセットが無ければ（GitHub の流れが中核にあった旧版）、github を選んだものとして扱い、.kit-version に記録する
-// - コピー先の kit.config.json の omit に書いたもの（移植先が承認した計画で外したファイル・フック・権限の規則）は、書き出し・--update で
-//   写さず、--diff で比べない（重複を解消した設定が、もう一度の書き出しや更新で戻らないように。判定は kit/export.ts の isOmitted・
-//   withoutOmitted）
+// - コピー先の kit.config.json の omit に書いたもの（移植先が承認した計画で外したファイルと、そのスクリプトを呼ぶフック）は、
+//   書き出し・--update で写さず、--diff で比べない（重複を解消した設定が、もう一度の書き出しや更新で戻らないように。判定は
+//   kit/export.ts の isOmitted・withoutOmitted）。omit が保護（kit/config.ts の OMIT_GUARDS）を外そうとしていれば、書き出しと --update は止まる
 // - 書き出した先（.kit-version がある）へは、同じ版からだけ書き出せる（足りないものを写す）。別の版なら --diff と --update を案内して
 //   止まる（版を混ぜない）。--preset を付けなければ、書き出しと --diff は .kit-version に記録したプリセットを使う
 // - シンボリックリンクをたどるとコピー先の外になる場所には書かない
@@ -38,7 +38,7 @@ import {
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { isRecord, parseKitConfig } from "./config.ts";
+import { guardsIn, isRecord, parseKitConfig } from "./config.ts";
 import {
   addedReviewPaths,
   addSettings,
@@ -192,6 +192,12 @@ const omit = (() => {
     return [];
   }
 })();
+const guards = guardsIn(omit);
+if (guards.length && mode !== "diff") {
+  stop(
+    `コピー先の kit.config.json の omit が、外せない保護（kit/config.ts の OMIT_GUARDS）を外そうとしています: ${guards.join("、")}。omit から外してから実行してください（何も書かずに止まります）。`,
+  );
+}
 const files = exportedFiles(manifest, presets, listed).filter((file) => !isOmitted(omit, file));
 /** 元でシンボリックリンクのファイルと、その指す先。中身は読まず、リンクのまま写す */
 const links = new Map(
@@ -309,6 +315,7 @@ if (mode === "diff") {
       missingSettings(settings, destSettings()),
     );
   report("\nkit.config.json の omit で外したもの（写さず、比べません）:", omit);
+  report("\nomit が外そうとしている、外せない保護（書き出しと --update は止まります）:", guards);
   const recorded = kitVersion?.presets === null ? "記録なし" : kitVersion?.presets.join("、") || "なし";
   const version = kitVersion ? `${kitVersion.version}（プリセット: ${recorded}）` : "無いか読めない";
   console.log(`\n同じファイル ${same} 件。コピー先の .kit-version: ${version}、今の元: ${head}`);
@@ -431,6 +438,7 @@ for (const file of files) {
 // コピー先が埋めたものなので知らせない）
 for (const [file, text] of Object.entries(created)) {
   const data = Buffer.from(text);
+  if (isOmitted(omit, file)) continue;
   if (found(file)) {
     if (mode === "export" && kitVersion === undefined && !holds(file, data)) kept.push(file);
   } else if (writable(file)) {

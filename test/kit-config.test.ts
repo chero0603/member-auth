@@ -253,7 +253,7 @@ test("Node の版を書いたファイル（nodeVersionFile）は、書けば co
 
 test("移植先が kit から外したもの（omit）は、書くなら文字列の配列（空も可）。書かなければ config に無い", () => {
   assert.ok(isRecord(real));
-  const omit = [".githooks/", "permissions.deny: Read(/.env)"];
+  const omit = [".claude/hooks/stop-check.mjs", ".nvmrc", "kit.mutants.json", ".github/workflows/ci.yml"];
   const parsed = parseKitConfig({ ...real, omit });
   assert.ok("config" in parsed, JSON.stringify(parsed));
   assert.deepEqual(parsed.config.omit, omit);
@@ -264,5 +264,29 @@ test("移植先が kit から外したもの（omit）は、書くなら文字�
   for (const wrong of [".githooks/", [1], [""]]) {
     const r = parseKitConfig({ ...real, omit: wrong });
     assert.ok("problems" in r && r.problems.some((p) => p.startsWith("omit（")), JSON.stringify(wrong));
+  }
+});
+
+test("omit で、Git のフック・直接のマージと秘密の値のファイルを止めるフック・Codex への配線・kit の道具（と、それを含むディレクトリ）は外せない", () => {
+  assert.ok(isRecord(real));
+  for (const guard of [
+    ".githooks/",
+    ".githooks/pre-push",
+    ".githooks/pre-commit",
+    ".claude/",
+    ".claude/hooks/",
+    ".claude/hooks/merge-gate.mjs",
+    ".claude/hooks/private-files.mjs",
+    ".claude/hooks/agent-policy.mjs",
+    ".codex/hooks.json",
+    "kit/",
+    "kit/run.mjs",
+  ]) {
+    const r = parseKitConfig({ ...real, omit: [".nvmrc", guard] });
+    assert.ok("problems" in r, guard);
+    assert.deepEqual(
+      r.problems.filter((p) => p.startsWith("omit")),
+      [`omit の ${guard}（外せない保護を外します。Git のフックは .githooks/ に 1 つにまとめます）`],
+    );
   }
 });

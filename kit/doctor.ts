@@ -205,7 +205,7 @@ export function diagnose(probe: Probe): Findings {
   if (raw !== undefined) checkConfigPaths(probe, raw, f);
   if (!probe.exists("AGENTS.md")) f.broken.push("AGENTS.md がありません（スキルと文書が参照します）");
   checkHookScripts(probe, f);
-  if (probe.hooksPath !== ".githooks" && !isOmitted(omit, ".githooks/"))
+  if (probe.hooksPath !== ".githooks")
     f.missing.push("git の core.hooksPath が .githooks ではありません（git config core.hooksPath .githooks）");
   for (const tool of github ? ["git", "gh"] : ["git"])
     if (!probe.onPath(tool)) f.missing.push(`${tool} が PATH にありません`);

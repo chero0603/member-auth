@@ -67,10 +67,10 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 
 | 役割 | kit | 重なりの解き方 |
 | --- | --- | --- |
-| コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックを 1 つにする。既存のフックの仕組みを残すなら、そこから `node kit/run.mjs fast` を呼び、kit の `.githooks/` を `omit` に書く |
+| コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は消す案にする）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
 | 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックを消す。残すなら kit のものを `omit` に書く |
 | 全体の検査 | `node kit/run.mjs check` が `commands.check` を実行 | CI は既存の工程のまま、同じコマンドを呼ぶ |
-| 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の行を消すと、更新で戻る） |
+| 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
 | 操作の事前許可 | 置かない（CLI の標準の自動承認を使う。`docs/dev-process.md` の「開発の進め方」） | 既存の allow の一覧は、標準の自動承認で足りるなら消す案にする |
 | 指示 | `AGENTS.md` | ほかの指示のファイルは中身を `AGENTS.md` に移して消す（CLAUDE.md があると Claude Code が AGENTS.md を読まないので、`kit/check-docs.mjs` が止める） |
 
@@ -81,16 +81,16 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 次を書いた計画を人に見せ、承認を待ちます。承認までは、移植元も移植先も変えません。
 
 - 移植元のパスと `$sha`、場合（初回・再実行・版の更新）、選ぶプリセット（下の「書き出しの仕組み」）
-- 項目ごとの維持・削除・置換・追加と、その理由。kit から外すものと、`omit` に書く値
+- 項目ごとの維持・削除・置換・追加と、その理由。kit から外すものと、`omit` に書く値（外せない保護は、下の「書き出しの仕組み」）
 - 新しい権限の判断（`--diff` の足りない規則と、足す・外す規則）と、ぶつかるファイル（`--diff` の「違う:」）
-- 確かめ方（移植先の既存の検査、`node kit/run.mjs check`、`node kit/doctor.mjs`、わざと失敗させてコミットが止まること、同じ工程の検査が 1 回だけ動くこと、`--diff` に違いが無いこと）と、戻し方（作業ブランチを消す。マージした後なら `git revert`）
+- 確かめ方（移植先の既存の検査、`node kit/run.mjs check`、`node kit/doctor.mjs`、わざと失敗させてコミットが止まること、同じ工程の検査が 1 回だけ動くこと、`--diff` に違いが無いこと）と、戻し方（作業ブランチを消す。マージした後なら `git revert`。`core.hooksPath` はリポジトリに残らないので、元の値に戻す）
 - 判断が要る点と、推奨案
 
 ## 6. 承認の後: 導入して重なりを整理する
 
 1. 移植先で作業ブランチを作る（移植先に決まりがあれば、それに従う）
 2. `node <kit>/kit/export.mjs <移植先> [--preset <名前>]…` で書き出す（すでにあるファイルは上書きせず、一覧が出る）
-3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、Git のフックを 1 つにし（kit のものなら `git config core.hooksPath .githooks`）、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
+3. 計画どおりに整理する。`kit.config.json` を埋め（`commands` は既存の検査のコマンド）、Git のフックを `.githooks/` に 1 つにし（`git config core.hooksPath .githooks`）、重なる指示・フック・規則を消すか移す。kit から外したものは `kit.config.json` の `omit` に書く
 4. 確かめる。5 の確かめ方をすべて行い、変更前の版と比べる（`git diff <元のブランチ>`）
 5. コミットし、変えたこと・残した保護・確かめた結果・確かめられなかったことを報告する
 
@@ -112,7 +112,7 @@ node kit/export.mjs <コピー先> [--preset github] --diff          # 違いを
 ```
 
 - 書き出すと、コピー先に無いファイルだけを写し、`kit.config.json` と `AGENTS.md` のひな形、`.claude/settings.json`（`kit/settings.core.json` と、選んだプリセットの規則を足し合わせたもの。Node のプリセットは、依存の追加・更新を `permissions.ask` に入れる）、写した元のコミットと選んだプリセット（`.kit-version`）を書きます。すでにあるファイル（シンボリックリンクを含む）は上書きせず、その一覧を出します。ひな形は、中核、選んだプリセット（`kit/manifest.json` に書いた順）の順に重ねます。JSON はオブジェクトを項目ごとに合わせ、文字列の配列（`securityReviewPaths` など。それぞれが対象を足す一覧）は合わせて重なりを除き、ほかの値は後のもので置き換えます。`AGENTS.md` のような JSON でないものは、ファイルごと後のもので置き換えます（中核の `kit/agents.template.md` は検査のコマンドと規則の置き場所だけ、`github` の `kit/github/agents.template.md` は作業の流れも書いたもの）。`.claude/settings.json` がすでにあれば（既存の開発環境）、足りない規則（allow・ask・deny・フック・プラグイン）だけを足し、既存の規則と値は残します。以前に書き出した許可は移植先で足したものと区別できないため、更新時にも自動では消しません。表示・言語・プラグインの好みは配らず、`.codex/hooks.json` も規則にあるフックだけを書きます（既存の登録は残します）。リンクをたどるとコピー先の外になる場所には書きません。Issue のテンプレートの `projects` は、コピー先の `kit.config.json` の Project にします（まだひな形なら、その行を消します）。書き出した先（`.kit-version` がある）へは、同じ版からだけ書き出せます（無くなったものを写し直す）。別の版からなら、`--diff` と `--update` を案内して止まります。`--preset` を付けなければ、記録したプリセットを使い、記録と違うプリセットを付けると止まります（プリセットを変えるのは `--update`）。
-- 移植先が承認した計画で kit から外したものは、移植先の `kit.config.json` の `omit` に書きます（#329）。書けるのは、書き出すファイルのパス（`/` で終わるものはディレクトリ。`.claude/hooks/` のスクリプトなら、それを呼ぶ Claude Code と Codex のフックも外れる）と、`permissions.<種類>: <規則>` の形の権限の規則（`node kit/doctor.mjs` や `--diff` が出す形）です。書いたものは、もう一度の書き出しと `--update` で写さず、`--diff` は比べずに一覧だけを出し、`node kit/doctor.mjs` は必須にせずに、代わりが働いているかを「実機確認待ち」に挙げます（`.githooks/` を外せば `core.hooksPath` も見ない）。消しただけで書かなければ、足りないものとして写し直します。
+- 移植先が承認した計画で kit から外したものは、移植先の `kit.config.json` の `omit` に書きます（#329）。書けるのは、書き出すファイルとひな形のパスです（`/` で終わるものはディレクトリ。`.claude/hooks/` のスクリプトなら、それを呼ぶ Claude Code と Codex のフックも外れる）。書いたものは、もう一度の書き出しと `--update` で写さず、`--diff` は比べずに一覧だけを出し、`node kit/doctor.mjs` は必須にせずに、代わりが働いているかを「実機確認待ち」に挙げます。消しただけで書かなければ、足りないものとして写し直します。保護（Git のフック、直接のマージや秘密の値のファイルを止めるフック、Codex への配線、kit の道具。`kit/config.ts` の `OMIT_GUARDS`）と権限の規則は外せません。保護を書くと、書き出しと `--update` は何も書かずに止まり、`node kit/doctor.mjs` は設定不足にします。
 - `--update` は、`.kit-version` に記録した版・コピー先・今の版を、ファイルごとに git の 3 方向マージ（`git merge-file`）で合わせ、`.claude/settings.json` に足りない規則を足して、`.kit-version` を今のコミットにします。プリセットは `.kit-version` の記録を使います。手元の変更は残り、ぶつかったところには `<<<<<<<` の印が付くので、そのファイルの一覧を見て直します（1 で終える）。今の版で無くなったファイルと、選んでいないプリセットに移ったファイルは、消さずに一覧を出します（古いまま残るので、一覧の案内のとおり消すか、そのプリセットを足す）。結果を確かめるのも、途中で止まったときに戻すのも、コピー先の git で行います。そのため、コピー先に未コミットの変更があるときと、書けない場所（リンクの先など）や git が管理していないファイルがあるときは、何も変えずに止まります（2026-12-14 に決定、#166）。元のリポジトリに `.kit-version` のコミットが要ります。記録した版の `kit/manifest.json` に `github` が無ければ（GitHub の流れが中核にあった版）、`github` を選んだものとして扱い、`.kit-version` に記録します（その旨を 1 行出します）。
 - CI（`github`）は、Node 版を選んでも同じです。依存は `commands.ciInstall`（省略時は `commands.install`）、検査は `commands.check` と `commands.secrets`、PR の変異計測は `commands.decisions` で実行します。新規のひな形では `node kit/analyze-mutation.mjs --all` で `mutation` の対象を測ります。更新先の既存の設定には自動で追加されないので、同じコマンドか移植先の判定用の変異計測を `commands.decisions` に指定します。未設定なら CI は失敗します。すでに CI がある場合も `ci` と `decisions` のジョブ名と必須工程名を合わせます。
 - コピー先では、人が次を行います: `github` を選んだときは、GitHub の Project を作り、Status（Backlog・Todo・In progress・In review・Done）と Priority（`docs/dev-process.md` の「Issue の優先度」）の欄を用意する。Project の Settings の Workflows で、組み込みのワークフロー「Item added to project」（Status を Backlog に）と「Item closed」（Status を Done に）を有効にする（gh で作った Project では無効のままで、API では有効にできない）。`kit.config.json` を埋める（書き出したときに埋める項目が出る。`project` は `github` を選んだときだけ書く）。業務ルールの文書を用意し、`AGENTS.md` のひな形を埋める。`kit.config.json` の `commands` と `mutation` が呼ぶコマンドを用意する（Node のプリセットの `mutation` が使う道具は、kit/node/mutate.mjs を見る。ほかの言語では `mutation` を書き足す）（プリセットの設定が使う道具を入れるのは、依存の追加なので人の承認が要る。Node のプリセットでは、飛ばしたテストで検査が落ちるように、単体テストの reporter に kit/node/no-skip.mjs を付ける。付け方はそのファイルの先頭）。プリセットを使わないときは、依存を入れるコマンドと依存のファイルの編集を `.claude/settings.json` の `permissions.ask` に足す。Git の `core.hooksPath` は `.githooks` を指す相対・絶対パスを使えます。

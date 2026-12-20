@@ -60,9 +60,9 @@ export type KitConfig = {
    */
   codeReview?: string;
   /**
-   * 移植先が、承認した計画で kit から外したもの（書き出し・--update で写さず、診断で必須にしない。kit/export.ts の isOmitted・
-   * withoutOmitted）。書き出したファイルのパス（/ で終わるものはディレクトリ。.claude/hooks/ のスクリプトなら、それを呼ぶフックも）と、
-   * 「permissions.<種類>: <規則>」の形の権限の規則
+   * 移植先が、承認した計画で kit から外したファイルのパス（/ で終わるものはディレクトリ。.claude/hooks/ のスクリプトなら、それを
+   * 呼ぶフックも外れる）。書き出し・--update で写さず、診断で必須にしない（kit/export.ts の isOmitted・withoutOmitted）。保護
+   * （OMIT_GUARDS）は外せない
    */
   omit?: string[];
   /**
@@ -100,6 +100,31 @@ const isRegExp = (v: unknown): v is string => {
     return false;
   }
 };
+
+/**
+ * omit で外せない保護（/ で終わるものはディレクトリ）。Git のフック（コミット前の検査と、main への直接 push の拒否）、直接のマージ・
+ * 秘密の値のファイル・確かめの迂回を止めるフックとそれが読むもの、Codex への配線、kit の道具。外すと止める層が気づかれずに消える
+ */
+export const OMIT_GUARDS = [
+  ".githooks/",
+  "kit/",
+  ".codex/hooks.json",
+  ".claude/hooks/agent-io.mjs",
+  ".claude/hooks/agent-policy.mjs",
+  ".claude/hooks/merge-gate.mjs",
+  ".claude/hooks/private-files.mjs",
+  ".claude/hooks/shell-commands.mjs",
+];
+
+/** a と b のどちらかが、もう一方を含むか（/ で終わるものはディレクトリ） */
+const overlaps = (a: string, b: string) =>
+  a === b || (a.endsWith("/") && b.startsWith(a)) || (b.endsWith("/") && a.startsWith(b));
+
+/** omit（kit.config.json の。形が違えば空として扱う）のうち、保護（OMIT_GUARDS）を外すもの */
+export const guardsIn = (omit: unknown): string[] =>
+  Array.isArray(omit)
+    ? omit.filter((entry): entry is string => isText(entry) && OMIT_GUARDS.some((guard) => overlaps(entry, guard)))
+    : [];
 
 /** kit.config.json を確かめる。形が正しければ config、違えば足りない・形の違う項目の名前（problems） */
 export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems: string[] } {
@@ -161,6 +186,8 @@ export function parseKitConfig(raw: unknown): { config: KitConfig } | { problems
   const omit = root["omit"];
   const isOmit = (v: unknown): v is string[] => Array.isArray(v) && v.every(isText);
   if (omit !== undefined) need("omit", omit, isOmit, "文字列の配列");
+  for (const entry of guardsIn(omit))
+    problems.push(`omit の ${entry}（外せない保護を外します。Git のフックは .githooks/ に 1 つにまとめます）`);
   const sandbox = root["sandbox"] === undefined ? undefined : parseSandbox(section("sandbox"), need);
   const config = {
     project: project && {

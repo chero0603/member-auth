@@ -1836,16 +1836,15 @@ test("移植先の Git フックは main と master の直接更新を拒否し�
   });
 });
 
-test("omit は、外したファイル（/ で終わるものは下のファイル全部）と、外したスクリプトを呼ぶフック、「permissions.<種類>: <規則>」で書いた規則を除く", () => {
-  const omit = [".githooks/", ".claude/hooks/stop-check.mjs", "permissions.deny: Read(/.env)"];
-  assert.ok(isOmitted(omit, ".githooks/pre-commit"));
+test("omit は、外したファイル（/ で終わるものは下のファイル全部）と、外したスクリプトを呼ぶフックを除き、権限の規則は外さない", () => {
+  const omit = [".github/ISSUE_TEMPLATE/", ".claude/hooks/stop-check.mjs", "permissions.deny: Read(/.env)"];
+  assert.ok(isOmitted(omit, ".github/ISSUE_TEMPLATE/task.yml"));
   assert.ok(isOmitted(omit, ".claude/hooks/stop-check.mjs"));
   assert.ok(!isOmitted(omit, ".claude/hooks/merge-gate.mjs"));
-  assert.ok(!isOmitted(omit, ".githooks"), "ディレクトリの名前だけでは外さない");
+  assert.ok(!isOmitted(omit, ".github/ISSUE_TEMPLATE"), "ディレクトリの名前だけでは外さない");
   const core = json("kit/settings.core.json");
   const kept = withoutOmitted(core, omit);
   assert.deepEqual(missingSettings(core, kept), [
-    "permissions.deny: Read(/.env)",
     'hooks.Stop: node "${CLAUDE_PROJECT_DIR}/.claude/hooks/stop-check.mjs"',
   ]);
   assert.deepEqual(missingSettings(kept, core), [], "ほかの規則は残す");
@@ -1859,7 +1858,7 @@ const editJson = (dest: string, file: string, fn: (value: Record<string, unknown
   write(dest, file, `${JSON.stringify(fn(value), null, 2)}\n`);
 };
 
-test("移植先が kit.config.json の omit に記録して外したもの（重複を解消したフックと規則）は、もう一度の書き出しと --update で戻らず、--diff と診断は足りないものとせずに外したものとして挙げ、移植先のフックはテストの失敗でコミットを止め続ける", () => {
+test("移植先が kit.config.json の omit に記録して外したもの（重複を解消したフックとひな形）は、もう一度の書き出しと --update で戻らず、--diff と診断は足りないものとせずに外したものとして挙げ、1 つにまとめた Git のフックはテストの失敗でコミットを止め続ける。omit が保護を外そうとすれば、書き出しは何も書かずに止まり、診断は設定不足にする", () => {
   withTemp((dir) => {
     const dest = join(dir, "existing");
     mkdirSync(dest);
@@ -1879,11 +1878,12 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     assert.equal(exportTo(dest).status, 0);
     fillConfig(dest, PYTHON);
 
-    // 承認した計画: 移植先の Git のフックで kit の検査を 1 回だけ動かし、kit の Git のフックと終了時の検査（移植先の
-    // 終了時のフックと同じ工程）を外して記録する
-    write(dest, ".hooks/pre-commit", "#!/bin/sh\nexec node kit/run.mjs fast\n");
-    rmSync(join(dest, ".githooks"), { recursive: true });
+    // 承認した計画: Git のフックは kit の .githooks/ に 1 つにまとめ（移植先のテストは commands.fast で 1 回だけ動く）、
+    // 終了時の検査（移植先の終了時のフックと同じ工程）・自前の版と重なる .nvmrc・使わない変異計測のひな形を外して記録する
+    rmSync(join(dest, ".hooks"), { recursive: true });
+    gitIn(dest, "config", "core.hooksPath", ".githooks");
     rmSync(join(dest, ".claude/hooks/stop-check.mjs"));
+    rmSync(join(dest, "kit.mutants.json"));
     const calls = (hook: unknown) => JSON.stringify(hook).includes("stop-check.mjs");
     const dropStop = (value: Record<string, unknown>) => {
       const hooks = isRecord(value["hooks"]) ? value["hooks"] : {};
@@ -1896,7 +1896,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     };
     editJson(dest, ".claude/settings.json", dropStop);
     editJson(dest, ".codex/hooks.json", dropStop);
-    const omit = [".githooks/", ".claude/hooks/stop-check.mjs", ".nvmrc"];
+    const omit = [".claude/hooks/stop-check.mjs", ".nvmrc", "kit.mutants.json"];
     editJson(dest, "kit.config.json", (config) => ({ ...config, omit }));
     gitIn(dest, "add", "-A");
     gitIn(dest, "commit", "-qm", "重複を整理");
@@ -1908,7 +1908,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     assert.doesNotMatch(diff.stdout, /違う:|無い:|規則がありません/, diff.stdout);
     assert.match(
       diff.stdout,
-      /omit[^\n]*\n\s+\.githooks\/\n\s+\.claude\/hooks\/stop-check\.mjs\n\s+\.nvmrc\n/,
+      /omit[^\n]*\n\s+\.claude\/hooks\/stop-check\.mjs\n\s+\.nvmrc\n\s+kit\.mutants\.json\n/,
       diff.stdout,
     );
 
@@ -1916,18 +1916,23 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     const doctor = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
     assert.equal(doctor.status, 0, doctor.stdout + doctor.stderr);
     clean();
-    assert.match(doctor.stdout, /実機確認待ち[\s\S]*omit[^\n]*\.githooks\/、\.claude\/hooks\/stop-check\.mjs、\.nvmrc/);
+    assert.match(
+      doctor.stdout,
+      /実機確認待ち[\s\S]*omit[^\n]*\.claude\/hooks\/stop-check\.mjs、\.nvmrc、kit\.mutants\.json/,
+    );
 
     for (const args of [[], ["--update"]]) {
       const again = exportTo(dest, ...args);
       assert.equal(again.status, 0, again.stdout + again.stderr);
       clean();
       assert.doesNotMatch(again.stdout, /無くなった|上書きしなかった/, "外したものを、消す・違うものとして挙げない");
-      assert.ok(!existsSync(join(dest, ".githooks")) && !existsSync(join(dest, ".claude/hooks/stop-check.mjs")));
+      for (const file of [".claude/hooks/stop-check.mjs", "kit.mutants.json"])
+        assert.ok(!existsSync(join(dest, file)), file);
+      assert.equal(readFileSync(join(dest, ".nvmrc"), "utf8"), "node\n", "移植先の .nvmrc を変えない");
       assert.equal(readFileSync(join(dest, ".claude/settings.json"), "utf8"), settings, "外したフックを足さない");
     }
 
-    // 移植先のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
+    // 1 つにまとめた Git のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
     for (const [file, text] of Object.entries(PYTHON.broken)) write(dest, file, text);
     gitIn(dest, "add", "-A");
     const failed = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
@@ -1935,10 +1940,32 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
       encoding: "utf8",
     });
     assert.notEqual(failed.status, 0, failed.stdout + failed.stderr);
-
-    // 移行の取り消し: 作業ブランチから元のブランチに戻れば、導入前のまま
     gitIn(dest, "reset", "-q", "--hard");
+
+    // omit が保護（main への直接 push を止める Git のフックを含む .githooks/）を外そうとすれば、書き出しと --update は
+    // 何も書かずに止まり、--diff はそれを挙げ、診断は設定不足で 1 で終える
+    rmSync(join(dest, ".claude/hooks/ja-reminder.mjs"));
+    editJson(dest, "kit.config.json", (config) => ({ ...config, omit: [...omit, ".githooks/"] }));
+    gitIn(dest, "add", "-A");
+    gitIn(dest, "commit", "-qm", "保護を外す", "--no-verify");
+    for (const args of [[], ["--update"]]) {
+      const refused = exportTo(dest, ...args);
+      assert.equal(refused.status, 1, refused.stdout + refused.stderr);
+      assert.match(refused.stderr, /外せない保護[^\n]*\.githooks\//);
+      clean();
+      assert.ok(
+        !existsSync(join(dest, ".claude/hooks/ja-reminder.mjs")),
+        "何も書かない（消したファイルも写し直さない）",
+      );
+    }
+    assert.match(exportTo(dest, "--diff").stdout, /外せない保護[^\n]*\n\s+\.githooks\/\n/);
+    const guarded = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
+    assert.equal(guarded.status, 1, guarded.stdout + guarded.stderr);
+    assert.match(guarded.stdout, /設定不足[\s\S]*omit の \.githooks\/（外せない保護/);
+
+    // 移行の取り消し: 作業ブランチから元のブランチに戻し、Git のフックの場所を戻せば、導入前のまま
     gitIn(dest, "switch", "-q", "-");
+    gitIn(dest, "config", "core.hooksPath", ".hooks");
     clean();
     assert.equal(gitIn(dest, "rev-parse", "HEAD"), original);
     assert.ok(!existsSync(join(dest, "kit")) && !existsSync(join(dest, "kit.config.json")));
