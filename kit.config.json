@@ -82,7 +82,7 @@
     "rules": "docs/rules.md",
     "devProcess": "docs/dev-process.md",
     "dependencyReview": "docs/dependency-review.md",
-    "shared": ["README.md", "docs"]
+    "shared": ["README.md", "PORTING.md", "docs"]
   },
   "bypass": {
     "extensions": [".ts", ".js", ".mjs", ".cjs"],

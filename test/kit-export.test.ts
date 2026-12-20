@@ -1422,10 +1422,10 @@ const NODE_WITH_GITHUB = [".github/dependabot.yml"];
 /** 選ばない任意のプリセット（upkeep・explain）のファイル */
 const OPTIONAL_FILES = ["kit/metrics.mjs", "docs/upkeep.md", ".agents/skills/explain-changes/SKILL.md"];
 
-/** 最小の例。files はテストが通る中身、broken はわざと失敗させる中身、command は検査のコマンド */
+/** 最小の例。files はテストが通る中身、broken はわざと失敗させる中身（組ごとに別々に確かめる）、command は検査のコマンド */
 type Example = {
   files: Record<string, string>;
-  broken: Record<string, string>;
+  broken: Record<string, string>[];
   command: string;
   extensions: string[];
   /** 本体・テスト・依存の一覧のファイル（kit.config.json の mutation・regressionTests・dependencyFiles に書く） */
@@ -1442,7 +1442,7 @@ const PYTHON: Example = {
     ".gitignore": "__pycache__/\n.claude/settings.local.json\n",
   },
   // Python は大きさと時刻が同じなら古いバイトコードを使うので、大きさを変える
-  broken: { "app.py": "def add(a, b):\n    return a + b + 1\n" },
+  broken: [{ "app.py": "def add(a, b):\n    return a + b + 1\n" }],
   command: "python3 -m unittest",
   extensions: [".py"],
   source: "app.py",
@@ -1458,12 +1458,24 @@ const NODE: Example = {
     "add.test.js":
       'import assert from "node:assert/strict";\nimport { add } from "./add.js";\n\nassert.equal(add(1, 2), 3);\n',
   },
-  broken: { "add.js": "export const add = (a, b) => a - b;\n" },
+  broken: [{ "add.js": "export const add = (a, b) => a - b;\n" }],
   command: "node add.test.js",
   extensions: [".js"],
   source: "add.js",
   testFile: "add.test.js",
   dependency: "package.json",
+};
+// Python と Shell の混在。検査は両方を 1 回ずつ動かし、どちらの失敗も別々に止まる
+const PYTHON_SHELL: Example = {
+  ...PYTHON,
+  files: {
+    ...PYTHON.files,
+    "backup.sh": "backup_name() { printf '%s.bak\\n' \"$1\"; }\n",
+    "test_backup.sh": '. ./backup.sh\n[ "$(backup_name a)" = a.bak ] || { echo "backup_name" >&2; exit 1; }\n',
+  },
+  broken: [...PYTHON.broken, { "backup.sh": "backup_name() { printf '%s.old\\n' \"$1\"; }\n" }],
+  command: "python3 -m unittest && sh test_backup.sh",
+  extensions: [".py", ".sh"],
 };
 
 /** 書き出した例の kit.config.json を、例の検査のコマンドで埋める（ほかの項目はひな形のまま） */
@@ -1497,42 +1509,73 @@ const fillConfig = (dir: string, example: Example) => {
   write(dir, "docs/rules.md", "# 業務ルール\n");
 };
 
-for (const example of [NODE, PYTHON]) {
-  test(`${example.command} の既存環境へ中核を追加し、更新後もアプリと設定を保ち、失敗時にコミットを止める`, () => {
+for (const [example, branch] of [
+  [NODE, "main"],
+  [PYTHON_SHELL, "master"],
+] as const) {
+  test(`${example.command} の既存環境（${branch}）へ中核を追加し、書き出しは Git のフックの場所を変えずに人に頼むコマンドを出し、人が向けた後は再導入・更新の後もアプリと設定とフックの場所を保ち、コミットごとに検査を 1 回だけ動かし、どの失敗でもコミットを止める`, () => {
     withTemp((dir) => {
       const dest = join(dir, "existing");
       mkdirSync(dest);
-      gitIn(dest, "init", "-q");
+      gitIn(dest, "init", "-q", "-b", branch);
       for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
       write(dest, "AGENTS.md", "# 移植先の手順\n");
       write(dest, ".claude/settings.json", JSON.stringify({ permissions: { deny: ["Bash(private *)"] } }));
       gitIn(dest, "add", "-A");
       gitIn(dest, "commit", "-qm", "導入前");
-      assert.equal(exportTo(dest).status, 0);
+      const exported = exportTo(dest);
+      assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+      // Git の設定を変えるのは人だけ（AI エージェントのフックは core.hooksPath を変えるコマンドを止める）。書き出しは頼むコマンドを出す
+      assert.match(exported.stdout, /マージの後に人が git config core\.hooksPath \.githooks で有効にします/);
+      assert.equal(
+        spawnSync("git", ["config", "--local", "--get", "core.hooksPath"], { cwd: dest }).status,
+        1,
+        "書き出しは変えない",
+      );
       fillConfig(dest, example);
+      // コミット前の検査が動いた回数を、移植先の外に記録する
+      const runs = join(dir, "runs.log");
+      const config: unknown = JSON.parse(readFileSync(join(dest, "kit.config.json"), "utf8"));
+      assert.ok(isRecord(config) && isRecord(config["commands"]));
+      const fast = `echo fast >> "${runs}" && ${example.command}`;
+      write(
+        dest,
+        "kit.config.json",
+        `${JSON.stringify({ ...config, commands: { ...config["commands"], fast } }, null, 2)}\n`,
+      );
+      const count = () => (existsSync(runs) ? readFileSync(runs, "utf8").split("\n").filter(Boolean).length : 0);
+      // 人が向ける（絶対パスでもよい）
       gitIn(dest, "config", "core.hooksPath", join(dest, ".githooks"));
-      for (const stage of ["導入", "更新"]) {
-        if (stage === "更新") {
-          const updated = exportTo(dest, "--update");
-          assert.equal(updated.status, 0, updated.stdout + updated.stderr);
+      for (const stage of ["導入", "再導入", "更新"]) {
+        if (stage !== "導入") {
+          const again = exportTo(dest, ...(stage === "更新" ? ["--update"] : []));
+          assert.equal(again.status, 0, again.stdout + again.stderr);
+          if (stage === "再導入")
+            assert.equal(gitIn(dest, "status", "--porcelain"), "", "同じ版の書き出しは何も変えない");
         }
+        assert.equal(gitIn(dest, "config", "core.hooksPath"), join(dest, ".githooks"));
+        assert.equal(gitIn(dest, "branch", "--show-current"), branch);
         const report = spawnSync("node", ["kit/doctor.mjs"], { cwd: dest, encoding: "utf8" });
         assert.equal(report.status, 0, report.stdout + report.stderr);
         assert.equal(readFileSync(join(dest, "AGENTS.md"), "utf8"), "# 移植先の手順\n");
         assert.ok(permissionsOf(dest, "deny").includes("Bash(private *)"));
         for (const [file, text] of Object.entries(example.files))
           assert.equal(readFileSync(join(dest, file), "utf8"), text);
-        for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
+        for (const broken of example.broken) {
+          for (const [file, text] of Object.entries(broken)) write(dest, file, text);
+          gitIn(dest, "add", "-A");
+          const failed = spawnSync(
+            "git",
+            ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", stage],
+            { cwd: dest },
+          );
+          assert.notEqual(failed.status, 0, `${stage}: ${Object.keys(broken).join("、")} の失敗でコミットを止める`);
+          for (const file of Object.keys(broken)) write(dest, file, example.files[file] ?? "");
+        }
         gitIn(dest, "add", "-A");
-        const failed = spawnSync(
-          "git",
-          ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", stage],
-          { cwd: dest },
-        );
-        assert.notEqual(failed.status, 0);
-        for (const [file, text] of Object.entries(example.files)) write(dest, file, text);
-        gitIn(dest, "add", "-A");
+        const before = count();
         gitIn(dest, "commit", "--allow-empty", "-qm", stage);
+        assert.equal(count(), before + 1, `${stage}: コミットごとに検査を 1 回だけ動かす`);
       }
     });
   });
@@ -1598,11 +1641,13 @@ for (const [label, example, presets] of [
       assert.equal(docs.status, 0, docs.stdout + docs.stderr);
 
       // テストをわざと失敗させる
-      for (const [file, text] of Object.entries(example.broken)) write(dest, file, text);
-      assert.notEqual(run("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
-      gitIn(dest, "add", "-A");
-      assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
-      for (const file of Object.keys(example.broken)) write(dest, file, example.files[file] ?? "");
+      for (const broken of example.broken) {
+        for (const [file, text] of Object.entries(broken)) write(dest, file, text);
+        assert.notEqual(run("kit/run.mjs", "fast").status, 0, "検査のコマンドが止まる");
+        gitIn(dest, "add", "-A");
+        assert.notEqual(commit().status, 0, "コミット前のフックが止まる");
+        for (const file of Object.keys(broken)) write(dest, file, example.files[file] ?? "");
+      }
 
       if (!github) {
         // PATH には git と node だけを置く（gh が無くても、GitHub の流れを選ばなければ必須の不足にしない）
@@ -1875,7 +1920,10 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     gitIn(dest, "commit", "-qm", "導入前");
     const original = gitIn(dest, "rev-parse", "HEAD");
     gitIn(dest, "switch", "-q", "-c", "kit-port");
-    assert.equal(exportTo(dest).status, 0);
+    // 書き出しは Git のフックの場所を変えない
+    const exported = exportTo(dest);
+    assert.equal(exported.status, 0, exported.stdout + exported.stderr);
+    assert.equal(gitIn(dest, "config", "core.hooksPath"), ".hooks");
     fillConfig(dest, PYTHON);
 
     // 承認した計画: Git のフックは kit の .githooks/ に 1 つにまとめ（移植先のテストは commands.fast で 1 回だけ動く）、
@@ -1946,7 +1994,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     gitIn(dest, "reset", "-q", "--hard", "HEAD~1");
 
     // 1 つにまとめた Git のフックが、テストの失敗でコミットを止める（移行前に止めていた失敗を、移行後も止める）
-    for (const [file, text] of Object.entries(PYTHON.broken)) write(dest, file, text);
+    for (const [file, text] of Object.entries(PYTHON.broken[0] ?? {})) write(dest, file, text);
     gitIn(dest, "add", "-A");
     const failed = spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "x"], {
       cwd: dest,
@@ -2023,15 +2071,15 @@ test("書き出した先（.kit-version）へ、別の版から書き出そう�
   });
 });
 
-test("移植の手順は docs/porting.md の 1 か所にあり、移植元の README.md と AGENTS.md の両方から辿れ、固定の絶対パスと特定の CLI にしか無い道具に頼らない", () => {
-  for (const entry of ["README.md", "AGENTS.md"]) assert.match(read(entry), /`docs\/porting\.md`/, entry);
-  const text = read("docs/porting.md");
+test("移植の手順は PORTING.md の 1 か所にあり、移植元の README.md と AGENTS.md の両方から辿れ、固定の絶対パスと特定の CLI にしか無い道具に頼らない", () => {
+  for (const entry of ["README.md", "AGENTS.md"]) assert.match(read(entry), /`PORTING\.md`/, entry);
+  const text = read("PORTING.md");
   assert.doesNotMatch(text, /\/home\/|\/Users\/|~\/|[A-Za-z]:\\/, "固定の絶対パス");
   assert.doesNotMatch(text, /\b(AskUserQuestion|run_in_background|subagent_type)\b|\/code-review\b/);
   assert.doesNotMatch(read("docs/dev-process.md"), /node kit\/export\.mjs/, "書き出しの使い方を 2 か所に書かない");
 });
 
-test("docs/porting.md の移植元の版を取り出すコマンドは、移植元を変えずに、既定ブランチにマージ済みの版（作業中のブランチと未コミットの変更を含まない）を一時の場所に取り出す", () => {
+test("PORTING.md の移植元の版を取り出すコマンドは、移植元を変えずに、既定ブランチにマージ済みの版（作業中のブランチと未コミットの変更を含まない）を一時の場所に取り出す", () => {
   withTemp((dir) => {
     const origin = join(dir, "origin.git");
     const src = join(dir, "移植元");
@@ -2054,8 +2102,8 @@ test("docs/porting.md の移植元の版を取り出すコマンドは、移植�
     ];
     const before = state();
 
-    const block = /```sh\n(src=<移植元>\n[\s\S]*?)```/.exec(read("docs/porting.md"))?.[1];
-    assert.ok(block, "docs/porting.md に、src=<移植元> で始まる sh のコマンドがある");
+    const block = /```sh\n(src=<移植元>\n[\s\S]*?)```/.exec(read("PORTING.md"))?.[1];
+    assert.ok(block, "PORTING.md に、src=<移植元> で始まる sh のコマンドがある");
     const script = `${block.replace("<移植元>", JSON.stringify(src))}\nprintf '%s\\n' "$kit" "$sha"\n`;
     const r = spawnSync("bash", ["-euo", "pipefail", "-c", script], { cwd: dir, encoding: "utf8" });
     assert.equal(r.status, 0, r.stdout + r.stderr);
