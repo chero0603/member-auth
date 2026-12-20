@@ -234,7 +234,7 @@ test("審査役の名前（--agent）を渡すと、.claude/agents/<名前>.md �
       assert.equal(agent.status, 0, `${agent.stdout}${agent.stderr}`);
       const [plainArgs] = plain.stdout.split("\n");
       const [agentArgs] = agent.stdout.split("\n");
-      assert.match(agentArgs ?? "", /^exec -m gpt-6\.3-astra /);
+      assert.doesNotMatch(agentArgs ?? "", / (-m |--model[ =]|model=)/);
       assert.equal(agentArgs, plainArgs, "指示のほかの引数は同じ");
       const prompt = /指示<<([\s\S]*)>>/.exec(agent.stdout)?.[1] ?? "";
       assert.match(prompt, /ダミーの審査役の指示です。差分を読んで合否を書く。/);
@@ -345,7 +345,7 @@ test("bwrap の中からは、作業ツリーの外のファイル、直下の�
     const r = review(p, withRealBwrap(p));
     inBwrap(p, r, () => {
       assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-      assert.match(r.stdout, /引数: exec -m gpt-6\.3-astra -c /);
+      assert.match(r.stdout, /引数: exec -c /);
       // Codex 自身の sandbox は、-s read-only ではなく、-c で定義して選んだ permission profile で決め、ほかの層の設定は読ませない
       const line = r.stdout.split("\n")[0] ?? "";
       assert.ok(!/ -s | --sandbox /.test(line), line);
@@ -398,14 +398,14 @@ test("Codex が上限に当たったときは、ほかのモデルにせず代�
   });
 });
 
-test("モデル（gpt-6.3-astra）が使えないときは、ほかのモデルにせず代わりの審査に戻し、そのことを理由に出す", () => {
+test("既定モデルが使えないときは、ほかのモデルにせず代わりの審査に戻し、そのことを理由に出す", () => {
   withPlace((p) => {
     fakeCodex(
       p,
-      `echo "ERROR: The 'gpt-6.3-astra' model is not supported when using Codex with a ChatGPT account." >&2; exit 1`,
+      `echo "ERROR: The 'example' model is not supported when using Codex with a ChatGPT account." >&2; exit 1`,
     );
     const r = review(p, withRealBwrap(p));
-    inBwrap(p, r, () => fellBack(p, r, /モデル（gpt-6\.3-astra）が使えない/));
+    inBwrap(p, r, () => fellBack(p, r, /既定モデルが使えない/));
   });
 });
 
