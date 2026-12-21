@@ -4,7 +4,7 @@
 // 使い方: node kit/review-input.mjs <PR 番号>                                  … 1 回目: PR の差分と要件
 //         node kit/review-input.mjs <PR 番号> <前の SHA> <前の回に止めた指摘のファイル>
 //                                                           … 2 回目: 前に審査した SHA からの差分と、前の回に止めた指摘
-// 要件は、本文の Closes の Issue（本文とコメント）。Dependabot の PR は、PR の本文と依存の更新の観点（と、kit.config.json の
+// 要件は、本文の Closes の Issue（本文と、リポジトリに書き込める人のコメント。外したコメントは数だけを書く）。Dependabot の PR は、PR の本文と依存の更新の観点（と、kit.config.json の
 // docs.dependencyReview に書いた、このリポジトリに固有の観点）。
 // 前の回に止めた指摘は、/pr-merge が作業ツリーの外の一時の場所に書いたものを、ほかの入力と同じ出力先（git の管理場所の
 // agent-review/）に写す（worktree の作業者には、git の管理場所が作業ツリーの外で書けないため）。受け付けるのは名前が
@@ -27,6 +27,9 @@ const fail = (message) => {
   process.exit(1);
 };
 const run = (command, args) => execFileSync(command, args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+
+/** 要件として読む Issue のコメントの書き手（GitHub の author association。リポジトリに書き込める人。#368） */
+const REQUIREMENT_AUTHORS = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
 const USAGE = "使い方: node kit/review-input.mjs <PR 番号> [<前に審査した SHA> <前の回に止めた指摘のファイル>]";
 const [number, since, noted, ...rest] = process.argv.slice(2);
@@ -110,8 +113,17 @@ if (pr.author.login === "app/dependabot") {
   const issue = /\bCloses #(\d+)/i.exec(pr.body)?.[1];
   if (!issue) fail("PR の本文に Closes #<Issue 番号> がありません。");
   const body = run("gh", ["issue", "view", issue]);
-  const comments = run("gh", ["issue", "view", issue, "--comments"]);
-  write(`issue-${issue}.md`, `${body}\n## コメント\n\n${comments}`);
+  // 要件にするコメントは、書き手を GitHub の記録（authorAssociation）で絞る。文の形で読むと、本文に見出しを装って書き手を偽れる
+  const { comments } = JSON.parse(run("gh", ["issue", "view", issue, "--json", "comments"]));
+  const kept = comments.filter((c) => REQUIREMENT_AUTHORS.has(c.authorAssociation));
+  const omitted = comments.length - kept.length;
+  const text = kept.map(
+    (c) => `author:\t${c.author?.login ?? ""}\nassociation:\t${c.authorAssociation.toLowerCase()}\n--\n${c.body}\n--\n`,
+  );
+  const note = omitted
+    ? `（リポジトリに書き込めない人のコメント ${omitted} 件は、要件にしないので外しました）\n\n`
+    : "";
+  write(`issue-${issue}.md`, `${body}\n## コメント\n\n${note}${text.join("")}`);
 }
 // セキュリティの審査が要るか。PR の全体（既定ブランチ と分かれたところから）で変えたファイルで決める。名前の変更は、消したファイルと
 // 足したファイルの両方として数える（ガードのファイルをほかの場所へ移す変更を見逃さない）
