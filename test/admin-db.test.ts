@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { adminStatus } from "../src/domain/admin.ts";
-import type { Actor } from "../src/domain/audit.ts";
+import { AUDIT_ACTIONS, type Actor } from "../src/domain/audit.ts";
 import { adminStore } from "../src/infra/db/admins.ts";
 import { auditLogStore } from "../src/infra/db/audit-log.ts";
 import { cleanup } from "../src/infra/db/cleanup.ts";
@@ -16,6 +16,27 @@ const DAY = 24 * 60 * 60 * 1000;
 const MINUTE = 60_000;
 const A1: Actor = { type: "admin", id: "a1", device: "Mac・Chrome" };
 const A2: Actor = { ...A1, id: "a2" };
+
+/** 操作ごとの対象の種類（#378 の完了条件。招待の取り消しなど、対象の ID が招待のものは invitation） */
+const TARGETS: Record<string, string> = {
+  "admin.invite": "admin",
+  "admin.cancel_invite": "admin",
+  "admin.disable": "admin",
+  "admin.reset_passkey": "admin",
+  "tenant.create": "tenant",
+  "tenant.invite": "tenant",
+  "tenant.cancel_invite": "tenant",
+  "tenant.disable": "tenant",
+  "tenant.enable": "tenant",
+  "staff.invite": "invitation",
+  "staff.cancel_invite": "invitation",
+  "staff.change_role": "staff",
+  "staff.remove": "staff",
+  "member.change_email": "member",
+  "member.remove_phone": "member",
+  "member.suspend": "member",
+  "member.resume": "member",
+};
 
 /** 参加済みの管理者 a1・a2（それぞれログイン中で、パスキーがある）がいる DB */
 function admins() {
@@ -292,30 +313,31 @@ test("マイグレーション: 今ある記録の、操作した人の種類と
   const add = db.prepare(
     'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)',
   );
-  const before: [string, string][] = [
-    ["a1", "admin.invite"],
-    ["a1", "tenant.create"],
-    ["s1", "staff.invite"],
-    ["s1", "staff.cancel_invite"],
-    ["s1", "staff.change_role"],
-    ["s1", "staff.remove"],
-    ["a1", "member.suspend"],
-  ];
+  // 操作した人は、スタッフの操作ならスタッフの ID、それ以外は管理者の ID
+  const before = Object.keys(TARGETS).map((action) => [action.startsWith("staff.") ? "s1" : "a1", action] as const);
   before.forEach(([actor, action], i) => add.run(`l${i}`, actor, action, "t", iso));
   for (const f of files.slice(added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
   assert.deepEqual(
     db
       .prepare('SELECT "actorType", "action", "targetType", "device" FROM "auditLog" ORDER BY rowid')
       .all()
-      .map((r) => Object.values(r).join(" ")),
-    [
-      "admin admin.invite admin ",
-      "admin tenant.create tenant ",
-      "staff staff.invite invitation ",
-      "staff staff.cancel_invite invitation ",
-      "staff staff.change_role staff ",
-      "staff staff.remove staff ",
-      "admin member.suspend member ",
-    ],
+      .map((r) => Object.values(r)),
+    before.map(([actor, action]) => [actor === "s1" ? "staff" : "admin", action, TARGETS[action], null]),
+  );
+});
+
+test("記録: どの操作も、決まった対象の種類と、渡した操作した人の種類で残す", async () => {
+  const { db, binding } = admins();
+  const log = auditLogStore(binding);
+  assert.deepEqual(Object.keys(AUDIT_ACTIONS).sort(), Object.keys(TARGETS).sort(), "記録する操作が仕様の表と同じ");
+  const actions = Object.keys(TARGETS).filter((a): a is keyof typeof AUDIT_ACTIONS => Object.hasOwn(AUDIT_ACTIONS, a));
+  for (const [i, action] of actions.entries())
+    await log.record(action, { ...A1, type: i % 2 ? "staff" : "admin" }, `t${i}`, NOW);
+  assert.deepEqual(
+    db
+      .prepare('SELECT "action", "actorType", "targetType" FROM "auditLog" ORDER BY rowid')
+      .all()
+      .map((r) => [r["action"], r["actorType"], r["targetType"]]),
+    actions.map((action, i) => [action, i % 2 ? "staff" : "admin", TARGETS[action]]),
   );
 });

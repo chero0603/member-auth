@@ -168,4 +168,36 @@ await step("停止・再開は、操作した管理者・対象の会員・理�
   assert.doesNotMatch(shown, /jiro\.suspend@example\.com/);
 });
 
+// ここまでの管理者（12・13・15・16）とスタッフ（14）の画面での操作を、まとめて確かめる（#378）
+await step(
+  "画面からの操作は、管理者の操作を管理者、スタッフの操作をスタッフとして、対象の種類と端末名つきで記録する",
+  async () => {
+    const targets = {
+      admin: "admin",
+      tenant: "tenant",
+      member: "member",
+      "staff.invite": "invitation",
+      "staff.cancel_invite": "invitation",
+      "staff.change_role": "staff",
+      "staff.remove": "staff",
+    };
+    const rows = q('SELECT "action", "actorType", "targetType", "device" FROM "auditLog"');
+    const actions = new Set(rows.map((r) => r.action));
+    for (const action of [
+      "admin.invite",
+      "tenant.create",
+      "staff.invite",
+      "staff.change_role",
+      "staff.remove",
+      "member.suspend",
+    ])
+      assert.ok(actions.has(action), `${action} の記録がある`);
+    for (const r of rows) {
+      assert.equal(r.actorType, r.action.startsWith("staff.") ? "staff" : "admin", r.action);
+      assert.equal(r.targetType, targets[r.action] ?? targets[r.action.split(".")[0]], r.action);
+      assert.ok(r.device && !/Mozilla/.test(r.device), `${r.action} の端末名`);
+    }
+  },
+);
+
 await browser.close();
