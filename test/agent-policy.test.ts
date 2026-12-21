@@ -99,6 +99,14 @@ test("依存を変えない npm のコマンド（確かめ・入れ直し・一
   }
 });
 
+// 規則はコマンドと引数を見分けないので、前に npm の設定を付けると、引数に依存を変えるコマンドの名前を渡す読み取りにも当たる。
+// 依存は変わらず尋ねるだけなので、安全側の聞きすぎとして受け入れた（2026-12-21 に人が決めた。#345）
+test("前に npm の設定を付けた読み取りで、引数が依存を変えるコマンドの名前なら ask（安全側の聞きすぎ）", () => {
+  for (const plain of ["npm --prefix kit ls dedupe", "npm --prefix kit ls update"]) {
+    assert.equal(shellDecision(plain), "ask", plain);
+  }
+});
+
 test("依存を変えない npm のコマンドは、名前が別名で始まるパッケージ（update-browserslist-db・undici など）を渡しても ask にしない", () => {
   for (const plain of [
     "npm ls update-browserslist-db",
