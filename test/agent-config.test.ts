@@ -221,12 +221,19 @@ test("保護対象（秘密の値のファイル・本番への操作・直接�
     for (const input of [
       editInput(cli, ".dev.vars"),
       shellInput("npx wrangler deploy"),
+      shellInput("cf deploy"),
+      shellInput("npx wrangler2 deploy"),
       shellInput("cat .dev.vars"),
       shellInput("gh pr merge 1 --squash"),
     ]) {
       assert.equal(decide(cli, input).decision, "deny", `${cli}: ${JSON.stringify(input)}`);
     }
   }
+});
+
+test("Cloudflare のプラグインの MCP の道具は、すべて permissions.deny で拒否する（本番に届く操作は人だけが行う。#344）", () => {
+  // MCP の道具はシェルのフックを通らないので、Claude Code 自身の permissions.deny で止める
+  assert.ok(listOf(permissions()["deny"]).includes("mcp__plugin_cloudflare_cloudflare__*"));
 });
 
 test("依存の変更は、Claude Code は permissions.ask で、Copilot はフックの ask で人に尋ね、ask を返せない Codex では止めて人に頼ませる", () => {
