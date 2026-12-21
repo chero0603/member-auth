@@ -10,6 +10,14 @@ const rowSchema = z.object({
   attempts: z.number(),
 });
 
+/** 直前の文が行を変えたときだけ、メールを送信待ちに入れる文。操作と同じトランザクション（batch）の、操作のすぐ後に置く */
+export const enqueueIfChanged = (db: D1Database, mail: Mail, now: Date) =>
+  db
+    .prepare(
+      'INSERT INTO "mailOutbox" ("id", "to", "subject", "text", "attempts", "state", "nextAttemptAt") SELECT ?, ?, ?, ?, 0, ?, ? WHERE changes() > 0',
+    )
+    .bind(crypto.randomUUID(), mail.to, mail.subject, mail.text, "ready", now.toISOString());
+
 export const mailOutboxStore = (db: D1Database) => ({
   enqueue: async (mail: Mail, now: Date, state: "ready" | "prepared" = "ready") => {
     const id = crypto.randomUUID();

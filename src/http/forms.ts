@@ -11,6 +11,11 @@ export const code = field.transform((v) => normalizeField("code", v));
 const emailField = field.transform((v) => normalizeField("email", v));
 export const otpForm = z.object({ otp: code });
 export const emailForm = z.object({ email: emailField });
+/** 事業者名（src/features/admin/tenants.ts） */
+export const reasonForm = z.object({ reason: field.transform((v) => normalizeField("username", v)) });
+export const tenantForm = z.object({ name: field.transform((v) => normalizeField("username", v)) });
+/** コードを送る前に Turnstile（ボット対策）を確かめるフォーム */
+export const emailLoginForm = emailForm.extend({ "cf-turnstile-response": field });
 export const phoneForm = z.object({ phone: field });
 export const nameForm = z.object({ familyName: field, givenName: field });
 export const kanaForm = z.object({ familyNameKana: field, givenNameKana: field });

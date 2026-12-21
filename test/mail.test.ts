@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
 import {
+  adminInviteMail,
+  supportChangedMail,
+  tenantInviteMail,
   emailChangedMail,
   type Mail,
   newDeviceMail,
@@ -125,6 +128,12 @@ test("どのメールにもリンクを入れず、リンク付きのメール�
     accountDeletedMail(config, "taro@example.jp", WHEN),
     newDeviceMail(config, "taro@example.jp", WHEN, "iPhone・Safari", "東京都"),
     signUpTakenMail(config, "taro@example.jp", "LINE"),
+    adminInviteMail(config, "taro@example.jp"),
+    tenantInviteMail(config, "taro@example.jp", "さくら", "member"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "email"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "phone"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "suspend"),
+    supportChangedMail(config, "taro@example.jp", WHEN, "resume"),
     emailChangedMail(
       appConfig({ ...config, supportUrl: "https://example.jp/support" }),
       "taro@example.jp",
@@ -155,4 +164,68 @@ test("通知のメールの本文: 何があったか、日時と内容、操作
     emailChangedMail(config, to, WHEN, "ne*@example.jp")?.text,
     `テスト会員の会員情報のメールアドレスを変更しました。このアドレスには、今後はお知らせが届きません。\n\n日時：${WHEN}（日本時間）\n新しいメールアドレス：ne*@example.jp\n\nご自身の操作であれば、対応は不要です。\n心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の「メールアドレスが使えなくなった方」をご覧ください。顔・指紋、LINE、Google のどれかでログインできれば、マイページでメールアドレスを戻せます。${footer}`,
   );
+  const invite = adminInviteMail(config, to);
+  assert.deepEqual([invite?.to, invite?.subject], [to, "【テスト会員】管理者への招待"]);
+  assert.equal(
+    invite?.text,
+    `テスト会員の管理者に招待されました。\n\n7日以内に、招待した管理者から伝えられた管理画面のアドレスを開き、「はじめて使う方」にこのメールアドレスを入力してください。\n心当たりがない場合は、このメールを削除してください。${footer}`,
+  );
+});
+
+test("事業者のスタッフへの招待: 事業者の名前と役割、7 日以内にログインして参加することを書く", () => {
+  assert.equal(
+    tenantInviteMail(config, "taro@example.jp", "さくら", "admin")?.subject,
+    "【テスト会員】事業者の管理者への招待",
+  );
+  const m = tenantInviteMail(config, "taro@example.jp", "さくらゴルフ", "owner");
+  assert.equal(m?.to, "taro@example.jp");
+  assert.equal(m?.subject, "【テスト会員】事業者の代表者への招待");
+  assert.match(
+    m.text,
+    /^テスト会員で、「さくらゴルフ」の代表者に招待されました。\n\n7日以内に、招待した方から伝えられた事業者の画面のアドレスを開き、/,
+  );
+  assert.match(
+    m.text,
+    /ログインして「参加する」を押してください。\n心当たりがない場合は、このメールを削除してください。/,
+  );
+});
+
+test("運営が連絡先を直したときの通知: 運営が変えたこと、ログアウトしたこと、次にすることを書く", () => {
+  const email = supportChangedMail(config, "taro@example.jp", WHEN, "email");
+  assert.deepEqual(
+    [email?.to, email?.subject],
+    ["taro@example.jp", "【テスト会員】運営がメールアドレスを変更しました"],
+  );
+  assert.match(
+    email.text,
+    /^テスト会員の会員情報のメールアドレスを、お問い合わせを受けて運営が変更しました。ログイン中の端末は、すべてログアウトしました。/,
+  );
+  assert.match(email?.text ?? "", /今後は、新しいメールアドレスでログインしてください。/);
+  const phone = supportChangedMail(config, "taro@example.jp", WHEN, "phone");
+  assert.equal(phone?.subject, "【テスト会員】運営が電話番号の登録を外しました");
+  assert.match(phone?.text ?? "", /次にログインしたときに、お使いの携帯電話番号を入力してください。/);
+  for (const m of [email, phone]) {
+    assert.match(m?.text ?? "", new RegExp(`日時：${WHEN}（日本時間）`));
+    assert.match(
+      m?.text ?? "",
+      /心当たりがない場合は、ブックマークか検索からテスト会員を開き、ログイン画面の案内に従ってお問い合わせください。/,
+    );
+  }
+});
+
+test("利用の停止・再開の通知: 運営が止めたこと・戻したことと、次にすることを書く", () => {
+  const suspend = supportChangedMail(config, "taro@example.jp", WHEN, "suspend");
+  assert.equal(suspend?.subject, "【テスト会員】会員情報の利用を停止しました");
+  assert.match(
+    suspend?.text ?? "",
+    /^テスト会員の会員情報の利用を、運営が停止しました。ログイン中の端末は、すべてログアウトしました。\n\n日時：/,
+  );
+  assert.match(
+    suspend?.text ?? "",
+    /停止中は、どの方法でもログインできません。ログインしようとすると、お問い合わせ先をご案内します。/,
+  );
+  const resume = supportChangedMail(config, "taro@example.jp", WHEN, "resume");
+  assert.equal(resume?.subject, "【テスト会員】会員情報の利用を再開しました");
+  assert.match(resume?.text ?? "", /^テスト会員の会員情報の利用を、運営が再開しました。\n\n日時：/);
+  assert.match(resume?.text ?? "", /これまでと同じ方法で、ログインしてご利用ください。/);
 });

@@ -23,6 +23,8 @@ form{margin:0}
 label{font-weight:700}
 input[type=email],input[type=text],input[type=tel]{width:100%;min-height:60px;font-size:20px;padding:12px 16px;border:2px solid #747775;border-radius:12px;font-family:inherit}
 input.code{letter-spacing:.4em;font-size:28px;text-align:center}
+select{min-height:48px;font-size:18px;padding:8px 12px;margin-left:8px;border:2px solid #747775;border-radius:12px;background:#fff;color:#1a1a1a;font-family:inherit}
+.actions form{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .alert{padding:12px 16px;border-radius:12px;margin:16px 0}
 .alert.error{background:#fce8e6;color:#8c1d18}
 .alert.info{background:#e7f0fe;color:#0b3d91}
@@ -34,6 +36,8 @@ input.code{letter-spacing:.4em;font-size:28px;text-align:center}
 .rows li>div{min-width:0;overflow-wrap:anywhere}
 dd,.alert,p{overflow-wrap:anywhere}
 .rows li:last-child{border-bottom:0}
+.rows li.with-actions{display:block}
+.actions{display:flex;flex-wrap:wrap;gap:8px}
 .tag{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;background:#e7f0fe;color:#0b3d91;font-size:14px}
 dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .help{margin:16px 0;font-size:16px}

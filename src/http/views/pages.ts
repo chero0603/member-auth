@@ -4,6 +4,10 @@ import { codeField, type FieldError, FIELDS } from "../fields.ts";
 import { errorSummary, textField } from "./fields.ts";
 import { alert, mailHelp, postButton, resendButton, type Html } from "./layout.ts";
 
+/** Turnstile（ボット対策）の確認。サイトキーが無ければ出さない */
+export const turnstileWidget = (siteKey: string | undefined) =>
+  siteKey ? html`<div class="cf-turnstile" data-sitekey="${siteKey}" data-language="ja"></div>` : "";
+
 export function emailEntryBody(v: {
   errors?: FieldError[];
   email?: string | undefined;
@@ -18,7 +22,7 @@ export function emailEntryBody(v: {
 ${errorSummary(v.errors ?? [])}
 <form method="post" action="${v.action ?? "/login/email"}" class="stack" novalidate>
 ${textField(FIELDS.email, v.email, v.errors)}
-${v.turnstileSiteKey ? html`<div class="cf-turnstile" data-sitekey="${v.turnstileSiteKey}" data-language="ja"></div>` : ""}
+${turnstileWidget(v.turnstileSiteKey)}
 <button type="submit" class="btn">コードを送る</button>
 </form>
 ${mailHelp()}
