@@ -403,8 +403,12 @@ test("画面から呼ぶだけの API は、/api/auth では受け付けない",
   const { DISABLED_PATHS } = await import("../src/infra/disabled-paths.ts");
   const app = startApp(t);
   const tab = app.browser();
-  assert.equal(DISABLED_PATHS.length, 12);
+  // 画面から呼ぶ 12 と、admin プラグイン（会員の利用停止にだけ使う）の API 15
+  assert.equal(DISABLED_PATHS.length, 27);
   assert.ok(DISABLED_PATHS.includes("/update-user"));
+  for (const path of ["/admin/ban-user", "/admin/unban-user", "/admin/impersonate-user", "/admin/remove-user"]) {
+    assert.ok(DISABLED_PATHS.includes(path), path);
+  }
   assert.ok(DISABLED_PATHS.includes("/signup/complete"));
   for (const path of DISABLED_PATHS) {
     const body = { email: TARO, newEmail: TARO, otp: "000000", type: "sign-in" };
@@ -872,4 +876,64 @@ test("新規登録のお知らせを送れなければ、画面で知らせ、�
   const res = await tab.post("/signup", { ...FORM, email: TARO });
   assert.equal(res.status, 400);
   assert.ok(errors.mock.calls.some((c) => String(c.arguments[0]).includes("code.send_failed")));
+});
+
+test("利用を停止した会員は、メールのコードでも LINE・Google でも、本人を確かめた後にログインできず、停止とお問い合わせ先を知る", async (t) => {
+  const app = startAt(t, { config: { supportUrl: "mailto:support@example.jp" } });
+  addMember(app, "1", TARO);
+  const now = new Date(T0).toISOString();
+  for (const providerId of ["line", "google"]) {
+    app.db
+      .prepare(
+        'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(providerId, `sub-${providerId}`, providerId, "1", now, now);
+  }
+  app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("1");
+  const SUSPENDED = /利用を停止しています[^<]*<a href="mailto:support@example.jp">/;
+  const tab = app.browser();
+  const byCode = await signIn(app, tab);
+  assert.equal(byCode.location, "/?error=BANNED_USER");
+  assert.match((await tab.get("/?error=BANNED_USER")).text, SUSPENDED);
+  for (const provider of ["line", "google"] as const) {
+    answerAs(t, { sub: `sub-${provider}`, name: "太郎", email: TARO, email_verified: true });
+    const back = await signInWith(tab, provider);
+    assert.match(back.location ?? "", /^\/\?error=BANNED_USER/, provider);
+    assert.match((await tab.get(back.location ?? "")).text, SUSPENDED, provider);
+  }
+  assert.deepEqual(rows(app, "session", "userId"), [], "ログインの状態を作らない");
+  // 本人を確かめる前（コードを送るまで）は、停止を知らせない
+  const before = await app.browser().post("/login/email", { email: TARO });
+  assert.doesNotMatch(before.text ?? "", /停止/);
+});
+
+test("利用を停止した会員には、Google の自動のつなぎ込みでもログイン方法を足さず、追加の通知も送らない", async (t) => {
+  const app = startAt(t, { config: { supportUrl: "mailto:support@example.jp" } });
+  addMember(app, "1", TARO);
+  app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("1");
+  const sent = app.mails().length;
+  // 会員の確認済みのアドレスと同じ、Workspace の確認済みのアドレス（自動でつなぐ条件を満たす）
+  answerAs(t, { sub: "google-new", name: "太郎", email: TARO, email_verified: true, hd: "example.jp" });
+  const back = await signInWith(app.browser(), "google");
+  await app.settle();
+  assert.match(back.location ?? "", /^\/\?error=BANNED_USER/);
+  assert.deepEqual(rows(app, "account", "providerId"), [], "ログイン方法を足さない");
+  assert.equal(app.mails().length, sent, "ログイン方法の追加を知らせない");
+  assert.deepEqual(rows(app, "session", "userId"), []);
+});
+
+test("ログインの途中で利用を停止されても、ログインの状態を残さない", async (t) => {
+  const app = startAt(t);
+  addMember(app, "1", TARO);
+  const tab = app.browser();
+  await tab.post("/login/email", { email: TARO });
+  // 停止の判定を読んだ後、ログインの状態を書く直前に、管理者が停止する
+  app.hook.before = (sql) => {
+    if (/^insert into "session"/i.test(sql)) app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("1");
+  };
+  t.mock.method(console, "error", () => {});
+  await tab.post("/login/email/verify", { otp: lastCode(app) });
+  app.hook.before = () => {};
+  assert.deepEqual(rows(app, "session", "userId"), [], "停止した会員のログインの状態を残さない");
+  assert.equal((await tab.get("/api/me")).status, 401);
 });

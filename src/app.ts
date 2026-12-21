@@ -9,6 +9,7 @@ import { HTTPException } from "hono/http-exception";
 import type { AppConfig, Bindings } from "./config.ts";
 import { onboarded } from "./domain/member.ts";
 import { account } from "./features/account/routes.ts";
+import { admin } from "./features/admin/routes.ts";
 import { api } from "./features/api/routes.ts";
 import { emailChange } from "./features/email-change/routes.ts";
 import { help } from "./features/help/routes.ts";
@@ -22,6 +23,7 @@ import { phoneChange } from "./features/phone-change/routes.ts";
 import { profile } from "./features/profile/routes.ts";
 import { reauth } from "./features/reauth/routes.ts";
 import { signup } from "./features/signup/routes.ts";
+import { staff } from "./features/staff/routes.ts";
 import { assets } from "./http/assets.ts";
 import type { AppEnv, Services } from "./http/context.ts";
 import { sealedCookies } from "./http/cookies.ts";
@@ -29,9 +31,11 @@ import { CSP_BASE, SECURITY_HEADERS } from "./http/headers.ts";
 import { getSession } from "./http/session.ts";
 import { layout } from "./http/render.ts";
 import { messageBody } from "./http/views/pages.ts";
+import { createAdminAuth } from "./infra/admin-auth.ts";
 import { createAuth } from "./infra/auth.ts";
+import { createStaffAuth } from "./infra/staff-auth.ts";
 import { sendMail } from "./infra/mail.ts";
-import { notificationQueue } from "./infra/notification-outbox.ts";
+import { notificationQueue, pendingMailSender } from "./infra/notification-outbox.ts";
 import { iconStore } from "./infra/icons.ts";
 import { securityMetrics } from "./infra/security-metrics.ts";
 import { createStore } from "./infra/store.ts";
@@ -44,8 +48,16 @@ const servicesFor =
   ({ DB, ICONS, IMAGES, METRICS, config, secrets }: Bindings, log: Logger): CreateServices =>
   (req, executionCtx) => ({
     auth: createAuth({ DB, ICONS, IMAGES, config, secrets }, executionCtx, previewIcon, log),
+    adminAuth: createAdminAuth({ DB, config, secrets }, executionCtx, log),
+    staffAuth: createStaffAuth({ DB, config, secrets }, executionCtx, log),
     store: createStore(DB),
     queueMail: notificationQueue(
+      DB,
+      (mail) => sendMail(config, secrets, mail, connect),
+      (task) => executionCtx.waitUntil(task),
+      log,
+    ),
+    sendQueuedMails: pendingMailSender(
       DB,
       (mail) => sendMail(config, secrets, mail, connect),
       (task) => executionCtx.waitUntil(task),
@@ -70,8 +82,11 @@ app.use("*", async (c, next) => {
   // Hono の中で作る（ここで出た例外も app.onError が受ける）
   const services = c.env.createServices(c.req.raw, c.executionCtx);
   c.set("auth", services.auth);
+  c.set("adminAuth", services.adminAuth);
+  c.set("staffAuth", services.staffAuth);
   c.set("store", services.store);
   c.set("queueMail", services.queueMail);
+  c.set("sendQueuedMails", services.sendQueuedMails);
   c.set("icons", services.icons);
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);
@@ -124,6 +139,8 @@ for (const feature of [
   account,
   help,
   icons,
+  admin,
+  staff,
 ]) {
   site.route("/", feature);
 }

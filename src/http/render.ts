@@ -1,5 +1,5 @@
 import type { C } from "./context.ts";
-import { CSP_PASSKEY, CSP_SCRIPT, CSP_TURNSTILE } from "./headers.ts";
+import { CSP_PASSKEY, CSP_PASSKEY_TURNSTILE, CSP_SCRIPT, CSP_TURNSTILE } from "./headers.ts";
 import { pageHtml, type Page } from "./views/layout.ts";
 import { CSS } from "./views/css.ts";
 import { sha256 } from "../domain/hash.ts";
@@ -25,7 +25,7 @@ export function render(
 ) {
   if (opts.resend || opts.form || opts.icon) c.set("csp", CSP_SCRIPT);
   if (opts.passkey) c.set("csp", CSP_PASSKEY);
-  if (opts.turnstile) c.set("csp", CSP_TURNSTILE);
+  if (opts.turnstile) c.set("csp", opts.passkey ? CSP_PASSKEY_TURNSTILE : CSP_TURNSTILE);
   return c.html(
     layout({
       title,

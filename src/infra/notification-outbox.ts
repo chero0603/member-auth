@@ -37,6 +37,11 @@ export function notificationQueue(
   };
 }
 
+/** 送信待ちのメールを、バックグラウンドで送る（操作と同じトランザクションで送信待ちに入れたメール用） */
+export const pendingMailSender =
+  (db: D1Database, send: (mail: Mail) => Promise<void>, waitUntil: BackgroundTask, log: Logger) => () =>
+    waitUntil(dispatch(db, send, log.background()));
+
 export async function dispatch(db: D1Database, send: (mail: Mail) => Promise<void>, log: Logger) {
   try {
     await sendPendingMails(db, send, new Date(), log);

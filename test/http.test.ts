@@ -106,6 +106,12 @@ test("CSP は、その画面で使うスクリプトだけを許す", async (t) 
     await csp(app.browser(), "/login/email"),
     `${BASE}; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com; connect-src https://challenges.cloudflare.com`,
   );
+  // 管理画面のログインは、パスキーの API（自分のサイト）と Turnstile の両方を使う
+  assert.equal(await csp(plain, "/admin/login"), `${BASE}; script-src 'self'; connect-src 'self'`);
+  assert.match(
+    (await csp(app.browser(), "/admin/login")) ?? "",
+    /connect-src https:\/\/challenges\.cloudflare\.com 'self'$/,
+  );
   // 確認コードの画面（再送ボタンの残り時間のスクリプト）
   await plain.post("/login/email", { email: TARO });
   assert.equal(await csp(plain, "/login/email/code"), `${BASE}; script-src 'self'`);
@@ -568,24 +574,35 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
       ["givenName", "名", "name", undefined, "given-name", undefined, 30, undefined],
       ["familyNameKana", "セイ", "kana", undefined, undefined, undefined, 30, undefined],
       ["givenNameKana", "メイ", "kana", undefined, undefined, undefined, 30, undefined],
+      ["name", "事業者名", "username", undefined, "organization", undefined, 30, undefined],
+      ["reason", "理由", "username", undefined, undefined, undefined, 30, undefined],
       ["email", "メールアドレス", "email", "email", "email", "email", undefined, undefined],
       ["phone", "携帯電話番号", "phone", "tel", "tel-national", "tel", undefined, undefined],
       ["otp", "確認コード", "code", undefined, "one-time-code", "numeric", 12, true],
       ["emailOtp", "メールのコード", "code", undefined, "one-time-code", "numeric", 12, true],
     ],
   );
+  assert.deepEqual(Object.keys(FIELDS), [
+    "username",
+    "familyName",
+    "givenName",
+    "familyNameKana",
+    "givenNameKana",
+    "tenantName",
+    "reason",
+    "email",
+    "phone",
+  ]);
   assert.deepEqual(
-    Object.keys(FIELDS),
-    fields.slice(0, 7).map((f) => f.id),
-  );
-  assert.deepEqual(
-    fields.slice(0, 8).map((f) => f.hint),
+    fields.slice(0, 10).map((f) => f.hint),
     [
       "1〜30文字。日本語、記号、絵文字が使えます。",
       "例：山田",
       "例：太郎",
       "例：ヤマダ。ひらがなで入力しても、カタカナに直します",
       "例：タロウ。ひらがなで入力しても、カタカナに直します",
+      "1〜30文字。例：さくらゴルフ倶楽部",
+      "1〜30文字。例：問い合わせ番号 1234、本人確認済み。お名前・連絡先などの個人情報は書かないでください（操作の記録に残ります）。",
       "例：taro@example.com",
       "例：09012345678（ハイフンなしの11桁。入れても取り除きます）",
       "メールに届いた6桁の数字",

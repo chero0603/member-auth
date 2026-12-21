@@ -95,3 +95,6 @@ export function canRemove(config: AppConfig, user: Member, accounts: LinkedAccou
   const others = accounts.filter((a) => a.providerId !== providerId && enabled(a.providerId)).length;
   return others + (canUseEmailLogin(config, user) ? 1 : 0) >= 1;
 }
+
+/** 利用を停止した会員が、本人を確かめた後にログインしようとした（Better Auth の admin プラグインのコード。docs/rules.md「会員の利用停止」） */
+export const SUSPENDED = "BANNED_USER";
