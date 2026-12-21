@@ -194,7 +194,7 @@ if (process.env.FAKE_MODE !== "none") console.log("kit/gate.ts:2:1 a → b");
 `;
 
 /**
- * 偽の gh（node --require で先に読み込む）。隣の pr.json を gh pr view の答えに、決まった文を gh issue view の答えにし、
+ * 偽の gh（node --require で先に読み込む）。隣の pr.json を gh pr view の答えに、決まった文を gh issue view の答え（コメントは無し）にし、
  * ほかの gh の呼び出しは失敗にする
  */
 const FAKE_GH = `const cp = require("node:child_process");
@@ -205,7 +205,7 @@ const real = cp.execFileSync;
 cp.execFileSync = (command, args, options) => {
   if (command !== "gh") return real(command, args, options);
   if (args[0] === "pr" && args[1] === "view") return fs.readFileSync(file, "utf8");
-  if (args[0] === "issue" && args[1] === "view") return "Issue の本文";
+  if (args[0] === "issue" && args[1] === "view") return args.includes("--json") ? '{"comments":[]}' : "Issue の本文";
   throw new Error("偽の gh が知らない呼び出し");
 };
 syncBuiltinESMExports();
