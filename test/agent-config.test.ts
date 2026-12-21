@@ -236,6 +236,8 @@ test("セキュリティの審査役は、差分のファイル数を目で数�
   const tools = /^tools: (.+)$/m.exec(definition)?.[1]?.split(/,\s*/) ?? [];
   assert.ok(tools.includes("Grep"), "数えるための検索の道具を持つ");
   assert.match(definition, /ファイル数（[^。]*Grep[^。]*`\^diff --git`[^。]*数えた値。目で数えない）/);
+  // 判定行の件数も、目で数え直さずに 1 行目と同じ値を使う
+  assert.match(definition, /件数は 1 行目の値/);
 });
 
 test("Cloudflare のプラグインの MCP の道具は、すべて permissions.deny で拒否する（本番に届く操作は人だけが行う。#344）", () => {
