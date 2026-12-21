@@ -54,6 +54,7 @@ const OTHER_DEPENDENCY_FORMS = [
   "pkg --force fix --json",
   "prune",
   "approve-scripts esbuild",
+  "install-scripts approve esbuild",
 ];
 
 test("install・uninstall・update 以外で依存を変える npm のコマンドも、前に npm の設定を付けても ask", () => {

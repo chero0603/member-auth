@@ -106,6 +106,8 @@
       "Bash(npm -* prune *)",
       "Bash(npm -* approve-scripts)",
       "Bash(npm -* approve-scripts *)",
+      "Bash(npm -* install-scripts)",
+      "Bash(npm -* install-scripts *)",
       "Bash(npm -* install-test)",
       "Bash(npm -* install-test *)",
       "Bash(npm -* pkg set *)",
