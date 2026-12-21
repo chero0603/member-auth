@@ -12,7 +12,7 @@
 - 単体: `node --test test/phone.test.ts`。整形を直す: `npm run format`
 - 画面: `npm run dev:isolated`（URL は出力に出る。ダミーの設定で、確認コードは出力の `[mail]` の行に出る）。画面写真は Playwright で確認。止める: `npm run dev:isolated -- --stop`
 
-`src/` を変えるときは `.claude/rules/src.md`、テストを書くときは `.claude/rules/tests.md` に従う（Claude Code と Copilot は自動で読む）。lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルール自体が合わないと考えたら、直さずに止まって理由を伝える。
+`src/` を変えるときは `.claude/rules/src.md`、テストを書くときは `.claude/rules/tests.md` に従う（Claude Code と Copilot は自動で読む）。lint や型の指摘は、抑止コメントや `as` で黙らせずに原因を直す。ルールが合わないと考えても、Issue が求めていない限り変えずに止まり、理由を伝える。
 
 ## 人だけが行う操作
 
@@ -38,7 +38,7 @@
 - ほかのプロジェクトの開発環境をこのリポジトリをもとに整える（移植・更新）ときは、`PORTING.md` に従う
 - 1 つの Issue は 1 つの PR で終える（PR の `Closes` で Issue が閉じるため）。分けたいときは、先に PR ごとの sub-issue を作る
 - 人が見送りを決めた Issue は、理由をコメントして `gh issue close <番号> --reason "not planned"` で閉じ、Done を確かめる（Backlog に戻さない）
-- 運用方針・権限の範囲・秘密の扱い・ツールや依存の採否・外部サービスの設定・業務ルールの変更など、人の判断が要る点は推測で進めずに聞く。質問は 1 回にまとめ、推奨案を添える
+- 人の判断が要る点（運用方針・権限の範囲・秘密の扱い・ツールや依存の採否・外部サービスの設定・業務ルールの変更）は、推測せず推奨案を添えて 1 回で聞く。ほかは自分で決め、PR の Decisions に残す
 - 作業中や審査で見つけた範囲外の問題は、その PR では直さず、`docs/dev-process.md`「Issue の優先度」の起票の手順で扱う（critical・high は起票、ほかは 1 行で残す）
 
 ## 規則を足すとき
