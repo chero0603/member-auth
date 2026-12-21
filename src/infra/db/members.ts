@@ -1,6 +1,7 @@
 // サービス管理者が扱う会員（Better Auth の user テーブル）: 検索と、お問い合わせを受けての連絡先の修正（docs/rules.md）
 import { z } from "zod";
 import type { Mail } from "../../domain/mail.ts";
+import type { Actor } from "../../domain/audit.ts";
 import { recordIfChanged } from "./audit-log.ts";
 import { enqueueIfChanged } from "./mail-outbox.ts";
 import { all, flag, one } from "./rows.ts";
@@ -40,7 +41,7 @@ export const memberStore = (db: D1Database) => ({
    * ほかの会員が使っているアドレスや今と同じアドレスなら、何もせず false を返す。すべて同じトランザクションで、
    * 通知・記録・ログアウトは、前の文が行を変えたときだけ行う（どれかが失敗すれば、書き換えも行わない）
    */
-  changeEmail: async (id: string, email: string, actorId: string, reason: string, mails: Mail[], now = new Date()) => {
+  changeEmail: async (id: string, email: string, actor: Actor, reason: string, mails: Mail[], now = new Date()) => {
     const [changed] = await db.batch([
       db
         .prepare(
@@ -49,20 +50,20 @@ export const memberStore = (db: D1Database) => ({
         )
         .bind(email, now.toISOString(), id, email, email, id),
       ...mails.map((mail) => enqueueIfChanged(db, mail, now)),
-      recordIfChanged(db, "member.change_email", actorId, id, now, { reason }),
+      recordIfChanged(db, "member.change_email", actor, id, now, { reason }),
       db.prepare('DELETE FROM "session" WHERE "userId" = ? AND changes() > 0').bind(id),
     ]);
     return (changed?.meta.changes ?? 0) > 0;
   },
 
   /** 電話番号を外し、通知（あれば）を送信待ちに入れ、操作の記録を残す。番号が無ければ何もせず false を返す */
-  removePhone: async (id: string, actorId: string, reason: string, mail: Mail | null, now = new Date()) => {
+  removePhone: async (id: string, actor: Actor, reason: string, mail: Mail | null, now = new Date()) => {
     const [changed] = await db.batch([
       db
         .prepare('UPDATE "user" SET "phoneNumber" = NULL, "updatedAt" = ? WHERE "id" = ? AND "phoneNumber" IS NOT NULL')
         .bind(now.toISOString(), id),
       ...(mail ? [enqueueIfChanged(db, mail, now)] : []),
-      recordIfChanged(db, "member.remove_phone", actorId, id, now, { reason }),
+      recordIfChanged(db, "member.remove_phone", actor, id, now, { reason }),
     ]);
     return (changed?.meta.changes ?? 0) > 0;
   },
@@ -75,7 +76,7 @@ export const memberStore = (db: D1Database) => ({
   setSuspended: async (
     id: string,
     suspended: boolean,
-    actorId: string,
+    actor: Actor,
     reason: string,
     mail: Mail | null,
     now = new Date(),
@@ -85,7 +86,7 @@ export const memberStore = (db: D1Database) => ({
         .prepare('UPDATE "user" SET "banned" = ?, "updatedAt" = ? WHERE "id" = ? AND coalesce("banned", 0) != ?')
         .bind(Number(suspended), now.toISOString(), id, Number(suspended)),
       ...(mail ? [enqueueIfChanged(db, mail, now)] : []),
-      recordIfChanged(db, suspended ? "member.suspend" : "member.resume", actorId, id, now, { reason }),
+      recordIfChanged(db, suspended ? "member.suspend" : "member.resume", actor, id, now, { reason }),
       ...(suspended ? [db.prepare('DELETE FROM "session" WHERE "userId" = ? AND changes() > 0').bind(id)] : []),
     ]);
     return (changed?.meta.changes ?? 0) > 0;

@@ -8,6 +8,7 @@ import type { AppEnv, C } from "../../http/context.ts";
 import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm, tenantForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
+import { actorOf } from "../../http/actor.ts";
 import { requireAdmin } from "./session.ts";
 import { tenantBody, tenantsBody } from "./views.ts";
 
@@ -82,7 +83,7 @@ tenants.post(TENANTS, async (c) => {
   const { name } = await readForm(c, tenantForm);
   const invalid = checkFields([FIELDS.tenantName], { name });
   if (invalid.length) return tenantsPage(c, invalid, name);
-  const id = await c.var.store.tenants.create(name, s.user.id);
+  const id = await c.var.store.tenants.create(name, actorOf(c, "admin", s.user.id));
   return c.redirect(`${TENANTS}/${id}?done=created`);
 });
 
@@ -109,7 +110,8 @@ tenants.post(`${TENANTS}/:id/invite`, async (c) => {
     );
   const found = await c.var.store.tenants.find(id);
   if (!found) return notFound(c);
-  if (!(await c.var.store.tenants.invite(id, email, s.user.id))) return c.redirect(`${TENANTS}/${id}?done=failed`);
+  if (!(await c.var.store.tenants.invite(id, email, actorOf(c, "admin", s.user.id))))
+    return c.redirect(`${TENANTS}/${id}?done=failed`);
   await c.var.queueMail(tenantInviteMail(c.env.config, email, found.name, "owner"));
   return c.redirect(`${TENANTS}/${id}?done=invited`);
 });
@@ -118,7 +120,11 @@ tenants.post(`${TENANTS}/:id/invitations/:invitationId/cancel`, async (c) => {
   const id = c.req.param("id");
   const s = await guard(c, `${TENANTS}/${id}`);
   if (s instanceof Response) return s;
-  const changed = await c.var.store.tenants.cancelInvite(id, c.req.param("invitationId"), s.user.id);
+  const changed = await c.var.store.tenants.cancelInvite(
+    id,
+    c.req.param("invitationId"),
+    actorOf(c, "admin", s.user.id),
+  );
   return c.redirect(`${TENANTS}/${id}?done=${changed ? "cancelled" : "failed"}`);
 });
 
@@ -127,6 +133,6 @@ tenants.post(`${TENANTS}/:id/:operation{disable|enable}`, async (c) => {
   const s = await guard(c, `${TENANTS}/${id}`);
   if (s instanceof Response) return s;
   const disable = z.enum(["disable", "enable"]).parse(c.req.param("operation")) === "disable";
-  const changed = await c.var.store.tenants.setDisabled(id, disable, s.user.id);
+  const changed = await c.var.store.tenants.setDisabled(id, disable, actorOf(c, "admin", s.user.id));
   return c.redirect(`${TENANTS}/${id}?done=${changed ? (disable ? "disabled" : "enabled") : "failed"}`);
 });

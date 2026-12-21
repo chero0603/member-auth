@@ -139,3 +139,65 @@ test("会員の連絡先の修正は、通知を送信待ちに入れられな�
   assert.deepEqual({ ...row }, { email: "taro@example.jp", phoneNumber: "09011112222" });
   assert.equal(app.db.prepare('SELECT 1 FROM "auditLog"').all().length, 0, "行わなかった操作は記録しない");
 });
+
+/** 操作の記録を直接置く（i 分前の記録） */
+function addLog({ db }: App, i: number, actorType: string, actorId: string, action: string, targetId: string) {
+  db.prepare(
+    'INSERT INTO "auditLog" ("id", "actorId", "actorType", "action", "targetType", "targetId", "device", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+  ).run(
+    `l${actorId}${i}`,
+    actorId,
+    actorType,
+    action,
+    "member",
+    targetId,
+    "iPhone・Safari",
+    new Date(Date.now() - i * 60_000).toISOString(),
+  );
+}
+
+test("操作の記録: 操作した人の種類と端末名を出し、種類と人で絞り込める。会員は連絡先でなく ID で出す", async (t) => {
+  const { app, tab } = await signedInAdmin(t);
+  const now = new Date().toISOString();
+  app.db
+    .prepare(
+      'INSERT INTO "user" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+    )
+    .run("m1", "", "taro@example.jp", now, now);
+  addLog(app, 1, "admin", "boss", "member.suspend", "m1");
+  addLog(app, 2, "member", "m1", "member.change_email", "m1");
+  addLog(app, 3, "staff", "s9", "staff.remove", "s8");
+
+  const all = (await tab.get("/admin/log")).text;
+  assert.match(all, /管理者[^<]*boss@example\.jp/);
+  assert.match(all, /<a href="\/admin\/members\/m1">m1<\/a>/, "会員は ID で出し、会員の画面へ進める");
+  assert.doesNotMatch(all, /taro@example\.jp/, "会員の連絡先は出さない");
+  assert.match(all, /スタッフ/);
+  assert.match(all, /iPhone・Safari/);
+
+  const staffOnly = (await tab.get("/admin/log?role=staff")).text;
+  assert.match(staffOnly, /スタッフを解除/);
+  assert.doesNotMatch(staffOnly, /会員の利用を停止/);
+  assert.match(staffOnly, /<option value="staff" selected>/, "選んだ条件を画面に残す");
+
+  const member = (await tab.get("/admin/log?user=m1")).text;
+  assert.match(member, /会員の利用を停止/);
+  assert.match(member, /会員のメールアドレスを変更/);
+  assert.doesNotMatch(member, /スタッフを解除/);
+
+  const wrong = (await tab.get("/admin/log?role=root&user=")).text;
+  assert.match(wrong, /スタッフを解除/, "決まった値でなければ絞り込まない");
+  assert.match(wrong, /会員の利用を停止/);
+
+  for (let i = 4; i < 60; i++) addLog(app, i, "member", "m1", "member.change_email", "m1");
+  const first = (await tab.get("/admin/log?role=member&user=m1")).text;
+  assert.match(first, /href="\/admin\/log\?role=member&amp;user=m1&amp;page=2"/, "ページを送っても条件を保つ");
+
+  const detail = (await tab.get("/admin/members/m1")).text;
+  assert.match(detail, /href="\/admin\/log\?user=m1"/, "会員の画面から、その会員の記録へ進める");
+});
+
+test("操作の記録: 管理者でなければ開けない", async (t) => {
+  const app = startApp(t);
+  assert.equal((await app.browser().get("/admin/log?role=member")).location, "/admin/login?next=/admin/log");
+});

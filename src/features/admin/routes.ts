@@ -2,12 +2,14 @@
 import { Hono } from "hono";
 import { z } from "zod";
 import { type AdminStatus, adminStatus } from "../../domain/admin.ts";
+import { ACTOR_TYPE_IDS, ACTOR_TYPES } from "../../domain/audit.ts";
 import { adminInviteMail } from "../../domain/mail.ts";
 import { formatJst } from "../../domain/ua.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
+import { actorOf } from "../../http/actor.ts";
 import { adminLogin } from "./login.ts";
 import { members } from "./members.ts";
 import { requireAdmin } from "./session.ts";
@@ -83,7 +85,7 @@ admin.post(`${ADMINS}/invite`, async (c) => {
       errorOn("email", "このメールアドレスは管理画面では使えません。別のメールアドレスを入力してください。"),
       email,
     );
-  if (!(await c.var.store.admins.invite(email, s.user.id)))
+  if (!(await c.var.store.admins.invite(email, actorOf(c, "admin", s.user.id))))
     return adminsPage(c, s.user.id, errorOn("email", "このメールアドレスは、すでに管理者です。"), email);
   await c.var.queueMail(adminInviteMail(c.env.config, email));
   return c.redirect(`${ADMINS}?done=invited`);
@@ -99,7 +101,7 @@ admin.post(`${ADMINS}/:id/:operation{cancel|disable|reset-passkey}`, async (c) =
     "reset-passkey": { run: admins.resetPasskey, done: "reset" },
   };
   const { run, done } = operations[z.enum(["cancel", "disable", "reset-passkey"]).parse(c.req.param("operation"))];
-  const changed = await run(c.req.param("id"), s.user.id);
+  const changed = await run(c.req.param("id"), actorOf(c, "admin", s.user.id));
   return c.redirect(`${ADMINS}?done=${changed ? done : "failed"}`);
 });
 
@@ -107,7 +109,21 @@ admin.get("/admin/log", async (c) => {
   const s = await requireAdmin(c, { next: "/admin/log" });
   if (s instanceof Response) return s;
   const page = z.coerce.number().int().min(1).max(100_000).catch(1).parse(c.req.query("page"));
-  const { entries, hasNext } = await c.var.store.auditLog.list(page);
-  const shown = entries.map((e) => ({ ...e, at: formatJst(new Date(e.createdAt)) }));
-  return render(c, "操作の記録", auditLogBody({ entries: shown, hasNext, page }));
+  // 決まった値でなければ、その条件では絞り込まない
+  const filter = {
+    role: z.enum(ACTOR_TYPE_IDS).optional().catch(undefined).parse(c.req.query("role")),
+    user: z.string().trim().min(1).max(100).optional().catch(undefined).parse(c.req.query("user")),
+  };
+  const { entries, hasNext } = await c.var.store.auditLog.list(page, filter);
+  const shown = entries.map((e) => ({
+    action: e.action,
+    // 会員は連絡先を出さず、ID で出す
+    actor: { kind: ACTOR_TYPES[e.actorType], name: e.actor, memberId: e.actorType === "member" ? e.actorId : null },
+    targetId: e.targetId,
+    device: e.device,
+    reason: e.reason,
+    at: formatJst(new Date(e.createdAt)),
+  }));
+  const roles = ACTOR_TYPE_IDS.map((id) => ({ id, label: ACTOR_TYPES[id] }));
+  return render(c, "操作の記録", auditLogBody({ entries: shown, roles, filter, hasNext, page }));
 });

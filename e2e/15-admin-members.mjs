@@ -140,22 +140,37 @@ await step("会員の詳しい画面でも連絡先は伏せる。管理者の�
   assert.equal((await get("/admin/members/no-such-member")).status, 404);
 });
 
-await step("操作の記録に、対象の会員の ID と理由が残る。連絡先は残さない", async () => {
-  const rows = q(
-    `SELECT "action", "targetId", "reason", "actorId" FROM "auditLog" WHERE "action" LIKE 'member.%' ORDER BY "createdAt"`,
-  );
-  assert.deepEqual(
-    rows.map((r) => [r.action, r.targetId, r.reason, r.actorId]),
-    [
-      ["member.change_email", HANAKO.id, REASON, "member-admin"],
-      ["member.remove_phone", HANAKO.id, REASON, "member-admin"],
-    ],
-  );
-  const html = (await get("/admin/log")).text;
-  assert.match(html, /会員のメールアドレスを変更/);
-  assert.match(html, /会員の電話番号を外す/);
-  assert.match(html, new RegExp(REASON));
-  assert.equal(q('SELECT 1 FROM "auditLog" WHERE "targetId" LIKE ? OR "reason" LIKE ?', "%@%", "%@%").length, 0);
-});
+await step(
+  "操作の記録に、対象の会員の ID と理由・操作した人の種類・端末名が残り、会員で絞り込める。連絡先は残さない",
+  async () => {
+    const rows = q(
+      `SELECT "action", "targetId", "reason", "actorId" FROM "auditLog" WHERE "action" LIKE 'member.%' ORDER BY "createdAt"`,
+    );
+    assert.deepEqual(
+      rows.map((r) => [r.action, r.targetId, r.reason, r.actorId]),
+      [
+        ["member.change_email", HANAKO.id, REASON, "member-admin"],
+        ["member.remove_phone", HANAKO.id, REASON, "member-admin"],
+      ],
+    );
+    const kinds = q(`SELECT "actorType", "targetType", "device" FROM "auditLog" WHERE "action" LIKE 'member.%'`);
+    for (const k of kinds) assert.deepEqual([k.actorType, k.targetType], ["admin", "member"]);
+    assert.ok(
+      kinds.every((k) => k.device && !/Mozilla/.test(k.device)),
+      "端末名を残し、User-Agent そのものは残さない",
+    );
+    const html = (await get("/admin/log")).text;
+    assert.match(html, /会員のメールアドレスを変更/);
+    assert.match(html, /会員の電話番号を外す/);
+    assert.match(html, new RegExp(REASON));
+    assert.match(html, new RegExp(`管理者 ${ADMIN}`));
+    assert.equal(q('SELECT 1 FROM "auditLog" WHERE "targetId" LIKE ? OR "reason" LIKE ?', "%@%", "%@%").length, 0);
+    // 会員の画面から、その会員の記録だけを開ける
+    assert.match((await get(`/admin/members/${HANAKO.id}`)).text, new RegExp(`href="/admin/log\\?user=${HANAKO.id}"`));
+    const own = (await get(`/admin/log?user=${HANAKO.id}`)).text;
+    assert.match(own, /会員の電話番号を外す/);
+    assert.equal((await get(`/admin/log?user=${KEN.id}`)).text.includes("会員の電話番号を外す"), false);
+  },
+);
 
 await browser.close();

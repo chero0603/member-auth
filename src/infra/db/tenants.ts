@@ -2,6 +2,7 @@
 // サービス管理者の操作は、操作の記録（audit-log.ts）と一緒に行う。スタッフの参加は Better Auth（src/infra/staff-auth.ts）が行う
 import { z } from "zod";
 import { TENANT_INVITE_DAYS, TENANT_ROLE_IDS } from "../../domain/tenant.ts";
+import type { Actor } from "../../domain/audit.ts";
 import { recordIfChanged } from "./audit-log.ts";
 import { all, flag, one } from "./rows.ts";
 
@@ -25,7 +26,7 @@ const change = async (db: D1Database, operation: D1PreparedStatement, log: D1Pre
  * 代表者を招待する。同じ人への前の招待は取り消す。停止中の事業者と、すでに所属している人には何もせず false。
  * 取り消しと追加に同じ条件を付け、断るときは何も変えない
  */
-async function invite(db: D1Database, tenantId: string, email: string, actorId: string, now: Date) {
+async function invite(db: D1Database, tenantId: string, email: string, actor: Actor, now: Date) {
   const allowed = `EXISTS (SELECT 1 FROM "tenant" WHERE "id" = ?1 AND "disabledAt" IS NULL)
     AND NOT EXISTS (SELECT 1 FROM "tenantMember" m JOIN "staffUser" u ON u."id" = m."userId"
                     WHERE m."organizationId" = ?1 AND u."email" = ?2)`;
@@ -43,7 +44,7 @@ async function invite(db: D1Database, tenantId: string, email: string, actorId: 
          SELECT ?3, ?1, ?2, 'owner', 'pending', ?4, ?5, NULL WHERE ${allowed}`,
       )
       .bind(tenantId, email, crypto.randomUUID(), expiresAt, now.toISOString()),
-    recordIfChanged(db, "tenant.invite", actorId, tenantId, now),
+    recordIfChanged(db, "tenant.invite", actor, tenantId, now),
   ]);
   return (invited?.meta.changes ?? 0) > 0;
 }
@@ -88,23 +89,22 @@ export const tenantStore = (db: D1Database) => ({
   },
 
   /** 事業者を作る。作った事業者の ID を返す */
-  create: async (name: string, actorId: string, now = new Date()) => {
+  create: async (name: string, actor: Actor, now = new Date()) => {
     const id = crypto.randomUUID();
     await db.batch([
       // slug は organization プラグインが必須とする一意の値。画面では使わない
       db
         .prepare(`INSERT INTO "tenant" ("id", "name", "slug", "createdAt") VALUES (?1, ?2, ?1, ?3)`)
         .bind(id, name, now.toISOString()),
-      recordIfChanged(db, "tenant.create", actorId, id, now),
+      recordIfChanged(db, "tenant.create", actor, id, now),
     ]);
     return id;
   },
 
-  invite: (tenantId: string, email: string, actorId: string, now = new Date()) =>
-    invite(db, tenantId, email, actorId, now),
+  invite: (tenantId: string, email: string, actor: Actor, now = new Date()) => invite(db, tenantId, email, actor, now),
 
   /** 参加待ちの招待を取り消す */
-  cancelInvite: (tenantId: string, invitationId: string, actorId: string, now = new Date()) =>
+  cancelInvite: (tenantId: string, invitationId: string, actor: Actor, now = new Date()) =>
     change(
       db,
       db
@@ -112,11 +112,11 @@ export const tenantStore = (db: D1Database) => ({
           `UPDATE "tenantInvitation" SET "status" = 'canceled' WHERE "id" = ? AND "organizationId" = ? AND "status" = 'pending'`,
         )
         .bind(invitationId, tenantId),
-      recordIfChanged(db, "tenant.cancel_invite", actorId, tenantId, now),
+      recordIfChanged(db, "tenant.cancel_invite", actor, tenantId, now),
     ),
 
   /** 事業者を停止する（disabled = true）か、再開する */
-  setDisabled: (id: string, disabled: boolean, actorId: string, now = new Date()) =>
+  setDisabled: (id: string, disabled: boolean, actor: Actor, now = new Date()) =>
     change(
       db,
       db
@@ -124,7 +124,7 @@ export const tenantStore = (db: D1Database) => ({
           `UPDATE "tenant" SET "disabledAt" = ? WHERE "id" = ? AND "disabledAt" IS ${disabled ? "NULL" : "NOT NULL"}`,
         )
         .bind(disabled ? now.toISOString() : null, id),
-      recordIfChanged(db, disabled ? "tenant.disable" : "tenant.enable", actorId, id, now),
+      recordIfChanged(db, disabled ? "tenant.disable" : "tenant.enable", actor, id, now),
     ),
 });
 
