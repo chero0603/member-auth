@@ -1,5 +1,6 @@
 // 確認コードの送信と照合の匿名集計（Workers Analytics Engine。#267）。処理ごとに結果が決まったとき 1 回だけ、
-// 処理名・結果・環境・件数 1 を書く。成功も数え（率の分母）、宛先・IP・会員 ID は書かない。計測の障害は業務に伝えない
+// 処理名・結果・環境・ロール（会員・管理者・スタッフ。#380）・件数 1 を書く。成功も数え（率の分母）、宛先・IP・会員 ID は書かない。
+// 計測の障害は業務に伝えない
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { type App, startApp } from "./app.ts";
@@ -18,12 +19,18 @@ import {
 import { T0 } from "./helpers.ts";
 
 const ENV = "localhost:8787";
-/** 書いた点を「処理名 結果」に並べる。形（blobs・doubles・indexes）が決めたとおりかも確かめる */
-const counted = (app: App) =>
+/**
+ * 書いた点を「処理名 結果」に並べる。形（blobs・doubles・indexes）が決めたとおりか、
+ * blob4 のロールが role（会員の画面なら member）かも確かめる
+ */
+const counted = (app: App, role = "member") =>
   app.points.splice(0).map((p) => {
     const blobs = (p.blobs ?? []).filter((b) => typeof b === "string");
-    const [operation, outcome, env] = blobs;
-    assert.deepEqual([blobs.length, env, p.doubles, p.indexes], [p.blobs?.length, ENV, [1], [operation]]);
+    const [operation, outcome, env, written] = blobs;
+    assert.deepEqual(
+      [blobs.length, p.blobs?.length, env, written, p.doubles, p.indexes],
+      [4, 4, ENV, role, [1], [operation]],
+    );
     return `${operation} ${outcome}`;
   });
 
@@ -154,6 +161,35 @@ test("照合: LINE の新規登録で確かめるコードも数える。ほか�
   assert.deepEqual(counted(app), ["code.send sent", "code.verify success"]);
 });
 
+test("ロール: 管理者とスタッフのログインのコードは、会員と分けて数える。宛先と ID は書かない", async (t) => {
+  const app = startAt(t);
+  const now = new Date().toISOString();
+  const later = new Date(Date.now() + 60 * MINUTE).toISOString();
+  app.db
+    .prepare(
+      'INSERT INTO "adminUser" ("id", "name", "email", "emailVerified", "joinedBefore", "inviteExpiresAt", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, 0, ?, ?, ?)',
+    )
+    .run("boss", "boss@example.jp", "boss@example.jp", later, now, now);
+  app.db
+    .prepare(
+      'INSERT INTO "staffUser" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
+    )
+    .run("s1", "", "owner@example.jp", now, now);
+  for (const [role, path, email, done] of [
+    ["admin", "/admin/login", "boss@example.jp", "/admin/passkey"],
+    ["staff", "/staff/login", "owner@example.jp", "/staff"],
+  ] as const) {
+    const tab = app.browser();
+    await tab.post(path, { email });
+    await app.settle();
+    await tab.post(`${path}/verify`, { otp: wrongCode(app) });
+    assert.equal((await tab.post(`${path}/verify`, { otp: lastCode(app) })).location, done);
+    const written = JSON.stringify(app.points);
+    assert.deepEqual(counted(app, role), ["code.send sent", "code.verify mismatch", "code.verify success"]);
+    for (const secret of [email, "boss", "s1", "192.0.2"]) assert.doesNotMatch(written, new RegExp(secret));
+  }
+});
+
 test("1 回の要求で、同じ処理は 1 点だけ。宛先・IP アドレス・会員 ID は書かない", async (t) => {
   const app = startAt(t);
   addMember(app);
@@ -192,15 +228,15 @@ test("計測の設定が無い環境（Analytics Engine の割り当てなし）
 test("二重記録: 同じ要求で同じ処理を 2 回数えても 1 点だけ。処理が違えば別に数える", async () => {
   const { securityMetrics } = await import("../src/infra/security-metrics.ts");
   const points: AnalyticsEngineDataPoint[] = [];
-  const count = securityMetrics({ writeDataPoint: (p) => points.push(p ?? {}) }, ENV, () => {});
+  const count = securityMetrics({ writeDataPoint: (p) => points.push(p ?? {}) }, ENV, () => {})("member");
   count({ operation: "code.verify", outcome: "mismatch" });
   count({ operation: "code.verify", outcome: "success" });
   count({ operation: "code.send", outcome: "sent" });
   assert.deepEqual(
     points.map((p) => p.blobs),
     [
-      ["code.verify", "mismatch", ENV],
-      ["code.send", "sent", ENV],
+      ["code.verify", "mismatch", ENV, "member"],
+      ["code.send", "sent", ENV, "member"],
     ],
   );
 });

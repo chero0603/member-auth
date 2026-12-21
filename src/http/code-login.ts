@@ -2,6 +2,7 @@
 // コードを使えない人にも同じ応答（間違えた回数・有効期限を含む）を返し、コードは作るだけで送らない。
 // 使える人かどうかを、画面から知らせないため
 import { Hono } from "hono";
+import type { ActorType } from "../domain/audit.ts";
 import { maskEmail } from "../domain/email.ts";
 import { checkCode, otpError, redirectWithCookies } from "./auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "./code-cookies.ts";
@@ -17,8 +18,11 @@ import { emailWait, resendNotice, sendEmailCode, sendError } from "../usecases/s
 export type CodeLogin = {
   /** ログインの画面のパス（例: /admin/login）。コードの入力は `${path}/code` */
   path: string;
-  /** 回数制限の記録での宛先の前に付ける名前。同じアドレスの会員のログインとは、分けて数える */
-  throttle: string;
+  /**
+   * 誰のログインか。確認コードの計測のロールにし、回数制限の記録での宛先の前と Cookie の名前にも付ける
+   * （同じアドレスの会員のログインとは、分けて数える）
+   */
+  role: Exclude<ActorType, "member">;
   canUseCode: (c: C, email: string) => Promise<boolean>;
   send: (c: C, email: string, allowed: boolean) => Promise<unknown>;
   verify: (c: C, email: string, otp: string, allowed: boolean) => Promise<Response>;
@@ -29,8 +33,8 @@ export type CodeLogin = {
 
 export function codeLogin(o: CodeLogin) {
   const routes = new Hono<AppEnv>();
-  const cookie = `${o.throttle}_otp_email`;
-  const throttleName = (email: string) => `${o.throttle}:${email}`;
+  const cookie = `${o.role}_otp_email`;
+  const throttleName = (email: string) => `${o.role}:${email}`;
   const sendCode = (c: C, email: string) =>
     sendEmailCode(
       c.var.store.throttle,
@@ -39,7 +43,7 @@ export function codeLogin(o: CodeLogin) {
       async () => o.send(c, email, await o.canUseCode(c, email)),
       c.var.emit,
       "known",
-      c.var.count,
+      c.var.countFor(o.role),
     );
   const codePage = async (c: C, email: string, state: CodeState = {}) =>
     render(
@@ -88,7 +92,7 @@ export function codeLogin(o: CodeLogin) {
     const invalid = checkFields([codeField("otp")], { otp });
     if (invalid.length) return codePage(c, email, { errors: invalid, otp });
     const allowed = await o.canUseCode(c, email);
-    const { res, err } = await checkCode(c, () => o.verify(c, email, otp, allowed));
+    const { res, err } = await checkCode(c, o.role, () => o.verify(c, email, otp, allowed));
     if (!allowed || !res.ok) {
       const code = res.ok || err.code === "USER_NOT_FOUND" ? "INVALID_OTP" : err.code;
       return codePage(c, email, { errors: errorOn("otp", otpError(code)), otp });

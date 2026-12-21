@@ -122,7 +122,7 @@ reauth.post("/reauth/email/verify", async (c) => {
   const {
     res,
     err: { code },
-  } = await checkCode(c, () =>
+  } = await checkCode(c, "member", () =>
     c.get("auth").api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true }),
   );
   if (!res.ok) return reauthCodePage(c, email, { errors: errorOn("otp", otpError(code)), otp });
