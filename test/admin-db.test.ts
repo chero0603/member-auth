@@ -316,13 +316,18 @@ test("マイグレーション: 今ある記録の、操作した人の種類と
   // 操作した人は、スタッフの操作ならスタッフの ID、それ以外は管理者の ID
   const before = Object.keys(TARGETS).map((action) => [action.startsWith("staff.") ? "s1" : "a1", action] as const);
   before.forEach(([actor, action], i) => add.run(`l${i}`, actor, action, "t", iso));
+  // もういないスタッフ（staffUser に行が無い）の操作も、スタッフの操作として埋める
+  add.run("gone", "s-gone", "staff.remove", "t", iso);
   for (const f of files.slice(added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
   assert.deepEqual(
     db
       .prepare('SELECT "actorType", "action", "targetType", "device" FROM "auditLog" ORDER BY rowid')
       .all()
       .map((r) => Object.values(r)),
-    before.map(([actor, action]) => [actor === "s1" ? "staff" : "admin", action, TARGETS[action], null]),
+    [
+      ...before.map(([actor, action]) => [actor === "s1" ? "staff" : "admin", action, TARGETS[action], null]),
+      ["staff", "staff.remove", "staff", null],
+    ],
   );
 });
 
