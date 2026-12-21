@@ -231,6 +231,13 @@ test("保護対象（秘密の値のファイル・本番への操作・直接�
   }
 });
 
+test("セキュリティの審査役は、差分のファイル数を目で数えず、検索の道具で ^diff --git の行を数えて返す（数え違いで /pr-merge が止まらない。#376）", () => {
+  const definition = readFileSync(join(ROOT, ".claude/agents/security-reviewer.md"), "utf8");
+  const tools = /^tools: (.+)$/m.exec(definition)?.[1]?.split(/,\s*/) ?? [];
+  assert.ok(tools.includes("Grep"), "数えるための検索の道具を持つ");
+  assert.match(definition, /ファイル数（[^。]*Grep[^。]*`\^diff --git`[^。]*数えた値。目で数えない）/);
+});
+
 test("Cloudflare のプラグインの MCP の道具は、すべて permissions.deny で拒否する（本番に届く操作は人だけが行う。#344）", () => {
   // MCP の道具はシェルのフックを通らないので、Claude Code 自身の permissions.deny で止める
   assert.ok(listOf(permissions()["deny"]).includes("mcp__plugin_cloudflare_cloudflare__*"));
