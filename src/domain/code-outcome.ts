@@ -13,8 +13,7 @@ type SendOutcome = "sent" | "recent" | "limited" | "failed";
 type VerifyOutcome = "success" | "mismatch" | "expired" | "limited" | "failed" | "unknown";
 
 export type Metric =
-  | { operation: "code.send"; outcome: SendOutcome }
-  | { operation: "code.verify"; outcome: VerifyOutcome };
+  { operation: "code.send"; outcome: SendOutcome } | { operation: "code.verify"; outcome: VerifyOutcome };
 
 /** 結果を 1 件数える（失敗しても例外を出さない） */
 export type Count = (metric: Metric) => void;
