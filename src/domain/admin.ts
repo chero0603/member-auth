@@ -3,8 +3,6 @@ import { isFresh } from "./session.ts";
 
 /** 招待・パスキーのやり直しから、パスキーを登録するまでの日数 */
 export const ADMIN_INVITE_DAYS = 7;
-/** 操作の記録を残す日数 */
-export const AUDIT_LOG_DAYS = 365;
 
 /** registered はパスキーがあるか。inviteExpiresAt は、招待かやり直しから、パスキーを登録するまでの期限 */
 type AdminAccount = { registered: boolean; inviteExpiresAt: Date | null; disabledAt: Date | null };
@@ -35,25 +33,3 @@ export function adminStep(current: AdminSession | null, now = Date.now()): "logi
   if (current.session.passkeyId) return "ready";
   return isFresh(current.session.createdAt, now) ? "passkey" : "login";
 }
-
-/** 操作の記録に残す操作と、画面での呼び名 */
-export const AUDIT_ACTIONS = {
-  "admin.invite": "管理者を招待",
-  "admin.cancel_invite": "管理者の招待を取り消し",
-  "admin.disable": "管理者を停止",
-  "admin.reset_passkey": "管理者のパスキーをやり直し",
-  "tenant.create": "事業者を作成",
-  "tenant.invite": "事業者の代表者を招待",
-  "tenant.cancel_invite": "事業者の招待を取り消し",
-  "tenant.disable": "事業者を停止",
-  "tenant.enable": "事業者を再開",
-  "staff.invite": "スタッフを招待",
-  "staff.cancel_invite": "スタッフの招待を取り消し",
-  "staff.change_role": "スタッフの役割を変更",
-  "staff.remove": "スタッフを解除",
-  "member.change_email": "会員のメールアドレスを変更",
-  "member.remove_phone": "会員の電話番号を外す",
-  "member.suspend": "会員の利用を停止",
-  "member.resume": "会員の利用を再開",
-} as const;
-export type AuditAction = keyof typeof AUDIT_ACTIONS;

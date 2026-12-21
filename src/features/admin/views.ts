@@ -91,26 +91,61 @@ ${textField(FIELDS.email, v.email, v.errors)}
 </form></section>
 ${homeLink}`;
 
+/**
+ * 操作の記録。actor は操作した人の種類の呼び名と表示名で、memberId があれば（会員なら）連絡先を出さず、ID で会員の画面へ進める。
+ * roles は種類の選択肢、filter は絞り込みの条件（ページを送っても保つ）
+ */
 export const auditLogBody = (v: {
-  entries: { action: string; targetId: string; reason: string | null; at: string; actor: string }[];
+  entries: {
+    action: string;
+    actor: { kind: string; name: string; memberId: string | null };
+    targetId: string;
+    device: string | null;
+    reason: string | null;
+    at: string;
+  }[];
+  roles: { id: string; label: string }[];
+  filter: { role?: string | undefined; user?: string | undefined };
   page: number;
   hasNext: boolean;
-}): Html => html`
+}): Html => {
+  const pageLink = (page: number) => {
+    const query = new URLSearchParams();
+    if (v.filter.role) query.set("role", v.filter.role);
+    if (v.filter.user) query.set("user", v.filter.user);
+    query.set("page", String(page));
+    return `/admin/log?${query}`;
+  };
+  const actor = ({ kind, name, memberId }: (typeof v.entries)[number]["actor"]) =>
+    memberId ? html`${kind} <a href="/admin/members/${memberId}">${memberId}</a>` : html`${kind} ${name}`;
+  return html`
 <h1>操作の記録</h1>
 <p class="small">1年を過ぎた記録は消えます。</p>
+<form method="get" action="/admin/log" class="stack">
+<label for="role">操作した人の種類</label>
+<select id="role" name="role">
+<option value="">すべて</option>
+${v.roles.map((r) => html`<option value="${r.id}"${v.filter.role === r.id ? html` selected` : ""}>${r.label}</option>`)}
+</select>
+<label for="user">人の ID</label>
+<p class="hint">操作した人か、操作の対象の ID と完全に一致する記録を出します。</p>
+<input id="user" name="user" type="text" autocomplete="off" maxlength="100" value="${v.filter.user ?? ""}">
+<button type="submit" class="btn">絞り込む</button>
+</form>
 <section>${
-  v.entries.length
-    ? html`<ul class="rows">${v.entries.map(
-        (e) =>
-          html`<li><div>${e.action}<p class="small">${e.at}　${e.actor}<br>対象の ID: ${e.targetId}${
-            e.reason ? html`<br>理由: ${e.reason}` : ""
-          }</p></div></li>`,
-      )}</ul>`
-    : html`<p>記録はありません。</p>`
-}</section>
-${v.page > 1 ? html`<p><a href="/admin/log?page=${v.page - 1}">新しい記録</a></p>` : ""}
-${v.hasNext ? html`<p><a href="/admin/log?page=${v.page + 1}">前の記録</a></p>` : ""}
+    v.entries.length
+      ? html`<ul class="rows">${v.entries.map(
+          (e) =>
+            html`<li><div>${e.action}<p class="small">${e.at}　${actor(e.actor)}${e.device ? html`　${e.device}` : ""}<br>対象の ID: ${e.targetId}${
+              e.reason ? html`<br>理由: ${e.reason}` : ""
+            }</p></div></li>`,
+        )}</ul>`
+      : html`<p>記録はありません。</p>`
+  }</section>
+${v.page > 1 ? html`<p><a href="${pageLink(v.page - 1)}">新しい記録</a></p>` : ""}
+${v.hasNext ? html`<p><a href="${pageLink(v.page + 1)}">前の記録</a></p>` : ""}
 ${homeLink}`;
+};
 
 /** 会員の検索。members の連絡先は伏せた形で渡す */
 export const membersBody = (v: {
@@ -203,6 +238,7 @@ ${textField(PHONE_REASON, v.phoneReason, v.errors)}
     : ""
 }
 ${suspensionSection(base, v.member.suspended, v.suspendReason, v.errors)}
+<p><a href="/admin/log?user=${v.member.id}">この会員の操作の記録</a></p>
 <p><a href="/admin/members">会員の検索に戻る</a></p>`;
 };
 

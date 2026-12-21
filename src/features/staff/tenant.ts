@@ -17,6 +17,7 @@ import type { AppEnv, C } from "../../http/context.ts";
 import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
+import { actorOf } from "../../http/actor.ts";
 import { requireStaff } from "./session.ts";
 import { staffTenantBody, staffTenantUnavailableBody } from "./views.ts";
 
@@ -119,7 +120,7 @@ tenantPages.post("/staff/t/:id/invite", async (c) => {
   if (!invitation.success) return finish(c, o, "failed");
   // 招待はもうできているので、記録より先にメールを送る（記録が失敗しても、メールの届かない招待を残さない）
   await c.var.queueMail(tenantInviteMail(c.env.config, email, o.tenant.name, role));
-  await c.var.store.auditLog.record("staff.invite", o.userId, invitation.data.id);
+  await c.var.store.auditLog.record("staff.invite", actorOf(c, "staff", o.userId), invitation.data.id);
   return finish(c, o, "invited");
 });
 
@@ -135,7 +136,7 @@ tenantPages.post("/staff/t/:id/invitations/:invitationId/cancel", async (c) => {
     asResponse: true,
   });
   if (!res.ok) return finish(c, o, "failed");
-  await c.var.store.auditLog.record("staff.cancel_invite", o.userId, invitation.id);
+  await c.var.store.auditLog.record("staff.cancel_invite", actorOf(c, "staff", o.userId), invitation.id);
   return finish(c, o, "cancelled");
 });
 
@@ -159,6 +160,10 @@ tenantPages.post("/staff/t/:id/members/:memberId/:operation{role|remove}", async
         asResponse: true,
       });
   if (!res.ok) return finish(c, o, "failed");
-  await c.var.store.auditLog.record(to ? "staff.change_role" : "staff.remove", o.userId, target.userId);
+  await c.var.store.auditLog.record(
+    to ? "staff.change_role" : "staff.remove",
+    actorOf(c, "staff", o.userId),
+    target.userId,
+  );
   return finish(c, o, to ? "changed" : "removed");
 });

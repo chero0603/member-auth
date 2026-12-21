@@ -1,4 +1,4 @@
-import { AUDIT_LOG_DAYS } from "../../domain/admin.ts";
+import { AUDIT_LOG_DAYS } from "../../domain/audit.ts";
 
 /** 1日1回の掃除（wrangler.jsonc の triggers.crons）。期限切れの記録を消す */
 export async function cleanup(db: D1Database) {

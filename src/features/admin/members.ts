@@ -11,6 +11,7 @@ import type { AppEnv, C } from "../../http/context.ts";
 import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm, reasonForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
+import { actorOf } from "../../http/actor.ts";
 import { requireAdmin } from "./session.ts";
 import { memberBody, membersBody } from "./views.ts";
 
@@ -122,7 +123,7 @@ members.post(`${MEMBERS}/:id/email`, async (c) => {
   const mails = [...new Set([previous, email])].flatMap((to) =>
     to ? [supportChangedMail(c.env.config, to, when, "email")] : [],
   );
-  if (!(await c.var.store.members.changeEmail(id, email, s.user.id, reason, mails)))
+  if (!(await c.var.store.members.changeEmail(id, email, actorOf(c, "admin", s.user.id), reason, mails)))
     return c.redirect(`${MEMBERS}/${id}?done=failed`);
   c.var.sendQueuedMails();
   return c.redirect(`${MEMBERS}/${id}?done=email`);
@@ -137,7 +138,7 @@ members.post(`${MEMBERS}/:id/phone/remove`, async (c) => {
   if (invalid.length) return memberPage(c, id, { errors: invalid, phoneReason });
   const to = await c.var.store.users.notificationEmail(id);
   const mail = to ? supportChangedMail(c.env.config, to, formatJst(new Date()), "phone") : null;
-  if (!(await c.var.store.members.removePhone(id, s.user.id, phoneReason, mail)))
+  if (!(await c.var.store.members.removePhone(id, actorOf(c, "admin", s.user.id), phoneReason, mail)))
     return c.redirect(`${MEMBERS}/${id}?done=failed`);
   c.var.sendQueuedMails();
   return c.redirect(`${MEMBERS}/${id}?done=phone`);
@@ -154,7 +155,15 @@ members.post(`${MEMBERS}/:id/:operation{suspend|resume}`, async (c) => {
   if (invalid.length) return memberPage(c, id, { errors: invalid, suspendReason });
   const to = await c.var.store.users.notificationEmail(id);
   const mail = to ? supportChangedMail(c.env.config, to, formatJst(new Date()), operation) : null;
-  if (!(await c.var.store.members.setSuspended(id, operation === "suspend", s.user.id, suspendReason, mail)))
+  if (
+    !(await c.var.store.members.setSuspended(
+      id,
+      operation === "suspend",
+      actorOf(c, "admin", s.user.id),
+      suspendReason,
+      mail,
+    ))
+  )
     return c.redirect(`${MEMBERS}/${id}?done=failed`);
   c.var.sendQueuedMails();
   return c.redirect(`${MEMBERS}/${id}?done=${operation}`);
