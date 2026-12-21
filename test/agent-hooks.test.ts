@@ -194,6 +194,28 @@ test("マージの関門は、止めるとき 3 つの CLI が理由を出せる
   assert.equal(denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command: "git status" } })), null);
 });
 
+test("Cloudflare の cf CLI と、wrangler の別名の wrangler2 は、本番に届く操作を含むので止め、名前が似ているだけのコマンドは通す（#344）", () => {
+  const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
+  for (const command of [
+    "cf deploy",
+    "cf auth login",
+    "npx cf dev",
+    "cf",
+    "/usr/local/bin/cf deploy",
+    "wrangler2 deploy",
+    "npx wrangler2 deploy",
+    "npx wrangler2 secret put X",
+  ])
+    assert.match(shell(command) ?? "", /拒否設定/, command);
+  for (const command of [
+    "cfssl version",
+    "npx wrangler types",
+    "grep -n 'cf deploy' docs/production.md",
+    "git commit -m 'cf deploy と wrangler2 deploy を拒否する'",
+  ])
+    assert.equal(shell(command), null, command);
+});
+
 const REMINDER = /ユーザー向けの進捗報告・要約は日本語で書くこと/;
 
 test("日本語のリマインダーは、Claude Code と Codex には hookSpecificOutput で、出来事の名前を添えて返す", () => {
