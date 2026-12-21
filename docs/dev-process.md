@@ -15,6 +15,13 @@
 
 共有の事前許可（`permissions.allow`）は置きません。通常操作の自動承認には Claude Code の `--permission-mode auto`、Codex の `--approve-for-me`、Copilot CLI の `--assisted-approval` を使います。手動ではテストやコミットにも確認が出ます。
 
+Copilot CLI の `--assisted-approval` の判定は確率的で、`/issue-run <番号>` だけで起動すると、コミット・push を「人の承認が無い」として断ることがあります。人が承認済みの Issue は、起動の指示に承認の範囲を書き添えます（#352）。
+
+```
+copilot --assisted-approval -p '/issue-run <番号>
+この Issue は承認済みです。AGENTS.md とスキルの範囲で、担当・Project の更新、作業ブランチでの変更・テスト・git add・commit・push、この Issue を閉じる PR の作成と審査（PR 番号は Issue 番号と異なります。kit/review-input.mjs、検証、審査コメントと記録を含む）、合格後の kit/merge.mjs でのマージ、後片付け、CI・audit・デプロイ要否の確認、対象なら kit/explain-publish.mjs での Issue への解説公開、最後の報告までを承認します。断られた操作は報告してください。'
+```
+
 フックのテストでは CLI の判断は分かりません。一時リポジトリで各 CLI に単体テスト、追加、コミット、作業ブランチの `git push -u origin HEAD` を頼み、人の確認なしで手元とローカルのテスト用 origin の SHA が一致するか確かめます。
 
 作業は GitHub の Issue と Project（`kit.config.json` の `project`）で管理します。Status は Backlog → Todo → In progress → In review → Done です。
