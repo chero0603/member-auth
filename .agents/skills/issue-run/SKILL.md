@@ -12,7 +12,7 @@ argument-hint: <Issue 番号>
 3. 未コミットの変更があれば止まる。`gh issue edit <番号> --add-assignee @me` のあと、ブランチ `<種類>/<番号>-<英小文字とハイフン>`（種類は Bug → `fix`、Feature → `feat`、Task → `chore`）を `node kit/start-branch.mjs <ブランチ>` で作り、`node kit/project-status.mjs <番号> "In progress"`
 4. 完了条件の 1 項目ごとに、先にテストを書いて失敗を確かめ、それから実装する（テストにできない項目は、Issue に書いた確かめ方を実行する）。完了条件に無いことはしない。範囲外で見つけた問題は AGENTS.md の手順で扱う
 5. 画面の見た目を変えたら、画面写真を撮って見る。e2e を含む確かめは、PR を作ったあとに `/pr-merge` で行う
-6. `git push -u origin HEAD`。本文を `.github/pull_request_template.md` の見出しで書き（1 行目は `Closes #<番号>`、自分で決めたことは Decisions に、最後の行は `🤖 Generated with [Claude Code](https://claude.com/claude-code)`）、`gh pr create --base <既定> --title "<日本語の 1 文>" --body-file <ファイル> --assignee @me` のあと、`node kit/project-status.mjs <番号> "In review"`
+6. `git push -u origin HEAD`。本文を `.github/pull_request_template.md` の見出しで書き（1 行目は `Closes #<番号>`、自分で決めたことは Decisions に、使った CLI の署名があれば最後に）、`gh pr create --base <既定> --title "<日本語の 1 文>" --body-file <ファイル> --assignee @me` のあと、`node kit/project-status.mjs <番号> "In review"`
 7. `.agents/skills/pr-merge/SKILL.md` を読み、その手順で審査とマージを行う
 8. マージした PR とその Decisions、起票した Issue、本番へのデプロイが要るか（7 の出力）を伝える
 9. `.agents/skills/` に explain-changes/SKILL.md、process-review/SKILL.md があれば、この順に読んで行う
