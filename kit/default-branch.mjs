@@ -38,7 +38,7 @@ export function defaultBranch() {
   return name;
 }
 
-// オフライン検査用（当て済みのマイグレーションの検査など）。手元では取得済みの origin/HEAD だけを見て、ネットを使わない。古い origin/HEAD は、
+// オフラインで動かす処理用（今は再現テストの実行。最初の本番デプロイのあとに戻す、当て済みのマイグレーションの検査も使う）。手元では取得済みの origin/HEAD だけを見て、ネットを使わない。古い origin/HEAD は、
 // マージに要る local-test（kit/verify.mjs の defaultBranch()）と CI がリモートと照合して止める。
 export function localBranch() {
   // CI と隔離環境の使い捨ての複製にだけ、取得時に照合した参照がある。

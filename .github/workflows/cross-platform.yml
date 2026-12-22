@@ -27,7 +27,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # 当て済みのマイグレーションの検査が origin/<既定> と比べるので、既定ブランチの履歴も取ってくる（ブランチを手動で流すときに要る）
+          # origin/<既定> との差分を見る検査のために、既定ブランチの履歴も取ってくる（最初の本番デプロイのあとに戻す、当て済みのマイグレーションの検査。docs/production.md）
           fetch-depth: 0
       # schedule の github.event には repository が無い（schedule は既定ブランチで動くので ref_name が既定）
       - name: Set origin HEAD

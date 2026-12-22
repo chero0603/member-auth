@@ -6,22 +6,22 @@
 create table "user" (
   "id" text not null primary key,
   "name" text not null,
+  "email" text not null unique,
+  "emailVerified" integer not null,
+  "image" text,
+  "createdAt" date not null,
+  "updatedAt" date not null,
+  "phoneNumber" text,
   "familyName" text,
   "givenName" text,
   "familyNameKana" text,
   "givenNameKana" text,
-  "email" text not null unique,
-  "emailVerified" integer not null,
-  "phoneNumber" text,
   "username" text,
   "iconKey" text,
-  "image" text,
   "role" text,
   "banned" integer default 0,
   "banReason" text,
-  "banExpires" date,
-  "createdAt" date not null,
-  "updatedAt" date not null
+  "banExpires" date
 );
 create unique index "user_phoneNumber_uidx" on "user" ("phoneNumber");
 create unique index "user_iconKey_uidx" on "user" ("iconKey");
@@ -150,14 +150,14 @@ create index "mailOutbox_nextAttemptAt_idx" on "mailOutbox" ("nextAttemptAt");
 -- 操作の記録（src/domain/audit.ts）
 create table "auditLog" (
   "id" text not null primary key,
-  "actorType" text not null,
   "actorId" text not null,
   "action" text not null,
-  "targetType" text not null,
   "targetId" text not null,
-  "device" text,
+  "createdAt" date not null,
   "reason" text,
-  "createdAt" date not null
+  "actorType" text not null,
+  "targetType" text not null,
+  "device" text
 );
 create index "auditLog_createdAt_idx" on "auditLog" ("createdAt");
 create index "auditLog_actorId_idx" on "auditLog" ("actorId");
