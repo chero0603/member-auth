@@ -66,7 +66,7 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/sandbox.md` | 無人実行の隔離環境（Docker のコンテナで AI エージェントに確認なしで Issue を進めさせる。渡すもの、使い方、限界）。ほかのプロジェクトへは、選んだときだけ写す |
 | `docs/dependency-review.md` | 依存の更新の PR を審査するときの、このリポジトリに固有の観点 |
-| `AGENTS.md`、`.agents/`、`.claude/` | AI エージェントへの指示（`AGENTS.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`）、作業手順のスキル（`.agents/skills/`。`.claude/skills` はそこを指すリンク）、審査役（`.claude/agents/`） |
+| `AGENTS.md`、`.agents/`、`.claude/`、`.codex/` | AI エージェントへの指示（`AGENTS.md`、`.claude/rules/`）、権限とフック（`.claude/settings.json`、`.claude/hooks/`。Codex からフックを呼ぶ設定は `.codex/hooks.json`）、作業手順のスキル（`.agents/skills/`。`.claude/skills` はそこを指すリンク）、審査役（`.claude/agents/`） |
 
 ## ファイル構成
 
@@ -88,3 +88,7 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `test/` | 単体テスト（`node --test`） |
 | `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（読む順は `scripts/e2e.mjs`） |
 | `.githooks/`、`.github/` | コミット前の確認と `main` への直接 push の拒否、CI・Dependabot・Issue と PR のテンプレート |
+| `wrangler.jsonc`、`dev.vars.example`、`compose.yaml` | Workers の設定、開発用の秘密の値の見本、メール受信箱（Mailpit） |
+| `package.json`、`.npmrc`、`.nvmrc` | 依存とコマンド、依存の入れ方、Node.js の版 |
+| `tsconfig.json`、`biome.json`、`.oxlintrc.json`、`knip.json`、`kit.mutants.json` | 型・整形・lint・未使用の検査の設定と、残してよい変異の記録 |
+| `.worktreeinclude` | 新しい作業ツリーに写す、git に入らないファイル |
