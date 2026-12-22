@@ -219,7 +219,6 @@ test("電話番号の無い会員は、マイページなどを開くと電話�
   for (const path of ["/account/delete", "/email/change", "/my/mypage/"]) {
     assert.notEqual((await tab.get(path)).location, "/phone/change", path);
   }
-  assert.equal((await tab.get("/onboarding")).status, 404);
   app.db.prepare('UPDATE "user" SET "phoneNumber" = ?').run("09011112222");
   assert.equal((await tab.get("/mypage")).status, 200);
   assert.equal((await app.browser().get("/mypage")).location, "/", "ログインしていなければ、ログインの画面へ");
@@ -310,7 +309,6 @@ test("続きの操作の Cookie: 期限を過ぎたもの・戻り先が一覧�
   ];
   for (const ret of [
     ...paths.flatMap((p) => [`//evil.example${p}`, `${p}/x`]),
-    "/onboarding",
     "/link/other",
     "/unlink/other",
     "/passkeys//delete",

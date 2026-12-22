@@ -124,7 +124,7 @@ npm run dev:isolated
 npm test
 ```
 
-最初に `npm run check`（下の表）を行い、そのあと別ポート（OS が選ぶ空いているポート）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`e2e/` の項目を番号の順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
+最初に `npm run check`（下の表）を行い、そのあと別ポート（OS が選ぶ空いているポート）と別の保存先（`.wrangler/e2e`）で `wrangler dev` を起動し、`e2e/` の項目を順に確かめます。ふだんの `npm run dev` のデータには触れないので、起動したままでも実行できます。実際の秘密の値（`~/.config/member-auth/dev.vars`）は使わず、ダミーの設定で動かします。
 
 `npm run check` は次の順に確かめ、1 つでも失敗したら止まります。CI でも同じものが動きます。コミット前と Stop フックでは `npm run check:fast` で 1〜3 と秘密情報の検査を行います。
 
@@ -142,7 +142,7 @@ npm test
 
 パスキーの確認に使う Chromium（Playwright）は、最初の1回だけ自動でダウンロードします（約300MB。保存先は `~/.cache/ms-playwright` で、ほかのプロジェクトと共有されます）。Linux で Chromium が起動しないときは、OS のライブラリが足りていません。エラーに表示されるコマンド（`sudo npx playwright install-deps chromium`）を一度だけ実行してください。
 
-確認する項目は、`e2e/` のファイルの `step` の見出しです（`grep -A1 "await step(" e2e/*.mjs` で一覧できます）。`scripts/e2e.mjs` は、準備と共通の部品（`e2e/harness.mjs`・`e2e/helpers.mjs`）を読み込んでから、項目のファイルを番号の順に読みます。
+確認する項目は、`e2e/` のファイルの `step` の見出しです（`grep -A1 "await step(" e2e/*.mjs` で一覧できます）。`scripts/e2e.mjs` は、準備と共通の部品（`e2e/harness.mjs`・`e2e/helpers.mjs`）を読み込んでから、項目のファイルを、そこに書いた順に読みます（番号の順ではありません）。
 
 ### worktree で並べて作業するとき
 

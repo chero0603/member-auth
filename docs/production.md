@@ -246,9 +246,28 @@ http.request.uri.path in {"/login/email" "/login/email/resend" "/admin/login" "/
 
 検証日時、対象環境、設定の版、制限値、各試験の期待結果と実績、復旧結果、未確認事項を記録します。鍵、受信先、ログ原文は転記しません。実際の設定・受信・保存内容は管理者が確認するまで未検証です。
 
+## 公開前の判断と費用試算
+
+無料枠で公開するかは、管理者が検証用 Worker で CPU の p99、D1 の課金行数と待ち時間、ピーク時の応答とエラー率を測ってから決めます。診断ログと匿名集計の追加負荷は、2026-12-18 に手元（Node とメモリ上の SQLite、合成入力）で測りました。DB の呼び出しと同期通信は増えず、p95 の増分を 5% 以内にする目標は一部で未達です（確認コードの送信が全件失敗する 3 並列で 1.544 ms から 1.851 ms）。本番の負荷、Cloudflare での CPU と D1、メールの到達は測っていません。
+
+次は無料枠などの 70% の目安です。日次は同じアカウントのほかの用途も含む直近 7 日の最大値、月次は当月の見込みで見ます。達しただけでは移行しません。
+
+| 項目 | 70% の目安 | 次の判断 |
+| --- | --- | --- |
+| [Workers](https://developers.cloudflare.com/workers/platform/pricing/) | 7 万要求/日、認証の CPU p99 が 7 ms | 停止が見込まれれば Paid を比較 |
+| [D1](https://developers.cloudflare.com/d1/platform/pricing/) | 読取 350 万行/日、書込 7 万行/日、1 DB 350 MB | SQL と保存期間を点検し、不足なら Paid を比較 |
+| [Observability](https://developers.cloudflare.com/observability/pricing/) | 0.35 GB/日 | 自動記録と重複を確認（取込が止まると復旧用のログも欠ける） |
+| [Analytics Engine](https://developers.cloudflare.com/analytics/analytics-engine/pricing/) | 7 万点/日、7,000 照会/日 | 課金の状況を再確認 |
+| [Images](https://developers.cloudflare.com/images/pricing/) | 3,500 変換/月 | 変換数と配信方法を点検 |
+| [R2](https://developers.cloudflare.com/r2/pricing/) | 7 GB-month、月 A 70 万回・B 700 万回 | 従量費を確認 |
+| [XServer SMTP](https://www.xserver.ne.jp/support/faq/service_mail_transmission_limit.php) | 1,050 通/時、10,500 通/日 | 遅延や拒否が続けば専用の配送サービスを比較 |
+
+- 7 万要求/日に近づき、静的な要求が 20% 以上なら、CSS・JS だけを [Static Assets](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/) で直接配信できるか調べます。
+- 1 日 8 万実行・平均 CPU 5 ms なら月 240 万実行・1,200 万 CPU ms です。Workers Paid は月 1,000 万実行・3,000 万 CPU ms まで基本料 5 ドル、月 1,500 万実行・平均 7 ms なら 5 + 5 × 0.30 + 75 × 0.02 = 8 ドルです（税・為替・ほかの製品は別）。仮の予算を月 10 ドルとし、7 ドルの見込みで調べ、9 ドルで対策を決めます。
+
 ## 運用メモ
 
-ピーク時の応答時間と費用の見直しには[診断ログと匿名集計の追加負荷](overhead.md)を参照してください。 外部からの到達性は[ログイン画面の外形監視](login-monitor.md)で確認します。
+ピーク時の応答時間と費用の見直しは、上の「公開前の判断と費用試算」のとおりに行います。外部からの到達性は[ログイン画面の外形監視](login-monitor.md)で、確認コードの送信と照合の異常は[確認コードの異常の通知](code-alerts.md)で確認します。
 
 - 通知メールの送信に失敗しても、ログイン自体は続きます（失敗はログに出ます）。確認コード（ログイン・本人確認・会員登録・メールアドレスの登録と変更のメール）が送れなかった場合は、画面にその旨を出します。そのため、これらの画面は送信が終わるまで応答を待ちます。確認コードの送信は 5 秒ほどで打ち切り、それまでに送れなければ送れなかったものとして扱います（送り先が応答しないときと、SES が 429・5xx を返したときの送り直しを含めて 5 秒ほど。送り直しは 2 回まで）。画面が待たない通知メールは打ち切らず、SES の 429・5xx を 10 回まで送り直します。SMTP の送信処理内では、確認コードも通知もその場で送り直しません（レンタルサーバーの 4xx は送信数の上限のことが多く、送り直すと悪化するため）。確認コードのメールは同じく 5 秒ほどで打ち切り、通知メールも、応答しないサーバーで止まり続けないよう 30 秒で打ち切ります。送信待ちに保存した通知は別途再試行します。受付後に接続が切れると成否が分からず、再試行で重複する可能性があります。
 - メールアドレスの登録・変更では、ほかの会員が使っているアドレスにはコードを送らないので、送るアドレスより早く応答します。応答時間の差から、そのアドレスが使われているかを推測できます（`docs/security.md` の「残る危険」で受け入れています）。回数制限（アドレスごと・IP アドレスごと）で、試せる回数を抑えています。
@@ -313,37 +332,3 @@ npx wrangler d1 execute DB --remote --command "UPDATE adminUser SET inviteExpire
    npx wrangler d1 execute DB --remote --command "DELETE FROM passkey WHERE id = '<消すパスキーの id>' AND userId = '<会員の id>'"
    npx wrangler d1 execute DB --remote --command "DELETE FROM account WHERE id = '<消すログイン方法の id>' AND userId = '<会員の id>'"
    ```
-
-### 確認コードの異常の通知
-
-確認コードの送信と照合の結果を、要求ごと・処理ごとに 1 点だけ Workers Analytics Engine のデータセット `member_auth_code_metrics` に書きます（`src/infra/security-metrics.ts`。#267）。成功も数えるので、件数と率の両方を出せます。宛先・IP アドレス・会員 ID・コードは書きません。書けなくても画面の結果は変わらず、ログに `metrics.write_failed` が出ます。
-
-| 列 | 値 |
-| --- | --- |
-| `index1`・`blob1` | `code.send`（送信）か `code.verify`（照合） |
-| `blob2` | 送信は `sent`・`recent`（再送待ち）・`limited`（上限）・`failed`（送信の障害）。照合は `success`・`mismatch`・`expired`・`limited`（間違えすぎ）・`failed`（処理の障害）・`unknown` |
-| `blob3`・`double1` | `BASE_URL` のホスト名（環境の区別）と、件数 1 |
-| `blob4` | 誰のコードか。`admin`（`/admin/login`）・`staff`（`/staff/login`）・`member`（そのほかの会員の画面）。#380 より前に書いた点は空 |
-
-管理者のログインのコードだけを、直近 1 日について結果ごとに数える例（Analytics Engine の SQL API。Monitors の条件にも同じ `blob4 = 'admin'` を使えます）:
-
-```sql
-SELECT blob2 AS outcome, SUM(_sample_interval) AS n
-FROM member_auth_code_metrics
-WHERE blob1 = 'code.verify' AND blob3 = '<本番のホスト名>' AND blob4 = 'admin'
-  AND timestamp > NOW() - INTERVAL '1' DAY
-GROUP BY outcome
-```
-
-通知は Cloudflare の [Monitors](https://developers.cloudflare.com/notifications/monitors/)（**Alerts** → **Monitors**）で、データセット `events.analyticsEngine.member_auth_code_metrics` を評価して出します。Cloudflare が送るので、確認コードと同じ SMTP の障害でも届きます。宛先は XServer 以外の管理者のアドレスにします。この SQL API の `COUNT` には標本の重みが自動でかかります（Analytics Engine 専用の SQL API で数えるときは `SUM(_sample_interval)` を使います）。Free プランの目安は書き込み 1 日 10 万点、読み取り 1 日 1 万回で、現時点では課金されません（[料金](https://developers.cloudflare.com/analytics/analytics-engine/pricing/)）。Monitors は、このアカウントでプランを変えずに作成できることを、人がダッシュボードで確かめました（2026-12-18。#267）。
-
-公開前に人が作る Monitors（数値は初期値。公開後 2 週間の実績で見直し、変えた値と理由をここに書きます）:
-
-| 目的 | 方式と条件 |
-| --- | --- |
-| 送信の障害 | SLO。悪い件数は `blob2 = 'failed'`、全体は `blob1 = 'code.send'`。目標 95%、最小件数 5 |
-| 照合の処理の障害 | しきい値。`blob1 = 'code.verify' AND blob2 = 'failed'` が 15 分で 1 件以上 |
-| 総当たり・大量送信の兆候 | 異常検知（増加）。`blob2 IN ('mismatch', 'limited')` の件数。最小件数 20 |
-| 計測の停止 | しきい値。`blob1 = 'code.send'` が 24 時間で 0 件（利用が無い日も知らせる）。Workers Logs の `metrics.write_failed` も見る |
-
-どれも `WHERE accountTag = '<アカウント ID>' AND blob3 = '<本番のホスト名>'` を付けます。同じ異常の通知が続かないよう、再通知の間隔は 6 時間にします。復旧の知らせが届くかは試験で確かめ、届かなければダッシュボードで状態を見ます。試験は検証用の Worker で、違うコードを続けて入れる・送信を失敗させるなどして異常を起こし、通知が届くこと、止めたあとに戻ること、Monitors の件数が入れた回数と合うこと（標本補正）を確かめ、結果を Issue に残します。

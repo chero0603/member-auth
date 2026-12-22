@@ -1,4 +1,4 @@
-// 確認コードの送信と照合の結果を Workers Analytics Engine に数える（docs/production.md「確認コードの異常の通知」）
+// 確認コードの送信と照合の結果を Workers Analytics Engine に数える（docs/code-alerts.md）
 import type { Emit } from "../domain/log.ts";
 import type { CountFor, Metric } from "../domain/code-outcome.ts";
 

@@ -23,7 +23,7 @@
   // アイコンを 512×512 の WebP に作り直す（Cloudflare Images。ローカルでは sharp で動く）
   "images": { "binding": "IMAGES" },
   // 確認コードの送信と照合の匿名集計（Workers Analytics Engine）。データセットは最初の書き込みで作られる
-  // （docs/production.md「確認コードの異常の通知」）
+  // （docs/code-alerts.md）
   "analytics_engine_datasets": [{ "binding": "METRICS", "dataset": "member_auth_code_metrics" }],
   // 本番の値。ローカルでは --env-file で渡すファイルが上書きする（npm run dev は ~/.config/member-auth/dev.vars、
   // dev:isolated と e2e はダミーの設定）
