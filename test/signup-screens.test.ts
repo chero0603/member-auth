@@ -404,6 +404,13 @@ test("登録の途中の情報が無いか、期限が切れているときの�
   assert.equal((await guest.post("/signup/cancel")).location, "/");
 });
 
+test("登録の途中の情報が読めないときは、期限切れと同じ案内をする", async (t) => {
+  const { app, tab } = await signingUp(t, LINE);
+  app.db.exec(`UPDATE "verification" SET "value" = '{'`);
+  assert.equal((await tab.get("/signup")).location, "/?error=signup_expired");
+  assert.equal(tab.cookies.has("signup"), false);
+});
+
 test("登録をやめると、途中の情報と Cookie が消える。ログイン中に新規登録の画面を開けば、マイページへ", async (t) => {
   const { app, tab } = await signingUp(t, LINE);
   assert.deepEqual(screen(await tab.get("/signup")).actions.at(-1), "/signup/cancel 登録をやめる");

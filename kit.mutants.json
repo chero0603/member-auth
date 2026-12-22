@@ -97,6 +97,14 @@
   },
   {
     "file": "src/domain/throttle.ts",
+    "code": "const gaps = limit.minGapSec ?? [];",
+    "nth": "1/1",
+    "at": 33,
+    "change": "[] → [\"Stryker was here\"]",
+    "reason": "文字列に 1000 を掛けた NaN は偽とみなされ、間隔の判定（judge の gap &&）に入らないので、間隔を決めていないのと同じ"
+  },
+  {
+    "file": "src/domain/throttle.ts",
     "code": "const [head = \"\", tail, extra] = ip.split(\"::\");",
     "nth": "1/1",
     "at": 15,
@@ -403,7 +411,7 @@
     "file": "src/infra/db/throttle.ts",
     "code": "const gapsMs = (limit: Limit): number[] => (limit.minGapSec ?? []).map((sec) => sec * 1000);",
     "nth": "1/1",
-    "at": 63,
+    "at": 64,
     "change": "[] → [\"Stryker was here\"]",
     "reason": "文字列に 1000 を掛けた NaN が JSON の null になり、SQL の「間隔 > 0」が成り立たないので、間隔を決めていないのと同じ"
   },
@@ -766,14 +774,6 @@
     "at": 9,
     "change": "{ return null; } → {}",
     "reason": "読めないときに null でなく undefined を返しても、呼び出し側（本人確認の画面）は !intent で見るので、同じく扱う"
-  },
-  {
-    "file": "src/http/signup.ts",
-    "code": "if (found) return { kind: (await cancelSignUp(c, tokenHash, found.data?.draftIcon)) ? \"expired\" : \"busy\" };",
-    "nth": "1/1",
-    "at": 5,
-    "change": "found → true",
-    "reason": "find は途中の情報と受け取った印を 1 つの文で読む。どちらも無ければ、同じ Cookie の行はこの後できない（start は新しい乱数、claim・release は既にある行を書き換えるだけ）。消しに行っても何も消えず gone になり、Cookie を消して expired を返すので同じ"
   },
   {
     "file": "kit/mutation.ts",
