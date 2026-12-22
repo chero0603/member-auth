@@ -77,7 +77,7 @@ test("電話番号・メールアドレスが使われているか: 自分のも
   assert.equal(await users.emailTaken("other@example.jp"), false);
 });
 
-test("電話番号の登録: その会員だけを書き換え、ほかの会員の番号なら何も変えない。自分の番号は送り直せる", async () => {
+test("電話番号の登録: その会員だけを書き換え、ほかの会員の番号か、もう番号があれば何も変えない", async () => {
   const { binding, user } = members();
   const users = userStore(binding);
   const later = new Date(T0 + 1000);
@@ -86,7 +86,8 @@ test("電話番号の登録: その会員だけを書き換え、ほかの会員
   assert.equal(user("u2")["phoneNumber"], null);
   assert.equal(await users.savePhone("u2", ONE, later), false);
   assert.deepEqual([user("u2")["phoneNumber"], user("u2")["updatedAt"]], [null, at(0)]);
-  assert.equal(await users.savePhone("u1", ONE, later), true);
+  for (const phone of [ONE, TWO]) assert.equal(await users.savePhone("u1", phone, new Date(T0 + 2000)), false);
+  assert.deepEqual([user("u1")["phoneNumber"], user("u1")["updatedAt"]], [ONE, at(1000)]);
   assert.equal(await users.savePhone("いない会員", TWO, later), false);
 });
 

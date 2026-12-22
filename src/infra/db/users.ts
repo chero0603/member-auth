@@ -72,15 +72,15 @@ export const userStore = (db: D1Database) => ({
   saveCustomer: saveCustomer(db),
 
   /**
-   * 電話番号を登録する。ほかの会員が登録している番号なら登録せず false を返す。
-   * 確かめと登録を 1 つの文で行うので、同時に同じ番号を送っても 2 人には登録されない（一意の索引も止める）
+   * 電話番号の無い会員の番号を登録する。もう番号があるか、ほかの会員が登録している番号なら、登録せず false を返す。
+   * 確かめと登録を 1 つの文で行うので、同時に送っても、先の番号を上書きせず、2 人に同じ番号も登録されない（一意の索引も止める）
    */
   savePhone: async (userId: string, phone: string, now: Date) => {
     const r = await db
       .prepare(
-        'UPDATE "user" SET "phoneNumber" = ?, "updatedAt" = ? WHERE "id" = ? AND NOT EXISTS (SELECT 1 FROM "user" WHERE "phoneNumber" = ? AND "id" != ?)',
+        'UPDATE "user" SET "phoneNumber" = ?, "updatedAt" = ? WHERE "id" = ? AND "phoneNumber" IS NULL AND NOT EXISTS (SELECT 1 FROM "user" WHERE "phoneNumber" = ?)',
       )
-      .bind(phone, now.toISOString(), userId, phone, userId)
+      .bind(phone, now.toISOString(), userId, phone)
       .run();
     return r.meta.changes > 0;
   },

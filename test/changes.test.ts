@@ -233,6 +233,24 @@ test("電話番号の登録: 番号の無い会員は、ログインから 10 �
     assert.equal((await send("/phone/change")).location, "/", "ログインしていなければログイン画面へ");
 });
 
+test("電話番号の登録: 2 つのタブから同時に送ったら、先の番号だけを登録し、後の方は番号・記録・通知を変えずにマイページへ移す", async (t) => {
+  for (const first of ["08011112222", "08055556666"]) {
+    t.mock.timers.reset();
+    const { app, tab } = await signedIn(t, { phoneNumber: null });
+    // 後の方が番号の有無を確かめたあと、保存する直前に、先の方の登録が済む
+    app.hook.before = (sql) => {
+      if (!sql.startsWith('UPDATE "user" SET "phoneNumber"')) return;
+      app.hook.before = () => {};
+      app.db.prepare('UPDATE "user" SET "phoneNumber" = ?').run(first);
+    };
+    assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/mypage", first);
+    assert.deepEqual(rows(app, "user", "phoneNumber"), [[first]]);
+    assert.deepEqual(rows(app, "auditLog", "id"), []);
+    await app.settle();
+    assert.deepEqual(app.mails(), []);
+  }
+});
+
 test("電話番号の登録: 形の誤り・ほかの会員の番号は、登録せずに知らせる", async (t) => {
   const { app, tab } = await signedIn(t, { phoneNumber: null });
   addOther(app);

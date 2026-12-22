@@ -41,7 +41,7 @@ phoneChange.post("/phone/change", withoutPhone, async (c) => {
   if (invalid.length || !phone) return phoneChangeEntry(c, invalid, shown);
   const limited = await takenCheckLimit(c);
   if (limited) return phoneChangeEntry(c, errorOn("phone", limited), shown);
-  if ((await applyPhone(c, s.user, phone)) === "taken")
-    return phoneChangeEntry(c, phoneTakenError(c.env.config), shown);
-  return c.redirect("/mypage?done=phone");
+  const result = await applyPhone(c, s.user, phone);
+  if (result === "taken") return phoneChangeEntry(c, phoneTakenError(c.env.config), shown);
+  return c.redirect(result === "saved" ? "/mypage?done=phone" : "/mypage");
 });
