@@ -383,9 +383,11 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
     createdAt: new Date(T0).toISOString(),
   };
   assert.deepEqual(await body(), full);
+  app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
+  assert.deepEqual(await body(), { ...full, phoneNumber: null, onboarded: false }, "電話番号だけで決まる");
   app.db
     .prepare(
-      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = NULL',
+      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = \'09011112222\'',
     )
     .run("line-x@noemail.invalid");
   assert.deepEqual(await body(), {
@@ -396,8 +398,6 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
     givenNameKana: null,
     email: null,
     emailVerified: false,
-    phoneNumber: null,
-    onboarded: false,
   });
   const none = await app.browser().get("/api/me");
   assert.deepEqual([none.status, none.text], [401, '{"error":"unauthorized"}']);

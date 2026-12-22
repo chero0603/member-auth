@@ -216,6 +216,17 @@ test("電話番号の登録: 番号の無い会員には「戻る」を出さず
   assert.equal((await tab.get("/mypage?done=phone")).status, 200);
 });
 
+test("電話番号の登録: 番号の無い会員は、ログインから 10 分を過ぎても画面を開いてログアウトできる。登録には本人確認が要る", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
+  t.mock.timers.tick(11 * MINUTE);
+  assert.equal((await tab.get("/mypage")).location, "/phone/change");
+  assert.deepEqual(screen(await tab.get("/phone/change")).actions, ["/phone/change 登録する", "/logout ログアウト"]);
+  assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/reauth");
+  assert.deepEqual(rows(app, "user", "phoneNumber"), [[null]]);
+  assert.equal((await tab.post("/logout")).location, "/");
+  assert.equal((await tab.get("/phone/change")).location, "/", "ログインしていなければログイン画面へ");
+});
+
 test("電話番号の変更: 形の誤り・今と同じ番号・ほかの会員の番号は、登録せずに知らせる", async (t) => {
   const { app, tab } = await signedIn(t);
   addOther(app);
