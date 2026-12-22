@@ -68,7 +68,7 @@ const servicesFor =
     verifyTurnstile: (token) =>
       verifyTurnstile(secrets.turnstileSecretKey, token, req.headers.get("cf-connecting-ip") ?? undefined),
     sendMail: (mail) => sendMail(config, secrets, mail, connect),
-    count: securityMetrics(METRICS, new URL(config.baseUrl).host, log.emit),
+    countFor: securityMetrics(METRICS, new URL(config.baseUrl).host, log.emit),
   });
 
 /** Hono が受け取る値。秘密の値と D1 そのものは含めず、それを閉じ込めた関数を作る関数だけを渡す */
@@ -91,7 +91,7 @@ app.use("*", async (c, next) => {
   c.set("cookies", services.cookies);
   c.set("verifyTurnstile", services.verifyTurnstile);
   c.set("sendMail", services.sendMail);
-  c.set("count", services.count);
+  c.set("countFor", services.countFor);
   c.set("csp", CSP_BASE);
   await next();
   // c.header は、ヘッダーを変更できない Response でも作り直して設定する

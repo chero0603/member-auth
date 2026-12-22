@@ -272,7 +272,7 @@ onboarding.post("/onboarding/resend", async (c) => {
 
 /** メールのコードを確かめ、メールアドレスを登録する。誤りなら画面に出す文 */
 async function confirmEmail(c: C, email: string, otp: string): Promise<string | null> {
-  const { res, err } = await checkCode(c, () =>
+  const { res, err } = await checkCode(c, "member", () =>
     c.get("auth").api.changeEmailEmailOTP({
       body: { newEmail: email, otp },
       headers: c.req.raw.headers,

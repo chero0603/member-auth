@@ -21,7 +21,7 @@ export const sendLoginCode = (c: C, email: string, to: Destination) =>
       ),
     c.var.emit,
     to,
-    c.var.count,
+    c.var.countFor("member"),
   );
 
 /** メールアドレスの登録・変更のコードを、新しいアドレスに送る。to は送り先の種類（再送なら known） */
@@ -37,7 +37,7 @@ export const sendChangeCode = (c: C, newEmail: string, to: Destination) =>
       ),
     c.var.emit,
     to,
-    c.var.count,
+    c.var.countFor("member"),
   );
 
 /** 送らないコードの種類（sendSignUpTakenNotice で作り、新規登録の確かめの画面で確かめる） */
@@ -60,7 +60,7 @@ export const sendSignUpTakenNotice = (c: C, email: string, provider: "LINE" | "G
     },
     c.var.emit,
     to,
-    c.var.count,
+    c.var.countFor("member"),
   );
 
 /** そのメールアドレスに次のコードを送れるまでの秒数（再送ボタンに出す） */

@@ -321,6 +321,17 @@ npx wrangler d1 execute DB --remote --command "UPDATE adminUser SET inviteExpire
 | `index1`・`blob1` | `code.send`（送信）か `code.verify`（照合） |
 | `blob2` | 送信は `sent`・`recent`（再送待ち）・`limited`（上限）・`failed`（送信の障害）。照合は `success`・`mismatch`・`expired`・`limited`（間違えすぎ）・`failed`（処理の障害）・`unknown` |
 | `blob3`・`double1` | `BASE_URL` のホスト名（環境の区別）と、件数 1 |
+| `blob4` | 誰のコードか。`admin`（`/admin/login`）・`staff`（`/staff/login`）・`member`（そのほかの会員の画面）。#380 より前に書いた点は空 |
+
+管理者のログインのコードだけを、直近 1 日について結果ごとに数える例（Analytics Engine の SQL API。Monitors の条件にも同じ `blob4 = 'admin'` を使えます）:
+
+```sql
+SELECT blob2 AS outcome, SUM(_sample_interval) AS n
+FROM member_auth_code_metrics
+WHERE blob1 = 'code.verify' AND blob3 = '<本番のホスト名>' AND blob4 = 'admin'
+  AND timestamp > NOW() - INTERVAL '1' DAY
+GROUP BY outcome
+```
 
 通知は Cloudflare の [Monitors](https://developers.cloudflare.com/notifications/monitors/)（**Alerts** → **Monitors**）で、データセット `events.analyticsEngine.member_auth_code_metrics` を評価して出します。Cloudflare が送るので、確認コードと同じ SMTP の障害でも届きます。宛先は XServer 以外の管理者のアドレスにします。この SQL API の `COUNT` には標本の重みが自動でかかります（Analytics Engine 専用の SQL API で数えるときは `SUM(_sample_interval)` を使います）。Free プランの目安は書き込み 1 日 10 万点、読み取り 1 日 1 万回で、現時点では課金されません（[料金](https://developers.cloudflare.com/analytics/analytics-engine/pricing/)）。Monitors は、このアカウントでプランを変えずに作成できることを、人がダッシュボードで確かめました（2026-12-18。#267）。
 

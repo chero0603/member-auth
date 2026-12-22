@@ -42,7 +42,7 @@ staff.route(
   "/",
   codeLogin({
     path: "/staff/login",
-    throttle: "staff",
+    role: "staff",
     canUseCode: (c, email) => c.var.store.memberships.canUseCode(email),
     send: async (c, email, allowed) => {
       const { api } = c.var.staffAuth;

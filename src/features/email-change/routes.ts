@@ -92,7 +92,7 @@ emailChange.post("/email/change/verify", async (c) => {
   const { otp } = await readForm(c, otpForm);
   const invalid = checkFields([codeField("otp")], { otp });
   if (invalid.length) return emailChangeCode(c, newEmail, { errors: invalid, otp });
-  const { res, err } = await checkCode(c, () =>
+  const { res, err } = await checkCode(c, "member", () =>
     c.get("auth").api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true }),
   );
   if (!res.ok) {

@@ -33,7 +33,7 @@ adminLogin.route(
   "/",
   codeLogin({
     path: "/admin/login",
-    throttle: "admin",
+    role: "admin",
     canUseCode: async (c, email) => canRegisterAsAdmin(await c.var.store.admins.findByEmail(email)),
     send: async (c, email, allowed) => {
       const { api } = c.var.adminAuth;

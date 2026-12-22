@@ -58,7 +58,7 @@ async function measure(scenario, parallel, mode, round, size) {
         if (batch) {
           await sendPendingMails(binding, rejectMail, new Date(start + Math.floor(i / parallel) * 3600000), log);
         } else {
-          const count = mode === "both" ? securityMetrics(dataset, "local", log.emit) : noop;
+          const count = mode === "both" ? securityMetrics(dataset, "local", log.emit)("member") : noop;
           const result = await sendEmailCode(
             store,
             `u${i}@example.invalid`,

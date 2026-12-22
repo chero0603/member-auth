@@ -360,7 +360,7 @@ async function verifyCode(c: C, entered: SignUpEntered, otp: string): Promise<Ve
     const {
       res,
       err: { code },
-    } = await checkCode(c, () =>
+    } = await checkCode(c, "member", () =>
       c.var.auth.api.checkVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE, otp }, asResponse: true }),
     );
     return { kind: "error", message: otpError(res.ok ? "INVALID_OTP" : code) };
@@ -369,7 +369,7 @@ async function verifyCode(c: C, entered: SignUpEntered, otp: string): Promise<Ve
   const {
     res,
     err: { code },
-  } = await checkCode(c, () =>
+  } = await checkCode(c, "member", () =>
     c.var.auth.api.signInEmailOTP({ body: { email, otp }, headers: authHeaders(c), asResponse: true }),
   );
   if (res.ok) {
