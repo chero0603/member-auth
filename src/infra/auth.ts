@@ -23,6 +23,7 @@ import { throttleStore } from "./db/throttle.ts";
 import { DISABLED_PATHS } from "./disabled-paths.ts";
 import { iconStore, type IconStore } from "./icons.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
+import { memberAudit } from "./member-audit.ts";
 import { appTables } from "./schema.ts";
 import { signUpCompletion } from "./signup-completion.ts";
 import { type PreviewIcon, startSocialSignUp } from "./social-signup.ts";
@@ -402,6 +403,7 @@ function betterAuthFor(
       // 直前で止まる（BANNED_USER）。停止・再開はサービス管理者の画面（src/features/admin/members.ts）から行う
       admin(),
       signUpCompletion,
+      memberAudit(DB, log.emit),
     ],
   });
 }

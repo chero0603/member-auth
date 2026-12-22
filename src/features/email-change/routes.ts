@@ -4,6 +4,7 @@ import { maskEmail } from "../../domain/email.ts";
 import { emailChangedMail } from "../../domain/mail.ts";
 import { canUseEmailLogin, mailEnabled } from "../../domain/member.ts";
 import { formatJst } from "../../domain/ua.ts";
+import { recordMemberAction } from "../../http/actor.ts";
 import { checkCode, otpError, redirectWithCookies } from "../../http/auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "../../http/code-cookies.ts";
 import type { AppEnv, C } from "../../http/context.ts";
@@ -103,6 +104,7 @@ emailChange.post("/email/change/verify", async (c) => {
     return emailChangeCode(c, newEmail, { errors: errorOn("otp", message), otp });
   }
   clearCookie(c, CHANGE_COOKIE);
+  await recordMemberAction(c, "account.change_email", s.user.id);
   // 前のアドレスに知らせる（乗っ取りで変えられたときに気づけるように）。確認済みの実アドレスだったときだけ
   if (canUseEmailLogin(c.env.config, s.user)) {
     sendLater(c)(

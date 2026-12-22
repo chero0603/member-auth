@@ -245,7 +245,8 @@ await step("停止するとログイン中でもすぐ使えず、コードも�
 
 await step("操作の記録に、誰が・何を・対象の ID が残り、対象のアドレスは残らない", async () => {
   const { page } = main;
-  await page.goto(`${B}/admin/log`);
+  // 管理者の操作だけ（会員本人の操作も同じ一覧に残る。#379）
+  await page.goto(`${B}/admin/log?role=admin`);
   const entries = await page.locator(".rows li").allTextContents();
   const labels = [
     "管理者を停止",

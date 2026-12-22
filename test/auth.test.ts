@@ -403,9 +403,10 @@ test("画面から呼ぶだけの API は、/api/auth では受け付けない",
   const { DISABLED_PATHS } = await import("../src/infra/disabled-paths.ts");
   const app = startApp(t);
   const tab = app.browser();
-  // 画面から呼ぶ 12 と、admin プラグイン（会員の利用停止にだけ使う）の API 15
-  assert.equal(DISABLED_PATHS.length, 27);
+  // 画面から呼ぶ 12 と、画面が使わないセッションを消す API 2、admin プラグイン（会員の利用停止にだけ使う）の API 15
+  assert.equal(DISABLED_PATHS.length, 29);
   assert.ok(DISABLED_PATHS.includes("/update-user"));
+  for (const path of ["/revoke-session", "/revoke-sessions"]) assert.ok(DISABLED_PATHS.includes(path), path);
   for (const path of ["/admin/ban-user", "/admin/unban-user", "/admin/impersonate-user", "/admin/remove-user"]) {
     assert.ok(DISABLED_PATHS.includes(path), path);
   }

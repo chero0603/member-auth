@@ -88,6 +88,19 @@ export async function changeCustomer() {
     "無変更なら通知しない",
   );
 }
+/** 電話番号を変えたあと（changeCustomer）の、マイページの最近の操作 */
+export async function customerHistory() {
+  const page = (await A.get("/mypage")).text;
+  const section = /<section id="history">([\s\S]*?)<\/section>/.exec(page)?.[1] ?? assert.fail("最近の操作が無い");
+  // 行は「操作」と「日時・端末名」。新しい順
+  const items = [...section.matchAll(/<strong>(.*?)<\/strong><br><span class="sub">[^・<]*・(.*?)<\/span>/g)].map(
+    (m) => `${m[1]} ${m[2]}`,
+  );
+  assert.equal(items[0], "電話番号を変更 iPhone・Safari", "最後に変えた電話番号がいちばん上");
+  assert.ok(items.includes("ログイン iPhone・Safari"), items.join("\n"));
+  assert.doesNotMatch(section, new RegExp([NEW_EMAIL, PHONE_A2.stored].join("|")), "連絡先は出さない");
+}
+
 export async function cancelCustomer() {
   const browser = await chromium.launch();
   try {

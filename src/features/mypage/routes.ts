@@ -22,6 +22,7 @@ import {
 } from "../../domain/member.ts";
 import { deviceLabel, formatJst } from "../../domain/ua.ts";
 import { loginError } from "../../http/auth-response.ts";
+import { recordMemberAction } from "../../http/actor.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { currentDeviceHash, loadAccounts, notifyMemberChange, takenCheckLimit } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
@@ -136,6 +137,8 @@ mypage.post("/mypage/customer", async (c) => {
         : errorOn("phone", "登録情報が変わりました。マイページを開き直してください。"),
     );
   }
+  // 電話番号の変更は、変更の画面（/phone/change）と同じく操作の記録に残す（お名前の変更は残さない）
+  if (phoneChanged) await recordMemberAction(c, "account.change_phone", s.user.id);
   if (changed) notifyMemberChange(c, s.user, "お客様情報", now);
   return c.redirect("/mypage?done=customer#customer");
 });
@@ -166,6 +169,7 @@ async function showPage(
   const accounts = await loadAccounts(c);
   const passkeys = await c.var.store.passkeys.list(user.id);
   const sessions = await c.var.store.sessions.listActive(user.id, new Date());
+  const history = await c.var.store.auditLog.history(user.id);
   const newDevices = await c.var.store.devices.recentNew(
     user.id,
     new Date(Date.now() - 7 * 864e5),
@@ -205,6 +209,12 @@ async function showPage(
         current: r.id === session.id,
       })),
       newDevices: newDevices.map((d) => ({ label: d.label, when: formatJst(new Date(d.notifiedAt)) })),
+      // 運営（管理者）の操作は「運営」とだけ出し、管理者と理由は出さない
+      history: history.map((h) => ({
+        action: h.action,
+        when: formatJst(new Date(h.createdAt)),
+        device: h.actorType === "member" ? (h.device ?? deviceLabel(null)) : "運営",
+      })),
       notice: edit || customer ? null : (NOTICES.get(c.req.query("done") ?? "") ?? null),
       error: c.req.query("error") ? loginError(c.req.query("error")) : null,
     }),
