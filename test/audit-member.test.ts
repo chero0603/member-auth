@@ -106,6 +106,13 @@ function googleIdTokens(t: TestContext) {
   };
 }
 
+/** 会員情報の変更の通知の宛先 */
+const changeMails = (app: App) =>
+  app
+    .mails()
+    .filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました")
+    .map((mail) => mail.to);
+
 const auditFailures = (calls: { arguments: unknown[] }[]) =>
   calls.map((c) => String(c.arguments[0])).filter((line) => line.includes("audit.write_failed"));
 
@@ -146,6 +153,8 @@ test("ログイン: 新規登録の完了でも、作った会員の操作とし
   assert.equal((await viaLine.post("/signup/verify", { otp: lastCode(app) })).location, "/mypage?done=registered");
   const [lineMember] = rows(app, "account", "userId", "providerId").find((r) => r[1] === "line") ?? assert.fail("LINE");
   assert.deepEqual(next(), [`account.sign_in ${String(lineMember)} ${DEVICE}`], "LINE で始めた新規登録の完了");
+  await app.settle();
+  assert.deepEqual(changeMails(app), [], "変更の通知は送らない");
 });
 
 test("ログイン: LINE・Google・パスキーでも残る", async (t) => {
@@ -211,7 +220,7 @@ test("設定の変更: メールアドレス・電話番号・パスキー・LIN
   assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
 });
 
-test("LINE・Google の追加: Google の ID トークンで足しても残す（ログイン中の追加と、ログインのときの自動のつなぎ込み）", async (t) => {
+test("LINE・Google の追加: Google の ID トークンで足しても残し、変更を通知する（ログイン中の追加と、ログインのときの自動のつなぎ込み）", async (t) => {
   const { app, tab } = await member(t);
   const token = googleIdTokens(t);
   const next = recorder(app);
@@ -220,6 +229,8 @@ test("LINE・Google の追加: Google の ID トークンで足しても残す�
   const linked = await tab.json("/api/auth/link-social", { provider: "google", idToken: { token: token(profile) } });
   assert.equal(linked.status, 200, linked.text);
   assert.deepEqual(next(), [`account.link_google u1 ${DEVICE}`]);
+  await app.settle();
+  assert.deepEqual(changeMails(app), [TARO], "確認済みのアドレスに 1 通");
 
   // 会員の確認済みのアドレスと同じ Workspace のアドレスなら、ログインのときに自動でつなぐ（docs/rules.md）
   app.db.prepare('DELETE FROM "account"').run();
@@ -229,6 +240,20 @@ test("LINE・Google の追加: Google の ID トークンで足しても残す�
   });
   assert.equal(signedInWith.status, 200, signedInWith.text);
   assert.deepEqual(next(), [`account.link_google u1 ${DEVICE}`, `account.sign_in u1 ${DEVICE}`]);
+  await app.settle();
+  assert.deepEqual(changeMails(app), [TARO, TARO], "自動のつなぎ込みでも 1 通");
+
+  // 停止中の会員には足さず、知らせない
+  app.db.exec('DELETE FROM "account"; UPDATE "user" SET "banned" = 1');
+  const refused = await iphone(app).json("/api/auth/sign-in/social", {
+    provider: "google",
+    idToken: { token: token({ ...profile, sub: "google-3" }) },
+  });
+  assert.equal(refused.status, 403, refused.text);
+  await app.settle();
+  assert.deepEqual(rows(app, "account", "providerId"), []);
+  assert.deepEqual(next(), []);
+  assert.deepEqual(changeMails(app), [TARO, TARO]);
 });
 
 test("失敗した操作・取り消した操作と、セッションの延長は記録しない", async (t) => {
