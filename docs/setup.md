@@ -144,6 +144,27 @@ npm test
 
 確認する項目は、`e2e/` のファイルの `step` の見出しです（`grep -A1 "await step(" e2e/*.mjs` で一覧できます）。`scripts/e2e.mjs` は、準備と共通の部品（`e2e/harness.mjs`・`e2e/helpers.mjs`）を読み込んでから、項目のファイルを、そこに書いた順に読みます（番号の順ではありません）。
 
+### GitHub で `main` を守る設定（リポジトリごとに 1 回）
+
+`main` の ruleset の定義は `.github/rulesets/main.json` です。このファイルを変えても GitHub の設定は変わらないので、人が端末で次を実行します（AI エージェントの `gh api` のファイル入力は、マージの関門が止める）。何を守るかと限界は `docs/dev-process.md` の「`main` を守っているものと、その限界」にあります。
+
+```bash
+# 作る
+gh api -X POST repos/chero0603/member-auth/rulesets --input .github/rulesets/main.json
+# 定義を変えたとき（ID は gh api repos/chero0603/member-auth/rulesets で見る）
+gh api -X PUT repos/chero0603/member-auth/rulesets/<ID> --input .github/rulesets/main.json
+```
+
+`integration_id` の 15368 は GitHub Actions です。`ci` と `decisions` は、Actions が出した結果だけを認めます。
+
+公開しているあいだは、secret scanning と push protection も有効にします。
+
+```bash
+gh api -X PATCH repos/chero0603/member-auth \
+  -f 'security_and_analysis[secret_scanning][status]=enabled' \
+  -f 'security_and_analysis[secret_scanning_push_protection][status]=enabled'
+```
+
 ### worktree で並べて作業するとき
 
 Issue ごとに別の作業ツリー（git の worktree）を作ると、複数の作業を同時に進められます。e2e と `npm run dev:isolated` は空いているポートを使うので、同時に動かしても取り合いません。worktree の作り方は 3 通りあり、どれでも同じ準備になります。
