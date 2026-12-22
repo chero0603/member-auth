@@ -6,7 +6,7 @@ import { type FieldError } from "./fields.ts";
 
 export const field = z.string().catch("");
 /** 確認コード（全角数字を半角に、空白を除く。src/domain/fields.ts） */
-export const code = field.transform((v) => normalizeField("code", v));
+const code = field.transform((v) => normalizeField("code", v));
 /** メールアドレス（全角を半角に、前後の空白を除き、小文字に。src/domain/fields.ts） */
 const emailField = field.transform((v) => normalizeField("email", v));
 export const otpForm = z.object({ otp: code });
@@ -27,10 +27,10 @@ const PHONE_TAKEN =
   "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。";
 
 /**
- * 電話番号がほかの会員のものだと知らせる誤り（field が null なら、欄に結び付けずにページの上に出す）。お問い合わせ先が
+ * 電話番号がほかの会員のものだと知らせる誤り。お問い合わせ先が
  * 設定されていれば、心当たりが無いとき（番号を新しく契約したときなど）の案内を添える（運営が確かめて、前の会員から外す）
  */
-export function phoneTakenError(config: AppConfig, field: string | null = "phone"): FieldError[] {
+export function phoneTakenError(config: AppConfig): FieldError[] {
   const help = config.supportUrl
     ? {
         text: "心当たりが無い場合（番号を新しく契約したときなど）は、",
@@ -38,5 +38,5 @@ export function phoneTakenError(config: AppConfig, field: string | null = "phone
         label: "お問い合わせください",
       }
     : undefined;
-  return [{ field, message: PHONE_TAKEN, help }];
+  return [{ field: "phone", message: PHONE_TAKEN, help }];
 }

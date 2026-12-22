@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { chromium } from "playwright";
 import { B, db, log, one, q, resetThrottle } from "./harness.mjs";
 import { enterAdminCode, openPasskeyBrowser, registerAdminPasskey } from "./browser.mjs";
-import { Client, UA, codeOf, step, waitMail } from "./helpers.mjs";
+import { Client, HINT, PHONE_ATTRS, UA, assertField, codeOf, step, waitMail } from "./helpers.mjs";
 
 const ADMIN = "member-admin@example.com";
 const HANAKO = { id: "hanakoMember01", email: "hanako.support@example.com", phone: "07098760001" };
@@ -116,13 +116,12 @@ await step(
   },
 );
 
-await step("電話番号を外すと、確認済みのアドレスに知らせ、会員は次に電話番号を入力する", async () => {
+await step("電話番号を外すと、確認済みのアドレスに知らせ、会員に入れ直してもらう", async () => {
   const mark = log.length;
   const res = await post(`/admin/members/${HANAKO.id}/phone/remove`, { phoneReason: REASON });
   assert.equal(res.location, `/admin/members/${HANAKO.id}?done=phone`);
   assert.equal(phoneOf(HANAKO.id), null);
   await waitMail((m) => m.to === NEW_EMAIL && /運営が電話番号の登録を外しました/.test(m.subject), mark);
-  assert.equal((await hanako.get("/mypage")).location, "/onboarding");
   // 外したあとにもう一度外そうとしても、何もしない
   assert.equal(
     (await post(`/admin/members/${HANAKO.id}/phone/remove`, { phoneReason: REASON })).location,
@@ -139,6 +138,19 @@ await step("会員の詳しい画面でも連絡先は伏せる。管理者の�
   assert.match((await get("/admin")).text, /href="\/admin\/members"/);
   assert.equal((await get("/admin/members/no-such-member")).status, 404);
 });
+
+await step(
+  "電話番号を外された会員は、マイページを開くと電話番号の登録へ進み、登録するとマイページを使える",
+  async () => {
+    assert.equal((await hanako.get("/mypage")).location, "/phone/change");
+    const form = await hanako.get("/phone/change");
+    assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
+    assert.doesNotMatch(form.text, />戻る</);
+    assert.equal((await hanako.post("/phone/change", { phone: HANAKO.phone })).location, "/mypage?done=phone");
+    assert.equal((await hanako.get("/mypage?done=phone")).status, 200);
+    assert.equal(phoneOf(HANAKO.id), HANAKO.phone);
+  },
+);
 
 await step(
   "操作の記録に、対象の会員の ID と理由・操作した人の種類・端末名が残り、会員で絞り込める。連絡先は残さない",

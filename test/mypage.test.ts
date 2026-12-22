@@ -93,14 +93,11 @@ test("マイページ: ほかのログイン方法があれば解除でき、勧
 });
 
 test("マイページ: 最後のログイン方法は解除できない。メールを送れない設定なら、メールアドレスの行を出さない", async (t) => {
-  const { app, tab } = await signedIn(
-    t,
-    { email: "line-x@noemail.invalid", emailVerified: 0 },
-    { config: { mail: { transport: "off" } } },
-  );
+  const { app, tab } = await signedIn(t, {}, { config: { mail: { transport: "off" } } });
   addAccount(app, "line");
   const res = await tab.get("/mypage");
-  assert.equal(details(res.text)["メールアドレス"], "未登録");
+  assert.equal(details(res.text)["メールアドレス"], "taro@example.jp");
+  assert.doesNotMatch(res.text, /\/email\/change/);
   assert.deepEqual(lines(res.text).slice(0, 2), ["LINE 登録済み", "Google 未登録"]);
   assert.equal(
     lines(res.text).some((l) => l.startsWith("メールアドレス")),

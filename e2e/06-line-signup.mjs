@@ -1,4 +1,4 @@
-// e2e の項目: LINE で始めた新規登録と、足りない項目の入力（/onboarding）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+// e2e の項目: LINE で始めた新規登録。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
 import { ANIMATED_GIF } from "./images.mjs";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
@@ -9,8 +9,6 @@ import {
   Client,
   HINT,
   NEW_EMAIL,
-  PHONE_ATTRS,
-  SUPPORT_HELP,
   UA,
   assertField,
   assertFieldError,
@@ -213,152 +211,6 @@ await step(
     // 会員本人の認証コードは、新規登録の側で間違えても使える（作るだけのコードは、ログインのコードとは別に持つ）
     assert.equal((await member.post("/login/email/verify", { otp: memberCode })).location, "/mypage");
     assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(takenEmail)).phoneNumber !== null, true);
-  },
-);
-
-await step(
-  "すでにいる会員で足りない項目があるときは、今のまま /onboarding で足りない項目だけを求める（登録をやめるは無い）",
-  async () => {
-    const M_EMAIL = "missing.phone@example.com";
-    const M = new Client(UA.iphone);
-    await M.signUpByEmail(M_EMAIL, "高橋", "花子", "タカハシ", "ハナコ", freshPhone());
-    const uid = userId(M_EMAIL);
-    // 電話番号が無くなった会員は、マイページを開くと /onboarding に回され、電話番号だけを求められる
-    db.prepare('UPDATE "user" SET "phoneNumber" = NULL WHERE "id" = ?').run(uid);
-    assert.equal((await M.get("/mypage")).location, "/onboarding");
-    const form = await M.get("/onboarding");
-    assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
-    assert.doesNotMatch(form.text, /id="familyName"|id="email"/, "登録済みの項目は入力させない");
-    assert.doesNotMatch(form.text, /登録をやめる/);
-    assert.equal((await M.post("/onboarding/cancel")).status, 404, "登録をやめる（会員情報の削除）は無い");
-    assert.ok(userId(M_EMAIL));
-    // ほかの会員の電話番号は、会員登録（/onboarding）でも受け付けない
-    const othersPhone = one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber;
-    resetThrottle();
-    const takenPhone = await M.post("/onboarding", { phone: othersPhone });
-    assert.equal(takenPhone.status, 400);
-    assertFieldError(
-      takenPhone.text,
-      "phone",
-      "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。",
-    );
-    assert.ok(takenPhone.text.includes(SUPPORT_HELP), "会員登録でも、お問い合わせ先を添える");
-    assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', uid).phoneNumber, null);
-    const fixed = await M.post("/onboarding", { phone: freshPhone() });
-    assert.equal(fixed.location, "/mypage?done=registered");
-    assert.equal((await M.get("/mypage")).status, 200);
-    // お名前の無い会員で、Google の ID トークンが保存されていれば、そのお名前を下書きとして入れる（以前に作られた会員）
-    db.prepare('UPDATE "user" SET "familyName" = NULL, "givenName" = NULL WHERE "id" = ?').run(uid);
-    const b64 = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const idToken = `${b64({ alg: "none" })}.${b64({ family_name: "高橋", given_name: "花子", email: M_EMAIL })}.x`;
-    const now = new Date().toISOString();
-    db.prepare(
-      'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-    ).run(randomUUID(), "google-sub-old", "google", uid, idToken, now, now);
-    const named = await M.get("/onboarding");
-    assert.match(named.text, /Google に登録されたお名前を入れています/);
-    assert.match(named.text, /id="familyName"[^>]*value="高橋"/);
-    assert.match(named.text, /id="givenName"[^>]*value="花子"/);
-  },
-);
-
-/** 以前に登録した LINE の会員（内部用アドレスのまま、お名前・カナ・電話番号が無い）。メールアドレスで新規登録してから書き換えて作る */
-async function oldLineMember(tmpEmail) {
-  const client = new Client(UA.iphone);
-  await client.signUpByEmail(tmpEmail, "仮", "仮", "カリ", "カリ", freshPhone());
-  db.prepare(
-    'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "name" = \'\', "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = NULL WHERE "email" = ?',
-  ).run(`line-${randomUUID()}@noemail.invalid`, tmpEmail);
-  return client;
-}
-
-await step(
-  "以前に登録した LINE の会員（内部用アドレスのまま）は、/onboarding で足りない項目を入力し、メールのコードを入力する",
-  async () => {
-    const L = await oldLineMember("line-old1@example.com");
-    const uid = one(
-      'SELECT "id" FROM "user" WHERE "email" LIKE ? ORDER BY "createdAt" DESC',
-      "line-%@noemail.invalid",
-    ).id;
-    assert.equal((await L.get("/mypage")).location, "/onboarding");
-    const form = await L.get("/onboarding");
-    for (const id of ["familyName", "givenName", "familyNameKana", "givenNameKana", "email", "phone"]) {
-      assert.match(form.text, new RegExp(`id="${id}"`), id);
-    }
-    assert.doesNotMatch(form.text, /登録をやめる/);
-    const names = { familyName: "鈴木", givenName: "一郎", familyNameKana: "すずき", givenNameKana: "イチロウ" };
-    resetThrottle();
-    // ほかの会員のメールアドレスは、その場で知らせて何も保存しない（すでにいる会員の登録。新規登録とは別）
-    const taken = await L.post("/onboarding", { ...names, email: NEW_EMAIL, phone: "070-1234-0001" });
-    assert.equal(taken.status, 400);
-    // メールアドレスと電話番号の両方を確かめても、回数は 1 回と数える（合わせて 1 時間に 30 回まで）
-    assert.equal(one('SELECT "count" FROM "throttle" WHERE "key" LIKE ?', "taken:ip:%").count, 1);
-    assert.match(taken.text, /このメールアドレスは、すでに別の会員情報で使われています。/);
-    // ほかの会員のものかを確かめる回数は、メールアドレスでも同じ IP アドレスから 1 時間に 30 回まで
-    db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
-    const limited = await L.post("/onboarding", {
-      ...names,
-      email: "line.limited@example.com",
-      phone: "070-1234-0001",
-    });
-    assert.equal(limited.status, 400);
-    assertFieldError(
-      limited.text,
-      "email",
-      limited.text.match(/確認の回数の上限に達しました。[^<]*/)?.[0] ?? "上限の文が無い",
-    );
-    db.exec(`DELETE FROM "throttle" WHERE "key" LIKE 'taken:ip:%'`);
-    assert.equal(
-      one('SELECT "familyName" FROM "user" WHERE "id" = ?', uid).familyName,
-      null,
-      "誤りがあれば何も保存しない",
-    );
-    const mark = log.length;
-    const OLD_LINE_EMAIL = "line.old@example.com";
-    const sent = await L.post("/onboarding", { ...names, email: OLD_LINE_EMAIL, phone: "070-1234-0001" });
-    assert.equal(sent.location, "/onboarding/verify");
-    const page = await L.get("/onboarding/verify");
-    assertField(page.text, "emailOtp", HINT.code, CODE_ATTRS);
-    const mail = codeOf(await waitMail((m) => m.to === OLD_LINE_EMAIL, mark));
-    // お名前は入力した時点で登録し、電話番号はメールのコードを確かめるまで登録しない
-    const partial = JSON.parse((await L.get("/api/me")).text);
-    assert.deepEqual([partial.familyName, partial.phoneNumber], ["鈴木", null]);
-    // 「入力した内容を直す」で戻って、送り先を変えずに送り直しても、新しいコードは送らない
-    const mark2 = log.length;
-    const back = await L.get("/onboarding");
-    assert.match(back.text, /value="line\.old@example\.com"/, "前の入力を残す");
-    assert.equal(
-      (await L.post("/onboarding", { email: OLD_LINE_EMAIL, phone: "070-1234-0001" })).location,
-      "/onboarding/verify",
-    );
-    await sleep(300);
-    assert.equal(mails(mark2).length, 0, "送り直していない");
-    const wrong = await L.post("/onboarding/verify", { emailOtp: mail === "000000" ? "111111" : "000000" });
-    assert.equal(wrong.status, 400);
-    assertFieldError(wrong.text, "emailOtp", "コードが違います。もう一度入力してください。");
-    assert.match(wrong.text, /<input id="emailOtp"[^>]*value="(000000|111111)"/, "入力した内容は残す");
-    const short = await L.post("/onboarding/verify", { emailOtp: "１２３" });
-    assertFieldError(short.text, "emailOtp", "メールのコードは6桁の数字で入力してください。");
-    assert.match(short.text, /<input id="emailOtp"[^>]*value="123"/, "整形して残す");
-    // 入力のあとに、ほかの会員が同じ番号を登録したときは、コードを使う前に、ページの上でお問い合わせ先を添えて知らせる
-    const holder = userId("missing.phone@example.com");
-    const holderPhone = one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', holder).phoneNumber;
-    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run("07012340001", holder);
-    const raced = await L.post("/onboarding/verify", { emailOtp: mail });
-    assert.equal(raced.status, 400);
-    assert.ok(
-      raced.text.includes(
-        '心当たりが無い場合（番号を新しく契約したときなど）は、<a href="mailto:support@example.jp">お問い合わせください</a></li>',
-      ),
-      "ページの上の誤りにも、お問い合わせ先を添える",
-    );
-    db.prepare('UPDATE "user" SET "phoneNumber" = ? WHERE "id" = ?').run(holderPhone, holder);
-    assert.equal((await L.post("/onboarding/verify", { emailOtp: mail })).location, "/mypage?done=registered");
-    const me = JSON.parse((await L.get("/api/me")).text);
-    assert.deepEqual(
-      [me.email, me.emailVerified, me.phoneNumber, me.familyNameKana, me.onboarded],
-      [OLD_LINE_EMAIL, true, "07012340001", "スズキ", true],
-    );
   },
 );
 

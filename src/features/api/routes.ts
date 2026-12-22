@@ -26,8 +26,8 @@ api.get("/api/me", async (c) => {
     email: isPlaceholderEmail(s.user.email) ? null : s.user.email,
     emailVerified: Boolean(s.user.emailVerified),
     phoneNumber: phoneOf(s.user),
-    // 会員登録（お名前とその読み・メールアドレス・電話番号）が済んでいるか。契約などの前に確かめる
-    onboarded: onboarded(c.env.config, s.user),
+    // 会員登録が済んでいるか（運営が電話番号を外すと false）。契約などの前に確かめる
+    onboarded: onboarded(s.user),
     createdAt: s.user.createdAt,
   });
 });

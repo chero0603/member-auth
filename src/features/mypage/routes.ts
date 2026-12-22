@@ -9,7 +9,6 @@ import { publicForm, publicName, profileLimit, tooBig, uploadIcon } from "../../
 import type { C, Session } from "../../http/context.ts";
 import type { MypageView } from "./views.ts";
 import { Hono } from "hono";
-import { isPlaceholderEmail } from "../../domain/email.ts";
 import type { AppConfig } from "../../config.ts";
 import {
   canRemove,
@@ -166,6 +165,7 @@ async function showPage(
   customer?: MypageView["customer"],
 ) {
   const { user, session } = s;
+  const { familyName, givenName, familyNameKana, givenNameKana, phone } = customerValues(user);
   const accounts = await loadAccounts(c);
   const passkeys = await c.var.store.passkeys.list(user.id);
   const sessions = await c.var.store.sessions.listActive(user.id, new Date());
@@ -187,10 +187,10 @@ async function showPage(
       customer,
       mailEnabled: mailEnabled(c.env.config),
       iconKey: user.iconKey ?? null,
-      name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,
-      kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,
-      email: isPlaceholderEmail(user.email) ? null : user.email,
-      phone: phoneOf(user),
+      name: `${familyName} ${givenName}`,
+      kana: `${familyNameKana} ${givenNameKana}`,
+      email: user.email,
+      phone,
       createdAt: formatJst(new Date(user.createdAt)).replace(/\s*\d{1,2}:\d{2}$/, ""),
       methods,
       passkeys: passkeys.map((p) => ({

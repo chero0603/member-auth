@@ -25,9 +25,9 @@ await step("ログイン方法の解除（最後のログイン方法は外せ�
   );
   // メールアドレスが未確認ならメールでログインできないので、Google が最後の方法になる
   db.prepare('UPDATE "user" SET "emailVerified" = 0 WHERE "id" = ?').run(uid);
-  assert.equal((await A.get("/mypage")).location, "/onboarding", "メールアドレスの登録が必要になる");
+  assert.doesNotMatch((await A.get("/mypage")).text, /href="\/unlink\/google"/, "最後の方法には解除を出さない");
   const failedMark = log.length;
-  assert.equal((await A.post("/unlink/google")).location, "/onboarding");
+  assert.equal((await A.post("/unlink/google")).location, "/mypage", "解除しない");
   await sleep(500);
   assert.equal(
     mails(failedMark).filter((mail) => mail.to === NEW_EMAIL && /会員情報を変更しました/.test(mail.subject)).length,

@@ -133,14 +133,6 @@ test("照合: 本人確認・メールアドレスの変更・新規登録のコ
   assert.deepEqual(counted(app), ["code.send sent", "code.verify unknown"]);
 });
 
-test("照合: 足りない項目の登録で、メールアドレスを確かめるコードも数える", async (t) => {
-  const { app, tab } = await signedIn(t, { email: "line-x@noemail.invalid", emailVerified: 0 });
-  await tab.post("/onboarding", { email: "new@example.jp" });
-  await tab.post("/onboarding/verify", { emailOtp: wrongCode(app) });
-  await tab.post("/onboarding/verify", { emailOtp: lastCode(app) });
-  assert.deepEqual(counted(app), ["code.send sent", "code.verify mismatch", "code.verify success"]);
-});
-
 const SIGNUP = { familyName: "佐藤", givenName: "花子", familyNameKana: "サトウ", givenNameKana: "ハナコ" };
 
 test("照合: LINE の新規登録で確かめるコードも数える。ほかの会員のアドレス（お知らせを送った）でも結果どおりに数える", async (t) => {

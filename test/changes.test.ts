@@ -193,6 +193,8 @@ test("電話番号の変更: 書き方をそろえて登録し、メールで知
     [200, "電話番号の登録・変更", { phone: "" }],
   );
   assert.match(res.text, /今の電話番号は 09011112222 です。/);
+  assert.match(res.text, /<a href="\/mypage">戻る/);
+  assert.deepEqual(screen(res).actions, ["/phone/change 変更する"]);
   assert.match(res.text, /src="\/assets\/form\.js"/);
   assert.equal((await tab.post("/phone/change", { phone: "０８０-5555-6666" })).location, "/mypage?done=phone");
   assert.deepEqual(rows(app, "user", "phoneNumber"), [["08055556666"]]);
@@ -201,6 +203,17 @@ test("電話番号の変更: 書き方をそろえて登録し、メールで知
     app.mails().map((m) => m.to),
     [TARO],
   );
+});
+
+test("電話番号の登録: 番号の無い会員には「戻る」を出さず、ログアウトを出す。登録するとマイページを使える", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
+  const res = await tab.get("/phone/change");
+  assert.match(res.text, /電話番号を登録すると、マイページを使えます。/);
+  assert.doesNotMatch(res.text, /今の電話番号|>戻る</);
+  assert.deepEqual(screen(res).actions, ["/phone/change 登録する", "/logout ログアウト"]);
+  assert.equal((await tab.post("/phone/change", { phone: "080-5555-6666" })).location, "/mypage?done=phone");
+  assert.deepEqual(rows(app, "user", "phoneNumber"), [["08055556666"]]);
+  assert.equal((await tab.get("/mypage?done=phone")).status, 200);
 });
 
 test("電話番号の変更: 形の誤り・今と同じ番号・ほかの会員の番号は、登録せずに知らせる", async (t) => {
@@ -249,16 +262,6 @@ test("お名前の変更: 今の値を出し、書き方をそろえて保存す
   assert.deepEqual(rows(app, "user", "name", "familyName", "givenName", "familyNameKana", "givenNameKana"), [
     ["佐藤 花子", "佐藤", "花子", "サトウ", "ハナコ"],
   ]);
-});
-
-test("お名前の変更: まだ登録していない欄は、空で出す", async (t) => {
-  const { tab } = await signedIn(t, { familyName: null, givenName: null, familyNameKana: null, givenNameKana: null });
-  assert.deepEqual(screen(await tab.get("/profile")).values, {
-    familyName: "",
-    givenName: "",
-    familyNameKana: "",
-    givenNameKana: "",
-  });
 });
 
 test("お名前の変更: 4 つのどれかが誤っていれば、保存せずに欄ごとに知らせ、整えた値を戻す", async (t) => {

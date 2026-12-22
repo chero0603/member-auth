@@ -1,7 +1,6 @@
 // 会員（Better Auth の user・account テーブル）のうち、Better Auth の API では扱えない読み書き
 import { z } from "zod";
 import { isPlaceholderEmail } from "../../domain/email.ts";
-import { one } from "./rows.ts";
 
 const notificationEmail = (db: D1Database) => async (userId: string) => {
   const parsed = z
@@ -99,17 +98,6 @@ export const userStore = (db: D1Database) => ({
       .run();
     return r.meta.changes > 0;
   },
-
-  /** Google でログインしたときに保存した ID トークン */
-  googleIdToken: async (userId: string) =>
-    (
-      await one(
-        db
-          .prepare('SELECT "idToken" FROM "account" WHERE "userId" = ? AND "providerId" = ? AND "idToken" IS NOT NULL')
-          .bind(userId, "google"),
-        z.object({ idToken: z.string() }),
-      )
-    )?.idToken ?? null,
 });
 
 type CustomerValues = {
