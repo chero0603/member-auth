@@ -1,4 +1,4 @@
-// 電話番号の登録・変更（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）
+// 電話番号の登録（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）
 import assert from "node:assert/strict";
 import { type DecisionContext, decision as test } from "./decision.ts";
 import type { AppConfig } from "../src/config.ts";
@@ -17,12 +17,11 @@ function setup(t: DecisionContext, owners: Record<string, string> = {}) {
     users: {
       savePhone: async (userId: string, phone: string, now: Date) => {
         assert.equal(now.getTime(), T0);
-        const owner = phones.get(phone);
-        if (owner !== undefined && owner !== userId) return false;
-        for (const [registeredPhone, id] of phones) if (id === userId) phones.delete(registeredPhone);
+        if (phones.has(phone) || [...phones.values()].includes(userId)) return false;
         phones.set(phone, userId);
         return true;
       },
+      phoneTaken: async (phone: string, userId: string) => (phones.get(phone) ?? userId) !== userId,
     },
   };
   return { deps, ownerOf: (phone: string) => phones.get(phone) };
@@ -36,18 +35,20 @@ test("初めての電話番号を会員に記録する", async (t) => {
   assert.equal(s.ownerOf(PHONE), "u1");
 });
 
-test("自分の電話番号を変更すると、前の番号を外す", async (t) => {
+test("保存するまでに、同じ会員の番号がほかのタブで登録されていれば、変えない", async (t) => {
   const s = setup(t, { "09011112222": "u1" });
-  assert.equal(await run(s, member()), "saved");
-  assert.equal(s.ownerOf(PHONE), "u1");
-  assert.equal(s.ownerOf("09011112222"), undefined);
+  assert.equal(await run(s, member({ phoneNumber: null })), "registered");
+  assert.equal(s.ownerOf(PHONE), undefined);
+  assert.equal(s.ownerOf("09011112222"), "u1");
+  t.mock.timers.reset();
+  const same = setup(t, { [PHONE]: "u1" });
+  assert.equal(await run(same, member({ phoneNumber: null })), "registered");
 });
 
-test("ほかの会員が登録している番号は受け付けず、どちらの会員の番号も変えない", async (t) => {
-  const s = setup(t, { [PHONE]: "u2", "09011112222": "u1" });
-  assert.equal(await run(s, member()), "taken");
+test("ほかの会員が登録している番号は受け付けず、持ち主を変えない", async (t) => {
+  const s = setup(t, { [PHONE]: "u2" });
+  assert.equal(await run(s, member({ phoneNumber: null })), "taken");
   assert.equal(s.ownerOf(PHONE), "u2");
-  assert.equal(s.ownerOf("09011112222"), "u1");
 });
 
 test("確認済みメールアドレスでログインできる会員の電話番号変更を通知する", () => {

@@ -1,5 +1,5 @@
-// e2e の項目: マイページの操作（メールアドレス・電話番号・お名前の変更、ほかの端末のログアウト、案内のページ、ユーザーネームとアイコン）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
-import { changeCustomer, cancelCustomer, customerHistory, rejectDuplicate } from "./customer.mjs";
+// e2e の項目: マイページの操作（メールアドレス・お客様情報の変更、ほかの端末のログアウト、案内のページ、ユーザーネームとアイコン）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
+import { changeCustomer, cancelCustomer, customerHistory, rejectDuplicate, revision } from "./customer.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -94,18 +94,15 @@ await step("ほかの端末をログアウトする", async () => {
 });
 
 await step("電話番号とお名前の入力チェック（携帯電話の番号だけ）。API からは変えられない", async () => {
+  const names = { familyName: "山田", givenName: "太郎", familyNameKana: "ヤマダ", givenNameKana: "タロウ" };
+  const save = async (values) =>
+    A.post("/mypage/customer", { revision: await revision(A), ...names, phone: PHONE_A.input, ...values });
   for (const phone of ["03-1234-5678", "090-1234-567", "+1 415 555 0100"]) {
-    const r = await A.post("/phone/change", { phone });
+    const r = await save({ phone });
     assert.equal(r.status, 400, phone);
     assertFieldError(r.text, "phone", "携帯電話番号は、070・080・090 で始まる11桁の番号を入力してください。");
   }
-  assert.match((await A.post("/phone/change", { phone: PHONE_A.input })).text, /今と同じ電話番号です/);
-  const bad = await A.post("/profile", {
-    familyName: "山田",
-    givenName: " ",
-    familyNameKana: "ヤマダ",
-    givenNameKana: "Taro",
-  });
+  const bad = await save({ givenName: " ", givenNameKana: "Taro" });
   assert.equal(bad.status, 400);
   assertFieldError(bad.text, "givenName", "名を入力してください。");
   assertFieldError(bad.text, "givenNameKana", "メイはカタカナで入力してください。");
@@ -118,14 +115,15 @@ await step("電話番号とお名前の入力チェック（携帯電話の番�
 
 await step("電話番号を変える（確認コードは送らず、入力するだけ。登録のメールアドレスに知らせる）", async () => {
   const mark = log.length;
-  const form = await A.get("/phone/change");
+  assert.equal((await A.get("/phone/change")).location, "/mypage", "番号のある会員は、マイページで変える");
+  const form = await A.get("/mypage?edit=customer");
   assert.equal(form.status, 200);
   assertField(form.text, "phone", HINT.phone, PHONE_ATTRS);
-  assert.ok(form.text.includes(`今の電話番号は ${PHONE_A.stored} です`));
+  assert.match(form.text, new RegExp(`id="phone"[^>]*value="${PHONE_A.stored}"`));
   assert.doesNotMatch(form.text, /SMS|コードを送る/);
   await changeCustomer();
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(NEW_EMAIL)).phoneNumber, PHONE_A2.stored);
-  assert.ok((await A.get("/mypage?done=phone")).text.includes(PHONE_A2.stored));
+  assert.ok((await A.get("/mypage")).text.includes(PHONE_A2.stored));
   assert.doesNotMatch(log.slice(mark), /\[sms\]/);
 });
 
@@ -153,10 +151,7 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   // ほかの番号なら登録できる
   await J.signUp("鈴木", "次郎", "スズキ", "ジロウ", "090-3333-1111");
   const mark2 = log.length;
-  await rejectDuplicate(J, names, TAKEN);
-  const change = await J.post("/phone/change", { phone: PHONE_A2.input });
-  assert.equal(change.status, 400);
-  assert.match(change.text, TAKEN);
+  const change = await rejectDuplicate(J, names, TAKEN);
   assert.ok(change.text.includes(SUPPORT_HELP), "電話番号の変更でも、お問い合わせ先を添える");
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, "09033331111");
   assert.equal(
@@ -172,7 +167,11 @@ await step("ほかの会員が登録している電話番号は受け付けず�
   );
   // 電話番号の変更でも、確かめる回数は同じ IP アドレスから 1 時間に 30 回まで
   db.exec(`UPDATE "throttle" SET "count" = 30 WHERE "key" LIKE 'taken:ip:%'`);
-  const changeLimited = await J.post("/phone/change", { phone: "090-3333-2222" });
+  const changeLimited = await J.post("/mypage/customer", {
+    ...names,
+    revision: await revision(J),
+    phone: "090-3333-2222",
+  });
   assert.equal(changeLimited.status, 400);
   assert.match(changeLimited.text, /確認の回数の上限に達しました。/);
   assert.equal(one('SELECT "phoneNumber" FROM "user" WHERE "id" = ?', userId(OTHER)).phoneNumber, "09033331111");
@@ -195,17 +194,19 @@ await step("本人確認の画面に SMS は出さない（メールのコード
   assert.match((await A.get("/mypage?edit=customer")).text, /action="\/mypage\/customer"/);
 });
 
-await step("お名前の変更でセイ・メイも変えられる", async () => {
-  const form = await A.get("/profile");
+await step("お客様情報の編集でセイ・メイも変えられる", async () => {
+  const form = await A.get("/mypage?edit=customer");
   assertNameFields(form.text);
   assert.match(form.text, /id="familyNameKana"[^>]*value="ヤマダ"/);
-  const done = await A.post("/profile", {
+  const done = await A.post("/mypage/customer", {
+    revision: await revision(A),
+    phone: PHONE_A2.input,
     familyName: "山田",
     givenName: "太郎",
     familyNameKana: "ﾔﾏﾀﾞ",
     givenNameKana: "たろー",
   });
-  assert.equal(done.location, "/mypage?done=profile");
+  assert.equal(done.location, "/mypage?done=customer#customer");
   const uid = userId(NEW_EMAIL);
   const kana = one('SELECT "familyNameKana", "givenNameKana" FROM "user" WHERE "id" = ?', uid);
   assert.deepEqual({ ...kana }, { familyNameKana: "ヤマダ", givenNameKana: "タロー" });
@@ -217,7 +218,6 @@ await step("公開プロフィールで本人確認なしにユーザーネー�
   const username = async () => JSON.parse((await A.get("/api/me")).text).username;
   assert.equal(await username(), null);
   assert.match((await A.get("/mypage")).text, /action="\/mypage\/public-profile"/);
-  assert.equal((await anon.get("/public-profile")).status, 302);
   for (const value of ["星 ⭐", "猫"]) {
     assert.equal(
       (await A.post("/mypage/public-profile", { username: value })).location,

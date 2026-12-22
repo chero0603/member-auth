@@ -3,7 +3,8 @@ import { chromium } from "playwright";
 import { setTimeout as sleep } from "node:timers/promises";
 import { A, NEW_EMAIL, PHONE_A2, mails, waitMail } from "./helpers.mjs";
 import { B, log } from "./harness.mjs";
-async function revision(client) {
+/** お客様情報の編集の画面を開き、保存に要る版を読む */
+export async function revision(client) {
   const page = await client.get("/mypage?edit=customer");
   const match = page.text.match(/name="revision" value="([a-f0-9]+)"/);
   assert.ok(match);
@@ -146,6 +147,7 @@ export async function rejectDuplicate(J, names, TAKEN) {
   assert.equal(rejected.status, 400);
   assert.match(rejected.text, TAKEN);
   assert.match((await J.get("/mypage")).text, /鈴木 次郎/);
+  return rejected;
 }
 
 async function checkCustomerButtons(page) {

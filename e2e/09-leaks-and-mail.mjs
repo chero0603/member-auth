@@ -194,7 +194,7 @@ await step("メールを送れなかったときは画面で知らせる（本�
 
   // 本人確認は登録済みのアドレスに送るので、宛先は直せない。時間をおいてもらう
   ageSessions(userId(F_EMAIL));
-  assert.equal((await F.get("/profile")).location, "/reauth");
+  assert.equal((await F.get("/mypage?edit=customer")).location, "/reauth");
   const reauth = await F.post("/reauth/email");
   assert.equal(reauth.status, 400, `本人確認: ${reauth.status} ${reauth.location}`);
   assert.match(reauth.text, KNOWN_FAILED);

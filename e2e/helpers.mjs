@@ -190,11 +190,6 @@ export class Client {
       multipart.set(field, typeof f === "string" ? f : new File([f.bytes], f.name, { type: f.type }));
     return this.req("POST", path, { multipart });
   }
-  /** 電話番号を登録・変更する（ログインから10分以内の状態で呼ぶ。確認コードは送らない） */
-  async registerPhone(phone) {
-    const done = await this.post("/phone/change", { phone });
-    assert.equal(done.location, "/mypage?done=phone", done.text);
-  }
   /** メールのコードで本人を確かめて、新規登録の画面（/signup）まで進む（会員はまだ作られない） */
   async startSignUp(email) {
     resetThrottle();
@@ -250,7 +245,7 @@ export const HINT = {
 export const CODE_ATTRS = ['autocomplete="one-time-code"', 'inputmode="numeric"'];
 export const PHONE_ATTRS = ['type="tel"', 'autocomplete="tel-national"', 'inputmode="tel"'];
 
-/** 姓・名・セイ・メイの欄（会員登録とお名前の変更） */
+/** 姓・名・セイ・メイの欄（会員登録とお客様情報の編集） */
 export function assertNameFields(html) {
   assertField(html, "familyName", HINT.familyName, ['autocomplete="family-name"']);
   assertField(html, "givenName", HINT.givenName, ['autocomplete="given-name"']);

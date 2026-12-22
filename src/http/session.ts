@@ -36,7 +36,6 @@ const RETURN_PATHS = [
   /^\/passkeys\/[A-Za-z0-9_-]+\/delete$/,
   /^\/email\/change$/,
   /^\/phone\/change$/,
-  /^\/profile$/,
   /^\/mypage\?edit=customer#customer$/,
   /^\/account\/delete$/,
 ];

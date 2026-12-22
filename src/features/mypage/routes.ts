@@ -41,7 +41,6 @@ const NOTICES = new Map(
     email: "メールアドレスを登録しました。",
     phone: "電話番号を登録しました。",
     customer: "お客様情報を更新しました。",
-    profile: "お名前を変更しました。",
     "registered-icon-failed": "会員登録が完了しました。アイコンを保存できなかったため、もう一度選んでください。",
     registered:
       "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
@@ -136,7 +135,7 @@ mypage.post("/mypage/customer", async (c) => {
         : errorOn("phone", "登録情報が変わりました。マイページを開き直してください。"),
     );
   }
-  // 電話番号の変更は、変更の画面（/phone/change）と同じく操作の記録に残す（お名前の変更は残さない）
+  // 電話番号の変更は操作の記録に残す（お名前の変更は残さない）
   if (phoneChanged) await recordMemberAction(c, "account.change_phone", s.user.id);
   if (changed) notifyMemberChange(c, s.user, "お客様情報", now);
   return c.redirect("/mypage?done=customer#customer");

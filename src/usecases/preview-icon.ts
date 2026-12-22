@@ -1,6 +1,6 @@
 // 新規登録で、LINE・Google の画像をアイコンの初めの値にする（docs/rules.md「ユーザーネームとアイコン」）。
 // 取れない・画像でない・変換できないときは、画像なしで登録を続ける。大きさ・形式の扱いは、
-// 自分で登録したとき（src/features/profile/routes.ts）と同じ
+// 自分で登録したとき（src/http/public-profile.ts）と同じ
 import type { Emit } from "../domain/log.ts";
 import { type IconFailure, iconFileError, iconPixelsError } from "../domain/icon.ts";
 

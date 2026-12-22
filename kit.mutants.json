@@ -913,19 +913,11 @@
   },
   {
     "file": "src/features/phone-change/routes.ts",
-    "code": "if (invalid.length || !phone) return phoneChangeEntry(c, s, invalid, shown);",
+    "code": "if (invalid.length || !phone) return phoneChangeEntry(c, invalid, shown);",
     "nth": "1/1",
     "at": 5,
     "change": "invalid.length || !phone → invalid.length && !phone",
     "reason": "電話番号の欄の誤り（invalid）と normalizePhone が null を返すことは同じ規則（src/domain/fields.ts の MOBILE）で決まるので、invalid.length && !phone でも同じ分岐になる"
-  },
-  {
-    "file": "src/features/profile/routes.ts",
-    "code": "if (errors.length || !familyName || !givenName || !familyNameKana || !givenNameKana) {",
-    "nth": "1/1",
-    "at": 5,
-    "change": "errors.length || !familyName → errors.length && !familyName",
-    "reason": "checkFields の誤りと、clean*・normalizePhone が null を返すことは、同じ欄の決まり（src/domain/fields.ts の fieldError と同じ規則）から決まるので、誤りが無ければどれも null でなく、誤りがあれば左の条件で返る"
   },
   {
     "file": "src/features/reauth/routes.ts",

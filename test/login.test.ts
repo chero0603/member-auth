@@ -249,11 +249,13 @@ test("会員のいないアドレスのコードが合えば、会員を作ら�
 
 // ---------- 本人確認 ----------
 
-/** 10 分を過ぎてからお名前の変更を開き、本人確認の画面へ回ったところ */
+const EDIT = "/mypage?edit=customer#customer";
+
+/** 10 分を過ぎてからお客様情報の編集を開き、本人確認の画面へ回ったところ */
 async function asked(t: TestContext, ...args: [Parameters<typeof signedIn>[1]?, Parameters<typeof signedIn>[2]?]) {
   const s = await signedIn(t, ...args);
   t.mock.timers.setTime(T0 + 10 * MINUTE);
-  assert.equal((await s.tab.get("/profile")).location, "/reauth");
+  assert.equal((await s.tab.get(EDIT)).location, "/reauth");
   return s;
 }
 
@@ -335,7 +337,7 @@ test("メールのコードでの本人確認: 誤りは欄に出し、済んだ
   const before = rows(app, "session", "id").flat();
   assert.equal((await tab.post("/reauth/email/verify", { otp: lastCode(app) })).location, "/reauth/done");
   assert.equal(rows(app, "session", "id").length, 2);
-  assert.equal((await tab.get("/reauth/done")).location, "/profile");
+  assert.equal((await tab.get("/reauth/done")).location, EDIT);
   const after = rows(app, "session", "id").flat();
   assert.equal(after.length, 1);
   assert.notDeepEqual(after, before);
@@ -368,7 +370,7 @@ test("LINE・Google での本人確認: 登録済みのアカウントで済ま�
     assert.equal(url.searchParams.get("disable_auto_login"), provider === "line" ? "true" : null);
     answerAs(t, { sub: `${provider}-1`, name: "x", email: TARO, email_verified: true });
     assert.equal((await comeBack(tab, provider, start.location)).location, "/reauth/done");
-    assert.equal((await tab.get("/reauth/done")).location, "/profile");
+    assert.equal((await tab.get("/reauth/done")).location, EDIT);
     assert.equal(rows(app, "session", "id").length, 1);
   }
 });
@@ -407,6 +409,6 @@ test("本人確認が要る操作を、10 分以内にもう一度確かめた�
   const intent = tab.cookies.get("reauth_intent") ?? "";
   t.mock.timers.setTime(T0 + 10 * MINUTE - 1);
   tab.cookies.set("reauth_intent", intent);
-  assert.equal((await tab.get("/reauth/done")).location, "/profile");
+  assert.equal((await tab.get("/reauth/done")).location, EDIT);
   assert.equal(rows(app, "session", "id").length, 1);
 });

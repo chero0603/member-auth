@@ -50,7 +50,6 @@
       "src/features/mypage/views.ts",
       "src/features/passkeys/views.ts",
       "src/features/phone-change/views.ts",
-      "src/features/profile/views.ts",
       "src/features/reauth/views.ts",
       "src/features/signup/views.ts"
     ],

@@ -15,7 +15,7 @@ export const staffLoginBody = (v: {
   turnstileSiteKey: string | undefined;
 }): Html => html`
 <h1>事業者の画面にログイン</h1>
-<p>施設などを運営する事業者のスタッフ用の画面です。会員の方は<a href="/login">こちら</a>からログインしてください。</p>
+<p>施設などを運営する事業者のスタッフ用の画面です。会員の方は<a href="/">こちら</a>からログインしてください。</p>
 ${scopedPasskey({
   api: API,
   mode: "login",

@@ -31,6 +31,14 @@ async function signedInOwner(t: TestContext) {
   return { app, tab };
 }
 
+test("ログイン画面の「会員の方はこちら」は、会員のログイン画面を開く", async (t) => {
+  const tab = startApp(t).browser();
+  const href = /会員の方は<a href="([^"]+)">こちら<\/a>/.exec((await tab.get("/staff/login")).text)?.[1];
+  const page = await tab.get(href ?? assert.fail("会員のログイン画面へのリンクが無い"));
+  assert.equal(page.status, 200);
+  assert.match(page.text, /<h1>ログイン・会員登録<\/h1>/);
+});
+
 test("操作の記録の書き込みが失敗しても、作った招待のメールは送る（招待はあるのにメールが届かない状態にしない）", async (t) => {
   const { app, tab } = await signedInOwner(t);
   app.hook.before = (sql) => {

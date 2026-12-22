@@ -1,7 +1,7 @@
-// マイページからの変更: メールアドレス・電話番号・お名前（src/features/email-change・phone-change・profile）
+// マイページからの変更: メールアドレス・お客様情報と、電話番号の無い会員の登録（src/features/email-change・mypage・phone-change）
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { addOther, lastCode, MINUTE, rows, screen, signedIn, TARO, wrongCode } from "./flows.ts";
+import { addOther, lastCode, MINUTE, rows, saveCustomer, screen, signedIn, TARO, wrongCode } from "./flows.ts";
 import { T0 } from "./helpers.ts";
 
 const NEW = "new@example.jp";
@@ -183,21 +183,33 @@ test("メールアドレスの変更: 途中で 10 分を過ぎたら、本人�
   assert.deepEqual(rows(app, "user", "email"), [[TARO]]);
 });
 
-// ---------- 電話番号 ----------
+// ---------- 電話番号の登録（運営が番号を外した会員だけ） ----------
 
-test("電話番号の変更: 書き方をそろえて登録し、メールで知らせる", async (t) => {
+test("電話番号の登録: 番号のある会員は、開いても送っても、番号を変えずにマイページへ移す", async (t) => {
   const { app, tab } = await signedIn(t);
+  assert.equal((await tab.get("/phone/change")).location, "/mypage");
+  assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/mypage");
+  t.mock.timers.tick(11 * MINUTE);
+  assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/mypage", "本人確認も求めない");
+  assert.deepEqual(rows(app, "user", "phoneNumber"), [["09011112222"]]);
+  await app.settle();
+  assert.deepEqual(app.mails(), []);
+});
+
+test("電話番号の登録: 番号の無い会員には「戻る」を出さず、ログアウトを出す。書き方をそろえて登録し、メールで知らせ、マイページを使える", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
   const res = await tab.get("/phone/change");
   assert.deepEqual(
-    [screen(res).status, screen(res).title, screen(res).values],
-    [200, "電話番号の登録・変更", { phone: "" }],
+    [screen(res).status, screen(res).title, screen(res).heading, screen(res).values],
+    [200, "電話番号の登録", "電話番号の登録", { phone: "" }],
   );
-  assert.match(res.text, /今の電話番号は 09011112222 です。/);
-  assert.match(res.text, /<a href="\/mypage">戻る/);
-  assert.deepEqual(screen(res).actions, ["/phone/change 変更する"]);
+  assert.match(res.text, /電話番号を登録すると、マイページを使えます。/);
   assert.match(res.text, /src="\/assets\/form\.js"/);
+  assert.doesNotMatch(res.text, />戻る</);
+  assert.deepEqual(screen(res).actions, ["/phone/change 登録する", "/logout ログアウト"]);
   assert.equal((await tab.post("/phone/change", { phone: "０８０-5555-6666" })).location, "/mypage?done=phone");
   assert.deepEqual(rows(app, "user", "phoneNumber"), [["08055556666"]]);
+  assert.equal((await tab.get("/mypage?done=phone")).status, 200);
   await app.settle();
   assert.deepEqual(
     app.mails().map((m) => m.to),
@@ -205,34 +217,45 @@ test("電話番号の変更: 書き方をそろえて登録し、メールで知
   );
 });
 
-test("電話番号の登録: 番号の無い会員には「戻る」を出さず、ログアウトを出す。登録するとマイページを使える", async (t) => {
-  const { app, tab } = await signedIn(t, { phoneNumber: null });
-  const res = await tab.get("/phone/change");
-  assert.match(res.text, /電話番号を登録すると、マイページを使えます。/);
-  assert.doesNotMatch(res.text, /今の電話番号|>戻る</);
-  assert.deepEqual(screen(res).actions, ["/phone/change 登録する", "/logout ログアウト"]);
-  assert.equal((await tab.post("/phone/change", { phone: "080-5555-6666" })).location, "/mypage?done=phone");
-  assert.deepEqual(rows(app, "user", "phoneNumber"), [["08055556666"]]);
-  assert.equal((await tab.get("/mypage?done=phone")).status, 200);
-});
-
-test("電話番号の登録: 番号の無い会員は、ログインから 10 分を過ぎても画面を開いてログアウトできる。登録には本人確認が要る", async (t) => {
+test("電話番号の登録: 番号の無い会員は、ログインから 10 分を過ぎても画面を開いてログアウトできる。登録には本人確認が要り、済むと登録の画面へ戻る", async (t) => {
   const { app, tab } = await signedIn(t, { phoneNumber: null });
   t.mock.timers.tick(11 * MINUTE);
   assert.equal((await tab.get("/mypage")).location, "/phone/change");
   assert.deepEqual(screen(await tab.get("/phone/change")).actions, ["/phone/change 登録する", "/logout ログアウト"]);
   assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/reauth");
+  assert.match((await tab.get("/reauth")).text, /<p>「電話番号の登録」の前に/);
   assert.deepEqual(rows(app, "user", "phoneNumber"), [[null]]);
+  await tab.post("/reauth/email");
+  assert.equal((await tab.post("/reauth/email/verify", { otp: lastCode(app) })).location, "/reauth/done");
+  assert.equal((await tab.get("/reauth/done")).location, "/phone/change");
   assert.equal((await tab.post("/logout")).location, "/");
-  assert.equal((await tab.get("/phone/change")).location, "/", "ログインしていなければログイン画面へ");
+  for (const send of [tab.get, tab.post] as const)
+    assert.equal((await send("/phone/change")).location, "/", "ログインしていなければログイン画面へ");
 });
 
-test("電話番号の変更: 形の誤り・今と同じ番号・ほかの会員の番号は、登録せずに知らせる", async (t) => {
-  const { app, tab } = await signedIn(t);
+test("電話番号の登録: 2 つのタブから同時に送ったら、先の番号だけを登録し、後の方は番号・記録・通知を変えずにマイページへ移す", async (t) => {
+  for (const first of ["08011112222", "08055556666"]) {
+    t.mock.timers.reset();
+    const { app, tab } = await signedIn(t, { phoneNumber: null });
+    // 後の方が番号の有無を確かめたあと、保存する直前に、先の方の登録が済む
+    app.hook.before = (sql) => {
+      if (!sql.startsWith('UPDATE "user" SET "phoneNumber"')) return;
+      app.hook.before = () => {};
+      app.db.prepare('UPDATE "user" SET "phoneNumber" = ?').run(first);
+    };
+    assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/mypage", first);
+    assert.deepEqual(rows(app, "user", "phoneNumber"), [[first]]);
+    assert.deepEqual(rows(app, "auditLog", "id"), []);
+    await app.settle();
+    assert.deepEqual(app.mails(), []);
+  }
+});
+
+test("電話番号の登録: 形の誤り・ほかの会員の番号は、登録せずに知らせる", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
   addOther(app);
   for (const [phone, shown, error] of [
     ["", "", "携帯電話番号を入力してください。"],
-    ["090-1111-2222", "09011112222", "今と同じ電話番号です。"],
     ["090-3333-4444", "09033334444", TAKEN_PHONE],
   ] as const) {
     const page = screen(await tab.post("/phone/change", { phone }));
@@ -241,11 +264,11 @@ test("電話番号の変更: 形の誤り・今と同じ番号・ほかの会員
   const bad = screen(await tab.post("/phone/change", { phone: "03-1234-5678" }));
   assert.deepEqual([bad.status, bad.values], [400, { phone: "0312345678" }]);
   assert.notEqual(bad.errors["phone"], "");
-  assert.deepEqual(rows(app, "user", "phoneNumber"), [["09011112222"], ["09033334444"]]);
+  assert.deepEqual(rows(app, "user", "phoneNumber"), [[null], ["09033334444"]]);
 });
 
-test("電話番号の変更: ほかの会員のものかを確かめられる回数は、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
-  const { app, tab } = await signedIn(t);
+test("電話番号の登録: ほかの会員のものかを確かめられる回数は、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
   addOther(app);
   for (let i = 0; i < 30; i++) {
     assert.equal(screen(await tab.post("/phone/change", { phone: "09033334444" })).errors["phone"], TAKEN_PHONE);
@@ -254,45 +277,42 @@ test("電話番号の変更: ほかの会員のものかを確かめられる回
   assert.equal(page.status, 400);
   assert.match(page.errors["phone"] ?? "", /^確認の回数の上限に達しました。/);
   assert.deepEqual(page.values, { phone: "09055556666" });
-  assert.deepEqual(rows(app, "user", "phoneNumber")[0], ["09011112222"]);
+  assert.deepEqual(rows(app, "user", "phoneNumber")[0], [null]);
 });
 
-// ---------- お名前 ----------
+// ---------- お客様情報（マイページの「編集」） ----------
 
-test("お名前の変更: 今の値を出し、書き方をそろえて保存する", async (t) => {
+test("お客様情報の変更: お名前・カナ・電話番号のどれかが誤っていれば、保存せずに欄ごとに知らせ、整えた値を戻す", async (t) => {
   const { app, tab } = await signedIn(t);
-  const res = await tab.get("/profile");
-  assert.deepEqual(
-    [screen(res).title, screen(res).values],
-    ["お名前の変更", { familyName: "山田", givenName: "太郎", familyNameKana: "ヤマダ", givenNameKana: "タロウ" }],
-  );
-  assert.match(res.text, /src="\/assets\/form\.js"/);
-  assert.match(res.text, /<a href="\/mypage">戻る/);
-  const form = { familyName: " 佐藤 ", givenName: "花子", familyNameKana: "さとう", givenNameKana: "ﾊﾅｺ" };
-  assert.equal((await tab.post("/profile", form)).location, "/mypage?done=profile");
-  assert.deepEqual(rows(app, "user", "name", "familyName", "givenName", "familyNameKana", "givenNameKana"), [
-    ["佐藤 花子", "佐藤", "花子", "サトウ", "ハナコ"],
-  ]);
-});
-
-test("お名前の変更: 4 つのどれかが誤っていれば、保存せずに欄ごとに知らせ、整えた値を戻す", async (t) => {
-  const { app, tab } = await signedIn(t);
-  const form = { familyName: " 佐藤 ", givenName: " 花子 ", familyNameKana: "さとう", givenNameKana: "はなこ" };
-  const shown = { familyName: "佐藤", givenName: "花子", familyNameKana: "サトウ", givenNameKana: "ハナコ" };
+  const form = {
+    familyName: " 佐藤 ",
+    givenName: " 花子 ",
+    familyNameKana: "さとう",
+    givenNameKana: "ﾊﾅｺ",
+    phone: "080-5555-6666",
+  };
+  const shown = {
+    familyName: "佐藤",
+    givenName: "花子",
+    familyNameKana: "サトウ",
+    givenNameKana: "ハナコ",
+    phone: "08055556666",
+  };
   for (const [field, message] of [
     ["familyName", "姓を入力してください。"],
     ["givenName", "名を入力してください。"],
     ["familyNameKana", "セイを入力してください。"],
     ["givenNameKana", "メイを入力してください。"],
+    ["phone", "携帯電話番号を入力してください。"],
   ] as const) {
-    const res = await tab.post("/profile", { ...form, [field]: "" });
-    const page = screen(res);
-    assert.deepEqual(
-      [page.status, page.title, page.errors, page.values],
-      [400, "お名前の変更", { [field]: message }, { ...shown, [field]: "" }],
-    );
-    assert.match(res.text, /src="\/assets\/form\.js"/);
-    assert.match(res.text, /<a href="\/mypage">戻る/);
+    const page = screen(await saveCustomer(tab, { ...form, [field]: "" }));
+    assert.deepEqual([page.status, page.errors], [400, { [field]: message }]);
+    assert.partialDeepStrictEqual(page.values, { ...shown, [field]: "" });
   }
-  assert.deepEqual(rows(app, "user", "familyName"), [["山田"]]);
+  assert.deepEqual(rows(app, "user", "familyName", "phoneNumber"), [["山田", "09011112222"]]);
+  assert.equal((await saveCustomer(tab, form)).location, "/mypage?done=customer#customer");
+  assert.deepEqual(
+    rows(app, "user", "name", "familyName", "givenName", "familyNameKana", "givenNameKana", "phoneNumber"),
+    [["佐藤 花子", "佐藤", "花子", "サトウ", "ハナコ", "08055556666"]],
+  );
 });

@@ -14,7 +14,7 @@ import {
   MINUTE,
   type Provider,
   rows,
-  screen,
+  saveCustomer,
   signedIn,
   signIn,
   startAt,
@@ -177,13 +177,10 @@ test("設定の変更: メールアドレス・電話番号・パスキー・LIN
   assert.equal((await tab.post("/email/change/verify", { otp: lastCode(app) })).location, "/mypage?done=email");
   assert.deepEqual(next(), [`account.change_email u1 ${DEVICE}`]);
 
-  // 電話番号は、変更の画面と、お客様情報の保存のどちらで変えても残る。お名前だけの変更は残さない（範囲外）
+  // 電話番号は、番号の無い会員の登録と、お客様情報の保存のどちらでも残る。お名前だけの変更は残さない（範囲外）
+  app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
   assert.equal((await tab.post("/phone/change", { phone: "09055556666" })).location, "/mypage?done=phone");
-  const customer = async (values: Record<string, string>) => {
-    const revision = screen(await tab.get("/mypage?edit=customer")).values["revision"] ?? "";
-    const names = { familyName: "山田", givenName: "太郎", familyNameKana: "ヤマダ", givenNameKana: "タロウ" };
-    return (await tab.post("/mypage/customer", { revision, ...names, ...values })).location;
-  };
+  const customer = async (values: Record<string, string>) => (await saveCustomer(tab, values)).location;
   assert.equal(await customer({ phone: "09077778888" }), "/mypage?done=customer#customer");
   assert.equal(await customer({ phone: "09077778888", givenName: "次郎" }), "/mypage?done=customer#customer");
   assert.deepEqual(next(), [`account.change_phone u1 ${DEVICE}`, `account.change_phone u1 ${DEVICE}`]);
@@ -353,7 +350,7 @@ test("記録に失敗しても会員の操作の結果は変えず、診断ロ�
   assert.equal((await signIn(app, tab)).location, "/mypage");
   assert.equal(auditFailures(errors.mock.calls).length, 1, "ログイン");
   assert.equal((await tab.get("/mypage")).status, 200, "ログインできている");
-  assert.equal((await tab.post("/phone/change", { phone: "09055556666" })).location, "/mypage?done=phone");
+  assert.equal((await saveCustomer(tab, { phone: "09055556666" })).location, "/mypage?done=customer#customer");
   assert.deepEqual(rows(app, "user", "phoneNumber"), [["09055556666"]]);
   assert.equal(auditFailures(errors.mock.calls).length, 2, "電話番号の変更");
   assert.equal((await tab.post("/logout")).location, "/");
@@ -370,7 +367,7 @@ test("行には、メールアドレス・電話番号・お名前・IP アド�
   await signIn(app, tab);
   await tab.post("/email/change", { email: "new@example.jp" });
   await tab.post("/email/change/verify", { otp: lastCode(app) });
-  await tab.post("/phone/change", { phone: "09055556666" });
+  await saveCustomer(tab, { phone: "09055556666" });
   await tab.post("/logout");
   const written = JSON.stringify(app.db.prepare('SELECT * FROM "auditLog"').all());
   assert.equal(rows(app, "auditLog", "id").length, 4);

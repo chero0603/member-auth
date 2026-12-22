@@ -269,7 +269,7 @@ test("以前の会員情報に残っている Google・LINE の画像の URL は
   const session = await tab.get("/api/auth/get-session");
   assert.equal(session.status, 200);
   assert.partialDeepStrictEqual(JSON.parse(session.text), { user: { email: "taro@example.jp" } });
-  for (const path of ["/api/auth/get-session", "/api/me", "/mypage", "/public-profile"]) {
+  for (const path of ["/api/auth/get-session", "/api/me", "/mypage"]) {
     const res = await tab.get(path);
     assert.ok(!res.text.includes("line-scdn"), path);
     assert.ok(!res.text.includes('"image"'), path);
