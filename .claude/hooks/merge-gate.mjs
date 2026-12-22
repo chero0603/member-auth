@@ -113,6 +113,8 @@ function check(words, files) {
   }
   if (/^(?:[ef]?grep|rg)$/.test(cmd)) omitPatterns(words);
   words.forEach(checkPath);
+  // 拒否の規則は先頭から照合するので、git の -C <パス>（別の作業ツリーを指す、ふだん書く形）は除いて当てる。
+  while (cmd === "git" && words[1] === "-C") words.splice(1, 2);
   const plain = words.join(" ");
   if (cmd === "gh" && /\bpr(?:\s+-[^\s]*(?:\s+[^-\s][^\s]*)?)*\s+merge\b/.test(plain)) block(guide);
   const reason = ghApiBlocker(plain);

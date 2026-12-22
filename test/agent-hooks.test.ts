@@ -216,6 +216,31 @@ test("Cloudflare の cf CLI と、wrangler の別名の wrangler2 は、本番�
     assert.equal(shell(command), null, command);
 });
 
+test("取り消せない git の操作は、-C でパスを指定した形でも拒否し、読むだけの操作とブランチの切り替えは通す（#408）", () => {
+  const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
+  for (const command of [
+    "git -C ../wt reset --hard HEAD~1",
+    "git -C ../wt clean -fd",
+    "git -C ../wt checkout -- a.txt",
+    "git -C ../wt checkout -q -- a.txt",
+    "git -C ../wt stash drop",
+    "git -C ../wt stash clear",
+    "git -C '../my wt' reset --hard",
+    'git -C "$WT" clean -fd',
+    "git -C .. -C wt reset --hard",
+    "cd x && git -C ../wt reset --hard",
+  ])
+    assert.match(shell(command) ?? "", /拒否設定/, command);
+  for (const command of [
+    "git -C ../wt status --short",
+    "git -C ../wt log --oneline -3",
+    "git -C ../wt diff --stat",
+    "git -C ../wt switch main",
+    "git -C ../wt commit -m 'git reset --hard を拒否する'",
+  ])
+    assert.equal(shell(command), null, command);
+});
+
 test("シェルから秘密の値のファイルを読むコマンドは止め、名前の後に英字が続く別の語（.environments など）は通す（#404）", () => {
   const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
   for (const command of [
