@@ -105,7 +105,7 @@ emailChange.post("/email/change/verify", async (c) => {
   }
   clearCookie(c, CHANGE_COOKIE);
   await recordMemberAction(c, "account.change_email", s.user.id);
-  // 前のアドレスに知らせる（乗っ取りで変えられたときに気づけるように）。確認済みの実アドレスだったときだけ
+  // 前のアドレスに知らせる（乗っ取りで変えられたときに気づけるように）。確認済みだったときだけ
   if (canUseEmailLogin(c.env.config, s.user)) {
     sendLater(c)(emailChangedMail(c.env.config, s.user.email, formatJst(new Date()), maskEmail(newEmail)));
   }

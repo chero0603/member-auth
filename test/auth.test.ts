@@ -570,7 +570,7 @@ test("認証 API はコールバックの誤りも端末記録の例外も標準
   });
 });
 
-test("新しい端末の知らせ: メールアドレスが未確認か、内部用か、送れない設定なら送らない。会員ごとに 1 時間 3 通まで", async (t) => {
+test("新しい端末の知らせ: メールアドレスが未確認か、送れない設定なら送らない。会員ごとに 1 時間 3 通まで", async (t) => {
   const start = (config?: Parameters<typeof startApp>[1]) => {
     const app = startApp(t, config);
     addMember(app, "1", TARO);
