@@ -1,5 +1,5 @@
 // e2e の項目: マイページの操作（メールアドレス・電話番号・お名前の変更、ほかの端末のログアウト、案内のページ、ユーザーネームとアイコン）。scripts/e2e.mjs が順に読む（準備と共通の部品は harness.mjs・helpers.mjs）
-import { changeCustomer, cancelCustomer, rejectDuplicate } from "./customer.mjs";
+import { changeCustomer, cancelCustomer, customerHistory, rejectDuplicate } from "./customer.mjs";
 import assert from "node:assert/strict";
 import { setTimeout as sleep } from "node:timers/promises";
 import {
@@ -128,6 +128,8 @@ await step("電話番号を変える（確認コードは送らず、入力す�
   assert.ok((await A.get("/mypage?done=phone")).text.includes(PHONE_A2.stored));
   assert.doesNotMatch(log.slice(mark), /\[sms\]/);
 });
+
+await step("マイページの最近の操作に、ログインと電話番号の変更が端末名つきで出る", customerHistory);
 
 await step("ほかの会員が登録している電話番号は受け付けず、その場で知らせる（前の会員からは外さない）", async () => {
   const J = new Client(UA.windows);

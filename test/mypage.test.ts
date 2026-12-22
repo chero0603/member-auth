@@ -561,3 +561,37 @@ test("お名前を変えない保存では、完了通知を送らない", async
   await app.settle();
   assert.equal(notifications().length, 0);
 });
+
+/** マイページの「最近の操作」の行（操作 日時・端末） */
+const history = (html: string) =>
+  lines(/<section id="history">([\s\S]*?)<\/section>/.exec(html)?.[1] ?? assert.fail("最近の操作が無い"));
+
+test("最近の操作: 本人の操作と運営の操作を新しい順に 20 件、日時（日本時間）・操作・端末名で出す。運営は「運営」とだけ出し、ほかの会員の記録は出さない", async (t) => {
+  const { app, tab } = await signedIn(t);
+  assert.match((await tab.get("/mypage")).text, /<section id="history">[\s\S]*?まだ記録はありません。/);
+  addOther(app);
+  const add = app.db.prepare(
+    'INSERT INTO "auditLog" ("id", "actorId", "actorType", "action", "targetType", "targetId", "device", "reason", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+  );
+  const before = (seconds: number) => new Date(T0 - seconds * 1000).toISOString();
+  // 本人のログイン 21 回（2 分前から 1 分おきに古く）。いちばん古い 1 回は 20 件に入らない
+  for (let i = 0; i < 21; i++)
+    add.run(`in${i}`, "u1", "member", "account.sign_in", "member", "u1", "Windows・Chrome", null, before(120 + i * 60));
+  add.run("phone", "u1", "member", "account.change_phone", "member", "u1", "iPhone・Safari", null, before(90));
+  add.run("op", "a1", "admin", "member.suspend", "member", "u1", "Mac・Safari", "問い合わせ 1234", before(60));
+  // ほかの会員の操作と、運営がほかの会員に行った操作
+  add.run("other", "u2", "member", "account.sign_in", "member", "u2", "Android・Chrome", null, before(0));
+  add.run("other-op", "a1", "admin", "member.resume", "member", "u2", "Mac・Safari", "問い合わせ 5678", before(30));
+  const page = (await tab.get("/mypage")).text;
+  assert.deepEqual(history(page), [
+    "会員の利用を停止 2026年12月11日 08:59・運営",
+    "電話番号を変更 2026年12月11日 08:58・iPhone・Safari",
+    ...Array.from(
+      { length: 18 },
+      (_, i) => `ログイン 2026年12月11日 08:${String(58 - i).padStart(2, "0")}・Windows・Chrome`,
+    ),
+  ]);
+  const section = /<section id="history">[\s\S]*?<\/section>/.exec(page)?.[0] ?? "";
+  for (const hidden of ["a1", "問い合わせ", "Mac・Safari", "Android", "会員の利用を再開"])
+    assert.doesNotMatch(section, new RegExp(hidden));
+});

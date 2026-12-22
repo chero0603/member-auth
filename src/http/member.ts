@@ -6,6 +6,7 @@ import { deviceCookieName } from "../domain/session.ts";
 import { formatJst } from "../domain/ua.ts";
 import { registerPhone, notifyPhoneChange } from "../usecases/register-phone.ts";
 import { limitTakenCheck } from "../usecases/taken-check.ts";
+import { recordMemberAction } from "./actor.ts";
 import type { C } from "./context.ts";
 import { clientIp } from "./send-code.ts";
 
@@ -33,10 +34,16 @@ function decodeCookieValue(raw: string): string | null {
 /** メールを後ろで送る。失敗しても画面の操作は続ける */
 export const sendLater = (c: C) => (mail: Mail, _what: string) => c.executionCtx.waitUntil(c.var.queueMail(mail));
 
-/** 電話番号を会員に登録する（src/usecases/register-phone.ts）。ほかの会員の番号なら "taken"。通知のメールは後ろで送る */
+/**
+ * 電話番号を変える（src/usecases/register-phone.ts）。ほかの会員の番号なら "taken"。変えたら操作の記録に残し、
+ * 通知のメールは後ろで送る
+ */
 export async function applyPhone(c: C, user: Member, phone: string): Promise<"saved" | "taken"> {
   const result = await registerPhone({ users: c.var.store.users }, user, phone);
-  if (result === "saved") notifyPhone(c, user);
+  if (result === "saved") {
+    await recordMemberAction(c, "account.change_phone", user.id);
+    notifyPhone(c, user);
+  }
   return result;
 }
 

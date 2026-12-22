@@ -20,6 +20,8 @@ export type MethodRow = {
 type PasskeyRow = { id: string; name: string; createdAt: string; singleDevice: boolean };
 type SessionRow = { label: string; lastUsed: string; current: boolean };
 type NewDeviceRow = { label: string; when: string };
+/** 最近の操作の 1 行。device は端末名（運営の操作は「運営」） */
+type HistoryRow = { action: string; when: string; device: string };
 
 export type MypageView = {
   /** アイコンの画像のキー。未設定なら null（人の形の既定のアイコンを出す） */
@@ -43,6 +45,8 @@ export type MypageView = {
   recommendOthers: string | null;
   sessions: SessionRow[];
   newDevices: NewDeviceRow[];
+  /** 最近の操作（新しい順） */
+  history: HistoryRow[];
   notice?: string | null;
   error?: string | null;
 };
@@ -96,6 +100,17 @@ ${v.sessions.map(
 )}
 </ul>
 ${v.sessions.length > 1 ? postButton("/sessions/revoke-others", "ほかの端末をログアウト", "btn btn-plain") : ""}
+</section>
+
+<section id="history">
+<h2>最近の操作</h2>
+${
+  v.history.length
+    ? html`<ul class="rows">
+${v.history.map((h) => html`<li><div><strong>${h.action}</strong><br><span class="sub">${h.when}・${h.device}</span></div></li>`)}
+</ul>`
+    : html`<p>まだ記録はありません。</p>`
+}
 </section>
 
 <div class="stack">

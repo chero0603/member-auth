@@ -228,22 +228,35 @@ await step("パスキーの登録・ログイン・本人確認・削除（Playw
   }
 });
 
-await step("退会すると会員情報と関連データが消え、アイコンの画像も見られなくなる", async () => {
-  const uid = userId(NEW_EMAIL);
-  const { iconKey } = one('SELECT "iconKey" FROM "user" WHERE "id" = ?', uid);
-  assert.ok(iconKey, "マイページの項目で登録したアイコンが残っている");
-  assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 200);
-  const mark = log.length;
-  assert.equal((await A.get("/account/delete")).status, 200);
-  assert.equal((await A.post("/account/delete")).location, "/?done=deleted");
-  assert.equal((await A.get("/api/me")).status, 401);
-  assert.match((await A.get("/?done=deleted")).text, /退会しました/);
-  const notice = await waitMail((m) => m.to === NEW_EMAIL && /退会が完了しました/.test(m.subject), mark);
-  assert.match(notice.body, /日時：/);
-  assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
-  for (const table of ["user", "session", "account", "knownDevice", "passkey"]) {
-    const col = table === "user" ? "id" : "userId";
-    assert.equal(q(`SELECT 1 FROM "${table}" WHERE "${col}" = ?`, uid).length, 0, table);
-  }
-  assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 404);
-});
+await step(
+  "退会すると会員情報と関連データが消え（操作の記録は 1 年残る）、アイコンの画像も見られなくなる",
+  async () => {
+    const uid = userId(NEW_EMAIL);
+    const { iconKey } = one('SELECT "iconKey" FROM "user" WHERE "id" = ?', uid);
+    assert.ok(iconKey, "マイページの項目で登録したアイコンが残っている");
+    assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 200);
+    const mark = log.length;
+    assert.equal((await A.get("/account/delete")).status, 200);
+    assert.equal((await A.post("/account/delete")).location, "/?done=deleted");
+    assert.equal((await A.get("/api/me")).status, 401);
+    assert.match((await A.get("/?done=deleted")).text, /退会しました/);
+    const notice = await waitMail((m) => m.to === NEW_EMAIL && /退会が完了しました/.test(m.subject), mark);
+    assert.match(notice.body, /日時：/);
+    assert.doesNotMatch(notice.body, /https?:\/\/|mailto:/);
+    for (const table of ["user", "session", "account", "knownDevice", "passkey"]) {
+      const col = table === "user" ? "id" : "userId";
+      assert.equal(q(`SELECT 1 FROM "${table}" WHERE "${col}" = ?`, uid).length, 0, table);
+    }
+    // 操作の記録は会員の ID・端末名・日時だけで、退会のあとも残る（1 年を過ぎたら毎日の掃除で消える）
+    const kept = q('SELECT "action" FROM "auditLog" WHERE "actorType" = ? AND "actorId" = ?', "member", uid);
+    assert.ok(
+      kept.some((r) => r.action === "account.delete"),
+      "退会の記録",
+    );
+    assert.ok(
+      kept.some((r) => r.action === "account.sign_in"),
+      "ログインの記録も残る",
+    );
+    assert.equal((await fetch(`${B}/icons/${iconKey}.webp`)).status, 404);
+  },
+);
