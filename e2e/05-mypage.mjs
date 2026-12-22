@@ -195,7 +195,7 @@ await step("本人確認の画面に SMS は出さない（メールのコード
   assert.match((await A.get("/mypage?edit=customer")).text, /action="\/mypage\/customer"/);
 });
 
-await step("お名前の変更でセイ・メイも変えられ、カナの無い会員は次に開いたときに求められる", async () => {
+await step("お名前の変更でセイ・メイも変えられる", async () => {
   const form = await A.get("/profile");
   assertNameFields(form.text);
   assert.match(form.text, /id="familyNameKana"[^>]*value="ヤマダ"/);
@@ -209,15 +209,6 @@ await step("お名前の変更でセイ・メイも変えられ、カナの無�
   const uid = userId(NEW_EMAIL);
   const kana = one('SELECT "familyNameKana", "givenNameKana" FROM "user" WHERE "id" = ?', uid);
   assert.deepEqual({ ...kana }, { familyNameKana: "ヤマダ", givenNameKana: "タロー" });
-  // 読みが無い会員（この変更より前に登録した会員など）は、マイページを開くと読みだけを求められる
-  db.prepare('UPDATE "user" SET "familyNameKana" = NULL WHERE "id" = ?').run(uid);
-  assert.equal((await A.get("/mypage")).location, "/onboarding");
-  const onboarding = await A.get("/onboarding");
-  assert.match(onboarding.text, /id="familyNameKana"/);
-  assert.doesNotMatch(onboarding.text, /id="familyName"|id="phone"/, "登録済みの項目は入力させない");
-  const fixed = await A.post("/onboarding", { familyNameKana: "やまだ", givenNameKana: "たろう" });
-  assert.equal(fixed.location, "/mypage?done=registered");
-  assert.equal((await A.get("/mypage")).status, 200);
 });
 
 await step("スマホのマイページでお客様情報の編集をキャンセルし、メール変更へ進む", cancelCustomer);

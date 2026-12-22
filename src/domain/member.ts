@@ -32,9 +32,6 @@ export const mailEnabled = (config: AppConfig) => config.mail.transport !== "off
 /** 登録している電話番号。無ければ null */
 export const phoneOf = (user: Member) => user.phoneNumber || null;
 
-const hasName = (user: Member) => Boolean(user.familyName && user.givenName);
-const hasKana = (user: Member) => Boolean(user.familyNameKana && user.givenNameKana);
-
 /** 姓・名。整形して受け付ける形なら返し、受け付けなければ null（規則は src/domain/fields.ts） */
 export const cleanName = (value: unknown): string | null =>
   fieldError("name", "", value) === null ? normalizeField("name", value) : null;
@@ -43,22 +40,11 @@ export const cleanName = (value: unknown): string | null =>
 export const canUseEmailLogin = (config: AppConfig, user: Member) =>
   mailEnabled(config) && user.emailVerified && !isPlaceholderEmail(user.email);
 
-/** 登録が必要な項目 */
-export function missing(config: AppConfig, user: Member) {
-  return {
-    name: !hasName(user),
-    kana: !hasKana(user),
-    email: mailEnabled(config) && !canUseEmailLogin(config, user),
-    // 連絡先なので、送信の設定にかかわらず求める
-    phone: !phoneOf(user),
-  };
-}
-
-/** 会員登録（お名前・メールアドレス・電話番号）が済んでいるか */
-export const onboarded = (config: AppConfig, user: Member) => {
-  const m = missing(config, user);
-  return !m.name && !m.kana && !m.email && !m.phone;
-};
+/**
+ * 会員登録が済んでいるか。必須の項目は会員を作る時点でそろっていて（docs/rules.md「会員登録の流れ」）、あとで無くなるのは、
+ * 運営が外した電話番号だけ
+ */
+export const onboarded = (user: Member) => phoneOf(user) !== null;
 
 /**
  * ほかのログイン方法（顔・指紋、LINE、Google）の登録を勧めるか。ログイン方法がメールアドレスだけの会員にだけ勧める

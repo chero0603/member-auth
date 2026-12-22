@@ -1,6 +1,6 @@
 // 会員の情報を、画面のために読む・変える共通の処理
 import { sha256 } from "../domain/hash.ts";
-import { accountRegisteredMail, memberChangedMail, type Mail, type MemberChange } from "../domain/mail.ts";
+import { memberChangedMail, type Mail, type MemberChange } from "../domain/mail.ts";
 import { canUseEmailLogin, type LinkedAccount, type Member } from "../domain/member.ts";
 import { deviceCookieName } from "../domain/session.ts";
 import { formatJst } from "../domain/ua.ts";
@@ -56,11 +56,6 @@ export function notifyMemberChange(c: C, user: Member, change: MemberChange, now
 /** メールアドレスを変えたあと、新しい確認済みアドレスへ変更完了を知らせる */
 export function notifyMemberChangeTo(c: C, email: string, change: MemberChange, now = new Date()) {
   sendLater(c)(memberChangedMail(c.env.config, email, formatJst(now), change), "会員情報の変更通知");
-}
-
-/** 会員登録が完了したとき、確認済みメールアドレスへ知らせる */
-export function notifyRegistrationComplete(c: C, email: string, now = new Date()) {
-  sendLater(c)(accountRegisteredMail(c.env.config, email, formatJst(now)), "会員登録完了通知");
 }
 
 /** 電話番号の変更など、登録済みの連絡先更新を知らせる */

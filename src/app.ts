@@ -17,7 +17,6 @@ import { icons } from "./features/icons/routes.ts";
 import { link } from "./features/link/routes.ts";
 import { login } from "./features/login/routes.ts";
 import { mypage } from "./features/mypage/routes.ts";
-import { onboarding } from "./features/onboarding/routes.ts";
 import { passkeys } from "./features/passkeys/routes.ts";
 import { phoneChange } from "./features/phone-change/routes.ts";
 import { profile } from "./features/profile/routes.ts";
@@ -111,15 +110,13 @@ const sameOrigin: MiddlewareHandler<AppEnv> = (c, next) =>
   csrf({ origin: new URL(c.env.config.baseUrl).origin })(c, next);
 site.use("*", sameOrigin);
 
-// 会員登録（お名前・メールアドレス・電話番号）が済むまで、マイページなどは登録の画面（/onboarding）へ回す。
+// 電話番号の無い会員（運営が外した会員）は、登録するまで、マイページなどから電話番号の登録（/phone/change）へ回す。
 // 登録・変更の画面・本人確認・ログアウト・退会は対象外
-const NEEDS_ONBOARDING = /^\/(mypage|link\/|unlink\/|passkeys\/|sessions\/)/;
+const NEEDS_PHONE = /^\/(mypage|link\/|unlink\/|passkeys\/|sessions\/)/;
 site.use("*", async (c, next) => {
-  if (!NEEDS_ONBOARDING.test(c.req.path)) return next();
+  if (!NEEDS_PHONE.test(c.req.path)) return next();
   const s = await getSession(c);
-  if (s && !onboarded(c.env.config, s.user)) {
-    return c.redirect("/onboarding");
-  }
+  if (s && !onboarded(s.user)) return c.redirect("/phone/change");
   return next();
 });
 
@@ -128,7 +125,6 @@ for (const feature of [
   api,
   login,
   signup,
-  onboarding,
   profile,
   mypage,
   reauth,

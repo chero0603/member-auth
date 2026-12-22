@@ -210,15 +210,16 @@ test("無いページは 404、思わぬ失敗は 500 にし、失敗はログ�
   assert.match(String(errors.mock.calls.at(-1)?.arguments[0]), /http\.failed/);
 });
 
-test("足りない項目のある会員は、マイページなどを開くと登録の画面へ回す。本人確認・ログアウト・退会は回さない", async (t) => {
+test("電話番号の無い会員は、マイページなどを開くと電話番号の登録へ回す。本人確認・ログアウト・退会は回さない", async (t) => {
   const { app, tab } = await signedIn(t, { phoneNumber: null });
   for (const path of ["/mypage", "/link/line", "/unlink/line", "/passkeys/add"]) {
-    assert.equal((await tab.get(path)).location, "/onboarding", path);
+    assert.equal((await tab.get(path)).location, "/phone/change", path);
   }
-  assert.equal((await tab.post("/sessions/revoke-others")).location, "/onboarding");
+  assert.equal((await tab.post("/sessions/revoke-others")).location, "/phone/change");
   for (const path of ["/account/delete", "/profile", "/email/change", "/my/mypage/"]) {
-    assert.notEqual((await tab.get(path)).location, "/onboarding", path);
+    assert.notEqual((await tab.get(path)).location, "/phone/change", path);
   }
+  assert.equal((await tab.get("/onboarding")).status, 404);
   app.db.prepare('UPDATE "user" SET "phoneNumber" = ?').run("09011112222");
   assert.equal((await tab.get("/mypage")).status, 200);
   assert.equal((await app.browser().get("/mypage")).location, "/", "ログインしていなければ、ログインの画面へ");
@@ -290,7 +291,7 @@ test("続きの操作の Cookie: 期限を過ぎたもの・戻り先が一覧�
   assert.equal(await open(JSON.stringify(intent), "別の名前"), 302);
   assert.equal(await open("{"), 302);
   assert.equal(await open(JSON.stringify({ ...intent, uid: 1 })), 302);
-  for (const ret of ["/passkeys/Ab_-9/delete", "/onboarding"]) {
+  for (const ret of ["/passkeys/Ab_-9/delete", "/phone/change"]) {
     assert.equal(await open(JSON.stringify({ ...intent, ret })), 200, ret);
   }
   const paths = [
@@ -301,11 +302,11 @@ test("続きの操作の Cookie: 期限を過ぎたもの・戻り先が一覧�
     "/email/change",
     "/phone/change",
     "/profile",
-    "/onboarding",
     "/account/delete",
   ];
   for (const ret of [
     ...paths.flatMap((p) => [`//evil.example${p}`, `${p}/x`]),
+    "/onboarding",
     "/link/other",
     "/unlink/other",
     "/passkeys//delete",
@@ -437,9 +438,9 @@ test("ほかの会員の電話番号を知らせる誤り: お問い合わせ先
   const message =
     "この電話番号は、ほかの会員情報で登録されています。ご自身の別の会員情報で登録した場合は、そちらでログインしてください。";
   assert.deepEqual(phoneTakenError(appConfig()), [{ field: "phone", message, help: undefined }]);
-  assert.deepEqual(phoneTakenError(appConfig({ supportUrl: "https://example.jp/support" }), null), [
+  assert.deepEqual(phoneTakenError(appConfig({ supportUrl: "https://example.jp/support" })), [
     {
-      field: null,
+      field: "phone",
       message,
       help: {
         text: "心当たりが無い場合（番号を新しく契約したときなど）は、",

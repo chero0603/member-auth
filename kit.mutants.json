@@ -800,54 +800,6 @@
     "reason": "exclude を書かないときの既定の値。空でない配列に変わると、その要素とちょうど同じパスのファイルだけが除かれる。変異の値（Stryker was here）は、拡張子（kit.config.json の extensions の .ts）で終わらないので、対象のファイルのパスと同じにならない"
   },
   {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 3,
-    "change": "{ name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } } → {}",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 11,
-    "change": "\"メールアドレス\" → \"\"",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 30,
-    "change": "\"未登録\" → \"\"",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 45,
-    "change": "{ href: \"/email/change\", label: \"登録する\" } → {}",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 53,
-    "change": "\"/email/change\" → \"\"",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": ": { name: \"メールアドレス\", status: \"未登録\", action: { href: \"/email/change\", label: \"登録する\" } },",
-    "nth": "1/1",
-    "at": 77,
-    "change": "\"登録する\" → \"\"",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、メールを送れる設定ではメールアドレスでログインできることが登録の条件なので、メールアドレスの「未登録」の行は作られない"
-  },
-  {
     "file": "src/features/signup/routes.ts",
     "code": "return failed(new Error(`新規登録を完了できませんでした（${res.status}）`));",
     "nth": "1/1",
@@ -913,38 +865,6 @@
   },
   {
     "file": "src/features/mypage/routes.ts",
-    "code": "name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,",
-    "nth": "1/1",
-    "at": 7,
-    "change": "user.familyName && user.givenName → true",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、登録の条件に姓と名がそろっていることが入るので、この条件はいつも真"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": "name: user.familyName && user.givenName ? `${user.familyName} ${user.givenName}` : user.name,",
-    "nth": "1/1",
-    "at": 7,
-    "change": "user.familyName && user.givenName → user.familyName || user.givenName",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、登録の条件に姓と名がそろっていることが入るので、この条件はいつも真（姓と名の両方があるので || でも同じ）"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": "kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,",
-    "nth": "1/1",
-    "at": 7,
-    "change": "user.familyNameKana && user.givenNameKana → true",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、登録の条件にセイとメイがそろっていることが入るので、この条件はいつも真"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
-    "code": "kana: user.familyNameKana && user.givenNameKana ? `${user.familyNameKana} ${user.givenNameKana}` : null,",
-    "nth": "1/1",
-    "at": 7,
-    "change": "user.familyNameKana && user.givenNameKana → user.familyNameKana || user.givenNameKana",
-    "reason": "マイページは登録の済んだ会員しか開けず（src/app.ts の NEEDS_ONBOARDING）、登録の条件にセイとメイがそろっていることが入るので、この条件はいつも真（セイとメイの両方があるので || でも同じ）"
-  },
-  {
-    "file": "src/features/mypage/routes.ts",
     "code": "createdAt: formatJst(new Date(user.createdAt)).replace(/\\s*\\d{1,2}:\\d{2}$/, \"\"),",
     "nth": "1/1",
     "at": 56,
@@ -990,110 +910,6 @@
     "at": 20,
     "change": "\"error\" → \"\"",
     "reason": "c.req.query(\"\") は全部のクエリのオブジェクトを返し、いつも真になるが、loginError（src/http/auth-response.ts）が空や無いコードに null を返すので、表示は同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "if (raw === null) return null;",
-    "nth": "1/1",
-    "at": 5,
-    "change": "raw === null → false",
-    "reason": "Cookie が無いとき null を JSON.parse すると null になり、pendingSchema の safeParse が失敗して同じ null を返す"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "} catch {",
-    "nth": "1/2",
-    "at": 9,
-    "change": "{ return null; } → {}",
-    "reason": "readPending の結果は if (!pending) と pending?. でしか使わないので、null の代わりに undefined を返しても同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "if (!payload) return null;",
-    "nth": "1/1",
-    "at": 5,
-    "change": "!payload → false",
-    "reason": "payload が無ければ、try の中の payload.replace が投げて catch で null を返すので、先に止めなくても同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "} catch {",
-    "nth": "2/2",
-    "at": 9,
-    "change": "{ return null; } → {}",
-    "reason": "googleNameHint の結果は if (hint) でしか使わないので、null の代わりに undefined を返しても同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "...(m.name ? [FIELDS.familyName, FIELDS.givenName] : []),",
-    "nth": "1/1",
-    "at": 54,
-    "change": "[] → [\"Stryker was here\"]",
-    "reason": "欄の決まりを持たない値は checkFields（src/http/fields.ts）の fieldError の switch のどれにも当たらず誤りを返さないので、足りている項目の欄が増えても誤りは増えない"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "...(m.kana ? [FIELDS.familyNameKana, FIELDS.givenNameKana] : []),",
-    "nth": "1/1",
-    "at": 62,
-    "change": "[] → [\"Stryker was here\"]",
-    "reason": "欄の決まりを持たない値は checkFields（src/http/fields.ts）の fieldError の switch のどれにも当たらず誤りを返さないので、足りている項目の欄が増えても誤りは増えない"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "...(m.email ? [FIELDS.email] : []),",
-    "nth": "1/1",
-    "at": 32,
-    "change": "[] → [\"Stryker was here\"]",
-    "reason": "欄の決まりを持たない値は checkFields（src/http/fields.ts）の fieldError の switch のどれにも当たらず誤りを返さないので、足りている項目の欄が増えても誤りは増えない"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "...(m.phone ? [FIELDS.phone] : []),",
-    "nth": "1/1",
-    "at": 32,
-    "change": "[] → [\"Stryker was here\"]",
-    "reason": "欄の決まりを持たない値は checkFields（src/http/fields.ts）の fieldError の switch のどれにも当たらず誤りを返さないので、足りている項目の欄が増えても誤りは増えない"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "return [...errors, ...(await takenErrors(c, s, email, m.phone && valid(\"phone\") ? phone : null))];",
-    "nth": "1/1",
-    "at": 55,
-    "change": "m.phone && valid(\"phone\") → true",
-    "reason": "電話番号を求めない会員では phone は null（登録の画面の処理の先頭で決める）、求める会員でも欄の形が誤りなら normalizePhone が null を返すので、ほかの会員の番号かを確かめる対象はいつも同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "return [...errors, ...(await takenErrors(c, s, email, m.phone && valid(\"phone\") ? phone : null))];",
-    "nth": "1/1",
-    "at": 55,
-    "change": "m.phone && valid(\"phone\") → m.phone || valid(\"phone\")",
-    "reason": "電話番号を求めない会員では phone は null（登録の画面の処理の先頭で決める）、求める会員でも欄の形が誤りなら normalizePhone が null を返すので、ほかの会員の番号かを確かめる対象はいつも同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "return [...errors, ...(await takenErrors(c, s, email, m.phone && valid(\"phone\") ? phone : null))];",
-    "nth": "1/1",
-    "at": 72,
-    "change": "\"phone\" → \"\"",
-    "reason": "電話番号を求めない会員では phone は null（登録の画面の処理の先頭で決める）、求める会員でも欄の形が誤りなら normalizePhone が null を返すので、ほかの会員の番号かを確かめる対象はいつも同じ"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "if (m.phone && phone && (await applyPhone(c, s.user, phone)) === \"taken\") {",
-    "nth": "1/1",
-    "at": 5,
-    "change": "m.phone && phone → m.phone || phone",
-    "reason": "電話番号を求めない会員では phone は null、求める会員では誤りを確かめた後なので phone は null でないので、|| でも && と同じ結果になる"
-  },
-  {
-    "file": "src/features/onboarding/routes.ts",
-    "code": "const r = await sendChangeCode(c, pending.email, \"known\");",
-    "nth": "1/1",
-    "at": 50,
-    "change": "\"known\" → \"\"",
-    "reason": "送れなかったときの文は to === \"entered\" かどうかだけで分ける（src/usecases/send-code.ts の sendFailed）ので、空文字は known と同じ文になる"
   },
   {
     "file": "src/features/phone-change/routes.ts",

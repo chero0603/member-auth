@@ -184,7 +184,7 @@ test("登録が済んだ後に、電話番号の無い会員でログインし�
   app.db.prepare('UPDATE "user" SET "phoneNumber" = NULL WHERE "email" = ?').run("existing@example.jp");
   assert.equal((await tab.post("/signup", FORM)).location, "/mypage?done=registered");
   for (const [name, value] of member.cookies) if (name !== "signup") tab.cookies.set(name, value);
-  assert.equal((await tab.get("/mypage")).location, "/onboarding");
+  assert.equal((await tab.get("/mypage")).location, "/phone/change");
   assert.equal((await tab.post("/signup/cancel")).location, "/?error=signup_busy");
   assert.match((await tab.get("/?error=signup_busy")).text, /会員登録は完了しています/);
 });

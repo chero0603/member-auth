@@ -109,19 +109,6 @@ test("お名前と読みの登録: その会員だけを書き換え、name は�
   assert.deepEqual(user("u2"), before);
 });
 
-test("Google の ID トークン: その会員の、Google のものだけを返す。無ければ null", async () => {
-  const { binding, db } = members();
-  const users = userStore(binding);
-  const add = db.prepare(
-    'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "idToken", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?, ?)',
-  );
-  add.run("a1", "x1", "line", "u1", "line-token", at(0), at(0));
-  add.run("a2", "x2", "google", "u2", null, at(0), at(0));
-  assert.deepEqual([await users.googleIdToken("u1"), await users.googleIdToken("u2")], [null, null]);
-  add.run("a3", "x3", "google", "u1", "google-token", at(0), at(0));
-  assert.deepEqual([await users.googleIdToken("u1"), await users.googleIdToken("u2")], ["google-token", null]);
-});
-
 test("端末の記録: 会員と端末の組で見分け、使うたびに最後の日時と名前を書き換える", async () => {
   const { binding, rows } = members();
   const devices = deviceStore(binding);

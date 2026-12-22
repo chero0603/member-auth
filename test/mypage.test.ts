@@ -93,14 +93,11 @@ test("マイページ: ほかのログイン方法があれば解除でき、勧
 });
 
 test("マイページ: 最後のログイン方法は解除できない。メールを送れない設定なら、メールアドレスの行を出さない", async (t) => {
-  const { app, tab } = await signedIn(
-    t,
-    { email: "line-x@noemail.invalid", emailVerified: 0 },
-    { config: { mail: { transport: "off" } } },
-  );
+  const { app, tab } = await signedIn(t, {}, { config: { mail: { transport: "off" } } });
   addAccount(app, "line");
   const res = await tab.get("/mypage");
-  assert.equal(details(res.text)["メールアドレス"], "未登録");
+  assert.equal(details(res.text)["メールアドレス"], "taro@example.jp");
+  assert.doesNotMatch(res.text, /\/email\/change/);
   assert.deepEqual(lines(res.text).slice(0, 2), ["LINE 登録済み", "Google 未登録"]);
   assert.equal(
     lines(res.text).some((l) => l.startsWith("メールアドレス")),
@@ -386,9 +383,11 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
     createdAt: new Date(T0).toISOString(),
   };
   assert.deepEqual(await body(), full);
+  app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
+  assert.deepEqual(await body(), { ...full, phoneNumber: null, onboarded: false }, "電話番号だけで決まる");
   app.db
     .prepare(
-      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = NULL',
+      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = \'09011112222\'',
     )
     .run("line-x@noemail.invalid");
   assert.deepEqual(await body(), {
@@ -399,8 +398,6 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
     givenNameKana: null,
     email: null,
     emailVerified: false,
-    phoneNumber: null,
-    onboarded: false,
   });
   const none = await app.browser().get("/api/me");
   assert.deepEqual([none.status, none.text], [401, '{"error":"unauthorized"}']);

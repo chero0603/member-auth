@@ -37,12 +37,12 @@ export const addOther = (app: App, over: Record<string, string | number | null> 
 };
 
 /** 会員 userId に LINE・Google を連携する */
-export const addAccount = ({ db }: App, provider: string, userId = "u1", idToken: string | null = null) =>
+export const addAccount = ({ db }: App, provider: string, userId = "u1") =>
   db
     .prepare(
-      'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt", "idToken") VALUES (?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
     )
-    .run(`a-${provider}`, `${provider}-1`, provider, userId, "d", "d", idToken);
+    .run(`a-${provider}`, `${provider}-1`, provider, userId, "d", "d");
 
 /** 会員 userId のパスキーを置く */
 export const addPasskey = ({ db }: App, id: string, over: Record<string, string | number | null> = {}) => {

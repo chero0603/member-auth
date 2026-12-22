@@ -33,10 +33,10 @@ export type MypageView = {
     | undefined;
   mailEnabled: boolean;
   name: string;
-  /** お名前の読み（セイ メイ）。未登録なら null */
-  kana: string | null;
-  email: string | null;
-  phone: string | null;
+  /** お名前の読み（セイ メイ） */
+  kana: string;
+  email: string;
+  phone: string;
   createdAt: string;
   methods: MethodRow[];
   passkeys: PasskeyRow[];
@@ -151,14 +151,14 @@ ${textField(FIELDS.phone, edit.values.phone, edit.errors)}
 <div class="pair"><a class="btn btn-plain" href="/mypage#customer">キャンセル</a><button class="btn" type="submit">保存</button></div>
 </form>`
     : html`<dl>
-<dt>お名前</dt><dd>${v.name || "未設定"}</dd>
-<dt>お名前（カナ）</dt><dd>${v.kana ?? "未登録"}</dd>
-<dt>電話番号</dt><dd>${v.phone ?? "未登録"}</dd>
+<dt>お名前</dt><dd>${v.name}</dd>
+<dt>お名前（カナ）</dt><dd>${v.kana}</dd>
+<dt>電話番号</dt><dd>${v.phone}</dd>
 </dl>`
 }
 <dl><dt class="customer-row">メールアドレス
-${v.mailEnabled ? html`<a class="btn btn-small" href="/email/change">${v.email ? "変更" : "登録する"}</a>` : ""}
-</dt><dd>${v.email ?? "未登録"}</dd>
+${v.mailEnabled ? html`<a class="btn btn-small" href="/email/change">変更</a>` : ""}
+</dt><dd>${v.email}</dd>
 <dt>登録日</dt><dd>${v.createdAt}</dd></dl>
 </section>`;
 }
