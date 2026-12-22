@@ -216,6 +216,51 @@ test("Cloudflare の cf CLI と、wrangler の別名の wrangler2 は、本番�
     assert.equal(shell(command), null, command);
 });
 
+test("シェルから秘密の値のファイルを読むコマンドは止め、名前の後に英字が続く別の語（.environments など）は通す（#404）", () => {
+  const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
+  for (const command of [
+    "cat .env",
+    "cat ./.env",
+    "cat .env.local",
+    "cat .env-prod",
+    "cat .env_backup",
+    "source .env && npm test",
+    "cat .dev.vars",
+    "cat .dev.vars.prod",
+    "grep KEY= .env",
+    "ls ~/.config/member-auth",
+    "cat ~/.config/member-auth/dev.vars",
+    `cat ${join(homedir(), ".config/member-auth/dev.vars")}`,
+  ])
+    assert.match(shell(command) ?? "", /秘密の値のファイル/, command);
+  for (const command of [
+    "gh api repos/o/r/environments --jq '.environments[].name'",
+    "jq '.environment' wrangler.json",
+    "cat dev.vars.example",
+  ])
+    assert.equal(shell(command), null, command);
+});
+
+test("名前の途中までの拒否の規則（.env.* だけの移植先など）は、シェルから読むときも続きが何でも止める（#404）", (t) => {
+  const project = mkdtempSync(join(tmpdir(), "merge-gate-rules-"));
+  t.after(() => rmSync(project, { recursive: true, force: true }));
+  mkdirSync(join(project, ".claude/hooks"), { recursive: true });
+  mkdirSync(join(project, "kit"));
+  for (const name of ["merge-gate.mjs", "agent-io.mjs", "agent-policy.mjs", "shell-commands.mjs"])
+    copyFileSync(hookPath(name), join(project, ".claude/hooks", name));
+  copyFileSync(join(ROOT, "kit/gate.ts"), join(project, "kit/gate.ts"));
+  writeFileSync(join(project, ".claude/settings.json"), JSON.stringify({ permissions: { deny: ["Read(/.env.*)"] } }));
+  const shell = (command: string) =>
+    denied(
+      spawnSync("node", [join(project, ".claude/hooks/merge-gate.mjs")], {
+        input: JSON.stringify({ tool_name: "Bash", tool_input: { command } }),
+        encoding: "utf8",
+      }),
+    );
+  assert.match(shell("cat .env.local") ?? "", /秘密の値のファイル/);
+  assert.equal(shell("cat .environments"), null);
+});
+
 const REMINDER = /ユーザー向けの進捗報告・要約は日本語で書くこと/;
 
 test("日本語のリマインダーは、Claude Code と Codex には hookSpecificOutput で、出来事の名前を添えて返す", () => {

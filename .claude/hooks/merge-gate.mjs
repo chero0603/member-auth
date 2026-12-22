@@ -25,10 +25,12 @@ if (tool && tool !== "Bash") process.exit(0);
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
 
-// Read の対象をシェルから読む場合も止める。
+// Read の対象をシェルから読む場合も止める。名前の後に英字が続く語（.env に対する .environments など）は別の名前として通す。
+// 名前の途中までの規則（.env.* など）は、続きが何でも止める。
 const privatePaths = rulesOf(denyRules(), "Read").map((rule) => {
   const path = rule.replace(/^~?\//, "").replace(/\/?\*+$/, "");
-  return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}`);
+  const end = /[^/*]\*+$/.test(rule) ? "" : "(?![A-Za-z])";
+  return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}${end}`);
 });
 function checkPath(arg) {
   if (privatePaths.some((path) => path.test(arg))) block("秘密の値のファイルは扱えません。");

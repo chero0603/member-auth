@@ -74,7 +74,7 @@ git -C "$kit" -c advice.detachedHead=false checkout -q "$sha"
 | コミット前の検査 | `.githooks/pre-commit` が `kit.config.json` の `commands.fast` を実行 | 既存の検査のコマンドを `commands.fast` に書き、Git のフックは `.githooks/` に 1 つにまとめる（既存のフックの場所と、フックを管理する道具は、人が `core.hooksPath` を `.githooks` に向けた後に消す案にする。向けるまでは変えず、今のフックがそのまま動く）。`.githooks/` は `main` への直接 push も止めるので、`omit` で外せない |
 | 終了時の検査 | `.claude/hooks/stop-check.mjs`（Claude Code と Codex の Stop フック）が `commands.fast` を実行 | 既存の終了時のフックがあれば残し、kit のものを `omit` に書く（既存の検査を外す変更は、Copilot CLI の自動承認が承認の後も断った）。既存のフックが失敗で作業を止めないとき（Claude Code は終了コード 2 で止める）は、計画にそう書く |
 | 全体の検査 | `node kit/run.mjs check` が `commands.check` を実行 | CI は既存の工程のまま、同じコマンドを呼ぶ |
-| 秘密の値のファイル・強制 push・確かめの迂回の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
+| 秘密の値のファイル・強制 push・確かめの迂回・取り消せない git の操作の拒否 | `.claude/settings.json` の deny、`.claude/hooks/private-files.mjs`・`.claude/hooks/merge-gate.mjs` | 同じ意味の既存の規則は、kit の書き方を残して既存の行を消す（kit の規則と保護のフックは `omit` で外せない） |
 | 操作の事前許可 | 置かない（CLI の標準の自動承認を使う。`docs/dev-process.md` の「開発の進め方」） | 既存の allow の一覧は、標準の自動承認で足りるなら消す案にする |
 | 指示 | `AGENTS.md` | ほかの指示のファイルは中身を `AGENTS.md` に移して消す（CLAUDE.md があると Claude Code が AGENTS.md を読まないので、`kit/check-docs.mjs` が止める） |
 
