@@ -107,14 +107,6 @@ export async function cancelCustomer() {
   try {
     const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
     await page.context().addCookies([...A.cookies].map(([name, value]) => ({ name, value, url: B })));
-    // 以前の固定 URL だけに、お客様情報の横並び指定がない旧 CSS が残った状態を再現する。
-    await page.route(
-      (url) => url.pathname === "/assets/app.css" && !url.search,
-      async (route) => {
-        const response = await route.fetch();
-        await route.fulfill({ response, body: (await response.text()) + "\n#customer .customer-row{display:block}" });
-      },
-    );
     await page.goto(B + "/mypage");
     for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 812 });

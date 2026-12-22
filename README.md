@@ -58,6 +58,9 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `docs/security-admin.md` | サービス管理者の画面と URL、守り（ルートごとの値・メール・ログ・Cookie） |
 | `docs/security-staff.md` | 事業者スタッフの画面と URL、守り（ルートごとの値・メール・ログ・Cookie） |
 | `docs/production.md` | 本番環境に出す手順（人だけが行う）と運用メモ（お問い合わせを受けたときの手順） |
+| `docs/code-alerts.md` | 確認コードの送信と照合の計測（Workers Analytics Engine）と、公開前に人が作る異常の通知 |
+| `docs/login-monitor.md` | ログイン画面の外形監視（`monitor/`）の導入の判断、設定、受入試験と停止 |
+| `docs/public-guide.md` | 認証から独立した公開案内（`guide/`）の原稿の確認と反映 |
 | `docs/dev-process.md` | 開発の進め方（人と AI エージェントの分担、`main` と秘密の値の守りとその限界、ガードの目的、Issue の優先度）。ほかのプロジェクトへも写す |
 | `PORTING.md` | ほかのプロジェクトの開発環境を、このリポジトリをもとに整える手順（前提、移植元の版、調査、計画と承認、導入と重なりの整理、更新）と、書き出しの仕組み（`kit/export.mjs`、`kit/manifest.json`）。書き出さない |
 | `docs/upkeep.md` | 開発の仕組みの手入れ（計測と振り返り、週 1 回の定期の起動）。ほかのプロジェクトへは、選んだときだけ写す |
@@ -81,6 +84,7 @@ AI エージェントは `node kit/merge.mjs <PR番号> <審査した40桁のSHA
 | `migrations/` | D1 のマイグレーション |
 | `scripts/` | このアプリの開発の道具（`npm run dev`・`dev:isolated`・e2e の起動・マイグレーションの生成、Codex での審査） |
 | `kit/`、`kit.config.json` | 言語を問わない開発の仕組み（手元の確かめ `npm run verify`、審査の入力と合格の記録、マージの関門の判定、Project の操作、文書と抑止の検査、週 1 回の定期の起動、ほかのプロジェクトへの書き出し（`kit/manifest.json`）。Node.js と TypeScript 向けの設定の基本は `kit/node/`）と、このリポジトリに固有の値（Project、コマンド、依存のファイル、セキュリティの審査が要るパス、文書）。`kit/` は Node の標準のモジュールだけで動く |
+| `guide/`、`monitor/` | 公開案内の見本と設定（`docs/public-guide.md`）、ログイン画面の外形監視（`docs/login-monitor.md`） |
 | `test/` | 単体テスト（`node --test`） |
-| `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（`scripts/e2e.mjs` が番号の順に読む） |
+| `e2e/` | 通しの確認（`npm test`）の項目と、その準備・部品（読む順は `scripts/e2e.mjs`） |
 | `.githooks/`、`.github/` | コミット前の確認と `main` への直接 push の拒否、CI・Dependabot・Issue と PR のテンプレート |
