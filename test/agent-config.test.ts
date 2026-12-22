@@ -3,7 +3,7 @@
 // Copilot が読む frontmatter の disable-model-invocation と、Codex が読む agents/openai.yaml の両方で指定する。
 // フックは、Claude Code と Copilot が .claude/settings.json から、Codex が .codex/hooks.json から読む（#292）。どちらも同じ
 // .claude/hooks/ のスクリプトを同じ出来事で呼ぶ
-// 審査役は .claude/agents/ の 1 か所に置き、Claude Code と Copilot がサブエージェントとして、Codex が scripts/codex-review.mjs の
+// 審査役は .claude/agents/ の 1 か所に置き、Claude Code と Copilot がサブエージェントとして、Codex が kit/codex-review.mjs の
 // --agent で同じ本文を動かす（#293）
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";

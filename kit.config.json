@@ -34,8 +34,7 @@
     ".gitignore",
     "scripts/decision-runner.mjs",
     "scripts/measure-decisions.mjs",
-    "test/decision.ts",
-    "scripts/codex-review.mjs"
+    "test/decision.ts"
   ],
   "deployPaths": ["src/", "migrations/", "wrangler.jsonc", "package.json", "package-lock.json"],
   "mutation": {
@@ -64,7 +63,7 @@
       "command": "node --no-warnings scripts/e2e.mjs"
     }
   ],
-  "codeReview": "node scripts/codex-review.mjs",
+  "codeReview": "node kit/codex-review.mjs",
   "sandbox": {
     "packages": ["python3"],
     "allow": ["api.anthropic.com", "platform.claude.com", "claude.ai", "registry.npmjs.org"],

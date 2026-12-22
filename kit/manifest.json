@@ -45,6 +45,7 @@
         ".claude/skills",
         "docs/dev-process.md",
         "kit/github/",
+        "kit/codex-review.mjs",
         "kit/deploy-check.mjs",
         "kit/deploy-pending.mjs",
         "kit/finish-branch.mjs",

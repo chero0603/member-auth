@@ -35,15 +35,15 @@ export function verifyBlockers(s: VerifyState): string[] {
 }
 
 /**
- * Node のメジャー版が .nvmrc と違えば、止める理由と切り替え方を返す。同じなら null。
- * local-test を CI（.nvmrc の版）と同じ版での合格にするため。検査（commands.check）には入れない（Claude Code には直せないので、
+ * Node のメジャー版が、版を書いたファイル（kit.config.json の nodeVersionFile。text はその中身）と違えば、止める理由と切り替え方を
+ * 返す。同じなら null。local-test を CI（同じファイルの版）と同じ版での合格にするため。検査（commands.check）には入れない（Claude Code には直せないので、
  * Stop フックが止まり続けないように）
  */
-export function nodeVersionBlocker(nvmrc: string, version: string): string | null {
-  const wanted = nvmrc.trim().match(/^v?(\d+)/)?.[1];
-  if (!wanted) return `.nvmrc から Node の版を読めません（「${nvmrc.trim()}」）。26 のように数字で書いてください`;
+export function nodeVersionBlocker(file: string, text: string, version: string): string | null {
+  const wanted = text.trim().match(/^v?(\d+)/)?.[1];
+  if (!wanted) return `${file} から Node の版を読めません（「${text.trim()}」）。メジャー版の数字で始めてください`;
   if (version.split(".")[0] === wanted) return null;
-  return `Node ${version} で動いています。このリポジトリは Node ${wanted}（.nvmrc。CI と同じ版）で確かめます。リポジトリの直下で nvm use を実行して切り替えてから、もう一度実行してください`;
+  return `Node ${version} で動いています。このリポジトリは Node ${wanted}（${file}。CI と同じ版）で確かめます。Node ${wanted} に切り替えて（nvm なら nvm use ${wanted}）から、もう一度実行してください`;
 }
 
 /** local-test の記録の説明。確かめたときの main の SHA を入れ、関門が今の main と比べる */

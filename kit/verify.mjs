@@ -33,7 +33,11 @@ const stop = (message) => {
 const config = loadConfig();
 
 if (config.nodeVersionFile) {
-  const nodeBlocker = nodeVersionBlocker(readFileSync(config.nodeVersionFile, "utf8"), process.versions.node);
+  const nodeBlocker = nodeVersionBlocker(
+    config.nodeVersionFile,
+    readFileSync(config.nodeVersionFile, "utf8"),
+    process.versions.node,
+  );
   if (nodeBlocker) stop(`node kit/verify.mjs を始められません。\n- ${nodeBlocker}`);
 }
 

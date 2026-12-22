@@ -1,4 +1,4 @@
-// 正しさの審査と審査役（--agent。#293）を Codex で行うスクリプト（scripts/codex-review.mjs）。Codex は bwrap の中で動かし、見せる
+// 正しさの審査と審査役（--agent。#293）を Codex で行うスクリプト（kit/codex-review.mjs）。Codex は bwrap の中で動かし、見せる
 // のは作業ツリー（読み取りだけ）・審査に渡すファイル・~/.codex・OS の共通の場所だけ。Codex か bwrap が無いか使えないときは、
 // Codex を動かさずに代わりの審査（docs/dev-process.md の「審査の動かし方」）に戻す（終了コード 3）。本物の Codex は動かさず、
 // 一時的なディレクトリの HOME に置いた偽の codex で確かめる。bwrap の中の振る舞いは、bwrap が使える環境（Linux）でだけ確かめ
@@ -34,7 +34,7 @@ const { env, execPath } = z
   })
   .parse(globalThis.process);
 
-const SCRIPT = fileURLToPath(new URL("../scripts/codex-review.mjs", import.meta.url));
+const SCRIPT = fileURLToPath(new URL("../kit/codex-review.mjs", import.meta.url));
 
 type Place = {
   /** 偽の HOME（~/.codex/bin に偽の codex を置く） */
