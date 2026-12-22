@@ -118,13 +118,6 @@ function check(words, files) {
   const reason = ghApiBlocker(plain);
   if (reason) block(githubFlow ? reason : humanOnly);
   if (cmd === "git") {
-    // git clean は、確認だけの実行（最初の引数が -n か --dry-run）のほかを止める。-f を探すと、値をつなげた -e<パターン> を読み違える
-    let sub = 1;
-    while (words[sub]?.startsWith("-")) sub += /^-[Cc]$/.test(words[sub]) ? 2 : 1;
-    if (words[sub] === "clean" && !/^(?:--dry-run$|-[dfqxX]*n)/.test(words[sub + 1] ?? ""))
-      block(
-        "git clean は、消したファイルを元に戻せないのでできません。確認だけなら git clean -n のように -n を最初に書き、消すのは人に頼んでください。",
-      );
     const push = words.indexOf("push");
     const pushed = push >= 0 ? words.slice(push + 1) : [];
     if (

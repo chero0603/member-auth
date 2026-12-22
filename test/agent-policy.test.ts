@@ -125,11 +125,16 @@ test("依存を変えない npm のコマンドは、名前が別名で始まる
   }
 });
 
-/** 未コミットの変更か stash を消し、git では戻せないコマンドの、ふだん書く形（#404。git clean はフックが見る。test/agent-hooks.test.ts） */
+/** 未コミットの変更か stash を消し、git では戻せないコマンドの、ふだん書く形（#404。git clean は、オプションを読み解かずに済むよう、確認だけの -n も含める） */
 const LOSES_WORK = [
   "git reset --hard",
   "git reset --hard HEAD~1",
   "git reset -q --hard origin/main",
+  "git clean",
+  "git clean -fdx",
+  "git clean -d -f src",
+  "git clean -dfe.local",
+  "git clean -n",
   "git checkout -- .",
   "git checkout -- src/app.ts",
   "git checkout HEAD -- src/app.ts",
