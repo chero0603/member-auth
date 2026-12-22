@@ -1,7 +1,7 @@
 name: cross-platform
 
-# Mac・Windows（ネイティブ）でも開発の仕組み（npm ci・npm run check）が動くかを、週 1 回と手動のときだけ確かめる（#120）。
-# GitHub Actions は、非公開のリポジトリでは macOS を 10 倍、Windows を 2 倍で数えるので、既定ブランチ への push では動かさない（#85）。
+# Mac でも開発の仕組み（npm ci・npm run check）が動くかを、週 1 回と手動のときだけ確かめる（#120）。
+# GitHub Actions は、非公開のリポジトリでは macOS を 10 倍で数えるので、既定ブランチ への push では動かさない（#85）。
 # ci とは別のワークフローにする（/issue-run は ci の 既定ブランチの最新の結果で着手を止めるので、ここが落ちても着手は止めない）
 on:
   schedule:
@@ -18,11 +18,7 @@ concurrency:
 
 jobs:
   check:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: macos-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -34,9 +30,7 @@ jobs:
         shell: bash
         env:
           PRIMARY: ${{ github.event.repository.default_branch || github.ref_name }}
-        run: |
-          git remote set-head origin "$PRIMARY"
-          git symbolic-ref refs/kit/checkout "refs/remotes/origin/$PRIMARY"
+        run: git remote set-head origin "$PRIMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc

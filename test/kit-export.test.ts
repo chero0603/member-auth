@@ -19,7 +19,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { platform, tmpdir, userInfo } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -159,7 +159,7 @@ test("Node のプリセットで書き出した先では、Node の組み込み�
     const r = exportTo(dest, "--preset", "node");
     assert.equal(r.status, 0, r.stderr);
     // 依存はこのリポジトリのもの（@types/node と typescript）を借りる
-    symlinkSync(join(ROOT, "node_modules"), join(dest, "node_modules"), "junction");
+    symlinkSync(join(ROOT, "node_modules"), join(dest, "node_modules"));
     mkdirSync(join(dest, "test"));
     writeFileSync(
       join(dest, "test/a.test.ts"),
@@ -487,11 +487,11 @@ test("コピー先に .claude/settings.json があれば、既存の規則を残
     };
     mkdirSync(join(dest, ".claude"));
     writeFileSync(join(dest, ".claude/settings.json"), JSON.stringify(own));
-    // 持ち主だけが読める設定は、足した後もそのまま（Windows はアクセス権の形が違うので、ほかの OS で確かめる）
+    // 持ち主だけが読める設定は、足した後もそのまま
     chmodSync(join(dest, ".claude/settings.json"), 0o600);
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
-    if (platform() !== "win32") assert.equal(statSync(join(dest, ".claude/settings.json")).mode & 0o777, 0o600);
+    assert.equal(statSync(join(dest, ".claude/settings.json")).mode & 0o777, 0o600);
     const text = readFileSync(join(dest, ".claude/settings.json"), "utf8");
     const settings: unknown = JSON.parse(text);
     assert.deepEqual(missingSettings(own, settings), [], "既存の規則を残す");
@@ -751,14 +751,14 @@ test("--update は、手元の変更を残したまま今の版の変更を合�
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 5 } }));
     write(dest, "docs/b.md", lines.replace("e", "手元"));
     write(dest, ".npmrc", `${lines}_authToken=SECRET-TOKEN\n`);
-    if (platform() !== "win32") chmodSync(join(dest, "docs/a.md"), 0o600);
+    chmodSync(join(dest, "docs/a.md"), 0o600);
     save();
     const next = lines.replace("a", "A");
     rmSync(join(src, "docs/gone.md"));
     write(src, ".github/ISSUE_TEMPLATE/task.yml", 'name: 2\nprojects: ["me/2"]\n');
     write(src, "kit/settings.core.json", JSON.stringify({ permissions: { allow: ["Bash(a)", "Bash(b)"] } }));
     const files = ["docs/a.md", "docs/b.md", "docs/added.md", "preset/a.md", "other/a.md", ".npmrc"];
-    if (platform() !== "win32") chmodSync(join(src, "docs/a.md"), 0o755);
+    chmodSync(join(src, "docs/a.md"), 0o755);
     const head = release(next, files);
 
     const r = run("--update");
@@ -775,8 +775,7 @@ test("--update は、手元の変更を残したまま今の版の変更を合�
     assert.match(r.stdout, /無くなった[^\n]*\n\s+docs\/gone\.md\n/);
     assert.deepEqual(JSON.parse(text(".claude/settings.json")), { permissions: { allow: ["Bash(a)", "Bash(b)"] } });
     assert.equal(text(".kit-version"), `${head}\npresets: p\n`);
-    if (platform() !== "win32")
-      assert.equal(statSync(join(dest, "docs/a.md")).mode & 0o777, 0o700, "実行できるようにし、読める人は広げない");
+    assert.equal(statSync(join(dest, "docs/a.md")).mode & 0o777, 0o700, "実行できるようにし、読める人は広げない");
 
     // Project を替えれば入れ直し、コピー先で書き換えた projects（Project を 2 つ）は手元の変更として残す
     write(dest, "kit.config.json", JSON.stringify({ project: { owner: "you", number: 6 } }));
@@ -841,7 +840,7 @@ test("--update は、コピー先の git で戻せないときと、書けない
 
     const outside = join(dir, "outside");
     mkdirSync(outside);
-    symlinkSync(outside, join(dest, "docs/out"), "junction");
+    symlinkSync(outside, join(dest, "docs/out"));
     save();
     stops(/何も変えずに止まります/);
     assert.deepEqual(readdirSync(outside), [], "リンクの先には書かない");
@@ -858,7 +857,7 @@ test("--update は、コピー先の git で戻せないときと、書けない
       save();
     }
 
-    // 書き込みを断られる場所（Windows と root では、アクセス権で断てない）
+    // 書き込みを断られる場所（root では、アクセス権で断てない）
     if (userInfo().uid > 0) {
       for (const [path, mode] of [
         [".kit-version", 0o444],
@@ -880,9 +879,9 @@ test("--update は、コピー先の git で戻せないときと、書けない
     writeFileSync(join(dest, ".git/index"), index);
 
     for (const [version, reason] of [
-      [`${head}\n`, /プリセットの記録がありません[^\n]*2 行目に「presets: <名前>」/],
+      [`${head}\n`, /\.kit-version の形が違います[^\n]*2 行目は「presets: <名前>」/],
       [`${head}\npresets: constructor\n`, /プリセット constructor はありません/],
-      ["main\npresets: p\n", /コミットの形ではありません/],
+      ["main\npresets: p\n", /\.kit-version の形が違います/],
       [`${"0".repeat(40)}\npresets: p\n`, /git fetch/],
     ] as const) {
       write(dest, ".kit-version", version);
@@ -903,19 +902,17 @@ test("--update は、コピー先の git で戻せないときと、書けない
 });
 
 test("コピー先の .claude/settings.json がシンボリックリンクなら、触らずに、足りない規則を挙げる。--update は、足りなければ 1 で終える", () => {
-  // Windows では、ファイルへのリンクを作るのに管理者の権限が要るので、ディレクトリへのリンク（junction）だけを確かめる
   withTemp((dir) => {
     const dest = join(dir, "dest");
     const shared = join(dir, "shared");
     mkdirSync(join(dest, ".claude"), { recursive: true });
     mkdirSync(shared);
-    symlinkSync(shared, join(dest, ".claude/settings.json"), "junction");
+    symlinkSync(shared, join(dest, ".claude/settings.json"));
     const r = exportTo(dest);
     assert.equal(r.status, 0, "ふつうの書き出しは 0");
     assert.match(r.stdout, /手で足してください:\n(?:.*\n)*?\s+permissions\.deny: Bash\(git commit -n\*\)\n/);
     assert.deepEqual(readdirSync(shared), [], "リンクの先に書かない");
   });
-  if (platform() === "win32") return;
   withTemp((dir) => {
     const { dest, run, save } = updatable(dir);
     const shared = join(dir, "shared.json");
@@ -946,7 +943,6 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
   const askA = { type: "prompt", prompt: "a" };
   const askB = { type: "prompt", prompt: "b" };
   const core = {
-    enabledPlugins: { "p@m": false, "q@m": false },
     permissions: { allow: ["Bash(a)", "Bash(b)"], ask: ["Bash(d)"], deny: ["Bash(c)"], defaultMode: "plan" },
     hooks: {
       // 形の違うまとまり（hooks が無い）は足さない
@@ -970,7 +966,7 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
   const before = structuredClone(settings);
   const merged = addSettings(settings, core);
   assert.deepEqual(merged, {
-    enabledPlugins: { "p@m": true, "q@m": false },
+    enabledPlugins: { "p@m": true },
     // 一覧でない既存の値は変えない
     permissions: {
       allow: ["Bash(b)", "Bash(own)", "Bash(a)"],
@@ -987,14 +983,9 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
   });
   assert.deepEqual(settings, before, "渡した設定は変えない");
   // 足せなかった規則は、足りない規則として残る（書き出しが「既存の値と違うので変えなかった規則」として出す）
-  assert.deepEqual(missingSettings(core, merged), [
-    "enabledPlugins.p@m: false",
-    "permissions.deny: Bash(c)",
-    "hooks.PostToolUse: node stop.mjs",
-  ]);
+  assert.deepEqual(missingSettings(core, merged), ["permissions.deny: Bash(c)", "hooks.PostToolUse: node stop.mjs"]);
   // 欄そのものが形の違う値なら、その欄は変えない
-  assert.deepEqual(addSettings({ enabledPlugins: [], permissions: "x", hooks: 1 }, core), {
-    enabledPlugins: [],
+  assert.deepEqual(addSettings({ permissions: "x", hooks: 1 }, core), {
     permissions: "x",
     hooks: 1,
   });
@@ -1003,7 +994,6 @@ test("既存の設定には、足りない規則だけを足す（既存の値�
     model: "x",
     permissions: { allow: ["Bash(a)"] },
   });
-  assert.deepEqual(addSettings({}, { enabledPlugins: { "p@m": false } }), { enabledPlugins: { "p@m": false } });
 });
 
 test("コピー先のシンボリックリンクの先（コピー先の外）には書かず、知らせて止まる", () => {
@@ -1012,8 +1002,7 @@ test("コピー先のシンボリックリンクの先（コピー先の外）�
     const outside = join(dir, "outside");
     mkdirSync(dest);
     mkdirSync(outside);
-    // Windows でも管理者の権限なしに作れるように、ディレクトリのリンクは junction にする（ほかの OS では無視される）
-    symlinkSync(outside, join(dest, "kit"), "junction");
+    symlinkSync(outside, join(dest, "kit"));
     const r = exportTo(dest);
     assert.equal(r.status, 1, r.stdout);
     assert.deepEqual(readdirSync(outside), [], "リンクの先に書かない");
@@ -1032,22 +1021,20 @@ test("コピー先の Project の owner が GitHub の名前の形でなけれ�
   });
 });
 
-test("足りない規則（permissions・フック・プラグイン）を挙げる", () => {
+test("足りない規則（permissions・フック）を挙げる", () => {
   const core = {
-    enabledPlugins: { "p@m": false },
     permissions: { deny: ["Bash(a)", "Bash(b)"], allow: ["Bash(c)"] },
     hooks: { Stop: [{ hooks: [{ type: "command", command: "node stop.mjs" }] }] },
   };
   assert.deepEqual(
     missingSettings(core, {
-      enabledPlugins: { "p@m": true },
       permissions: { deny: ["Bash(a)"], allow: ["Bash(c)", "Bash(d)"] },
       hooks: { Stop: [{ matcher: "x", hooks: [{ type: "command", command: "node stop.mjs" }] }] },
     }),
-    ["enabledPlugins.p@m: false", "permissions.deny: Bash(b)", "hooks.Stop: node stop.mjs"],
+    ["permissions.deny: Bash(b)", "hooks.Stop: node stop.mjs"],
   );
   assert.deepEqual(missingSettings(core, core), []);
-  assert.equal(missingSettings(core, null).length, 5, "設定の形でなければ、すべて足りない");
+  assert.equal(missingSettings(core, null).length, 4, "設定の形でなければ、すべて足りない");
 });
 
 test("kit.config.json のひな形と .kit-version（写した元のコミットと、選んだプリセット）を書く", () => {
@@ -1201,19 +1188,23 @@ test("このリポジトリの kit/manifest.json は、形が正しく、書い�
   }
 });
 
-test(".kit-version は、写した元のコミット（-dirty を含む）と選んだプリセットを書き、プリセットの行が無い古い形も読む", () => {
+test(".kit-version は、写した元のコミット（-dirty を含む）と選んだプリセットを書く。どちらかの行の形が違えば読まない", () => {
   const commit = "0123456789abcdef0123456789abcdef01234567";
   for (const version of [commit, `${commit}-dirty`]) {
     for (const presets of [[], ["node", "x"]]) {
       const text = formatKitVersion(version, presets);
       assert.equal(text, `${version}\npresets:${presets.map((p) => ` ${p}`).join("")}\n`);
       assert.deepEqual(parseKitVersion(text), { version, commit, presets });
-      // Windows のエディタで保存した（改行が CRLF の）もの
+      // 改行が CRLF のもの
       assert.deepEqual(parseKitVersion(text.replaceAll("\n", "\r\n")), { version, commit, presets });
     }
   }
-  assert.deepEqual(parseKitVersion(`${commit}\n`), { version: commit, commit, presets: null });
-  for (const text of ["main\npresets: node\n", `${commit}x\n`, `x${commit}\n`])
+  for (const text of [
+    `${commit}\n`,
+    "main\npresets: node\n",
+    `${commit}x\npresets: node\n`,
+    `x${commit}\npresets: node\n`,
+  ])
     assert.equal(parseKitVersion(text), null);
 });
 
@@ -1723,16 +1714,12 @@ test("Node の最小例で node と github を一緒に選ぶと、kit.config.js
 });
 
 /** 中核（core/ と、kit.config.json・AGENTS.md のひな形）と、github（gh/ と、その規則・ひな形の断片）、github を要る extra の元 */
-const githubSource = (withGithub = true) => {
+const githubSource = () => {
   const core = {
-    files: ["core/", ...(withGithub ? [] : ["gh/"])],
+    files: ["core/"],
     settings: "kit/settings.core.json",
     create: {
-      // 旧版（github が無い）では、GitHub の流れの審査の対象も中核のひな形にあった
-      "kit.config.json": {
-        commands: { check: "" },
-        securityReviewPaths: ["kit/", ...(withGithub ? [] : [".github/"])],
-      },
+      "kit.config.json": { commands: { check: "" }, securityReviewPaths: ["kit/"] },
       "AGENTS.md": "core/agents.md",
     },
   };
@@ -1746,7 +1733,7 @@ const githubSource = (withGithub = true) => {
     },
   };
   const extra = { description: "extra", files: ["extra/"], requires: ["github"] };
-  return { core, presets: withGithub ? { github, extra } : {} };
+  return { core, presets: { github, extra } };
 };
 
 test("--update は、選んだプリセット・コピー先で変えた kit.config.json・.claude/settings.json に足した規則を残す（検査だけでも github 付きでも）", () => {
@@ -1796,7 +1783,7 @@ test("--update は、選んだプリセット・コピー先で変えた kit.con
     });
 });
 
-test("--update は、中核から外した言語のリマインダーとプラグインの好みを、既存の移植先の Claude と Codex の設定から消さない。新しく入れる先には配らない", () => {
+test("--update は、中核から外した言語のリマインダーを、既存の移植先の Claude と Codex の設定から消さない。新しく入れる先には配らない", () => {
   withTemp((dir) => {
     const core = { files: [".codex/hooks.json", ".claude/hooks/"], settings: "kit/settings.core.json", create: {} };
     const { src, commit, runAt } = kitSource(dir, { core, presets: {} });
@@ -1804,8 +1791,7 @@ test("--update は、中核から外した言語のリマインダーとプラ�
     const codex = { hooks: { PostToolUse: [hook("ja-reminder.mjs")], Stop: [hook("stop-check.mjs")] } };
     write(src, ".codex/hooks.json", JSON.stringify(codex, null, 2));
     for (const name of ["ja-reminder.mjs", "stop-check.mjs"]) write(src, `.claude/hooks/${name}`, "\n");
-    const plugins = { "p@m": false };
-    write(src, "kit/settings.core.json", JSON.stringify({ enabledPlugins: plugins, ...codex }));
+    write(src, "kit/settings.core.json", JSON.stringify(codex));
     commit("旧版");
     const dest = join(dir, "dest");
     mkdirSync(dest);
@@ -1821,46 +1807,12 @@ test("--update は、中核から外した言語のリマインダーとプラ�
     assert.equal(r.status, 0, r.stdout + r.stderr);
     for (const file of [".codex/hooks.json", ".claude/settings.json"])
       assert.deepEqual(hookScripts(dest, file), ["ja-reminder.mjs", "stop-check.mjs"], `${file} の登録を残す`);
-    const settings: unknown = JSON.parse(readFileSync(join(dest, ".claude/settings.json"), "utf8"));
-    assert.deepEqual(field(settings, "enabledPlugins"), plugins);
 
     const fresh = join(dir, "fresh");
     mkdirSync(fresh);
     assert.equal(runAt(fresh).status, 0);
     for (const file of [".codex/hooks.json", ".claude/settings.json"])
       assert.deepEqual(hookScripts(fresh, file), ["stop-check.mjs"], `${file} に中核のフックだけ`);
-    assert.equal(
-      field(JSON.parse(readFileSync(join(fresh, ".claude/settings.json"), "utf8")), "enabledPlugins"),
-      undefined,
-    );
-  });
-});
-
-test("--update は、GitHub の流れが中核にあった旧版の書き出し先では github を選んだものとして扱い、記録し、そのファイルを移ったものと挙げずに今の版にする", () => {
-  withTemp((dir) => {
-    const { src, commit, runAt } = kitSource(dir, githubSource(false));
-    for (const file of ["core/a.md", "core/agents.md", "gh/a.md"]) write(src, file, "1\n");
-    commit("旧版");
-    const dest = join(dir, "dest");
-    mkdirSync(dest);
-    gitIn(dest, "init", "-q");
-    assert.equal(runAt(dest).status, 0);
-    assert.equal(readFileSync(join(dest, "gh/a.md"), "utf8"), "1\n");
-    gitIn(dest, "add", "-A");
-    gitIn(dest, "commit", "-qm", "旧版を入れた");
-    write(src, "kit/manifest.json", JSON.stringify(githubSource()));
-    write(src, "kit/gh.json", JSON.stringify({ permissions: { allow: ["Bash(gh pr view *)"] } }));
-    for (const file of ["gh/a.md", "gh/agents.md"]) write(src, file, "2\n");
-    commit("新版");
-
-    const r = runAt(dest, "--update");
-    assert.equal(r.status, 0, r.stdout + r.stderr);
-    assert.match(r.stdout, /プリセット github を選んだものとして扱い/);
-    assert.doesNotMatch(r.stdout, /無くなった|移った/);
-    assert.match(readFileSync(join(dest, ".kit-version"), "utf8"), /\npresets: github\n$/);
-    assert.equal(readFileSync(join(dest, "gh/a.md"), "utf8"), "2\n", "GitHub のファイルを残し、今の版にする");
-    assert.ok(permissionsOf(dest, "allow").includes("Bash(gh pr view *)"), "github の規則を足す");
-    assert.ok(!existsSync(join(dest, "extra/a.md")), "ほかのプリセットは選ばない");
   });
 });
 
@@ -1920,7 +1872,7 @@ test("移植先が kit.config.json の omit に記録して外したもの（重
     // 移植先が前から使う Git のフック（.hooks/）と、終了時にテストを動かす Claude Code のフック、自前の Node の版
     write(dest, ".hooks/pre-commit", "#!/bin/sh\npython3 -m unittest -q\n");
     write(dest, ".nvmrc", "node\n");
-    if (platform() !== "win32") chmodSync(join(dest, ".hooks/pre-commit"), 0o755);
+    chmodSync(join(dest, ".hooks/pre-commit"), 0o755);
     const ownStop = { type: "command", command: "python3 -m unittest -q" };
     write(dest, ".claude/settings.json", JSON.stringify({ hooks: { Stop: [{ hooks: [ownStop] }] } }));
     gitIn(dest, "config", "core.hooksPath", ".hooks");

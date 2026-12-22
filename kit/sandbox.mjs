@@ -40,7 +40,6 @@ import {
   issueText,
   localEndpoint,
   networkCreateArgs,
-  networkProblems,
   PROXY_PORT,
   printable,
   privatePatterns,
@@ -152,20 +151,12 @@ function ensureImage() {
   if (!ok(built)) fail("隔離環境のイメージを作れませんでした（上の出力）。");
 }
 
-/** 内部ネットワーク（外へ出られない）と、そことホストの外の両方につながるプロキシ。許可リストが変わればプロキシを作り直す */
+/**
+ * 内部ネットワーク（外へ出られない）と、そことホストの外の両方につながるプロキシ。許可リストが変わればプロキシを作り直す。
+ * すでにあるネットワークの隔離は、コンテナを動かす前に contained が確かめる
+ */
 function ensureNetwork(withProxy = true) {
-  const current = docker("network", "inspect", names.network);
-  if (ok(current) && networkProblems(parse(current), names).length) {
-    // 前の作り方（ホストにアドレスがある）のネットワークは、つないだプロキシを外してから作り直す
-    docker("rm", "-f", names.proxy);
-    const removed = docker("network", "rm", names.network);
-    if (!ok(removed)) {
-      fail(
-        `ネットワーク ${names.network} を作り直せませんでした（${removed.stderr.trim()}）。動いているコンテナを止めてから（stop）、やり直してください。`,
-      );
-    }
-  }
-  if (!ok(current) || networkProblems(parse(current), names).length) {
+  if (!ok(docker("network", "inspect", names.network))) {
     const created = docker(...networkCreateArgs(names));
     if (!ok(created)) fail(`内部ネットワークを作れませんでした（${created.stderr.trim()}）。`);
   }
@@ -402,7 +393,6 @@ if (action === "start") {
     `git init -q ${names.repo} && cd ${names.repo}`,
     `git fetch -q /tmp/repo.bundle "refs/heads/$1:refs/heads/$1" "refs/remotes/origin/${primary}:refs/remotes/origin/${primary}"`,
     `git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/${primary}`,
-    `git symbolic-ref refs/kit/checkout refs/remotes/origin/${primary}`,
     'git checkout -q "$1" && git remote add origin "$2" && git config user.name "$3" && git config user.email "$4"',
   ].join("\n");
   const steps = [
@@ -442,14 +432,13 @@ if (action === "run") {
 // （中のエージェントが書いたフック・エージェントのフック・スクリプトを、人が読む前にホストの権限で動かさないため）。取り込みは
 // 人が差分を読んでから行う（2026-12-20 に人が決定、#310）。依存のファイル（依存の追加・更新は人の承認が要るが、中のエージェントは
 // 確認なしで動くので承認を求められない）と git のフック（取り込みや push の時点で動く）の変更は、特に読むファイルとして挙げる
-// origin/HEAD を渡す前の start で作った作業ツリーには origin/HEAD が無く、origin/main だけを渡していた（#328）
 ensureNetwork(false);
 const exported = await contained(
   `${names.agent}-fetch`,
   [
     "sh",
     "-c",
-    'base=$(git symbolic-ref -q refs/remotes/origin/HEAD || echo refs/remotes/origin/main); git bundle create /tmp/out.bundle "$base..HEAD" >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle',
+    "git bundle create /tmp/out.bundle refs/remotes/origin/HEAD..HEAD >/dev/null 2>&1 || exit 3; cat /tmp/out.bundle",
   ],
   { output: "bytes" },
 );

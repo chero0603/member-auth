@@ -88,5 +88,5 @@ test("PR・週次・手動は同じ判定を毎回すべて測る", () => {
   assert.match(weekly, /workflow_dispatch:/);
   assert.match(weekly, /timeout-minutes: 8/);
   assert.match(weekly, /DECISION_REVERSE: "1"\s+run: node scripts\/measure-decisions.mjs/);
-  assert.doesNotMatch(weekly, /--since|--recent|--all|gh run list|inputs.full/);
+  assert.doesNotMatch(weekly, /analyze-mutation|gh run list|inputs.full/);
 });

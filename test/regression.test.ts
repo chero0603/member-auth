@@ -83,12 +83,9 @@ function check(t: { after: (fn: () => void) => void }, files: Record<string, str
     git("commit", "-q", "-m", "変更");
   };
   git("init", "-q", "-b", "main");
-  git("config", "core.autocrlf", "false");
   commit({ "test/fixture.test.ts": 'throw new Error("fixture failure");\n', "test/pass.test.ts": "export {};\n" });
   commit({ "src/add.ts": "export const add = (a: number, b: number) => a - b;\n", "src/old.ts": "export {};\n" });
   git("update-ref", "refs/remotes/origin/main", "HEAD");
-  git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-  git("symbolic-ref", "refs/kit/checkout", "refs/remotes/origin/main");
   git("switch", "-q", "-c", "fix/9-add");
   commit(files);
   const module = new URL("../kit/run-regression.mjs", import.meta.url).href;
@@ -96,7 +93,7 @@ function check(t: { after: (fn: () => void) => void }, files: Record<string, str
   // このテスト自体が node --test の中で動くので、内側の node --test を別の実行として動かす
   const script = `delete process.env.NODE_TEST_CONTEXT;
 const { runRegression } = await import(${JSON.stringify(module)});
-try { console.log(runRegression("fix/9-add", ${JSON.stringify(tests)})); }
+try { console.log(runRegression("fix/9-add", ${JSON.stringify(tests)}, "main")); }
 catch (e) { console.error(e.message); process.exitCode = 1; }`;
   const r = spawnSync("node", ["--no-warnings", "--input-type=module", "-e", script], {
     cwd: dir,

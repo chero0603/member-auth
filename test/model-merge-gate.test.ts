@@ -202,7 +202,7 @@ test("関門が main の版を比べなければ、今の main で確かめて�
   assert.equal(trace.at(-1), "マージする");
 });
 
-// この隙間は、マージの後始末（kit/finish-branch.mjs）が検知して確かめ直す
+// この隙間で入ったコミットは、main の audit（kit/merge.mjs --audit）が失敗させ、kit/deploy-check.mjs がデプロイを止める
 test("残る隙間: 関門を通ってから GitHub がマージするまでに main が進むと、今の main で確かめていない中身が入る（審査は守られる）", (t) => {
   const events = [...work(real), ...inTwoSteps(real)];
   const trace = counterexample(events, verified);

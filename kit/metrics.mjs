@@ -1,17 +1,12 @@
 // 開発環境の直近 30 日の数字を、GitHub とリポジトリから毎回計算して出す（/process-review が読む）。何も保存しない。
-// 使い方: node kit/metrics.mjs [--mutation]
-// --mutation を付けると、kit.config.json の mutation の対象の全体に変異を当て、生き残りの数も出す。1 時間以上かかることがあり、
-// 一時コピーで実行し、計測中に元の作業ツリーが変わると結果は使わない。未コミットの変更があれば、何も数えずに止まる
-// （kit/run-mutation.mjs）。理由を記録していない生き残りがあれば、人に聞かずに Issue を作って Backlog に置く（同じ題名の開いている
-// Issue があれば、コメントで足す）。動かすときの目安は docs/upkeep.md
+// 使い方: node kit/metrics.mjs
 // 計算（中央値・割合・2 回目の審査の判定・permissions とフックの数え方・CI の工程ごとの所要時間）は kit/metrics.ts、文書の一覧は kit/docs.mjs
 import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { agentDocs, charCount, sharedDocs } from "./docs.mjs";
-import { loadAllowed, loadConfig } from "./load-config.mjs";
-import { ciStepLines, fileSurvivors, median, mutationLines, ratio, secondReview, settingsCounts } from "./metrics.ts";
-import { runMutation } from "./run-mutation.mjs";
+import { loadConfig } from "./load-config.mjs";
+import { ciStepLines, median, ratio, secondReview, settingsCounts } from "./metrics.ts";
 
 const DAYS = 30;
 const DAY = 24 * 60 * 60 * 1000;
@@ -37,32 +32,6 @@ const duration = (ms) => {
   if (minutes < 60) return `${Math.round(minutes)} 分`;
   return minutes < 48 * 60 ? `${(minutes / 60).toFixed(1)} 時間` : `${(minutes / 60 / 24).toFixed(1)} 日`;
 };
-
-// ---------- 変異（--mutation のときだけ。作業ツリーが clean でなければ止まるので、ほかの数字より先に行う） ----------
-
-const tracked = execFileSync("git", ["ls-files", "-z"], { encoding: "utf8" }).split("\0").filter(Boolean);
-const read = (file) => readFileSync(file, "utf8");
-const { lines: mutants, left } = mutationLines(
-  process.argv.slice(2),
-  config.mutation,
-  loadAllowed(),
-  tracked,
-  read,
-  runMutation,
-  () => performance.now() / 1000,
-);
-
-// ---------- 見逃しの起票（計測の直後に行う。後の GitHub の数字が取れなくても、起票と見逃しの一覧は残る） ----------
-
-try {
-  const filed = fileSurvivors(left, (command, args, input) => execFileSync(command, args, { encoding: "utf8", input }));
-  if (filed) console.log(filed);
-} catch (e) {
-  console.error(
-    `見逃しの起票を終えられませんでした: ${e.message}\n同じ題名の開いている Issue が無ければ、次の一覧で起票する:\n${left.join("\n")}`,
-  );
-  process.exitCode = 1;
-}
 
 // ---------- GitHub ----------
 
@@ -144,6 +113,5 @@ console.log(
     `- permissions の規則: ${allow + ask + deny}（allow ${allow}・ask ${ask}・deny ${deny}）`,
     `- フック: Claude Code ${hooks}・git ${gitHooks}`,
     `- 検査（${config.commands.check}）の所要時間: ${seconds} 秒（${checkResult}）`,
-    ...mutants,
   ].join("\n"),
 );

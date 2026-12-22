@@ -1,19 +1,8 @@
 // 権限（拒否・要承認・許可）と終了時の検査の判定を、CLI ごとの答え方から分ける部品。規則は .claude/settings.json の
-// permissions を 1 か所で読み（Claude Code はそれ自体を、ほかの CLI はこのフックを通して守る）、CLI ごとにできることの違いは
-// LIMITS に書く。許可（allow）は答えず、CLI 自身の権限の判定に任せる（権限を広げない）
+// permissions を 1 か所で読む（Claude Code はそれ自体を、ほかの CLI はこのフックを通して守る。CLI ごとにできることの違いは
+// docs/dev-process.md「秘密の値とガードの設定を守っているものと、その限界」）。許可（allow）は答えず、CLI 自身の権限の判定に任せる（権限を広げない）
 import { readFileSync } from "node:fs";
 import { deny } from "./agent-io.mjs";
-
-/** CLI ごとの、フックでは守れない制約と、その代わりの扱い（2026-12-19 に各 CLI の公式の資料で確かめた） */
-export const LIMITS = {
-  claude: [],
-  copilot: [
-    "Stop の systemMessage を人に出さない。検査が上限まで失敗したら、もう 1 回だけ続けさせて、失敗したままであることを報告させる",
-  ],
-  codex: [
-    "フックから人に承認を求められない（ask を返すと、フックの失敗として道具がそのまま動く）。要承認の操作は止めて、人に頼ませる",
-  ],
-};
 
 /**
  * フックを呼んだ CLI。Copilot は COPILOT_PROJECT_DIR を、Claude Code は CLAUDE_PROJECT_DIR を渡し、Codex はどちらも渡さない。

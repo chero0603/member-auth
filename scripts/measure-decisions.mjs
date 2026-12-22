@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { loadAllowed } from "../kit/load-config.mjs";
 import { checkSurvivors } from "../kit/mutation.ts";
-import { compareSurvivors } from "../kit/node/mutate.ts";
 import { suites } from "./decision-runner.mjs";
 
 console.time("判定の変異計測");
@@ -14,7 +13,7 @@ try {
   for (const file of ["src", "kit", "test", "scripts", "package.json", "package-lock.json"]) {
     cpSync(file, join(dir, file), { recursive: true });
   }
-  symlinkSync(resolve("node_modules"), join(dir, "node_modules"), "junction");
+  symlinkSync(resolve("node_modules"), join(dir, "node_modules"));
   const result = spawnSync(
     process.execPath,
     ["kit/node/mutate.mjs", "--plugin", join(dir, "scripts/decision-runner.mjs"), ...Object.keys(suites)],
@@ -22,15 +21,6 @@ try {
   );
   if (result.status !== 0)
     throw new Error(`計測未完了 ${result.error ?? result.signal ?? result.status}\n${result.stdout}`);
-  // 引数に現行の runMutation の出力を渡すと、同じソースに当てた結果を両方向に照合する。
-  const baseline = process.argv[2];
-  if (baseline) {
-    const { previous, current } = compareSurvivors(readFileSync(baseline, "utf8"), result.stdout);
-    for (const line of current) console.error("今回だけ未検出", line);
-    if (current.length) process.exitCode = 1;
-    for (const line of previous) console.log("現行だけ未検出", line);
-    if (!previous.length && !process.exitCode) console.log("現行との検出差 0 件");
-  }
   const allowed = loadAllowed().filter(({ file }) => Object.hasOwn(suites, file));
   const { kept, left, stale } = checkSurvivors(result.stdout, allowed, (file) => readFileSync(join(dir, file), "utf8"));
   for (const { file, code, change } of stale) console.log("今回の未検出にない許容記録", file, code, change);

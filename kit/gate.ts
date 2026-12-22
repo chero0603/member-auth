@@ -1,7 +1,7 @@
 // 手元の確かめ（kit/verify.mjs）と、マージの関門（kit/merge.mjs）と、審査の合格の記録
 // （kit/review-record.mjs）が使う判定。マージの前の確かめ（e2e を含む）は手元で行い、合格を最新のコミットに local-test
 // として記録する。関門はその記録と、確かめたときの main が今の main と同じことと、審査した差分の指紋を見る
-// （マージで入る中身と、確かめた中身を同じにするため）。CI は main へのマージのあとに軽く流すだけ（docs/dev-process.md）
+// （マージで入る中身と、確かめた中身を同じにするため）。CI は PR と main で、e2e を除く検査を行う（docs/dev-process.md）
 
 export type VerifyState = {
   /** 未コミットの変更があるか */
@@ -61,23 +61,6 @@ export function localTestBlocker(
     return `local-test を確かめた後に ${branch} が進んでいます。${branch} を取り込んで push し、node kit/verify.mjs をやり直してください`;
   }
   return null;
-}
-
-/**
- * マージの後（kit/finish-branch.mjs）、main で確かめ直す理由を返す。要らなければ null。関門を通ってから GitHub がマージするまでの
- * 一瞬に別の PR が入ると、その組み合わせでは確かめていない中身が main に入る（関門では防げない）。status は PR の先頭の
- * local-test の記録、mergedOnto はマージされた直前の main の SHA（調べられなければ null）
- */
-export function mergeGap(
-  status: { state: string; description: string } | undefined,
-  mergedOnto: string | null,
-  branch = "main",
-): string | null {
-  if (status?.state !== "success") return "手元の確かめ（local-test）の合格を読めません";
-  if (!mergedOnto) return `マージされた直前の ${branch} を調べられません`;
-  return status.description === localTestDescription(mergedOnto, branch)
-    ? null
-    : `手元で確かめてからマージされるまでに、別の変更が ${branch} に入っています（確かめた ${branch} と違う）`;
 }
 
 /**

@@ -11,11 +11,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { loadConfig } from "./load-config.mjs";
 import { cleanInstall, lockfileProblems, needsCleanInstall } from "./npm.ts";
 
-const isWin = process.platform === "win32";
 /** 前に入れたときの依存のファイルの SHA-256 の控え（npm ci で node_modules を作り直すと消える） */
 const INSTALLED = "node_modules/.verify-install.json";
-/** npm を実行し、出力をそのまま画面に出す。Windows の npm は .cmd なのでシェルを通す（引数は固定の文字列だけ） */
-const npm = (...args) => spawnSync("npm", args, { stdio: "inherit", shell: isWin }).status === 0;
+/** npm を実行し、出力をそのまま画面に出す */
+const npm = (...args) => spawnSync("npm", args, { stdio: "inherit" }).status === 0;
 const stop = (message) => {
   console.error(`\n${message}`);
   process.exit(1);
@@ -42,13 +41,13 @@ const readInstalled = () => {
   }
 };
 // npm 自身の検査。node_modules が package.json・package-lock.json と合わない（足りない・余分・版が違う）と失敗する
-const treeOk = spawnSync("npm", ["ls", "--all"], { stdio: "ignore", shell: isWin }).status === 0;
+const treeOk = spawnSync("npm", ["ls", "--all"], { stdio: "ignore" }).status === 0;
 if (!needsCleanInstall({ current, installed: existsSync(INSTALLED) ? readInstalled() : null, treeOk })) process.exit(0);
 
 console.log("入れてある依存が依存のファイルと合わない（か、まだ控えが無い）ので、npm ci で入れ直します。");
 /** npm を実行し、標準出力を返す（失敗したら null。エラーの出力はそのまま画面に出す） */
 const read = (args) => {
-  const r = spawnSync("npm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"], shell: isWin });
+  const r = spawnSync("npm", args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
   return r.status === 0 ? r.stdout : null;
 };
 const problem = cleanInstall({ run: (args) => npm(...args), read });

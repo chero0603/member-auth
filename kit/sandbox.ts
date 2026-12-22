@@ -34,10 +34,10 @@ export function sandboxNames(project: string, scope: number | "login"): Names {
 }
 
 /**
- * Docker の接続先（DOCKER_HOST か、今の context の接続先）が手元のソケット（unix・npipe）か。リモートの Docker（tcp・ssh）では、
+ * Docker の接続先（DOCKER_HOST か、今の context の接続先）が手元のソケット（unix）か。リモートの Docker（tcp・ssh）では、
  * 作業ツリー・Issue の本文・ログインがほかのマシンに置かれるので、隔離に使わない（人が決めた方式はローカルの Docker）
  */
-export const localEndpoint = (endpoint: string) => /^(?:unix|npipe):\/\/./i.test(endpoint);
+export const localEndpoint = (endpoint: string) => /^unix:\/\/./i.test(endpoint);
 
 /** ホストにブリッジのアドレスを付けない指定。付けると、内部ネットワークのコンテナからホストのサービスに届く */
 const HOSTLESS = "com.docker.network.bridge.inhibit_ipv4";
@@ -52,7 +52,7 @@ export const networkCreateArgs = (names: Names) => [
   names.network,
 ];
 
-/** ネットワーク（docker network inspect）が隔離に使えない点。空なら使える（違えば作り直す） */
+/** ネットワーク（docker network inspect）が隔離に使えない点。空なら使える（あれば、エージェントを動かさずに止まる） */
 export function networkProblems(network: unknown, names: Names) {
   const n = first(network);
   return [

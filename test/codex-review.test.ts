@@ -2,7 +2,7 @@
 // のは作業ツリー（読み取りだけ）・審査に渡すファイル・~/.codex・OS の共通の場所だけ。Codex か bwrap が無いか使えないときは、
 // Codex を動かさずに代わりの審査（docs/dev-process.md の「審査の動かし方」）に戻す（終了コード 3）。本物の Codex は動かさず、
 // 一時的なディレクトリの HOME に置いた偽の codex で確かめる。bwrap の中の振る舞いは、bwrap が使える環境（Linux）でだけ確かめ
-// られる。使えない環境（Mac・Windows、bwrap の無い Linux）では、偽の codex が動かずに代わりの審査に戻ることを確かめる
+// られる。使えない環境（Mac、bwrap の無い Linux）では、偽の codex が動かずに代わりの審査に戻ることを確かめる
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync, type SpawnSyncReturns } from "node:child_process";
 import {
@@ -674,7 +674,7 @@ test("空にする場所（/tmp・/run・/var/tmp・/home）は、ほかに見�
     const record = join(p.outside, "..", "bwrap-args.txt");
     script(join(p.bin, "bwrap"), `printf '%s\\n' "$@" >> '${record}'; exit 0`);
     const r = review(p, `${p.bin}${delimiter}${join(p.home, ".codex", "bin")}`);
-    // 偽の bwrap（シェルのスクリプト）を動かせない環境（Windows（ネイティブ）など）では、Codex を動かさずに戻ったことだけを確かめる
+    // 偽の bwrap まで進まない環境では、Codex を動かさずに戻ったことだけを確かめる
     if (!existsSync(record)) {
       fellBack(p, r, /Codex で審査できません/);
       return;

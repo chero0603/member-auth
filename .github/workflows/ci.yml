@@ -35,9 +35,7 @@ jobs:
         shell: bash
         env:
           PRIMARY: ${{ github.event.repository.default_branch }}
-        run: |
-          git remote set-head origin "$PRIMARY"
-          git symbolic-ref refs/kit/checkout "refs/remotes/origin/$PRIMARY"
+        run: git remote set-head origin "$PRIMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
@@ -81,9 +79,7 @@ jobs:
         shell: bash
         env:
           PRIMARY: ${{ github.event.repository.default_branch }}
-        run: |
-          git remote set-head origin "$PRIMARY"
-          git symbolic-ref refs/kit/checkout "refs/remotes/origin/$PRIMARY"
+        run: git remote set-head origin "$PRIMARY"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version-file: .nvmrc

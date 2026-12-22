@@ -71,13 +71,7 @@ const presetsOf = (probe: Probe, missing: string[]): string[] | null => {
   const text = probe.read(".kit-version");
   const version = text === null ? null : parseKitVersion(text);
   if (version === null) {
-    missing.push(
-      ".kit-version が無いか、1 行目がコミットの形ではありません（node kit/export.mjs で書き出してください）",
-    );
-    return null;
-  }
-  if (version.presets === null) {
-    missing.push(".kit-version にプリセットの記録（presets: の行）がありません");
+    missing.push(".kit-version が無いか、形が違います（node kit/export.mjs で書き出してください）");
     return null;
   }
   return version.presets;

@@ -217,19 +217,11 @@
   },
   {
     "file": "kit/export.ts",
-    "code": "presets[name] = { ...part(`presets.${name}`, value), description: isText(description) ? description : \"\" };",
+    "code": "description: isText(description) ? description : \"\",",
     "nth": "1/1",
-    "at": 103,
+    "at": 50,
     "change": "\"\" → \"Stryker was here!\"",
     "reason": "description の形が違えば problems に入り、manifest（この値）を返さない"
-  },
-  {
-    "file": "kit/export.ts",
-    "code": "const chosen = presets.flatMap((name) => manifest.presets[name]?.files ?? []);",
-    "nth": "1/1",
-    "at": 75,
-    "change": "[] → [\"Stryker was here\"]",
-    "reason": "manifest に無いプリセットの名前のときの既定値。変異の文字列と同じ名前のファイルが無いので、どのファイルにも当たらない"
   },
   {
     "file": "kit/export.ts",
@@ -257,9 +249,9 @@
   },
   {
     "file": "kit/export.ts",
-    "code": "return { version, commit, presets: line?.slice(\"presets:\".length).split(/\\s+/).filter(Boolean) ?? null };",
+    "code": "return { version, commit, presets: line.slice(\"presets:\".length).split(/\\s+/).filter(Boolean) };",
     "nth": "1/1",
-    "at": 73,
+    "at": 72,
     "change": "/\\s+/ → /\\s/",
     "reason": "空の要素は後ろの filter(Boolean) で消えるので、空白を 1 つずつ区切っても同じ"
   },
@@ -289,9 +281,9 @@
   },
   {
     "file": "kit/metrics.ts",
-    "code": "const heading = body.split(\"\\n\", 1)[0] ?? \"\";",
+    "code": "return comments.some((body) => Number(ROUND.exec(body.split(/\\r?\\n/, 1)[0] ?? \"\")?.[1]) >= 2);",
     "nth": "1/1",
-    "at": 43,
+    "at": 79,
     "change": "\"\" → \"Stryker was here!\"",
     "reason": "split は必ず 1 つ以上の要素を返すので、見出しの既定値は使われない（型のために書いている）"
   },
@@ -321,9 +313,9 @@
   },
   {
     "file": "kit/worktree.ts",
-    "code": "const first = porcelain.split(/\\r?\\n/)[0] ?? \"\";",
+    "code": "const first = porcelain.split(\"\\n\")[0] ?? \"\";",
     "nth": "1/1",
-    "at": 46,
+    "at": 43,
     "change": "\"\" → \"Stryker was here!\"",
     "reason": "split は必ず 1 つ以上の要素を返すので、first の既定値は使われない（型のために書いている）"
   },
@@ -1090,7 +1082,7 @@
   {
     "file": "kit/mutation-watch.ts",
     "code": "} catch {",
-    "nth": "1/1",
+    "nth": "1/2",
     "at": 9,
     "change": "{ runs = null; } → {}",
     "reason": "読めなかったときの runs は、null でも未定義でも、次の配列の確かめで「調べられない」（2）になる"

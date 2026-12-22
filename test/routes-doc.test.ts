@@ -19,7 +19,6 @@ import { DISABLED_PATHS } from "../src/infra/disabled-paths.ts";
 import { appTables } from "../src/infra/schema.ts";
 import { signUpCompletion } from "../src/infra/signup-completion.ts";
 
-// fileURLToPath で取る（.pathname は Windows で /D:/… の形になり、つなぐと壊れる）
 const root = fileURLToPath(new URL("../", import.meta.url));
 
 /** src/features の routes.ts が公開する Hono の経路を、「メソッド パス」の形で集める */

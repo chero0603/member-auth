@@ -25,14 +25,13 @@ if (tool && tool !== "Bash") process.exit(0);
 const command = input?.command;
 if (typeof command !== "string") block("コマンドを確認できません。");
 
-// Read の対象をシェルから読む場合も止める。見本は実値を持たない。
+// Read の対象をシェルから読む場合も止める。
 const privatePaths = rulesOf(denyRules(), "Read").map((rule) => {
   const path = rule.replace(/^~?\//, "").replace(/\/?\*+$/, "");
   return new RegExp(`(?:^|[/\\s='"])${RegExp.escape(path)}`);
 });
 function checkPath(arg) {
-  if (privatePaths.some((path) => path.test(arg.replace(/(^|\/)\.dev\.vars\.example$/, "$1"))))
-    block("秘密の値のファイルは扱えません。");
+  if (privatePaths.some((path) => path.test(arg))) block("秘密の値のファイルは扱えません。");
 }
 
 // 検索式だけを除く。-e/-f は位置引数の後にも置け、短いオプションは連結できる。

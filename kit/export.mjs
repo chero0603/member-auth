@@ -9,8 +9,7 @@
 // - 書き出すときは、コピー先にすでにあるファイルは上書きせず、その一覧を出す（違いは --diff）
 // - --update は、.kit-version に記録した版・コピー先・今の版を、ファイルごとに git merge-file で合わせる（手元の変更は残り、
 //   ぶつかったところには印が付く）。合わせた後の確かめも、途中で止まったときのやり直しも、コピー先の git で行えるように、
-//   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す。記録した版の manifest に
-//   github のプリセットが無ければ（GitHub の流れが中核にあった旧版）、github を選んだものとして扱い、.kit-version に記録する
+//   コピー先に未コミットの変更が無いときだけ動く。今の版で無くなったファイルは消さずに一覧を出す
 // - コピー先の kit.config.json の omit に書いたもの（移植先が承認した計画で外したファイルと、そのスクリプトを呼ぶフック）は、
 //   書き出し・--update で写さず、--diff で比べない（重複を解消した設定が、もう一度の書き出しや更新で戻らないように。判定は
 //   kit/export.ts の isOmitted・withoutOmitted）。omit が保護（kit/config.ts の OMIT_GUARDS）を外そうとしていれば、書き出しと --update は止まる
@@ -83,20 +82,19 @@ if (!existsSync(dest) || !statSync(dest).isDirectory()) stop(`コピー先のデ
 
 const target = (file) => join(dest, ...file.split("/"));
 const found = (file) => lstatSync(target(file), { throwIfNoEntry: false });
-/** コピー先の .kit-version（無ければ undefined。1 行目がコミットの形でなければ null） */
+/** コピー先の .kit-version（無ければ undefined。形が違えば null） */
 const kitVersion = found(".kit-version")?.isFile()
   ? parseKitVersion(readFileSync(target(".kit-version"), "utf8"))
   : undefined;
+if (kitVersion === null) {
+  stop(
+    "コピー先の .kit-version の形が違います。1 行目は写した元のコミット、2 行目は「presets: <名前>」（プリセットを使っていなければ「presets:」）です。",
+  );
+}
 const destGit = (...a) => spawnSync("git", a, { cwd: dest, encoding: "utf8" });
 if (mode === "update") {
   if (kitVersion === undefined)
     stop("--update は、書き出した先（.kit-version があるコピー先）で使います。初めて入れるときは付けません。");
-  if (kitVersion === null) stop("コピー先の .kit-version の 1 行目が、コミットの形ではありません。");
-  if (kitVersion.presets === null) {
-    stop(
-      "コピー先の .kit-version に、プリセットの記録がありません（古い形）。2 行目に「presets: <名前>」（使っていなければ「presets:」）を足してコミットしてから実行してください。",
-    );
-  }
   presets.push(...kitVersion.presets);
   const prefix = destGit("rev-parse", "--show-prefix");
   if (prefix.status !== 0 || prefix.stdout.trim())
@@ -125,12 +123,8 @@ if (mode !== "update" && kitVersion) {
   }
   const recorded = kitVersion.presets;
   const chosen = new Set(presets);
-  if (recorded !== null && !presets.length) presets.push(...recorded);
-  else if (
-    mode === "export" &&
-    recorded !== null &&
-    (chosen.size !== new Set(recorded).size || recorded.some((n) => !chosen.has(n)))
-  ) {
+  if (!presets.length) presets.push(...recorded);
+  else if (mode === "export" && (chosen.size !== new Set(recorded).size || recorded.some((n) => !chosen.has(n)))) {
     stop(
       `コピー先の .kit-version のプリセット（${recorded.join("、") || "なし"}）と違います。プリセットを変えるときは、.kit-version の presets: の行を変えてコミットしてから --update を使ってください。`,
     );
@@ -164,20 +158,6 @@ const manifestAt = (commit) => {
   return readManifest(old.toString("utf8"), `${commit} の kit/manifest.json`);
 };
 const baseManifest = mode === "update" ? manifestAt(kitVersion.commit) : null;
-// GitHub の流れが中核にあった旧版から上げるときは、github を選んだものとして扱う（そのファイルを、選んでいないプリセットに
-// 移ったものと扱わない）
-const GITHUB = "github";
-if (
-  baseManifest &&
-  !Object.hasOwn(baseManifest.presets, GITHUB) &&
-  Object.hasOwn(manifest.presets, GITHUB) &&
-  !presets.includes(GITHUB)
-) {
-  presets.push(GITHUB);
-  console.log(
-    `.kit-version の版では GitHub の流れが中核にあったので、プリセット ${GITHUB} を選んだものとして扱い、.kit-version に記録します。`,
-  );
-}
 const lacking = missingRequires(manifest, presets);
 if (lacking.length) {
   stop(
@@ -327,8 +307,9 @@ if (mode === "diff") {
     );
   report("\nkit.config.json の omit で外したもの（写さず、比べません）:", omit);
   report("\nomit が外そうとしている、外せない保護（書き出しと --update は止まります）:", guards);
-  const recorded = kitVersion?.presets === null ? "記録なし" : kitVersion?.presets.join("、") || "なし";
-  const version = kitVersion ? `${kitVersion.version}（プリセット: ${recorded}）` : "無いか読めない";
+  const version = kitVersion
+    ? `${kitVersion.version}（プリセット: ${kitVersion.presets.join("、") || "なし"}）`
+    : "無い";
   console.log(`\n同じファイル ${same} 件。コピー先の .kit-version: ${version}、今の元: ${head}`);
   process.exit(0);
 }
