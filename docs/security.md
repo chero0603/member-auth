@@ -94,7 +94,7 @@
 | API | 受け取る値 | 返す値 | 送るメール | ログ | 置く Cookie | 守り |
 | --- | --- | --- | --- | --- | --- | --- |
 | `GET` `POST` `/api/auth/callback/:id` | LINE・Google からの code・state | 会員なら戻り先（`/mypage` など）。新しい人は会員を作らず `/?error=SIGNUP_REQUIRED`、失敗は `/?error=…` | 新しい端末の通知（会員で、初めての端末のとき）、ログイン方法の追加完了通知 | 会員なら記録（ログイン・追加）。5xx は共通の診断ログ | セッション・端末（会員）、`signup`（新しい人）。state を消す | state を Cookie と照合する。新しい会員は作らない（`src/infra/social-signup.ts`） |
-| `POST` `/api/auth/sign-in/social` | provider・戻り先（`callbackURL` など）・ID トークン | LINE・Google の認可の画面の URL（ID トークンなら会員のセッション。新しい人は登録の途中） | 新しい端末の通知（ID トークンで会員のとき） | ID トークンで会員なら記録（ログイン・追加） | state、セッション・端末、`signup` | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。画面は `/login/:provider` から呼ぶ |
+| `POST` `/api/auth/sign-in/social` | provider・戻り先（`callbackURL` など）・ID トークン | LINE・Google の認可の画面の URL（ID トークンなら会員のセッション。新しい人は登録の途中） | 新しい端末の通知・追加したら会員情報変更通知（ID トークンで会員のとき） | ID トークンで会員なら記録（ログイン・追加） | state、セッション・端末、`signup` | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。画面は `/login/:provider` から呼ぶ |
 | `GET` `/api/auth/passkey/generate-authenticate-options` | なし | パスキーでのログインのチャレンジ | なし | なし | チャレンジの Cookie | 会員の情報を返さない |
 | `POST` `/api/auth/passkey/verify-authentication` | パスキーの応答 | 会員のセッション（JSON） | 新しい端末の通知 | 記録（ログイン） | セッション・端末 | 署名を確かめる（Playwright の e2e「パスキーの登録・ログイン…」） |
 | `GET` `/api/auth/passkey/generate-register-options` | なし | 登録のチャレンジ | なし | なし | チャレンジの Cookie | ログイン中だけ |
@@ -111,7 +111,7 @@
 | `POST` `/api/auth/sign-out` | なし | ログアウトする | なし | 記録（ログアウト） | セッションを消す | 本人だけ（画面は `/logout` から呼ぶ） |
 | `POST` `/api/auth/revoke-other-sessions` | なし | ほかのセッションを消す | なし | 記録（ほかの端末のログアウト） | なし | 本人だけ（画面は `/sessions/revoke-others` から呼ぶ） |
 | `POST` `/api/auth/update-session` | 追加の項目 | 更新する | なし | なし | なし | 基本の項目は変えられない（使わない） |
-| `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | なし | ID トークンなら記録（追加） | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |
+| `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | ID トークンなら会員情報変更通知 | ID トークンなら記録（追加） | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |
 | `POST` `/api/auth/unlink-account` | providerId | ログイン方法を外す | 成功後に会員情報変更通知 | 記録（LINE・Google の解除） | なし | 本人確認が要る。直接呼ぶと最後のログイン方法も外せる（下の「残る危険」）（画面は `/unlink/:provider` から呼ぶ） |
 | `POST` `/api/auth/delete-user` | なし | 本人を退会させる | 成功後、削除前の確認済みアドレスへ退会完了通知 | 記録（退会） | セッションを消す | 本人確認（10 分以内）が要る（画面は `/account/delete` から呼ぶ） |
 | `GET` `/api/auth/delete-user/callback` | トークン | 断る | なし | なし（5xx は共通の診断ログ） | なし | 退会の確認メールを使わないので、トークンができない |

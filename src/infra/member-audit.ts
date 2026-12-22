@@ -22,16 +22,17 @@ const SESSION_ACTIONS = new Map<string, MemberAction>([
   ["/delete-user", "account.delete"],
 ]);
 
-/**
- * LINE・Google のログイン方法を作った・消したときに残す操作。作るのは、新規登録の完了（会員の作成。ログインとして残る）の
- * ほかはすべて追加（マイページからの追加、ログインのときの自動のつなぎ込み、ID トークンでの追加）。消すのは解除の API
- * だけを解除とする（退会でも消えるが、残すのは退会）
- */
+/** LINE・Google のログイン方法を作った・消したときに残す操作 */
 const ACCOUNT_ACTIONS = {
   create: { line: "account.link_line", google: "account.link_google" },
   delete: { line: "account.unlink_line", google: "account.unlink_google" },
 } as const satisfies Record<"create" | "delete", Record<"line" | "google", MemberAction>>;
-const isAccountChange = (change: keyof typeof ACCOUNT_ACTIONS, path: string) =>
+/**
+ * ログイン方法の行の作成・削除が、会員によるログイン方法の追加・解除か（操作の記録と、変更の通知に使う）。作成は、新規登録の
+ * 完了（会員の作成）のほかはすべて追加（マイページからの追加、ログインのときの自動のつなぎ込み、ID トークンでの追加）。
+ * 削除は、解除の API だけを解除とする（退会でも消えるが、解除ではない）
+ */
+export const isAccountChange = (change: keyof typeof ACCOUNT_ACTIONS, path: string) =>
   change === "create" ? path !== SIGNUP_COMPLETE_PATH : path === "/unlink-account";
 
 const isSessionAction = (ctx: { path?: string }) => SESSION_ACTIONS.has(ctx.path ?? "");

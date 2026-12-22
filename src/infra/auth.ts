@@ -23,7 +23,7 @@ import { throttleStore } from "./db/throttle.ts";
 import { DISABLED_PATHS } from "./disabled-paths.ts";
 import { iconStore, type IconStore } from "./icons.ts";
 import { sendCodeMail, sendMail } from "./mail.ts";
-import { memberAudit } from "./member-audit.ts";
+import { isAccountChange, memberAudit } from "./member-audit.ts";
 import { appTables } from "./schema.ts";
 import { signUpCompletion } from "./signup-completion.ts";
 import { type PreviewIcon, startSocialSignUp } from "./social-signup.ts";
@@ -223,8 +223,8 @@ function accountDatabaseHooks(
 ) {
   const actionHooks = (action: "create" | "delete") => ({
     before: async (account: { providerId: string; userId: string }, context: { path: string } | null) => {
-      const path = action === "create" ? "/callback/:id" : "/unlink-account";
-      if (context?.path !== path || !providerSchema.safeParse(account.providerId).success) return;
+      if (!context || !isAccountChange(action, context.path)) return;
+      if (!providerSchema.safeParse(account.providerId).success) return;
       // 停止中の会員には、LINE・Google の自動のつなぎ込みでもログイン方法を足さず、ほかのログイン方法と同じ案内にする
       // （同時の停止は、DB のトリガーでも断る。migrations/0014_member_suspension_guard.sql）
       if (action === "create" && (await memberStore(DB).find(account.userId))?.suspended)
