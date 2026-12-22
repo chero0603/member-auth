@@ -37,6 +37,7 @@ import {
 } from "../kit/export.ts";
 import { isRecord, parseKitConfig } from "../kit/config.ts";
 import { securityReviewFiles } from "../kit/gate.ts";
+import { reviewPlan } from "../kit/review-adapter.ts";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const EXPORT = join(ROOT, "kit/export.mjs");
@@ -88,6 +89,7 @@ test("中核だけでも GitHub の流れを足しても、どのファイルに
     const r = exportTo(dest);
     assert.equal(r.status, 0, r.stderr);
     assert.ok(existsSync(join(dest, "kit/run.mjs")), "kit/ を写す");
+    assert.ok(!existsSync(join(dest, "kit/codex-review.mjs")), "審査の流れを選ばなければ、Codex の審査を写さない");
     assert.deepEqual(hits(dest, FORBIDDEN), []);
   });
   withTemp((dest) => {
@@ -98,6 +100,11 @@ test("中核だけでも GitHub の流れを足しても、どのファイルに
     for (const agent of ["reviewer", "security-reviewer"]) {
       assert.ok(existsSync(join(dest, `.claude/agents/${agent}.md`)), `/pr-merge が呼ぶ審査役 ${agent} を写す`);
     }
+    // 審査の案内（kit/review-adapter.ts）が出すコマンドが、書き出した先でそのまま動く（入力が無いので使い方を出して 1 で終わる）
+    const [command = "", script = ""] = (reviewPlan("codex", true)?.agent ?? "").split(" ");
+    const review = spawnSync(command, [script], { cwd: dest, encoding: "utf8" });
+    assert.equal(review.status, 1, review.stderr);
+    assert.match(review.stderr, /^使い方: node kit\/codex-review\.mjs /);
     assert.ok(existsSync(join(dest, "docs/dev-process.md")), "開発の進め方の文書を写す");
     assert.ok(!existsSync(join(dest, "kit/npm.ts")), "Node のプリセットのファイルは写さない");
     assert.deepEqual(hits(dest, FORBIDDEN), []);

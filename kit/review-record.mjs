@@ -95,7 +95,7 @@ if (flag === "--carry") {
       return source.status === 0 && Boolean(source.stdout.split("\n")[line - 1]?.trim());
     },
     configured: Boolean(loadConfig().codeReview),
-    codexAvailable: process.platform === "linux" && existsSync("scripts/codex-review.mjs"),
+    codexAvailable: process.platform === "linux",
   });
   if (problem) stop(problem);
 }

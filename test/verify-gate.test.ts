@@ -72,25 +72,34 @@ test("変えたファイルが securityReviewPaths（/ で終わるものはデ�
   assert.deepEqual(securityReviewFiles(["kit.config.json"], []), ["kit.config.json"]);
 });
 
-test("Node のメジャー版が .nvmrc と同じなら始められる（.nvmrc は 26・v26・26.1.0 のどの形でも読む）", () => {
-  for (const nvmrc of ["26\n", "v26", "26.1.0", " 26 \n"]) {
-    assert.equal(nodeVersionBlocker(nvmrc, "26.15.0"), null, JSON.stringify(nvmrc));
+test("Node のメジャー版が版のファイルと同じなら始められる（26・v26・26.1.0 のどの形でも読む）", () => {
+  for (const text of ["26\n", "v26", "26.1.0", " 26 \n"]) {
+    assert.equal(nodeVersionBlocker(".nvmrc", text, "26.15.0"), null, JSON.stringify(text));
   }
 });
 
-test("Node のメジャー版が .nvmrc と違うときは、今の版・要る版・切り替え方を返す", () => {
-  const blocker = nodeVersionBlocker("26\n", "24.22.0") ?? "";
-  assert.match(blocker, /24\.22\.0/, "今の版");
-  assert.match(blocker, /26/, "要る版");
-  assert.match(blocker, /nvm use/, "切り替え方");
-  assert.notEqual(nodeVersionBlocker("v26", "27.0.0"), null, "新しすぎる版でも止める（CI と同じ版で確かめるため）");
+test("Node のメジャー版が版のファイルと違うときは、今の版・要る版・ファイルの名前・切り替え方を、ファイルとその中身から作る", () => {
+  for (const [file, text, wanted] of [
+    [".nvmrc", "26\n", "26"],
+    [".node-version", "v22.18.0", "22"],
+  ] as const) {
+    const blocker = nodeVersionBlocker(file, text, "24.22.0") ?? "";
+    assert.match(blocker, /^Node 24\.22\.0 で/, "今の版");
+    assert.ok(blocker.includes(`Node ${wanted}（${file}。`), `要る版とファイル: ${blocker}`);
+    assert.ok(blocker.includes(`nvm use ${wanted}`), `切り替え方: ${blocker}`);
+  }
+  assert.notEqual(
+    nodeVersionBlocker(".nvmrc", "v26", "27.0.0"),
+    null,
+    "新しすぎる版でも止める（CI と同じ版で確かめるため）",
+  );
 });
 
-test(".nvmrc から版を読めないときは、始めずに理由を返す", () => {
-  assert.match(nodeVersionBlocker("lts/*", "26.15.0") ?? "", /\.nvmrc/);
-  assert.match(nodeVersionBlocker("", "26.15.0") ?? "", /\.nvmrc/);
-  assert.match(nodeVersionBlocker("lts/*\n", "26.15.0") ?? "", /^\.nvmrc から Node の版を読めません（「lts\/\*」）/);
-  assert.match(nodeVersionBlocker("node-26", "26.15.0") ?? "", /読めません/, "版の前に余分な文字");
+test("版のファイルから版を読めないときは、始めずに、ファイルの名前と中身を入れた理由を返す", () => {
+  for (const text of ["lts/*\n", "", "node-26"]) {
+    const blocker = nodeVersionBlocker(".node-version", text, "26.15.0") ?? "";
+    assert.ok(blocker.startsWith(`.node-version から Node の版を読めません（「${text.trim()}」）`), blocker);
+  }
 });
 
 const R = "https://registry.npmjs.org";

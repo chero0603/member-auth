@@ -1,7 +1,7 @@
 // /pr-merge の正しさの審査を、Codex（既定モデル、effort は medium）で行う（kit.config.json の codeReview。#156）。
 // --agent <名前> を付けると、審査役（.claude/agents/<名前>.md の本文）を同じ形で動かす。読み取りだけのサブエージェントを
 // 持たない CLI（Codex）で、審査役を別の文脈で動かすため（#293）。
-// 使い方: node scripts/codex-review.mjs [--agent <名前>] <kit/review-input.mjs が出したパス>...
+// 使い方: node kit/codex-review.mjs [--agent <名前>] <kit/review-input.mjs が出したパス>...
 // 終了コード 0: 標準出力が審査の結果。3: Codex で審査できない（理由を標準出力に出す）ので、/pr-merge は代わりの審査
 // （docs/dev-process.md の「審査の動かし方」）に戻す。1: 呼び方の誤り（止まる）。
 //
@@ -31,11 +31,11 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 
-// パスは OS の正規化でそろえる
-const realpath = (path) => realpathSync.native(path);
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 
+/** パスは OS の正規化でそろえる */
+const realpath = (path) => realpathSync.native(path);
 const TIMEOUT_MINUTES = 15;
 const SECRET = /^(?:\.env|\.dev\.vars)/i;
 /** ~/.codex のうち、ログインのファイル（auth.json と、ログインを更新するときの鍵） */
@@ -47,7 +47,7 @@ const PROFILE = "review";
 /** Issue に書いてよい人（GitHub の author association） */
 const TRUSTED = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 
-const USAGE = "使い方: node scripts/codex-review.mjs [--agent <名前>] <kit/review-input.mjs が出したパス>...";
+const USAGE = "使い方: node kit/codex-review.mjs [--agent <名前>] <kit/review-input.mjs が出したパス>...";
 const argv = process.argv.slice(2);
 const agentName = argv[0] === "--agent" ? argv[1] : undefined;
 const files = argv[0] === "--agent" ? argv.slice(2) : argv;
@@ -331,7 +331,7 @@ ${list}
 報告するのは、この差分が持ち込んだ、次のものだけです。
 1. 実際の不具合（どの入力や手順で、何が起きるか）
 2. 脆弱性と、秘密の値や個人情報の漏れ
-3. 業務ルール（docs/rules.md）に反すること
+3. 業務ルール（kit.config.json の docs.rules の文書）に反すること
 4. 要件の完了条件を満たしていないこと（完了条件を確かめるテストが無いことを含む）
 スタイルや好み、このリポジトリの規模では起きない上限、わざと置かないと起きない形（シンボリックリンクなど）は報告しません。
 

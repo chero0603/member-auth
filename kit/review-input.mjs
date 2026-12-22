@@ -13,7 +13,7 @@
 // 変えたテストを修正前のコードで流す。落ちなければ、何も書き出さずに止まる。落ちた出力は pr-<番号>-regression.txt に書いて渡す
 import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { parseKitConfig } from "./config.ts";
 import { securityReviewFiles } from "./gate.ts";
@@ -157,7 +157,7 @@ if (!fingerprint) fail("審査する差分の指紋を作れません。");
 const verdict = reviewVerdict({ head, fingerprint, security: sensitive.length > 0 });
 console.error("審査は各役を別文脈・読み取り専用で起動。利用できない場合は停止。");
 for (const cli of ["claude", "copilot", "codex"]) {
-  const plan = reviewPlan(cli, process.platform === "linux" && existsSync("scripts/codex-review.mjs"));
+  const plan = reviewPlan(cli, process.platform === "linux");
   console.error(`${cli}: ${plan?.agent ?? "停止"} / 正しさの代替（未設定・終了3）: ${plan?.fallback ?? "停止"}`);
 }
 writeFileSync(join(dir, `pr-${number}-head.txt`), verdict);

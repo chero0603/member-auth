@@ -10,7 +10,7 @@ export function reviewPlan(cli: string, codexAvailable: boolean) {
       };
     case "codex":
       return codexAvailable
-        ? { agent: "node scripts/codex-review.mjs --agent <名前> <パス>（bwrap・読み取り専用）", fallback: null }
+        ? { agent: "node kit/codex-review.mjs --agent <名前> <パス>（bwrap・読み取り専用）", fallback: null }
         : null;
     default:
       return null;

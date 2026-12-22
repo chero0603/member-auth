@@ -8,7 +8,7 @@ test("3 CLI の独立した読み取り専用の起動方法と正しさの代�
   const codex = reviewPlan("codex", true);
   assert.match(claude?.agent ?? "", /Read・Grep・Glob/);
   assert.match(copilot?.agent ?? "", /view・grep・glob/);
-  assert.match(codex?.agent ?? "", /codex-review.mjs --agent/);
+  assert.match(codex?.agent ?? "", /^node kit\/codex-review\.mjs --agent /);
   assert.match(claude?.fallback ?? "", /code-review medium/);
   assert.match(copilot?.fallback ?? "", /code-review サブエージェント/);
   assert.equal(codex?.fallback, null);
