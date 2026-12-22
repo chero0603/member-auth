@@ -1,4 +1,4 @@
-// 端末の識別 Cookie（src/http/member.ts の currentDeviceHash）。マイページと電話番号でのログインが、この端末を見分けるのに使う
+// 端末の識別 Cookie（src/http/member.ts の currentDeviceHash）。マイページが、この端末を見分けるのに使う
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Hono } from "hono";
@@ -21,7 +21,7 @@ test("端末の Cookie の値（パーセントエンコードを戻したもの
   assert.equal(await deviceHashFor("other=1", false), "null");
 });
 
-test("壊れた端末の Cookie（パーセントエンコードとして読めない）は、Cookie が無いものとして扱う", async () => {
-  assert.equal(await deviceHashFor("mdev=%E0%A4%A", false), "null");
-  assert.equal(await deviceHashFor("__Host-mdev=%", true), "null");
+test("壊れた端末の Cookie（パーセントエンコードとして読めない）でも、エラーにせず、ほかの端末とは別のものとして扱う", async () => {
+  assert.equal(await deviceHashFor("mdev=%E0%A4%A", false), await sha256("%E0%A4%A"));
+  assert.equal(await deviceHashFor("__Host-mdev=%", true), await sha256("%"));
 });

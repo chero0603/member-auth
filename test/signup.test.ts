@@ -79,10 +79,9 @@ test("Google から戻ったとき: 確かめた識別子と、メールアド�
   );
 });
 
-test("不正なアドレス・内部用アドレスや LINE のメールは下書きにも使わない", () => {
+test("不正なアドレスや LINE のメールは下書きにも使わない", () => {
   for (const [providerId, email] of [
     ["google", "invalid"],
-    ["google", "test@noemail.invalid"],
     ["line", "taro@example.jp"],
   ] as const) {
     const data = socialSignUpData({ providerId, accountId: "1", email, profile: {} });
@@ -90,7 +89,7 @@ test("不正なアドレス・内部用アドレスや LINE のメールは下�
   }
 });
 
-test("LINE から戻ったとき: 識別子とユーザーネームを持つ（内部用のアドレスは使わず、表示名は下書きにしない）", () => {
+test("LINE から戻ったとき: 識別子とユーザーネームを持つ（仮のアドレスは使わず、表示名は下書きにしない）", () => {
   assert.deepEqual(
     socialSignUpData({
       providerId: "line",

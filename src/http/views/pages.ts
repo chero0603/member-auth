@@ -1,6 +1,6 @@
 // 複数の機能で使う画面（メールアドレスの入力、確認コードの入力、確認、お知らせ）
 import { html } from "hono/html";
-import { codeField, type FieldError, FIELDS } from "../fields.ts";
+import { type FieldError, FIELDS } from "../fields.ts";
 import { errorSummary, textField } from "./fields.ts";
 import { alert, mailHelp, postButton, resendButton, type Html } from "./layout.ts";
 
@@ -50,7 +50,7 @@ export function codeBody(
 <p>${v.destination} に6桁のコードを送りました。5分以内に入力してください。</p>
 ${errorSummary(v.errors ?? [])}${alert(v.notice, "info")}
 <form method="post" action="${v.action}" class="stack" novalidate>
-${textField(codeField("otp"), v.otp ?? "", v.errors)}
+${textField(FIELDS.otp, v.otp ?? "", v.errors)}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton(v.resendAction, "コードを再送する", v.resendWait ?? 0)}
@@ -64,11 +64,9 @@ export function confirmBody(v: {
   action: string;
   button: string;
   danger?: boolean;
-  error?: string | null;
 }): Html {
   return html`
 <h1>${v.heading}</h1>
-${alert(v.error)}
 ${v.lines.map((l) => html`<p>${l}</p>`)}
 <div class="stack">
 ${postButton(v.action, v.button, v.danger ? "btn btn-danger" : "btn")}

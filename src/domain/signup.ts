@@ -2,7 +2,7 @@
 // メールのコード・LINE・Google で本人を確かめた時点では会員を作らず、確かめた情報を期限つきで持つ。会員を作るのは登録の完了の処理だけ
 import { z } from "zod";
 import type { AppConfig } from "../config.ts";
-import { isEmail, isPlaceholderEmail } from "./email.ts";
+import { isEmail } from "./email.ts";
 import { lineUsername } from "./fields.ts";
 import { iconSourceUrl } from "./icon.ts";
 import { cleanName } from "./member.ts";
@@ -99,7 +99,7 @@ export function socialSignUpData(v: {
   const providerId = signUpProvider.safeParse(v.providerId);
   if (!providerId.success || !v.accountId) return null;
   const email = v.email.normalize("NFKC").trim().toLowerCase();
-  const draftEmail = providerId.data === "google" && isEmail(email) && !isPlaceholderEmail(email) ? email : null;
+  const draftEmail = providerId.data === "google" && isEmail(email) ? email : null;
   const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
   const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
   const username = providerId.data === "line" ? lineUsername(v.profile["name"]) : undefined;

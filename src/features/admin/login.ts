@@ -7,7 +7,6 @@ import { codeLogin } from "../../http/code-login.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import type { FieldError } from "../../http/fields.ts";
 import { render } from "../../http/render.ts";
-import { NOTICE_OTP_TYPE } from "../../http/send-code.ts";
 import { adminReturnPath, adminSession } from "./session.ts";
 import { adminLoginBody, adminPasskeyBody } from "./views.ts";
 
@@ -35,17 +34,7 @@ adminLogin.route(
     path: "/admin/login",
     role: "admin",
     canUseCode: async (c, email) => canRegisterAsAdmin(await c.var.store.admins.findByEmail(email)),
-    send: async (c, email, allowed) => {
-      const { api } = c.var.adminAuth;
-      if (allowed) await api.sendVerificationOTP({ body: { email, type: "sign-in" } });
-      else await api.createVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE } });
-    },
-    verify: (c, email, otp, allowed) => {
-      const { api } = c.var.adminAuth;
-      return allowed
-        ? api.signInEmailOTP({ body: { email, otp }, headers: c.req.raw.headers, asResponse: true })
-        : api.checkVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE, otp }, asResponse: true });
-    },
+    api: (c) => c.var.adminAuth.api,
     loginPage,
     done: "/admin/passkey",
   }),

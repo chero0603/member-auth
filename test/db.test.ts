@@ -226,14 +226,14 @@ test("回数制限: 上限と間隔の中で 1 回分ずつ数え、窓が過ぎ
 test("回数制限: 間隔の決め方（無し・1 つ・送った回数ごと。最後より後は最後の値）ごとに、SQL が判定と食い違わない", async () => {
   for (const [minGapSec, gaps] of [
     [undefined, [0, 0, 0, 0]],
-    [20, [20, 20, 20, 20]],
+    [[20], [20, 20, 20, 20]],
     [
       [10, 20, 30],
       [10, 20, 30, 30],
     ],
-  ] as const) {
+  ] satisfies [number[] | undefined, number[]][]) {
     const throttle = throttleStore(members().binding);
-    const limit = { windowSec: 3600, max: 9, ...(minGapSec === undefined ? {} : { minGapSec: [minGapSec].flat() }) };
+    const limit = { windowSec: 3600, max: 9, ...(minGapSec ? { minGapSec } : {}) };
     let now = T0;
     const take = (at: number) => throttle.take([{ key: "k", limit }], at);
     assert.deepEqual(await take(now), { ok: true });
@@ -243,14 +243,6 @@ test("回数制限: 間隔の決め方（無し・1 つ・送った回数ごと�
       assert.deepEqual(await take(now), { ok: true }, `${JSON.stringify(minGapSec)} ${gap}`);
     }
   }
-  const single = throttleStore(members().binding);
-  const limit = { windowSec: 3600, max: 9, minGapSec: 20 };
-  assert.deepEqual(await single.take([{ key: "k", limit }], T0), { ok: true });
-  assert.deepEqual(await single.take([{ key: "k", limit }], T0 + 19_999), {
-    ok: false,
-    reason: "gap",
-    retryAfterSec: 1,
-  });
 });
 
 test("回数制限をまとめて確かめる: 1 つでもかかれば、どれにも足さない。理由は並べた順で最初にかかったもの", async () => {

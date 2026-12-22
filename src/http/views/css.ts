@@ -42,7 +42,7 @@ dd,.alert,p{overflow-wrap:anywhere}
 dl{margin:0}dt{font-size:15px;color:#555}dd{margin:0 0 12px}
 .help{margin:16px 0;font-size:16px}
 .pair{display:flex;gap:12px}.pair>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:8px}
-.stack>p.hint,.stack>p.sub{margin:-8px 0 0}
+.stack>p.hint{margin:-8px 0 0}
 .field{display:flex;flex-direction:column;gap:6px;min-width:0}
 .verified-email dt{font-size:inherit;font-weight:700;color:inherit}
 .verified-email dd{margin:0;padding:12px 16px;border-radius:12px;background:#e9edeb;font-size:20px}

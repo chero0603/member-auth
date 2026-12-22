@@ -94,7 +94,7 @@
 | `GET` `/api/auth/passkey/list-user-passkeys` | なし | 本人のパスキー | なし | なし | なし | 本人のものだけ |
 | `POST` `/api/auth/passkey/update-passkey` | id・名前 | 名前を変える | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/passkey/delete-passkey` | id | 削除する | 成功後に会員情報変更通知 | 記録（パスキーの削除） | なし | 本人のものだけ。本人確認が要る（`hooks.before`）（画面は `/passkeys/:id/delete` から呼ぶ） |
-| `GET` `POST` `/api/auth/get-session` | なし | 本人のセッションと会員の情報（JSON。以前の会員情報に残る LINE・Google の画像の URL（`image`）は返さない） | なし | なし | セッションの延長 | 本人だけ。`no-store`（使わない。画面はサーバーの中で呼ぶ） |
+| `GET` `POST` `/api/auth/get-session` | なし | 本人のセッションと会員の情報（JSON。使わない欄の `image` は返さない） | なし | なし | セッションの延長 | 本人だけ。`no-store`（使わない。画面はサーバーの中で呼ぶ） |
 | `GET` `/api/auth/list-sessions` | なし | 本人のセッション | なし | なし | なし | ログインから 10 分以内だけ（使わない） |
 | `GET` `/api/auth/list-accounts` | なし | 本人のログイン方法 | なし | なし | なし | 本人だけ（使わない） |
 | `GET` `/api/auth/account-info` | accountId | 本人の LINE・Google のプロフィール | なし | なし | なし | 本人のアカウントだけ（使わない） |

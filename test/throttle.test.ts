@@ -86,15 +86,6 @@ test("IPv4（IPv6 に入れた形を含む）は、アドレスごとに数え�
   assert.equal(limitKeyIp("unknown"), "unknown", "読めない値はそのまま（ひとまとめに数える）");
 });
 
-test("送るたびに変わらない間隔（数）を決めた制限は、何回目でも同じだけ空ける", () => {
-  const fixed: Limit = { windowSec: 3600, max: 5, minGapSec: 30 };
-  for (const count of [1, 4]) {
-    const row = { count, windowStart: 0, lastAt: 100 * S };
-    assert.deepEqual(judge(row, fixed, 130 * S - 1), { ok: false, reason: "gap", retryAfterSec: 1 }, `${count} 回`);
-    assert.deepEqual(judge(row, fixed, 130 * S), { ok: true }, `${count} 回`);
-  }
-});
-
 test("IPv6 の形でない値は、/64 にまとめず、そのまま数える（別の送り元を 1 つにまとめない）", () => {
   for (const [ip, why] of [
     ["g001:db8:1:2:0:0:0:1", "先頭に 16 進でない文字"],

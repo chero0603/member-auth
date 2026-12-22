@@ -9,11 +9,10 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { sha256 } from "../../domain/hash.ts";
 import { maskEmail } from "../../domain/email.ts";
-import { normalizeField } from "../../domain/fields.ts";
+import { mobilePhone, normalizeField } from "../../domain/fields.ts";
 import { cleanKana } from "../../domain/kana.ts";
 import { accountRegisteredMail } from "../../domain/mail.ts";
 import { cleanName } from "../../domain/member.ts";
-import { normalizePhone } from "../../domain/phone.ts";
 import {
   reusableAt,
   SIGNUP_ACCOUNT_TAKEN,
@@ -40,7 +39,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, NOTICE_OTP_TYPE, sendLoginCode, sendSignUpTakenNotice } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { cancelSignUp, discardSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
+import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { signUpBody, type SignUpView, signUpVerifyBody } from "./views.ts";
@@ -137,7 +136,7 @@ const shownValues = (values: SignUpValues): SignUpView["values"] => ({
  */
 async function signUpErrors(c: C, values: SignUpValues, needEmail: boolean): Promise<FieldError[]> {
   const errors = checkFields(signUpFields(needEmail), values);
-  const phone = normalizePhone(values.phone);
+  const phone = mobilePhone(values.phone);
   if (phone && !errors.some((e) => e.field === "phone")) {
     const limited = await takenCheckLimit(c);
     if (limited) errors.push(...errorOn("phone", limited));
@@ -152,7 +151,7 @@ function memberFields(values: SignUpValues): MemberFields | null {
   const givenName = cleanName(values.givenName);
   const familyNameKana = cleanKana(values.familyNameKana);
   const givenNameKana = cleanKana(values.givenNameKana);
-  const phoneNumber = normalizePhone(values.phone);
+  const phoneNumber = mobilePhone(values.phone);
   return familyName && givenName && familyNameKana && givenNameKana && phoneNumber
     ? { familyName, givenName, familyNameKana, givenNameKana, phoneNumber }
     : null;
@@ -217,7 +216,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
   await finish();
   const iconFailed = await finishIcon(c, s, res);
   // 登録の完了を、確認済みメールアドレスに知らせる
-  sendLater(c)(accountRegisteredMail(c.env.config, email, formatJst(new Date())), "会員登録完了通知");
+  sendLater(c)(accountRegisteredMail(c.env.config, email, formatJst(new Date())));
   return redirectWithCookies(
     c,
     iconFailed ? "/mypage?done=registered-icon-failed" : "/mypage?done=registered",
@@ -377,7 +376,7 @@ signup.post("/signup/verify", async (c) => {
   const s = await enteredSignUp(c);
   if (s instanceof Response) return s;
   const { otp } = await readForm(c, otpForm);
-  const invalid = checkFields([codeField("otp")], { otp });
+  const invalid = checkFields([FIELDS.otp], { otp });
   if (invalid.length) return verifyPage(c, s.entered, { errors: invalid, otp });
   const verdict = await verifyCode(c, s.entered, otp);
   if (verdict.kind === "error") return verifyPage(c, s.entered, { errors: errorOn("otp", verdict.message), otp });

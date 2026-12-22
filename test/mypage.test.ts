@@ -363,7 +363,7 @@ test("10 分を過ぎた重要な操作は、開いても送っても本人確�
   assert.equal(rows(app, "passkey", "id").length, 1);
 });
 
-test("/api/me: 会員の情報を返す。内部用のメールアドレスは出さず、足りない項目は null にする", async (t) => {
+test("/api/me: 会員の情報を返す。足りない項目は null にする", async (t) => {
   const { app, tab } = await signedIn(t);
   const body = async (): Promise<unknown> => JSON.parse((await tab.get("/api/me")).text);
   const full = {
@@ -386,16 +386,15 @@ test("/api/me: 会員の情報を返す。内部用のメールアドレスは�
   assert.deepEqual(await body(), { ...full, phoneNumber: null, onboarded: false }, "電話番号だけで決まる");
   app.db
     .prepare(
-      'UPDATE "user" SET "email" = ?, "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = \'09011112222\'',
+      'UPDATE "user" SET "emailVerified" = 0, "familyName" = NULL, "givenName" = NULL, "familyNameKana" = NULL, "givenNameKana" = NULL, "phoneNumber" = \'09011112222\'',
     )
-    .run("line-x@noemail.invalid");
+    .run();
   assert.deepEqual(await body(), {
     ...full,
     familyName: null,
     givenName: null,
     familyNameKana: null,
     givenNameKana: null,
-    email: null,
     emailVerified: false,
   });
   const none = await app.browser().get("/api/me");

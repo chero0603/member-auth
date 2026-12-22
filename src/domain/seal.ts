@@ -1,5 +1,7 @@
 // Cookie に置く値の暗号化（AES-GCM）。中身は利用者にも読めず、書き換えると読めない。鍵は秘密の値から HKDF で作る。
 // name（Cookie の名前）を暗号文に結び付け、ある Cookie の値を別の Cookie に付け替えても読めないようにする
+import { fromBase64Url, toBase64Url } from "./base64url.ts";
+
 const encoder = new TextEncoder();
 const IV_BYTES = 12;
 
@@ -13,15 +15,6 @@ async function keyOf(secret: string): Promise<CryptoKey> {
     ["encrypt", "decrypt"],
   );
 }
-
-const toBase64Url = (bytes: Uint8Array) =>
-  btoa(String.fromCharCode(...bytes))
-    .replace(/\+/g, "-")
-    .replace(/\//g, "_")
-    .replace(/=+$/, "");
-
-const fromBase64Url = (text: string) =>
-  Uint8Array.from(atob(text.replace(/-/g, "+").replace(/_/g, "/")), (ch) => ch.charCodeAt(0));
 
 /** value を暗号化した文字列（base64url。Cookie にそのまま置ける）。同じ値でも毎回違う */
 export async function seal(secret: string, name: string, value: string): Promise<string> {

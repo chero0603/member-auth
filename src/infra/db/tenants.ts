@@ -4,14 +4,10 @@ import { z } from "zod";
 import { TENANT_INVITE_DAYS, TENANT_ROLE_IDS } from "../../domain/tenant.ts";
 import type { Actor } from "../../domain/audit.ts";
 import { recordIfChanged } from "./audit-log.ts";
-import { all, flag, one } from "./rows.ts";
+import { all, flag, nullableDate, one } from "./rows.ts";
 
-const date = z
-  .string()
-  .nullable()
-  .transform((v) => (v === null ? null : new Date(v)));
 const role = z.enum(TENANT_ROLE_IDS);
-const tenantRow = z.object({ id: z.string(), name: z.string(), disabledAt: date });
+const tenantRow = z.object({ id: z.string(), name: z.string(), disabledAt: nullableDate });
 const membershipRow = tenantRow.extend({ role });
 
 /** 停止されていない事業者の、期限内の参加待ちの招待（SQL の条件。i は tenantInvitation、now は今の時刻の引数） */

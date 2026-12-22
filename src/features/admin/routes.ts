@@ -6,7 +6,7 @@ import { ACTOR_TYPE_IDS, ACTOR_TYPES } from "../../domain/audit.ts";
 import { adminInviteMail } from "../../domain/mail.ts";
 import { formatJst } from "../../domain/ua.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
+import { checkSendableEmail, errorOn, type FieldError } from "../../http/fields.ts";
 import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { actorOf } from "../../http/actor.ts";
@@ -75,16 +75,8 @@ admin.post(`${ADMINS}/invite`, async (c) => {
   const s = await requireAdmin(c, { fresh: true, next: ADMINS });
   if (s instanceof Response) return s;
   const { email } = await readForm(c, emailForm);
-  const invalid = checkFields([FIELDS.email], { email });
+  const invalid = checkSendableEmail(email);
   if (invalid.length) return adminsPage(c, s.user.id, invalid, email);
-  // Better Auth がコードを送れない形（ピリオドの連続など）は、招待しても参加できない
-  if (!z.email().safeParse(email).success)
-    return adminsPage(
-      c,
-      s.user.id,
-      errorOn("email", "このメールアドレスは管理画面では使えません。別のメールアドレスを入力してください。"),
-      email,
-    );
   if (!(await c.var.store.admins.invite(email, actorOf(c, "admin", s.user.id))))
     return adminsPage(c, s.user.id, errorOn("email", "このメールアドレスは、すでに管理者です。"), email);
   await c.var.queueMail(adminInviteMail(c.env.config, email));

@@ -8,7 +8,7 @@ const BATCH_SIZE = 10;
 /** メールを送信待ちとして永続化する */
 export const enqueueMail = (db: D1Database, mail: Mail, now = new Date()) => mailOutboxStore(db).enqueue(mail, now);
 
-/** 退会を受け付けた後、削除成功まで送信しない通知を準備する */
+/** 操作の前に通知を準備する。操作が成功して activateMail を呼ぶまで送信しない */
 export const prepareMail = (db: D1Database, mail: Mail, now = new Date()) =>
   mailOutboxStore(db).enqueue(mail, now, "prepared");
 

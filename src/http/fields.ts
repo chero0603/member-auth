@@ -1,4 +1,5 @@
 // 画面で使う入力欄の定義（ラベル・決まり・ヒント・自動入力）と、送られた値の確かめ。HTML にするのは views/fields.ts
+import { z } from "zod";
 import { type FieldRule, fieldError } from "../domain/fields.ts";
 
 /** 誤りに添える案内のリンク（お問い合わせ先など）。text のあとに、label のリンクを続ける */
@@ -94,19 +95,17 @@ export const FIELDS = {
     autocomplete: "tel-national",
     inputmode: "tel",
   },
+  otp: {
+    id: "otp",
+    label: "確認コード",
+    rule: "code",
+    hint: "メールに届いた6桁の数字",
+    autocomplete: "one-time-code",
+    inputmode: "numeric",
+    maxlength: 12,
+    code: true,
+  },
 } satisfies Record<string, FieldSpec>;
-
-/** 確認コードの欄（id は otp か emailOtp） */
-export const codeField = (id: string, label = "確認コード"): FieldSpec => ({
-  id,
-  label,
-  rule: "code",
-  hint: "メールに届いた6桁の数字",
-  autocomplete: "one-time-code",
-  inputmode: "numeric",
-  maxlength: 12,
-  code: true,
-});
 
 /** 欄に結び付く誤り（message が null なら誤りなし） */
 export const errorOn = (field: string, message: string | null): FieldError[] => (message ? [{ field, message }] : []);
@@ -120,3 +119,10 @@ export const checkFields = (specs: FieldSpec[], values: Record<string, string>):
     const message = fieldError(s.rule, s.label, values[s.id]);
     return message ? [{ field: s.id, message }] : [];
   });
+
+/** 招待や変更の宛先のメールアドレスを確かめる。Better Auth がコードを送れない形（ピリオドの連続など）も、使えないので断る */
+export const checkSendableEmail = (email: string): FieldError[] => {
+  const invalid = checkFields([FIELDS.email], { email });
+  if (invalid.length || z.email().safeParse(email).success) return invalid;
+  return errorOn("email", "このメールアドレスは使えません。別のメールアドレスを入力してください。");
+};

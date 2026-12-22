@@ -342,10 +342,8 @@ test("ログインの画面に戻ったときの誤りの文", async (t) => {
   for (const [code, text] of [
     ["access_denied", "ログインがキャンセルされました。もう一度お試しください。"],
     ["account_not_linked", "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。"],
-    ["account%20not%20linked", "同じメールアドレスの会員情報がすでにあります。前回と同じ方法でログインしてください。"],
     ["account_already_linked_to_different_user", "このアカウントは、すでに別の会員情報で使われています。"],
     ["unable_to_link_account", "ログイン方法を追加できませんでした。もう一度お試しください。"],
-    ["session_expired", "ログインの有効期限が切れました。もう一度ログインしてください。"],
     [
       "signup_expired",
       "会員登録の手続きの有効期限（1時間）が切れました。お手数ですが、もう一度はじめからお試しください。",
@@ -569,8 +567,8 @@ test("入口: 5 分ごとの処理は、送信待ち通知を再試行する", a
 });
 
 test("入力欄の定義: ラベル・決まり・自動入力・キーボードの種類・長さと、書き方の例", async () => {
-  const { codeField, FIELDS } = await import("../src/http/fields.ts");
-  const fields: FieldSpec[] = [...Object.values(FIELDS), codeField("otp"), codeField("emailOtp", "メールのコード")];
+  const { FIELDS } = await import("../src/http/fields.ts");
+  const fields: FieldSpec[] = Object.values(FIELDS);
   assert.deepEqual(
     fields.map((f) => [f.id, f.label, f.rule, f.type, f.autocomplete, f.inputmode, f.maxlength, f.code]),
     [
@@ -584,7 +582,6 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
       ["email", "メールアドレス", "email", "email", "email", "email", undefined, undefined],
       ["phone", "携帯電話番号", "phone", "tel", "tel-national", "tel", undefined, undefined],
       ["otp", "確認コード", "code", undefined, "one-time-code", "numeric", 12, true],
-      ["emailOtp", "メールのコード", "code", undefined, "one-time-code", "numeric", 12, true],
     ],
   );
   assert.deepEqual(Object.keys(FIELDS), [
@@ -597,6 +594,7 @@ test("入力欄の定義: ラベル・決まり・自動入力・キーボード
     "reason",
     "email",
     "phone",
+    "otp",
   ]);
   assert.deepEqual(
     fields.slice(0, 10).map((f) => f.hint),

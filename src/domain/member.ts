@@ -1,7 +1,6 @@
 // 会員の登録状態と、使えるログイン方法の規則
 import { z } from "zod";
 import type { AppConfig } from "../config.ts";
-import { isPlaceholderEmail } from "./email.ts";
 import { fieldError, normalizeField } from "./fields.ts";
 
 /** 会員（Better Auth の user のうち、ここで使う項目） */
@@ -11,7 +10,7 @@ export type Member = {
   email: string;
   emailVerified: boolean;
   createdAt: Date;
-  /** ハイフンなしの 11 桁（src/domain/phone.ts）。確認コードでは確かめない連絡先 */
+  /** ハイフンなしの 11 桁（src/domain/fields.ts の mobilePhone）。確認コードでは確かめない連絡先 */
   phoneNumber?: string | null | undefined;
   familyName?: string | null | undefined;
   givenName?: string | null | undefined;
@@ -36,9 +35,9 @@ export const phoneOf = (user: Member) => user.phoneNumber || null;
 export const cleanName = (value: unknown): string | null =>
   fieldError("name", "", value) === null ? normalizeField("name", value) : null;
 
-/** メールのコードでログインできる状態か（送信が設定済みで、確認済みの実アドレスがある） */
-export const canUseEmailLogin = (config: AppConfig, user: Member) =>
-  mailEnabled(config) && user.emailVerified && !isPlaceholderEmail(user.email);
+/** メールのコードでログインできる状態か（送信が設定済みで、確認済みのアドレスがある）。通知のメールを送れるかの判定も同じ */
+export const canUseEmailLogin = (config: AppConfig, user: Pick<Member, "emailVerified">) =>
+  mailEnabled(config) && user.emailVerified;
 
 /**
  * 会員登録が済んでいるか。必須の項目は会員を作る時点でそろっていて（docs/rules.md「会員登録の流れ」）、あとで無くなるのは、

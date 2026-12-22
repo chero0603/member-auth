@@ -67,7 +67,7 @@ await step(
     const secrets = new Set([EMAIL, NEW_EMAIL, PHONE_A.stored, PHONE_A2.stored]);
     for (let i = 0; i < freshPhones; i++) secrets.add(`0702100${String(i).padStart(4, "0")}`);
     for (const m of q('SELECT "email", "phoneNumber" FROM "user"')) {
-      if (!m.email.endsWith("@noemail.invalid")) secrets.add(m.email.toLowerCase());
+      secrets.add(m.email.toLowerCase());
       if (m.phoneNumber) secrets.add(m.phoneNumber);
     }
     for (const m of mails(0)) {

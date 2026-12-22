@@ -15,3 +15,9 @@ export async function all<T>(stmt: D1PreparedStatement, schema: z.ZodType<T>): P
 
 /** SQLite の真偽値（0 / 1） */
 export const flag = z.number().transform((n) => n !== 0);
+
+/** ISO 8601 の文字列で持つ日時。無ければ null */
+export const nullableDate = z
+  .string()
+  .nullable()
+  .transform((v) => (v === null ? null : new Date(v)));

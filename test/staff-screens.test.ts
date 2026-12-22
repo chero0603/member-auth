@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { startApp } from "./app.ts";
-import { lastCode } from "./flows.ts";
+import { lastCode, screen, wrongCode } from "./flows.ts";
 
 const OWNER = "owner@example.jp";
 const NEWCOMER = "new@example.jp";
@@ -51,6 +51,34 @@ test("操作の記録の書き込みが失敗しても、作った招待のメ�
     app.mails().some((m) => m.to === NEWCOMER && /事業者の担当者への招待/.test(m.subject)),
     "招待のメールが送られている",
   );
+});
+
+test("スタッフでも招待でもない人にも、コードを間違えたときに同じ誤りを同じ回数で返し、メールは送らない", async (t) => {
+  const { app } = await signedInOwner(t);
+  /** 間違ったコードを続けて送ったときの、状態コードと誤りの文 */
+  const wrongs = async (email: string) => {
+    const tab = app.browser();
+    assert.equal((await tab.post("/staff/login", { email })).location, "/staff/login/code");
+    await app.settle();
+    const otp = app.mails().at(-1)?.to === email ? wrongCode(app) : "000000";
+    const shown: [number, ReturnType<typeof screen>["errors"]][] = [];
+    for (let i = 0; i < 4; i++) {
+      const page = screen(await tab.post("/staff/login/verify", { otp }));
+      shown.push([page.status, page.errors]);
+    }
+    return shown;
+  };
+  // OWNER にはログインのコードを送ったばかりなので、招待中の人で比べる
+  app.db
+    .prepare(
+      'INSERT INTO "tenantInvitation" ("id", "organizationId", "email", "role", "status", "expiresAt", "createdAt", "inviterId") VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    )
+    .run("i1", "t1", NEWCOMER, "member", "pending", "2999-01-01T00:00:00.000Z", new Date().toISOString(), "s1");
+  const known = await wrongs(NEWCOMER);
+  assert.match(known[0]?.[1]["otp"] ?? "", /コードが違います/);
+  assert.match(known[3]?.[1]["otp"] ?? "", /3回間違えた/);
+  assert.deepEqual(await wrongs("stranger@example.jp"), known);
+  assert.ok(!app.mails().some((m) => m.to === "stranger@example.jp"));
 });
 
 test("スタッフの操作は、スタッフの操作として、対象の種類と端末名つきで記録する", async (t) => {

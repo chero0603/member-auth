@@ -16,7 +16,7 @@ export async function cleanup(db: D1Database) {
     db.prepare('DELETE FROM "rateLimit" WHERE "lastRequest" < ?').bind(now - 864e5),
     // 端末の Cookie の有効期限（400日）を過ぎた記録
     db.prepare('DELETE FROM "knownDevice" WHERE "lastSeenAt" < ?').bind(iso(now - 400 * 864e5)),
-    // 退会が失敗した後に残った、送信前の通知だけを回収する
+    // 操作（退会、ログイン方法・パスキーの変更）が失敗して残った、送信前の通知だけを消す
     db.prepare('DELETE FROM "mailOutbox" WHERE "state" = ? AND "nextAttemptAt" < ?').bind("prepared", iso(now - 864e5)),
   ]);
 }

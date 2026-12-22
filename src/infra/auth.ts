@@ -8,7 +8,6 @@ import { emailOTP } from "better-auth/plugins/email-otp";
 import { passkey } from "@better-auth/passkey";
 import { z } from "zod";
 import type { Bindings } from "../config.ts";
-import { isPlaceholderEmail } from "../domain/email.ts";
 import { randomToken, sha256 } from "../domain/hash.ts";
 import { accountDeletedMail, memberChangedMail, newDeviceMail, otpMail, type Mail } from "../domain/mail.ts";
 import { canUseEmailLogin, mailEnabled, providerSchema, SUSPENDED } from "../domain/member.ts";
@@ -54,9 +53,10 @@ function socialProviders(secrets: Bindings["secrets"]) {
             // LINE からはメールアドレスを受け取らない（email 権限の申請も不要）。
             // LINE のメールアドレスは「未確認」扱いになり、同じアドレスでメールのコードで
             // ログインされると Better Auth が LINE の連携を消してしまうため。
-            // メールアドレスはマイページで確認コードを使って登録してもらう。
+            // メールアドレスは、新規登録の画面で確認コードを使って登録してもらう。
             disableDefaultScope: true,
             scope: ["openid", "profile"],
+            // Better Auth はメールアドレスの無い認証を断るので、仮の値を渡す（会員には保存しない）
             mapProfileToUser: (profile) => ({
               email: `line-${profile.sub}@noemail.invalid`,
               emailVerified: false,
@@ -191,7 +191,7 @@ async function notifyNewDevice(
   runInBackground: (p: Promise<unknown>) => void,
   log: Logger,
 ) {
-  if (!mailEnabled(config) || !user.emailVerified || isPlaceholderEmail(user.email)) return;
+  if (!canUseEmailLogin(config, user)) return;
   const allowed = await throttleStore(DB).take([{ key: `notify:${user.id}`, limit: { windowSec: 3600, max: 3 } }]);
   if (!allowed.ok) return;
   const child = log.background();
@@ -206,11 +206,7 @@ async function notifyNewDevice(
 type TrackCode = (sending: Promise<void>) => Promise<void>;
 
 /** 退会した会員のうち、後片付けに使う値（Better Auth が渡す会員の情報から読む） */
-const deletedUser = z.object({
-  iconKey: z.string().nullish(),
-  email: z.string(),
-  emailVerified: z.boolean(),
-});
+const deletedUser = z.object({ iconKey: z.string().nullish() });
 
 const accountNotificationKey = (action: string, context: { path: string } | null, userId: string, providerId: string) =>
   `${action}:${context?.path ?? ""}:${userId}:${providerId}`;
@@ -339,7 +335,7 @@ function betterAuthFor(
       accountLinking: {
         enabled: true,
         // Google は上の判定と既存会員側の確認が両方必要なため、信頼済みに含めない。
-        // LINE は会員ごとの内部用アドレスしか持たないので、メールアドレスで別の会員に
+        // LINE には会員ごとに違う仮のアドレスを渡すので、メールアドレスで別の会員に
         // つながることはない。LINE のアドレスは常に「未確認」なので、マイページからの
         // 追加登録を通すために信頼済みに含める。
         trustedProviders: ["line"],
