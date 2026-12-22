@@ -262,25 +262,36 @@ test("名前の途中までの拒否の規則（.env.* だけの移植先など�
   assert.equal(shell("cat .environments"), null);
 });
 
-test("git clean は、強制の削除（-f を含むオプションか --force）だけを止め、確認だけの実行はパスに f があっても通す（#404）", () => {
+test("git clean は、最初の引数が -n か --dry-run の確認だけの実行を通し、ほかはすべて止める。clean という名前だけの語では止めない（#404）", () => {
   const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
   for (const command of [
     "git clean -f",
     "git clean -fd",
-    "git clean -fdx",
     "git clean -xdf",
     "git clean -Xdf src",
     "git clean -d -x -f",
     "git clean --force -d",
+    "git clean --forc",
+    "git clean -dfe.local",
+    "git clean -den",
+    "git clean -f -e -n",
+    "git clean",
+    "git -C kit clean -df",
+    "git -c clean.requireForce=false clean",
     "cd kit && git clean -df",
   ])
-    assert.match(shell(command) ?? "", /git clean/, command);
+    assert.match(shell(command) ?? "", /git clean -n/, command);
   for (const command of [
     "git clean -n",
     "git clean -nd src/features",
-    "git clean --dry-run",
+    "git clean -xdn",
+    "git clean --dry-run -d",
     "git clean -n -- foo.txt",
-    "git clean -n -- -f",
+    "git clean -nefoo",
+    "git -C kit clean -n",
+    "git switch clean",
+    "git add clean",
+    "git log --grep clean",
   ])
     assert.equal(shell(command), null, command);
 });
