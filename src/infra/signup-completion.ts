@@ -62,7 +62,7 @@ async function createMember(ctx: GenericEndpointContext, b: Body) {
 }
 
 /**
- * 作った会員に LINE・Google のログイン方法を付ける。同時に送られて一意の索引（migrations/0005）に当たったときは、
+ * 作った会員に LINE・Google のログイン方法を付ける。同時に送られて一意の索引（account_providerId_accountId_uidx）に当たったときは、
  * いま作った会員を消してから知らせる（ログイン方法の無い会員を残さない）
  */
 async function attachAccount(ctx: GenericEndpointContext, userId: string, account: Account) {

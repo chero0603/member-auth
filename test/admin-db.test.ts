@@ -1,7 +1,5 @@
 // サービス管理者の D1 の操作と、操作の記録（src/infra/db/admins.ts・audit-log.ts）
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { adminStatus } from "../src/domain/admin.ts";
 import { AUDIT_ACTIONS, type Actor } from "../src/domain/audit.ts";
@@ -49,8 +47,6 @@ const TARGETS: Record<string, string> = {
   "account.unlink_google": "member",
   "account.delete": "member",
 };
-/** #379 より前からある、管理者とスタッフの操作（古い Worker が書く） */
-const ADMIN_ACTIONS = Object.keys(TARGETS).filter((action) => !action.startsWith("account."));
 
 /** 参加済みの管理者 a1・a2（それぞれログイン中で、パスキーがある）がいる DB */
 function admins() {
@@ -129,7 +125,7 @@ test("招待の取り消しは参加前だけ。パスキーのやり直しは�
 test("操作の記録は新しい順に 50 件ずつ返し、1 年を過ぎたものは掃除で消す", async () => {
   const { binding, db } = admins();
   const add = db.prepare(
-    'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)',
+    `INSERT INTO "auditLog" ("id", "actorId", "actorType", "action", "targetType", "targetId", "createdAt") VALUES (?, ?, 'admin', ?, 'admin', ?, ?)`,
   );
   for (let i = 0; i < 51; i++)
     add.run(`l${i}`, "a1", "admin.invite", `t${i}`, new Date(Date.now() - i * MINUTE).toISOString());
@@ -309,80 +305,6 @@ test("一覧: 操作した人の種類と、人（操作した人か対象の ID
     ["member"],
   );
   assert.deepEqual(await ids({ user: "u" }), [], "一部だけでは一致しない");
-});
-
-test("マイグレーション: 今ある記録の、操作した人の種類と対象の種類を埋める", () => {
-  const dir = new URL("../migrations/", import.meta.url);
-  const files = readdirSync(dir)
-    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-    .sort();
-  const added = files.findIndex((f) => f.startsWith("0015_"));
-  assert.ok(added > 0, "0015 のマイグレーションがある");
-  const db = new DatabaseSync(":memory:");
-  for (const f of files.slice(0, added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  const iso = NOW.toISOString();
-  db.prepare(
-    'INSERT INTO "staffUser" ("id", "name", "email", "emailVerified", "createdAt", "updatedAt") VALUES (?, ?, ?, 1, ?, ?)',
-  ).run("s1", "", "s1@example.jp", iso, iso);
-  const add = db.prepare(
-    'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)',
-  );
-  // 操作した人は、スタッフの操作ならスタッフの ID、それ以外は管理者の ID
-  const before = ADMIN_ACTIONS.map((action) => [action.startsWith("staff.") ? "s1" : "a1", action] as const);
-  before.forEach(([actor, action], i) => add.run(`l${i}`, actor, action, "t", iso));
-  // もういないスタッフ（staffUser に行が無い）の操作も、スタッフの操作として埋める
-  add.run("gone", "s-gone", "staff.remove", "t", iso);
-  for (const f of files.slice(added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  assert.deepEqual(
-    db
-      .prepare('SELECT "actorType", "action", "targetType", "device" FROM "auditLog" ORDER BY rowid')
-      .all()
-      .map((r) => Object.values(r)),
-    [
-      ...before.map(([actor, action]) => [actor === "s1" ? "staff" : "admin", action, TARGETS[action], null]),
-      ["staff", "staff.remove", "staff", null],
-    ],
-  );
-});
-
-test("マイグレーション: 0015 のあとに古い Worker が書いた行（対象の種類が空）を同じ規則で埋め直し、ほかの行は変えない", () => {
-  const dir = new URL("../migrations/", import.meta.url);
-  const files = readdirSync(dir)
-    .filter((f) => /^\d{4}_.*\.sql$/.test(f))
-    .sort();
-  const added = files.findIndex((f) => f.startsWith("0016_"));
-  assert.ok(added > 0, "0016 のマイグレーションがある");
-  const db = new DatabaseSync(":memory:");
-  for (const f of files.slice(0, added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  const iso = NOW.toISOString();
-  // 古い Worker は操作した人の種類・対象の種類・端末を書かない（既定の admin と空になる）
-  const old = db.prepare(
-    'INSERT INTO "auditLog" ("id", "actorId", "action", "targetId", "createdAt") VALUES (?, ?, ?, ?, ?)',
-  );
-  ADMIN_ACTIONS.forEach((action, i) => old.run(`l${i}`, action.startsWith("staff.") ? "s1" : "a1", action, "t", iso));
-  // 新しい Worker が書いた行（会員本人の操作と、管理者の操作）
-  const current = db.prepare(
-    'INSERT INTO "auditLog" ("id", "actorId", "actorType", "action", "targetType", "targetId", "device", "createdAt") VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  );
-  current.run("m", "u1", "member", "account.sign_in", "member", "u1", "iPhone・Safari", iso);
-  current.run("a", "a1", "admin", "member.suspend", "member", "u1", "Mac・Safari", iso);
-  for (const f of files.slice(added)) db.exec(readFileSync(new URL(f, dir), "utf8"));
-  assert.deepEqual(
-    db
-      .prepare('SELECT "actorType", "action", "targetType", "device" FROM "auditLog" ORDER BY rowid')
-      .all()
-      .map((r) => Object.values(r)),
-    [
-      ...ADMIN_ACTIONS.map((action) => [
-        action.startsWith("staff.") ? "staff" : "admin",
-        action,
-        TARGETS[action],
-        null,
-      ]),
-      ["member", "account.sign_in", "member", "iPhone・Safari"],
-      ["admin", "member.suspend", "member", "Mac・Safari"],
-    ],
-  );
 });
 
 test("記録: どの操作も、決まった対象の種類と、渡した操作した人の種類で残す", async () => {

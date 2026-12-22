@@ -32,7 +32,6 @@
     "biome.json",
     "knip.json",
     ".gitignore",
-    "scripts/check-migrations.mjs",
     "scripts/decision-runner.mjs",
     "scripts/measure-decisions.mjs",
     "test/decision.ts",

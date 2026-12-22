@@ -1206,7 +1206,7 @@ test("隔離環境は GitHub と origin/HEAD が違えば停止し、一致す�
         c.args.join(" ").includes("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master"),
       ),
     );
-    // 中の検査（scripts/check-migrations.mjs）は github.com に届かないので、取得時に照合した既定も渡す
+    // 中の既定ブランチの照合（kit/default-branch.mjs）は github.com に届かないので、取得時に照合した既定も渡す
     assert.ok(
       calls(p).some((c) => c.args.join(" ").includes("git symbolic-ref refs/kit/checkout refs/remotes/origin/master")),
     );
