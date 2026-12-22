@@ -17,7 +17,6 @@ export type LogEvent =
         | "icon.read_failed"
         | "icon.convert_failed"
         | "icon.download_failed"
-        | "icon.import_failed"
         | "icon.preview_failed"
         | "icon.publish_failed"
         | "icon.draft_delete_failed";
@@ -43,7 +42,6 @@ export const logOperations = {
   "icon.read_failed": "icon.read",
   "icon.convert_failed": "icon.convert",
   "icon.download_failed": "icon.download",
-  "icon.import_failed": "icon.import",
   "icon.preview_failed": "icon.preview",
   "icon.publish_failed": "icon.publish",
   "icon.draft_delete_failed": "icon.draft_delete",

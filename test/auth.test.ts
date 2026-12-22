@@ -1,6 +1,6 @@
 // 認証の設定（src/infra/auth.ts）と、LINE・Google からの新規登録（src/infra/social-signup.ts・signup-completion.ts）。
 // 実物のアプリ（test/app.ts）を動かし、LINE・Google の応答だけを差し替える
-import { previewIcon } from "../src/usecases/import-icon.ts";
+import { previewIcon } from "../src/usecases/preview-icon.ts";
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { APIError } from "better-auth/api";

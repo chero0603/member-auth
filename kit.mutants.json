@@ -617,10 +617,10 @@
   },
   {
     "file": "src/infra/social-signup.ts",
-    "code": "if (!data) return;",
+    "code": "if (!started) return;",
     "nth": "1/1",
     "at": 5,
-    "change": "!data → false",
+    "change": "!started → false",
     "reason": "null になるのは識別子が空のときだけで、その前に Better Auth が OAUTH_ACCOUNT_SUBJECT_INVALID で断る（空の sub で確かめた）。型のための確かめ"
   },
   {

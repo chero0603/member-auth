@@ -215,12 +215,13 @@ await step(
 );
 
 await step(
-  "LINE の画像を受け取った新規登録では、アイコンも登録すると知らせる。「登録をやめる」なら会員も取り込みも無い",
+  "LINE の画像を受け取った新規登録では、アイコンも登録すると知らせる。「登録をやめる」なら会員を作らない",
   async () => {
     const L = new Client(UA.iphone);
     plantSignUp(L, {
       username: "いぬ",
-      picture: "https://profile.line-scdn.net/0hE2E",
+      draftIcon: "a".repeat(43),
+      socialIcon: true,
       account: { providerId: "line", accountId: "U-line-icon" },
     });
     const before = counts();

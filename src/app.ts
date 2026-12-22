@@ -1,7 +1,7 @@
 // アプリの合成。外部との接続（D1・R2・Images・秘密・送信）は、ここで秘密を閉じ込めた関数にして c.var に入れる。
 // 秘密の値と D1 そのものは Hono に渡さない（handle）。features には設定（AppConfig）と c.var だけを見せる（src/http/context.ts）
 import { createLogger, type Logger } from "./infra/log.ts";
-import { previewIcon } from "./usecases/import-icon.ts";
+import { previewIcon } from "./usecases/preview-icon.ts";
 import { connect } from "cloudflare:sockets";
 import { Hono, type MiddlewareHandler } from "hono";
 import { csrf } from "hono/csrf";

@@ -376,7 +376,7 @@ test("会員を作るところで、電話番号がほかの会員と重なっ�
   assert.deepEqual([page.status, page.title, page.errors], [400, TITLE, { phone: PHONE_TAKEN }]);
   assert.deepEqual(page.values, SHOWN);
   assert.match(res.text, /メールアドレス<span class="tag">確認済み<\/span><\/dt><dd>new@example\.jp<\/dd>/);
-  assert.deepEqual(draft(app), { ...GOOGLE, email: NEW, codeVerified: true });
+  assert.deepEqual(draft(app), { ...GOOGLE, email: NEW });
   assert.equal((await tab.post("/signup", { ...FORM, phone: "08011112222" })).location, DONE);
   assert.deepEqual(rows(app, "account", "providerId", "accountId"), [["google", "G-1"]]);
 });
@@ -441,15 +441,12 @@ test("会員を作れずに失敗したら、エラーにして、理由をロ�
 });
 
 const ICON_NOTICE = "ほかの会員に見えます。あとで変更・削除できます。";
-const PICTURES = { line: "https://profile.line-scdn.net/0hAb", google: "https://lh3.googleusercontent.com/a/x=s96-c" };
+/** LINE・Google の画像から作った一時画像がある */
+const SOCIAL_ICON = { draftIcon: "a".repeat(43), socialIcon: true } as const;
 const iconCases: [string, SignUpData, string | null][] = [
-  [
-    "LINE の名前と画像",
-    { ...LINE, username: "ねこ", picture: PICTURES.line },
-    `LINE のアイコンを使います。${ICON_NOTICE}`,
-  ],
-  ["LINE の画像だけ", { ...LINE, picture: PICTURES.line }, `LINE のアイコンを使います。${ICON_NOTICE}`],
-  ["Google の画像", { ...GOOGLE, picture: PICTURES.google }, `Google のアイコンを使います。${ICON_NOTICE}`],
+  ["LINE の名前と画像", { ...LINE, username: "ねこ", ...SOCIAL_ICON }, `LINE のアイコンを使います。${ICON_NOTICE}`],
+  ["LINE の画像だけ", { ...LINE, ...SOCIAL_ICON }, `LINE のアイコンを使います。${ICON_NOTICE}`],
+  ["Google の画像", { ...GOOGLE, ...SOCIAL_ICON }, `Google のアイコンを使います。${ICON_NOTICE}`],
   ["画像を受け取れなかった LINE", { ...LINE, username: "ねこ" }, null],
   ["画像を受け取れなかった Google", GOOGLE, null],
 ];
@@ -480,7 +477,7 @@ function iconVersion(text: string) {
 }
 const photo = new File([new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13])], "avatar.png");
 test("登録中の画像は本人だけが参照でき、再送と入力修正後に公開する", async (t) => {
-  const { app, tab, tick } = await signingUp(t, { ...LINE, username: "猫", picture: PICTURES.line });
+  const { app, tab, tick } = await signingUp(t, { ...LINE, username: "猫", ...SOCIAL_ICON });
   assert.equal(
     (await tab.upload("/signup", { ...FORM, email: NEW, username: " 犬 ", icon: photo })).location,
     "/signup/verify",
@@ -510,7 +507,7 @@ test("登録をやめると一時画像を消す", async (t) => {
   assert.equal(app.icons.size, 0);
 });
 test("連携先の初期値を解除して登録できる", async (t) => {
-  const { app, tab } = await signingUp(t, { ...LINE, email: NEW, username: "猫", picture: PICTURES.line });
+  const { app, tab } = await signingUp(t, { ...LINE, email: NEW, username: "猫", ...SOCIAL_ICON });
   assert.equal((await tab.post("/signup", { ...FORM, username: "", removeIcon: "1" })).location, DONE);
   assert.deepEqual(rows(app, "user", "username", "iconKey"), [[null, null]]);
 });
@@ -522,16 +519,8 @@ test("メール登録でも公開名を検査し、画像を同時に登録で�
   assert.equal(app.icons.size, 1);
 });
 
-test("変更前の Google 登録途中のメールは下書きとして扱い、コードなしで登録できない", async (t) => {
-  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW });
-  assert.equal(screen(await tab.get("/signup")).values["email"], NEW);
-  assert.equal((await tab.post("/signup", FORM)).status, 400);
-  await toCode(tab);
-  assert.deepEqual(rows(app, "user", "id"), []);
-});
-
 test("Google のメールを確認した後の再入力でも画像を差し替え、空のファイル欄で再送できる", async (t) => {
-  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW, codeVerified: true, picture: PICTURES.google });
+  const { app, tab } = await signingUp(t, { ...GOOGLE, email: NEW, ...SOCIAL_ICON });
   for (const username of ["犬", "猫"]) {
     const bad = await tab.upload("/signup", { ...FORM, username, phone: "", icon: photo });
     assert.equal(bad.status, 400);
@@ -607,7 +596,7 @@ test("ユーザーネームだけを修正しても選択済みの画像を維�
   assert.equal((await tab.get("/signup/icon")).status, 200);
 });
 test("解除と画像が同時に届けば解除を優先する", async (t) => {
-  const { app, tab } = await signingUp(t, { email: NEW, picture: PICTURES.google });
+  const { app, tab } = await signingUp(t, { email: NEW, ...SOCIAL_ICON });
   assert.equal((await tab.upload("/signup", { ...FORM, icon: photo, removeIcon: "1" })).location, DONE);
   assert.equal(app.icons.size, 0);
 });

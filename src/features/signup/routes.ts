@@ -42,7 +42,6 @@ import { getSession } from "../../http/session.ts";
 import { cancelSignUp, discardSignUp, readSignUp, saveSignUp } from "../../http/signup.ts";
 import { checkFields, codeField, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import type { CodeState } from "../../http/views/pages.ts";
-import { importIcon } from "../../usecases/import-icon.ts";
 import { resendNotice, sendError, type SendResult } from "../../usecases/send-code.ts";
 import { signUpBody, type SignUpView, signUpVerifyBody } from "./views.ts";
 
@@ -78,14 +77,7 @@ async function activeSignUp(c: C): Promise<Active | Response> {
   const refused = s.kind === "busy" || s.kind === "done";
   if (refused && c.req.method === "POST") return c.redirect(BUSY);
   if (await getSession(c)) return c.redirect("/mypage");
-  if (s.kind === "active") {
-    // 更新前に Google で始めた登録には、自社のコードを通していない email が残っている。
-    const { email, ...rest } = s.data;
-    if (email && rest.account?.providerId === "google" && !rest.codeVerified) {
-      return { ...s, data: { ...rest, draftEmail: email } };
-    }
-    return s;
-  }
+  if (s.kind === "active") return s;
   if (refused) return c.redirect(BUSY);
   return c.redirect(s.kind === "expired" ? "/?error=signup_expired" : "/");
 }
@@ -109,7 +101,7 @@ async function signUpPage(
     signUpBody({
       username: data.username ?? "",
       iconVersion: await iconVersion(data),
-      iconFrom: data.socialIcon || data.picture ? providerLabel(data) : null,
+      iconFrom: data.socialIcon ? providerLabel(data) : null,
       verifiedEmail: data.email ?? null,
       values,
       prefilled,
@@ -210,7 +202,7 @@ async function complete(c: C, s: Active, email: string, fields: MemberFields) {
     // 番号を直して送れば、コードを入れ直さずに登録できるようにする
     if (code === SIGNUP_PHONE_TAKEN) {
       const { entered: _entered, ...rest } = s.data;
-      const data: SignUpData = { ...rest, email, codeVerified: true };
+      const data: SignUpData = { ...rest, email };
       await release(data);
       return signUpPage(c, data, { ...fields, phone: fields.phoneNumber }, phoneTakenError(c.env.config));
     }
@@ -407,38 +399,29 @@ signup.post("/signup/cancel", async (c) => {
   return c.redirect(cancelled ? "/?done=signup_cancelled" : BUSY);
 });
 
+/** 登録画面の一時画像を公開して、できた会員のアイコンにする。できなかったら true（登録は終わっているので、あとで登録してもらう） */
 async function finishIcon(c: C, s: Active, res: Response) {
-  // LINE・Google の画像をアイコンに取り込む（取り込めなくても登録は終わっている）
-  let iconFailed = false;
-  if (s.data.picture || s.data.draftIcon) {
-    // 会員はもうできているので、応答から会員の ID を読めなくても、取り込みを飛ばして完了の画面へ進む
-    const done = completed.safeParse(
-      await res
-        .clone()
-        .json()
-        .catch(() => null),
-    );
-    if (s.data.draftIcon) {
-      const draft = s.data.draftIcon;
-      let attached = false;
-      try {
-        if (done.success) {
-          const key = await c.var.icons.publish(draft);
-          if (key) {
-            attached = !!(await c.var.store.users.swapIcon(done.data.userId, key).catch(() => null));
-            if (!attached) await c.var.icons.remove(key);
-          }
-        }
-      } catch {
-        c.var.emit({ event: "icon.publish_failed" });
-      }
-      await c.var.icons.remove(draft, true);
-      iconFailed = !attached;
-    } else if (done.success && s.data.picture) {
-      await importIcon({ icons: c.var.icons, users: c.var.store.users }, done.data.userId, s.data.picture, c.var.emit);
+  const draft = s.data.draftIcon;
+  if (!draft) return false;
+  // 会員はもうできているので、応答から会員の ID を読めなくても、完了の画面へ進む
+  const done = completed.safeParse(
+    await res
+      .clone()
+      .json()
+      .catch(() => null),
+  );
+  let attached = false;
+  try {
+    const key = done.success ? await c.var.icons.publish(draft) : null;
+    if (done.success && key) {
+      attached = !!(await c.var.store.users.swapIcon(done.data.userId, key).catch(() => null));
+      if (!attached) await c.var.icons.remove(key);
     }
+  } catch {
+    c.var.emit({ event: "icon.publish_failed" });
   }
-  return iconFailed;
+  await c.var.icons.remove(draft, true);
+  return !attached;
 }
 
 async function changeDraft(
@@ -463,7 +446,6 @@ async function changeDraft(
   const saved = icon ? await uploadIcon(c, icon, "signup-icon:" + s.tokenHash, true) : null;
   if (saved && "message" in saved) return saved;
   if (!keepIcon) {
-    delete s.data.picture;
     delete s.data.socialIcon;
     s.data.draftIcon = saved?.key;
   }
