@@ -8,7 +8,6 @@ import { type App, startApp } from "./app.ts";
 import {
   addAccount,
   addMember,
-  addOther,
   answerAs,
   comeBack,
   lastCode,
@@ -126,7 +125,7 @@ test("ログイン: メールのコード・本人確認で、本人の操作と
 });
 
 // 新規登録の途中の情報の期限は D1 の時刻でも確かめるので、時計は止めない（test/login.test.ts と同じ）
-test("ログイン: 新規登録の完了でも、作った会員の操作として残る", async (t) => {
+test("ログイン: 新規登録の完了でも、作った会員の操作として残る（LINE で始めても、ログイン方法の追加は残さない）", async (t) => {
   const app = startApp(t);
   const next = recorder(app);
   const fresh = iphone(app);
@@ -137,6 +136,16 @@ test("ログイン: 新規登録の完了でも、作った会員の操作とし
   const [id] =
     rows(app, "user", "id", "email").find((r) => r[1] === "hanako@example.jp") ?? assert.fail("会員ができた");
   assert.deepEqual(next(), [`account.sign_in ${String(id)} ${DEVICE}`], "新規登録の完了");
+
+  // LINE で始めた登録: 完了の処理がログイン方法も作るが、会員を作ったので追加ではなく、ログインの 1 行だけ
+  answerAs(t, { sub: "line-new", name: "次郎" });
+  const viaLine = iphone(app);
+  await comeBack(viaLine, "line", (await viaLine.post("/login/line")).location);
+  const jiro = { ...form, givenName: "次郎", givenNameKana: "ジロウ", phone: "07020000002", email: "jiro@example.jp" };
+  assert.equal((await viaLine.post("/signup", jiro)).location, "/signup/verify");
+  assert.equal((await viaLine.post("/signup/verify", { otp: lastCode(app) })).location, "/mypage?done=registered");
+  const [lineMember] = rows(app, "account", "userId", "providerId").find((r) => r[1] === "line") ?? assert.fail("LINE");
+  assert.deepEqual(next(), [`account.sign_in ${String(lineMember)} ${DEVICE}`], "LINE で始めた新規登録の完了");
 });
 
 test("ログイン: LINE・Google・パスキーでも残る", async (t) => {
@@ -200,46 +209,6 @@ test("設定の変更: メールアドレス・電話番号・パスキー・LIN
   assert.equal((await tab.post("/sessions/revoke-others")).location, "/mypage?done=revoked");
   assert.equal((await tab.post("/logout")).location, "/");
   assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
-});
-
-test("ログアウト: セッションを 1 つ・すべて消す API でも、消えたセッションで分けて残す。ほかの会員のセッションを渡しても残さない", async (t) => {
-  const { app, tab } = await member(t);
-  addOther(app);
-  const [own] = rows(app, "session", "token")[0] ?? assert.fail("ログイン中");
-  const at = new Date(T0).toISOString();
-  const expires = new Date(T0 + DAY).toISOString();
-  const addSession = (token: string, userId = "u1") =>
-    app.db
-      .prepare(
-        'INSERT INTO "session" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId") VALUES (?, ?, ?, ?, ?, ?)',
-      )
-      .run(`s-${token}`, expires, token, at, at, userId);
-  addSession("mac");
-  addSession("u2-mac", "u2");
-  const next = recorder(app);
-  // 消したはずのセッションが残っていれば、Better Auth は何もしなかったと答える（status: false）。そのときは残さない
-  let deleted = false;
-  app.hook.before = (sql) => {
-    if (/^delete from "session"/i.test(sql)) deleted = true;
-    else if (deleted && /^select\b[\s\S]* from "session"/i.test(sql)) {
-      deleted = false;
-      addSession("mac");
-    }
-  };
-  assert.equal((await tab.json("/api/auth/revoke-session", { token: "mac" })).text, '{"status":false}');
-  app.hook.before = () => {};
-  for (const token of ["u2-mac", "mac", String(own)])
-    assert.equal((await tab.json("/api/auth/revoke-session", { token })).status, 200, token);
-  assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
-  assert.deepEqual(rows(app, "session", "userId"), [["u2"]], "ほかの会員のセッションは消えない");
-
-  const again = iphone(app);
-  assert.equal((await signIn(app, again)).location, "/mypage");
-  addSession("mac-2");
-  next();
-  assert.equal((await again.json("/api/auth/revoke-sessions", {})).status, 200);
-  assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
-  assert.deepEqual(rows(app, "session", "userId"), [["u2"]]);
 });
 
 test("LINE・Google の追加: Google の ID トークンで足しても残す（ログイン中の追加と、ログインのときの自動のつなぎ込み）", async (t) => {

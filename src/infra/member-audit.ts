@@ -3,7 +3,6 @@
 // 電話番号）は、画面の処理が残す（src/http/actor.ts の recordMemberAction）
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware, getSessionFromCtx, isAPIError } from "better-auth/api";
-import { z } from "zod";
 import type { MemberAction } from "../domain/audit.ts";
 import type { Emit } from "../domain/log.ts";
 import { providerSchema } from "../domain/member.ts";
@@ -13,21 +12,15 @@ import { SIGNUP_COMPLETE_PATH } from "./signup-completion.ts";
 
 /**
  * ログイン中の会員が Better Auth の API で行う操作。ログアウトと退会は済むとセッションが無くなるので、どれも始める前に
- * 会員を控え、成功したら記録する。1 つのセッションを消す API（REVOKE_SESSION）は、消すセッションで決まる
+ * 会員を控え、成功したら記録する。セッションを 1 つ・すべて消す API は閉じている（src/infra/disabled-paths.ts）
  */
-const SESSION_ACTIONS = new Map<string, MemberAction[]>([
-  ["/sign-out", ["account.sign_out"]],
-  ["/revoke-other-sessions", ["account.sign_out_others"]],
-  // この端末を含む、すべての端末
-  ["/revoke-sessions", ["account.sign_out_others", "account.sign_out"]],
-  ["/passkey/verify-registration", ["account.add_passkey"]],
-  ["/passkey/delete-passkey", ["account.remove_passkey"]],
-  ["/delete-user", ["account.delete"]],
+const SESSION_ACTIONS = new Map<string, MemberAction>([
+  ["/sign-out", "account.sign_out"],
+  ["/revoke-other-sessions", "account.sign_out_others"],
+  ["/passkey/verify-registration", "account.add_passkey"],
+  ["/passkey/delete-passkey", "account.remove_passkey"],
+  ["/delete-user", "account.delete"],
 ]);
-const REVOKE_SESSION = "/revoke-session";
-const revokeBody = z.object({ token: z.string() });
-/** 成功の応答のうち、何もしなかったもの（消せなかったセッションなど） */
-const notDone = z.object({ status: z.literal(false) });
 
 /**
  * LINE・Google のログイン方法を作った・消したときに残す操作。作るのは、新規登録の完了（会員の作成。ログインとして残る）の
@@ -41,26 +34,14 @@ const ACCOUNT_ACTIONS = {
 const isAccountChange = (change: keyof typeof ACCOUNT_ACTIONS, path: string) =>
   change === "create" ? path !== SIGNUP_COMPLETE_PATH : path === "/unlink-account";
 
-const isSessionAction = (ctx: { path?: string }) => SESSION_ACTIONS.has(ctx.path ?? "") || ctx.path === REVOKE_SESSION;
-
-/** 1 つのセッションを消すとき、消えるセッションで決まる操作。本人のものでなければ、成功と答えても何も消さない */
-async function revokeActions(
-  body: unknown,
-  current: { userId: string; token: string },
-  ownerOf: (token: string) => Promise<string | undefined>,
-): Promise<MemberAction[]> {
-  const parsed = revokeBody.safeParse(body);
-  if (!parsed.success) return [];
-  if (parsed.data.token === current.token) return ["account.sign_out"];
-  return (await ownerOf(parsed.data.token)) === current.userId ? ["account.sign_out_others"] : [];
-}
+const isSessionAction = (ctx: { path?: string }) => SESSION_ACTIONS.has(ctx.path ?? "");
 
 export function memberAudit(DB: D1Database, emit: Emit) {
   const record = (action: MemberAction, userId: string, userAgent: string | null | undefined) =>
     auditLogStore(DB).recordMember(action, userId, deviceLabel(userAgent), emit);
-  // 操作を始めた会員の ID と、成功したら残す操作。キーは、Better Auth が要求ごとに作り、前と後のフックに同じものを渡す文脈。
+  // 操作を始めた会員の ID。キーは、Better Auth が要求ごとに作り、前と後のフックに同じものを渡す文脈。
   // 同時に来たほかの要求と取り違えず、要求が終われば消える
-  const acting = new WeakMap<object, { userId: string; actions: MemberAction[] }>();
+  const acting = new WeakMap<object, string>();
   const accountHook =
     (change: keyof typeof ACCOUNT_ACTIONS) =>
     async (
@@ -80,17 +61,7 @@ export function memberAudit(DB: D1Database, emit: Emit) {
           matcher: isSessionAction,
           handler: createAuthMiddleware(async (ctx) => {
             const current = await getSessionFromCtx(ctx);
-            if (!current) return;
-            const userId = current.user.id;
-            const actions =
-              ctx.path === REVOKE_SESSION
-                ? await revokeActions(
-                    ctx.body,
-                    { userId, token: current.session.token },
-                    async (token) => (await ctx.context.internalAdapter.findSession(token))?.session.userId,
-                  )
-                : (SESSION_ACTIONS.get(ctx.path) ?? []);
-            acting.set(ctx.context, { userId, actions });
+            if (current) acting.set(ctx.context, current.user.id);
           }),
         },
       ],
@@ -98,10 +69,10 @@ export function memberAudit(DB: D1Database, emit: Emit) {
         {
           matcher: isSessionAction,
           handler: createAuthMiddleware(async (ctx) => {
-            const planned = acting.get(ctx.context);
-            const { returned } = ctx.context;
-            if (!planned || isAPIError(returned) || notDone.safeParse(returned).success) return;
-            for (const action of planned.actions) await record(action, planned.userId, ctx.headers?.get("user-agent"));
+            const action = SESSION_ACTIONS.get(ctx.path);
+            const userId = acting.get(ctx.context);
+            if (action && userId && !isAPIError(ctx.context.returned))
+              await record(action, userId, ctx.headers?.get("user-agent"));
           }),
         },
       ],

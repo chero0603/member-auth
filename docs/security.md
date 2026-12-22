@@ -89,7 +89,7 @@
 
 ### /api/auth で開いている API
 
-表示名と画像を検査なしで変更できる `/api/auth/update-user` は `disabledPaths` で閉じています。画面から呼ぶ API（メールのコードの送信と確かめ、メールアドレスの変更、新規登録の完了）は、`disabledPaths` と `SERVER_ONLY` で閉じています（`src/infra/auth.ts`。e2e「画面から呼ぶ API は /api/auth から直接は呼べない」）。開いているものは次のとおりです。どれも Better Auth の回数制限（同じ IP は 1 分に 60 回）と、ほかのサイトからの呼び出しや戻り先を拒否する仕組み（`trustedOrigins`）が付きます。Better Auth を更新して API が増えると、`test/routes-doc.test.ts` が表の書き忘れを止めます。「使わない」は、このアプリの画面からは呼ばないものです。
+表示名と画像を検査なしで変更できる `/api/auth/update-user` は `disabledPaths` で閉じています。画面から呼ぶ API（メールのコードの送信と確かめ、メールアドレスの変更、新規登録の完了）は `disabledPaths` と `SERVER_ONLY` で、画面が使わないセッションを 1 つ・すべて消す API は `disabledPaths` で閉じています（`src/infra/auth.ts`。e2e「画面から呼ぶ API は /api/auth から直接は呼べない」）。開いているものは次のとおりです。どれも Better Auth の回数制限（同じ IP は 1 分に 60 回）と、ほかのサイトからの呼び出しや戻り先を拒否する仕組み（`trustedOrigins`）が付きます。Better Auth を更新して API が増えると、`test/routes-doc.test.ts` が表の書き忘れを止めます。「使わない」は、このアプリの画面からは呼ばないものです。
 
 | API | 受け取る値 | 返す値 | 送るメール | ログ | 置く Cookie | 守り |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -109,8 +109,6 @@
 | `POST` `/api/auth/get-access-token` | providerId | 本人の LINE・Google のトークン | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/refresh-token` | providerId | 本人の新しいトークン | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/sign-out` | なし | ログアウトする | なし | 記録（ログアウト） | セッションを消す | 本人だけ（画面は `/logout` から呼ぶ） |
-| `POST` `/api/auth/revoke-session` | セッションのトークン | 消す | なし | 記録（ログアウトか、ほかの端末のログアウト） | なし | 本人のものだけ（使わない） |
-| `POST` `/api/auth/revoke-sessions` | なし | すべて消す | なし | 記録（ほかの端末のログアウトとログアウト） | セッションを消す | 本人だけ（使わない） |
 | `POST` `/api/auth/revoke-other-sessions` | なし | ほかのセッションを消す | なし | 記録（ほかの端末のログアウト） | なし | 本人だけ（画面は `/sessions/revoke-others` から呼ぶ） |
 | `POST` `/api/auth/update-session` | 追加の項目 | 更新する | なし | なし | なし | 基本の項目は変えられない（使わない） |
 | `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | なし | ID トークンなら記録（追加） | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |

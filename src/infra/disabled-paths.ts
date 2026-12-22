@@ -16,6 +16,10 @@ export const DISABLED_PATHS = [
   "/change-email",
   // 新規登録の完了（SERVER_ONLY でも受け付けないが、念のため閉じる）
   SIGNUP_COMPLETE_PATH,
+  // 1 つ・すべてのセッションを消す API。画面は使わない（ログアウトとほかの端末のログアウトだけ）ので閉じ、会員の操作の
+  // 記録（src/infra/member-audit.ts）が扱う経路を画面の操作と同じにする（2026-12-22 決定、#379）
+  "/revoke-session",
+  "/revoke-sessions",
   // admin プラグインは会員の利用停止（ログインを止める）にだけ使う。停止・再開はサービス管理者の画面から行うので、API はすべて閉じる
   ...Object.values(admin().endpoints).map((e) => e.path),
 ];
