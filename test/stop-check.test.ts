@@ -63,7 +63,6 @@ const kept = (r: ReturnType<typeof stop>) => {
 };
 
 test("変更が残っていて検査が通れば、止めない", (t) => {
-  // 検査のコマンドは node で書く（sh にも Windows の cmd にもある書き方）
   const dir = repo('node -e "process.exit(0)"');
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   assert.equal(kept(stop(dir)), null);

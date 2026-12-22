@@ -4,7 +4,6 @@ import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { compareSurvivors } from "../kit/node/mutate.ts";
 import { collect, decision, evaluate } from "./decision.ts";
 
 test("判定を毎回読み直し、期待値との違いと実行エラーを分ける", async () => {
@@ -95,12 +94,6 @@ test("実際のランナーは読込時の変異を検出し、次回は元の�
     { cwd, encoding: "utf8" },
   );
   assert.equal(result.status, 0, result.stderr);
-});
-
-test("検出差は両方向に分け、順不同で重複も照合する", () => {
-  const diff = compareSurvivors("共通\n旧のみ\n共通\n", "共通\n新のみ\n");
-  assert.deepEqual(diff, { previous: ["旧のみ", "共通"], current: ["新のみ"] });
-  assert.deepEqual(compareSurvivors("a\nb", "b\na"), { previous: [], current: [] });
 });
 
 test("判定が失敗しても、次のテストに時計やメソッドの差し替えを残さない", async () => {

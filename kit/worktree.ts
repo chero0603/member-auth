@@ -3,12 +3,12 @@
 // どの作り方の worktree でも同じものがそろう
 
 /**
- * 秘密の値を入れるファイルの名前（.env・.dev.vars で始まる名前。Mac・Windows のファイルシステムは大文字小文字を区別しないので、
+ * 秘密の値を入れるファイルの名前（.env・.dev.vars で始まる名前。Mac のファイルシステムは大文字小文字を区別しないので、
  * 区別しない）。.worktreeinclude に挙げてあっても写さない（.claude/settings.json の deny と同じ考え方）
  */
 const SECRET = /(?:^|\/)(?:\.env|\.dev\.vars)/i;
-/** 作業ツリーの外を指しうるパス（.. の段、Windows の区切りの \、ドライブ文字） */
-const outside = (path: string) => path.includes("\\") || /^[A-Za-z]:/.test(path) || path.split("/").includes("..");
+/** 作業ツリーの外を指しうるパス（.. の段） */
+const outside = (path: string) => path.split("/").includes("..");
 /** gitignore の形のパターン（Claude Code は読むが、ここでは 1 行に 1 つのファイルだけを読む） */
 const PATTERN = /[*?[]|^!/;
 
@@ -22,7 +22,7 @@ export const includeEntries = (text: string) =>
 
 /** git worktree list --porcelain の出力から、元の作業ツリー（最初の worktree）のパス。読めなければ null */
 export const mainWorktree = (porcelain: string) => {
-  const first = porcelain.split(/\r?\n/)[0] ?? "";
+  const first = porcelain.split("\n")[0] ?? "";
   return first.startsWith("worktree ") ? first.slice("worktree ".length) : null;
 };
 
@@ -43,7 +43,7 @@ export function copyPlan(
 ): CopyDecision[] {
   return entries.map((path) => {
     const skip = (reason: string) => ({ path, copy: false, reason });
-    if (outside(path)) return skip("作業ツリーの外を指しうるパスです（..、\\、ドライブ文字は使えません）");
+    if (outside(path)) return skip("作業ツリーの外を指しうるパスです（.. は使えません）");
     if (PATTERN.test(path)) return skip("パターンは読みません（1 行に 1 つのファイルを書きます）");
     if (SECRET.test(path)) return skip("秘密の値のファイルは写しません");
     if (has.tracked(path)) return skip("git が管理しているので、worktree にもう同じものがあります");

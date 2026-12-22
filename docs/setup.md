@@ -36,12 +36,12 @@ npm run dev
 
 `npm run dev`（`scripts/dev.mjs`）は、次の順に行います。
 
-1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に以前の `.dev.vars` など（`.dev.vars.<env>`・`.env`・`.env.<env>`）が残っていれば、移し方を表示して止まる
+1. 実際の秘密の値のファイル（`~/.config/member-auth/dev.vars`。下の「秘密の値の置き場所」）がなければ `dev.vars.example` から作る（`BETTER_AUTH_SECRET` も自動で生成）。リポジトリの直下に秘密の値のファイル（`.dev.vars`・`.dev.vars.<env>`・`.env`・`.env.<env>`）があれば、起動せずに止まる
 2. Mailpit のコンテナを起動する（`compose.yaml`。`MAIL_TRANSPORT=mailpit` のとき）
 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 4. 開く URL を表示し、秘密の値のファイルを `wrangler dev --env-file` で渡してアプリを起動する
 
-以前の秘密の値のファイルを使い回していて、あとから増えた設定がないときや、メールが Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインの機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
+秘密の値のファイルに、あとから増えた設定がないときや、メールが Mailpit に届かない設定（`console`）のときは、起動時に「⚠」で知らせます。`console` で `BASE_URL` が localhost でないときは、送信方法が off になり、メールでのログインの機能が出ないことを知らせます。表示に従って `~/.config/member-auth/dev.vars` を直し、起動し直してください。
 
 - アプリ：http://localhost:8787
 - 届いたメール（認証コード・新しい端末の通知など）：http://localhost:8025
@@ -60,20 +60,13 @@ npm の出力が案内する `npm install-scripts approve`（`npm approve-script
 
 実際の秘密の値（LINE・Google・SES などの鍵と `BETTER_AUTH_SECRET`）は、リポジトリの外の `~/.config/member-auth/dev.vars` に置きます。リポジトリの中（AI エージェントの作業ディレクトリ）に置くと、作業ディレクトリを走査する道具（検索、整形、secretlint など）がうっかり読んでしまうためです。同じユーザーで動くコードからは今も読めます（守りの限界は、下と `docs/dev-process.md` の「秘密の値とガードの設定を守っているものと、その限界」）。`npm run dev` はこのファイルを `--env-file` で渡すので、wrangler はリポジトリの直下の `.dev.vars` を読みません。
 
-以前の置き場所（リポジトリの直下の `.dev.vars`）から移すときは、PC ごとに 1 回、次を実行します（Mac・WSL2 のシェル）。直下に `.dev.vars`・`.dev.vars.<env>`・`.env` などが残っていると、`npm run dev` は移し方を表示して止まります。
-
-```bash
-mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth
-mv .dev.vars ~/.config/member-auth/dev.vars && chmod 600 ~/.config/member-auth/dev.vars
-```
-
 ほかの PC で使うときも、git やチャットを通さず、安全な経路で同じ場所に置きます。
 
-wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします（以前の `.dev.vars` は書いたとおりに渡していました）。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
+wrangler は、このファイルの値の `$NAME`・`${NAME}` を展開し、`\$` を `$` にします。値に `$` が入っているときは `$` の前に `\` を付け（`\$`）、`\$` が入っているときは `\\$` と書きます。`npm run dev` は、wrangler が値を変える形の設定の名前を、値は出さずに起動時に「⚠」で知らせます。環境変数 `CLOUDFLARE_LOAD_DEV_VARS_FROM_DOT_ENV=false` があると wrangler はこのファイルを渡さないので、`npm run dev` は起動しません。
 
 見本の `dev.vars.example`（リポジトリの直下）には、秘密の値は入れません。Claude Code の permissions は `.dev.vars`・`.dev.vars.<env>` を読ませないよう `.dev.vars` で始まる名前を広く拒否しているので、見本はその外の名前にして、環境変数を足すときは AI エージェントが見本も直します（直し忘れは `test/dev-vars-example.test.ts` が `npm run check` で止める）。
 
-Claude Code の permissions は、このファイル（`~/.config/member-auth/` の下）と以前の置き場所（直下の `.dev.vars`・`.env` の類）を読むことと、それを使う起動（`npm run dev`・`wrangler dev`）を拒否しています（`.claude/settings.json` の `deny`）。パスの文字列で判定するので、`~/.config` の全体を検索するコマンドなどには当たりません。また、`npm run dev` は秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
+Claude Code の permissions は、このファイル（`~/.config/member-auth/` の下）と、直下の `.dev.vars`・`.env` の類を読むことと、それを使う起動（`npm run dev`・`wrangler dev`）を拒否しています（`.claude/settings.json` の `deny`）。パスの文字列で判定するので、`~/.config` の全体を検索するコマンドなどには当たりません。また、`npm run dev` は秘密の値を `wrangler dev --env-file` で渡します。wrangler はこのファイルを dotenv として読み（`$NAME` を展開する）、wrangler 自身の環境変数にも読み込みます。そのため実行中は、wrangler と、wrangler が起動する workerd のプロセスの環境変数にも秘密の値が入り、同じユーザーなら `/proc/<pid>/environ` などから読めます（`dev:isolated`・e2e のダミーの設定も同じ読み方）。
 
 #### iPhone など、同じネットワークの端末から開く
 
@@ -163,7 +156,7 @@ Issue ごとに別の作業ツリー（git の worktree）を作ると、複数�
 
 `node kit/worktree-setup.mjs` は、`.worktreeinclude` に挙げた git に入らないファイル（手元の設定 `.claude/settings.local.json`。gh の接続先が入っている）を元の作業ツリーから写し、依存を入れます。秘密の値のファイル（`.env`・`.dev.vars` で始まる名前）は、挙げてあっても写しません。Issue のブランチは `node kit/start-branch.mjs <ブランチ>` で作ります（worktree の、まだコミットの無い作業用のブランチは、名前を変えて使います）。
 
-Mac と Windows（ネイティブ）でも開発の仕組みが動くことは、`.github/workflows/cross-platform.yml` が週 1 回と手動のときに確かめます（GitHub Actions の時間を多く数えるので、main への push では動かしません）。
+Mac でも開発の仕組みが動くことは、`.github/workflows/cross-platform.yml` が週 1 回と手動のときに確かめます（GitHub Actions の時間を多く数えるので、main への push では動かしません）。
 
 ### マイグレーションを足すとき
 

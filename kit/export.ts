@@ -233,18 +233,18 @@ export function exportedProject(text: string): Project | null | "edited" {
 
 /**
  * コピー先の .kit-version。1 行目は写した元のコミット（元に未コミットの変更があれば -dirty を付ける）、2 行目は選んだ
- * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）。presets の行の無い古い形では presets が null
+ * プリセット（presets: の後ろに、空白で区切った名前。選ばなければ空）
  */
-export type KitVersion = { version: string; commit: string; presets: string[] | null };
+export type KitVersion = { version: string; commit: string; presets: string[] };
 
-/** .kit-version を読む。1 行目がコミットの形でなければ null */
+/** .kit-version を読む。1 行目がコミットの形でないか、presets: の行が無ければ null */
 export function parseKitVersion(text: string): KitVersion | null {
   const [first = "", ...rest] = text.split("\n");
   const version = first.trim();
   const commit = /^([0-9a-f]{40})(?:-dirty)?$/.exec(version)?.[1];
-  if (commit === undefined) return null;
   const line = rest.find((l) => l.startsWith("presets:"));
-  return { version, commit, presets: line?.slice("presets:".length).split(/\s+/).filter(Boolean) ?? null };
+  if (commit === undefined || line === undefined) return null;
+  return { version, commit, presets: line.slice("presets:".length).split(/\s+/).filter(Boolean) };
 }
 
 /** .kit-version の中身（version は 1 行目） */
@@ -339,7 +339,7 @@ const hookKey = (hook: unknown) => {
   return isText(command) ? command : JSON.stringify(hook);
 };
 
-/** 権限とフックの規則を、比べられる 1 行ずつの文字列にする（enabledPlugins・permissions の一覧・フックのコマンド） */
+/** 権限とフックの規則を、比べられる 1 行ずつの文字列にする（permissions の一覧・フックのコマンド） */
 const rules = (settings: unknown): string[] => {
   const root = isRecord(settings) ? settings : {};
   const section = (name: string) => {
@@ -348,7 +348,6 @@ const rules = (settings: unknown): string[] => {
   };
   const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
   return [
-    ...Object.entries(section("enabledPlugins")).map(([name, on]) => `enabledPlugins.${name}: ${String(on)}`),
     ...Object.entries(section("permissions")).flatMap(([kind, entries]) =>
       list(entries).map((e) => `permissions.${kind}: ${String(e)}`),
     ),
@@ -378,7 +377,7 @@ const matcherOf = (group: Record<string, unknown>) => {
 };
 /**
  * settings（コピー先の .claude/settings.json。無ければ空）に、core（中核と選んだプリセットの規則）のうち足りないものだけを
- * 足したもの。既存の規則と値は残す: enabledPlugins は無い名前だけを足し、permissions は種類ごとの一覧の後ろに、フックは
+ * 足したもの。既存の規則と値は残す: permissions は種類ごとの一覧の後ろに、フックは
  * 同じイベントと matcher のまとまりの後ろに（無ければまとまりごと）足す。既存の欄や一覧が形の違う値（オブジェクトや一覧で
  * ない）なら、そこには足さない（足りない規則として残る）
  */
@@ -392,13 +391,6 @@ export function addSettings(settings: Record<string, unknown>, core: unknown): R
   /** 既存の値 v に足してよいか（無いか、形 is のとおり） */
   const open = (v: unknown, is: (v: unknown) => boolean) => v === undefined || is(v);
   const result = { ...settings };
-
-  if (open(settings["enabledPlugins"], isRecord)) {
-    const plugins = { ...section(settings, "enabledPlugins") };
-    for (const [name, on] of Object.entries(section(from, "enabledPlugins")))
-      if (!(name in plugins)) plugins[name] = on;
-    if (Object.keys(plugins).length) result["enabledPlugins"] = plugins;
-  }
 
   if (open(settings["permissions"], isRecord)) {
     const permissions = { ...section(settings, "permissions") };

@@ -373,7 +373,7 @@ test("作ったコンテナの検査: 隔離どおりなら問題なし。内部
       JSON.stringify(options),
     );
   }
-  assert.deepEqual(networkProblems(internal, names), [], "ネットワークだけの検査（作り直すかを決める）も同じ");
+  assert.deepEqual(networkProblems(internal, names), [], "ネットワークだけの検査も同じ");
   assert.equal(networkProblems([{ Internal: true }], names).length, 1);
   assert.ok(inspectProblems(null, null, null, expected).length >= 5, "読めない検査の結果は隔離とみなさない");
   const withTerm = isolated();
@@ -887,19 +887,18 @@ test("隔離不能時の停止: Docker が無い・動かない・手元でな�
   });
 });
 
-test("前に作ったネットワークがホストにアドレスを持つ（古い作り方）なら、プロキシと一緒に作り直す", async () => {
-  await withPlace((p) => {
-    const old = { Internal: true, Options: {} };
-    const r = sandbox(p, ["start", "7"], { networks: { [N.network]: old } });
-    assert.equal(r.status, 0, r.stderr);
-    const done = calls(p).map((c) => c.args.join(" "));
-    const removed = done.indexOf(`network rm ${N.agent}`);
-    assert.ok(removed > done.indexOf(`rm -f ${N.agent}-proxy`), "プロキシを外してから消す");
-    assert.equal(
-      done[removed + 1],
-      `network create --internal -o com.docker.network.bridge.inhibit_ipv4=true ${N.agent}`,
-    );
-  });
+test("すでにあるネットワークが隔離されていなければ（外へ出られる・ホストに届く）、エージェントを動かさずに止まる", async () => {
+  for (const network of [
+    { Internal: true, Options: {} },
+    { Internal: false, Options: HOSTLESS },
+  ]) {
+    await withPlace((p) => {
+      const r = sandbox(p, ["start", "7"], { networks: { [N.network]: network } });
+      assert.equal(r.status, 1);
+      assert.match(r.stderr, /コンテナが隔離されていないので、動かさずに止めました/);
+      assert.equal(agentRan(p), null);
+    });
+  }
 });
 
 test("start は、Issue のブランチでない・コミットしていない変更がある・作業ツリーがある・動いている、のどれでも始めない", async () => {
@@ -1031,37 +1030,34 @@ test("fetch は、コンテナのコミットを refs/sandbox/<番号> に受け
   });
 });
 
-test("fetch は、origin/HEAD を渡す前の start で作った作業ツリー（origin/main だけがある）からも、中のコミットを受け取る", async () => {
-  for (const legacy of [true, false]) {
-    await withPlace(async (p) => {
-      await withTemp((dir) => {
-        const inner = join(dir, "inner");
-        mkdirSync(inner);
-        const git = (...args: string[]) => execFileSync("git", args, { cwd: inner, encoding: "utf8" });
-        git("init", "-q");
-        // 以前の start は、ブランチと origin/main だけを取り込んでいた
-        git(
-          "fetch",
-          "-q",
-          p.repo,
-          "refs/heads/chore/7-x:refs/heads/chore/7-x",
-          "refs/remotes/origin/main:refs/remotes/origin/main",
-        );
-        if (!legacy) git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
-        git("checkout", "-q", "chore/7-x");
-        writeFileSync(join(inner, "work.txt"), "中の作業\n");
-        git("add", ".");
-        git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "中の変更");
-        const r = sandbox(p, ["fetch", "7"], { volumes: [work], container: inner });
-        assert.equal(r.status, 0, `${legacy ? "以前" : "今"}の作業ツリー: ${r.stderr}`);
-        assert.equal(
-          execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
-          git("rev-parse", "HEAD"),
-        );
-        assert.match(r.stdout, /中の変更/);
-      });
+test("fetch は、start で作った作業ツリーから、中のコミットを受け取る", async () => {
+  await withPlace(async (p) => {
+    await withTemp((dir) => {
+      const inner = join(dir, "inner");
+      mkdirSync(inner);
+      const git = (...args: string[]) => execFileSync("git", args, { cwd: inner, encoding: "utf8" });
+      git("init", "-q");
+      git(
+        "fetch",
+        "-q",
+        p.repo,
+        "refs/heads/chore/7-x:refs/heads/chore/7-x",
+        "refs/remotes/origin/main:refs/remotes/origin/main",
+      );
+      git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/main");
+      git("checkout", "-q", "chore/7-x");
+      writeFileSync(join(inner, "work.txt"), "中の作業\n");
+      git("add", ".");
+      git("-c", "user.name=a", "-c", "user.email=a@example.invalid", "commit", "-q", "-m", "中の変更");
+      const r = sandbox(p, ["fetch", "7"], { volumes: [work], container: inner });
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(
+        execFileSync("git", ["rev-parse", "refs/sandbox/7"], { cwd: p.repo, encoding: "utf8" }),
+        git("rev-parse", "HEAD"),
+      );
+      assert.match(r.stdout, /中の変更/);
     });
-  }
+  });
 });
 
 test("fetch は、依存のファイル（dependencyFiles。名前を変えて別のファイルにしたときも）と git のフックの変更を、人が特に読むファイルとして挙げる（git の diff.relative の設定と、サブディレクトリからの実行に依らない）", async () => {
@@ -1205,10 +1201,6 @@ test("隔離環境は GitHub と origin/HEAD が違えば停止し、一致す�
       calls(p).some((c) =>
         c.args.join(" ").includes("git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/master"),
       ),
-    );
-    // 中の既定ブランチの照合（kit/default-branch.mjs）は github.com に届かないので、取得時に照合した既定も渡す
-    assert.ok(
-      calls(p).some((c) => c.args.join(" ").includes("git symbolic-ref refs/kit/checkout refs/remotes/origin/master")),
     );
   });
 });

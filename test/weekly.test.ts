@@ -96,7 +96,7 @@ test("週次処理は両方あっても既定の master を使い、判定不能
   assert.doesNotMatch(unknown.stdout, /起動 [0-9a-f]{40}/);
 });
 
-test("週次（schedule）でも手動でも、Windows でも、既定ブランチをシェルの環境変数として渡す", () => {
+test("週次（schedule）でも手動でも、既定ブランチをシェルの環境変数として渡す", () => {
   const dir = new URL("../.github/workflows/", import.meta.url);
   // schedule の github.event には repository が無い。schedule は既定ブランチで動くので、そのときは ref_name を使う
   for (const name of readdirSync(dir)) {
@@ -109,7 +109,6 @@ test("週次（schedule）でも手動でも、Windows でも、既定ブラン�
   const workflow = readFileSync(new URL("cross-platform.yml", dir), "utf8");
   assert.match(
     workflow,
-    /Set origin HEAD\s+shell: bash\s+env:\s+PRIMARY: \$\{\{ github\.event\.repository\.default_branch \|\| github\.ref_name \}\}\s+run: [|]/,
+    /Set origin HEAD\s+shell: bash\s+env:\s+PRIMARY: \$\{\{ github\.event\.repository\.default_branch \|\| github\.ref_name \}\}\s+run: git remote set-head origin "\$PRIMARY"/,
   );
-  assert.ok(workflow.includes('git remote set-head origin "$PRIMARY"'));
 });

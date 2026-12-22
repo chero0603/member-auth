@@ -1,8 +1,8 @@
 // ローカル開発サーバーの起動。使い方: npm run dev（Docker なし: npm run dev:nodocker）
 //
 // 1. 実際の秘密の値（リポジトリの外の ~/.config/member-auth/dev.vars）がなければ dev.vars.example から作る
-//    （BETTER_AUTH_SECRET は自動で生成）。古ければ知らせる。リポジトリの直下に以前の .dev.vars が残っていれば、
-//    移し方を知らせて起動しない
+//    （BETTER_AUTH_SECRET は自動で生成）。足りない設定があれば知らせる。リポジトリの直下に秘密の値の
+//    ファイル（.dev.vars・.env など）があれば起動しない
 // 2. MAIL_TRANSPORT が mailpit なら Mailpit（compose.yaml）を起動する
 // 3. ローカル D1 にマイグレーションを適用する（適用済みなら何もしない）
 // 4. Mac と、同じネットワークの iPhone などから開く URL を表示する
@@ -24,21 +24,18 @@ const VARS = join(VARS_DIR, "dev.vars");
 /** 画面に出す名前 */
 const VARS_LABEL = "~/.config/member-auth/dev.vars";
 const EXAMPLE = "dev.vars.example";
-/** 以前の置き場所（リポジトリの直下） */
-const OLD_VARS = ".dev.vars";
-/** リポジトリの直下に残っている、秘密の値が入りうるファイル（src/dev-vars.ts。同じ名前のディレクトリは除く） */
+/** リポジトリの直下にある、秘密の値が入りうるファイル（src/dev-vars.ts。同じ名前のディレクトリは除く） */
 const leftovers = secretLeftovers(
   readdirSync(".", { withFileTypes: true })
     .filter((d) => d.isFile() || d.isSymbolicLink())
     .map((d) => d.name),
 );
-const isWin = process.platform === "win32";
 const args = process.argv.slice(2);
 const noDocker = args.includes("--no-docker");
 const wranglerArgs = args.filter((a) => a !== "--no-docker");
 
 const run = (cmd, cmdArgs, label) => {
-  const r = spawnSync(cmd, cmdArgs, { stdio: "inherit", shell: isWin });
+  const r = spawnSync(cmd, cmdArgs, { stdio: "inherit" });
   if (r.status !== 0) {
     console.error(`\n${label}に失敗しました。`);
     process.exit(r.status ?? 1);
@@ -48,21 +45,8 @@ const run = (cmd, cmdArgs, label) => {
 // ---------- 1. 秘密の値 ----------
 
 if (leftovers.length) {
-  // 直下の .dev.vars だけで、新しい置き場所にまだ無ければ、そのまま移せる（docs/setup.md「秘密の値の置き場所」）
-  const movable = leftovers.length === 1 && leftovers[0] === OLD_VARS && !existsSync(VARS);
   console.error(
-    [
-      `リポジトリの直下に ${leftovers.join("・")} があります。実際の秘密の値は、リポジトリの外の ${VARS_LABEL} に置きます。`,
-      movable
-        ? "次のコマンドで移してから、もう一度実行してください。"
-        : `中身を見て、要る値を ${VARS_LABEL} に移し、直下のファイルを消してから、もう一度実行してください。`,
-      ...(movable
-        ? [
-            "  mkdir -p ~/.config/member-auth && chmod 700 ~/.config/member-auth",
-            `  mv ${OLD_VARS} ${VARS_LABEL} && chmod 600 ${VARS_LABEL}`,
-          ]
-        : []),
-    ].join("\n"),
+    `リポジトリの直下に ${leftovers.join("・")} があります。実際の秘密の値はリポジトリの外の ${VARS_LABEL} に置き、直下のファイルを消してから、もう一度実行してください。`,
   );
   process.exit(1);
 }
@@ -105,14 +89,14 @@ const varOf = (name) => wranglerArgs.join(" ").match(new RegExp(`${name}:(\\S*)`
 // メールが Mailpit に届く設定なら、Mailpit を起動する
 const transport = varOf("MAIL_TRANSPORT");
 
-// 以前の秘密の値を使い回していると、あとから増えた設定がなく、メールが届かないことがある。起動の最後に知らせる
+// 前に作った秘密の値のファイルには、あとから増えた設定がなく、メールが届かないことがある。起動の最後に知らせる
 const warnings = [];
 const missingKeys = Object.keys(readVars(EXAMPLE)).filter((k) => !(k in vars));
 if (missingKeys.length) {
   warnings.push(`${VARS_LABEL} に次の設定がありません。${EXAMPLE} を見て書き足してください: ${missingKeys.join(", ")}`);
 }
-// wrangler は --env-file の値の $NAME・${NAME} を展開し、\$ を $ にする（src/dev-vars.ts）。以前の .dev.vars は書いたとおりに
-// 渡していたので、移した値が変わって Worker に渡ることがある。値は出さず、名前だけを知らせる
+// wrangler は --env-file の値の $NAME・${NAME} を展開し、\$ を $ にする（src/dev-vars.ts）。書いた文字とは違う
+// 値が Worker に渡ることがあるので、値は出さず、名前だけを知らせる
 const changed = changedByExpand(vars);
 if (changed.length) {
   warnings.push(
@@ -128,7 +112,7 @@ if (transport === "console") {
 // ---------- 2. Mailpit ----------
 
 if (transport === "mailpit" && !noDocker) {
-  if (spawnSync("docker", ["info"], { stdio: "ignore", shell: isWin }).status !== 0) {
+  if (spawnSync("docker", ["info"], { stdio: "ignore" }).status !== 0) {
     console.error("Docker が起動していません。Docker Desktop を起動するか、npm run dev:nodocker を使ってください。");
     process.exit(1);
   }
@@ -187,13 +171,8 @@ console.log(
 
 // --env-file を渡すと、wrangler dev はリポジトリの直下の .dev.vars を読まない。
 // --env-file は値をいくつも受け取るので、渡された引数（位置引数を含む）が値に混ざらないよう最後に置く。
-// Windows はシェルを通すので、ホームのパスに空白があっても分かれないよう引用符で囲む
-const envFile = isWin ? `"${VARS}"` : VARS;
-const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs, "--env-file", envFile];
-const dev = spawn("npx", devArgs, {
-  stdio: "inherit",
-  shell: isWin,
-});
+const devArgs = ["wrangler", "dev", "--ip", "0.0.0.0", "--port", String(PORT), ...wranglerArgs, "--env-file", VARS];
+const dev = spawn("npx", devArgs, { stdio: "inherit" });
 // Ctrl+C は同じプロセスグループの wrangler にも届くので、ここでは終わるのを待つだけにする。
 // SIGTERM（kill など）は wrangler に届かないため転送する
 process.on("SIGINT", () => {});

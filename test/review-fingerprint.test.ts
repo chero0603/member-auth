@@ -68,8 +68,7 @@ test("空白だけ・バイナリの中身・ファイルのモードの変更�
     ["文字列の中の空白", () => put("a.txt", 'const s = "ab";\nkey:\n  child: 1\n')],
     ["字下げ", () => put("a.txt", 'const s = "a b";\nkey:\nchild: 1\n')],
     ["バイナリの中身", () => put("logo.bin", new Uint8Array([0, 1, 2, 3, 254]))],
-    // モードは git に直接付ける（Windows の git はファイルのモードを見ない。core.filemode が false）。git add はしない
-    // （作業ツリーのモードで戻すため）
+    // モードは git に直接付ける。git add はしない（作業ツリーのモードで戻すため）
     ["ファイルのモード", () => git(dir, "update-index", "--chmod=+x", "a.txt")],
   ];
   for (const [why, change] of changes) {

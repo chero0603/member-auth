@@ -52,7 +52,7 @@ export function runMutation({ command: line }, ranges, snapshot) {
     if (git("remote").split("\n").includes("origin"))
       git("-C", dir, "remote", "set-url", "origin", git("remote", "get-url", "origin"));
     const modules = join(process.cwd(), "node_modules");
-    if (existsSync(modules)) symlinkSync(modules, join(dir, "node_modules"), "junction");
+    if (existsSync(modules)) symlinkSync(modules, join(dir, "node_modules"));
     const r = spawnSync(command, [...args, ...ranges], {
       cwd: dir,
       encoding: "utf8",

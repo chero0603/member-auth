@@ -19,9 +19,9 @@ PR の `decisions` は通常の ci と並行し、計測は最長2分です。�
 
 ## 周辺を含む手元の追加調査
 
-変異テストはコミット後に一時コピーで実行します。`node kit/analyze-mutation.mjs` は origin/<既定ブランチ> との分岐点からの変更行、`--recent` は過去 8 日分（履歴が短い場合は最初のコミットからの差分）、`--since <SHA>` はそのコミットから後（履歴に無ければ 8 日分）、`--all` は全対象です。全対象の一括計測は数時間かかるため通常の確認には使いません。
+変異テストはコミット後に一時コピーで実行します。`node kit/analyze-mutation.mjs` は origin/<既定ブランチ> との分岐点からの変更行、`--all` は全対象です。全対象の一括計測は数時間かかるため通常の確認には使いません。
 
-未記録の生き残りや時間切れは失敗です。ログで対象範囲を確認し、完了表示がなければ再計測します。生き残りにはテストを追加し、振る舞いが変わらない場合だけ `kit.mutants.json` に理由を記録します。全体を調べて未記録の生き残りを Issue に起票するときだけ `node kit/metrics.mjs --mutation` を手動実行します。
+未記録の生き残りや時間切れは失敗です。ログで対象範囲を確認し、完了表示がなければ再計測します。生き残りにはテストを追加し、振る舞いが変わらない場合だけ `kit.mutants.json` に理由を記録します。`--all` は、どの生き残りにも当たらなくなった古い記録も挙げます。全体を調べて未記録の生き残りが見つかったら、1 つの Issue にまとめて起票します。
 
 ## 検査の復旧
 
@@ -33,7 +33,7 @@ PR の `decisions` は通常の ci と並行し、計測は最長2分です。�
 
 ## 振り返り
 
-開発の仕組みの振り返り（`/process-review`）では、AI エージェントが直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間、`main` の CI の工程ごとの所要時間（通常の検査の目標は 2 分。超えたら長い工程を添える）など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します（上の見逃しの Issue だけは、人に聞かずに作る）。結果の要約は、リポジトリではなく Project の状態更新に、`## 振り返り` で始まる本文で残します（#126）。振り返りは、前回から 30 日たっていれば（`node kit/project.mjs --review-due` が 0）、人がふだん使う `/issue-run` と `/issue-loop` の最後に、AI エージェントが自動で行います（このプリセットを書き出していないプロジェクトでは行わない）。そのときは人がそばにいて案を選べるので、新しい定期の起動は作りません（2026-12-13 に決定、#139）。`/issue-loop` では作業者は行わず、起動役が最後のまとめの後に 1 回だけ行います。人が `/process-review` を打っても始まります。
+開発の仕組みの振り返り（`/process-review`）では、AI エージェントが直近 30 日の数字（`node kit/metrics.mjs`。マージまでの時間、2 回目の審査の割合、文書の文字数、検査の所要時間、`main` の CI の工程ごとの所要時間（通常の検査の目標は 2 分。超えたら長い工程を添える）など。毎回計算し、保存しない）と、繰り返した審査の指摘から、規則を構造に移すか文書から消す案を最大 3 件出し、人が選んだものだけを起票します。結果の要約は、リポジトリではなく Project の状態更新に、`## 振り返り` で始まる本文で残します（#126）。振り返りは、前回から 30 日たっていれば（`node kit/project.mjs --review-due` が 0）、人がふだん使う `/issue-run` と `/issue-loop` の最後に、AI エージェントが自動で行います（このプリセットを書き出していないプロジェクトでは行わない）。そのときは人がそばにいて案を選べるので、新しい定期の起動は作りません（2026-12-13 に決定、#139）。`/issue-loop` では作業者は行わず、起動役が最後のまとめの後に 1 回だけ行います。人が `/process-review` を打っても始まります。
 
 ## 週 1 回の定期の起動
 
@@ -88,14 +88,3 @@ cat > ~/Library/LaunchAgents/$NAME-weekly.plist <<PLIST
 PLIST
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$NAME-weekly.plist
 ```
-
-```powershell
-# Windows（タスク スケジューラ。PowerShell）: 消すときは Unregister-ScheduledTask -TaskName "<名前>-weekly"
-$name = Split-Path -Leaf (Get-Location)
-$action = New-ScheduledTaskAction -Execute "cmd.exe" -WorkingDirectory (Get-Location).Path `
-  -Argument "/c node kit\weekly.mjs >> `"%USERPROFILE%\$name-weekly.log`" 2>&1"
-$trigger = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 9am
-Register-ScheduledTask -TaskName "$name-weekly" -Action $action -Trigger $trigger
-```
-
-Windows のタスク スケジューラは、ユーザーの環境変数（PATH など）で動きます（nvm-windows も、PATH に入る場所は版を変えても同じ）。`GH_CONFIG_DIR` が要るときは、ユーザーの環境変数に入れます。

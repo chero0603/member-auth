@@ -10,7 +10,7 @@ export const secretLeftovers = (files: readonly string[]): string[] =>
 
 /**
  * wrangler が --env-file の値を変えて Worker に渡す設定の名前。wrangler は値の $NAME・${NAME} を展開し、\$ を $ にする
- * （dotenv-expand）。以前の .dev.vars は書いたとおりに渡していたので、移した値が黙って変わらないよう知らせるために使う
+ * （dotenv-expand）。書いた文字と違う値が黙って渡らないよう知らせるために使う
  */
 export const changedByExpand = (vars: Readonly<Record<string, string>>): string[] =>
   Object.entries(vars)

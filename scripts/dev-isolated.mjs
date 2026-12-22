@@ -18,7 +18,6 @@ import { freePort, writeIsolatedEnv } from "./isolated-env.mjs";
 const PORT = process.env.PORT ? Number(process.env.PORT) : await freePort();
 const PERSIST = ".wrangler/isolated";
 const PID_FILE = join(PERSIST, "dev.pid");
-const isWin = process.platform === "win32";
 const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
 
 const alive = (pid) => {
@@ -39,11 +38,10 @@ const readPid = (file = PID_FILE) => {
 };
 /**
  * pid が動いている dev:isolated か。前の残りの PID ファイルの PID が、ほかのプロセスに使い回されていることがあるので、
- * 動いているかに加えてコマンドラインも確かめる（Windows では手軽に読めないので、動いているかだけで判断する）
+ * 動いているかに加えてコマンドラインも確かめる
  */
 const isDevIsolated = (pid) => {
   if (!pid || pid === process.pid || !alive(pid)) return false;
-  if (isWin) return true;
   const ps = spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
   // ps が無い・この使い方を受け付けない環境では確かめられないので、動いているかだけで判断する
   if (ps.status !== 0) return true;
@@ -135,7 +133,6 @@ const envFile = writeIsolatedEnv(PERSIST, `http://localhost:${PORT}`, { keep: tr
 const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", PERSIST], {
   env: { ...env, CI: "1" },
   stdio: "inherit",
-  shell: isWin,
 });
 if (migrate.status !== 0) {
   console.error("\nローカル D1 のマイグレーションに失敗しました。");
@@ -160,13 +157,12 @@ const dev = spawn(
     "--show-interactive-dev-session=false",
   ],
   // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する（e2e/harness.mjs と同じ）
-  { env, stdio: ["ignore", "inherit", "inherit"], shell: isWin, detached: !isWin },
+  { env, stdio: ["ignore", "inherit", "inherit"], detached: true },
 );
 const stopDev = () => {
   if (dev.exitCode !== null) return;
   try {
-    if (isWin) spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
-    else process.kill(-dev.pid, "SIGTERM");
+    process.kill(-dev.pid, "SIGTERM");
   } catch {}
 };
 process.on("exit", stopDev);

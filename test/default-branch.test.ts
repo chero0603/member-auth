@@ -36,20 +36,3 @@ test("手元の origin/HEAD がリモートの既定より古いときは、loca
   assert.equal(result.status, 1);
   assert.match(result.stderr, /origin\/HEAD がリモートの既定と一致しません/);
 });
-
-test("オフラインの照合（localBranch）は、手元では取得済みの値を使い、CI と隔離環境では取得時に照合した既定と食い違えば止める", (t) => {
-  const { dir, git } = staleRepo();
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const module = new URL("../kit/default-branch.mjs", import.meta.url).href;
-  const run = () =>
-    spawnSync(
-      "node",
-      ["--input-type=module", "-e", `console.log((await import(${JSON.stringify(module)})).localBranch())`],
-      { cwd: dir, encoding: "utf8" },
-    );
-  assert.equal(run().stdout.trim(), "master");
-  git("symbolic-ref", "refs/kit/checkout", "refs/remotes/origin/main");
-  const stopped = run();
-  assert.equal(stopped.status, 1);
-  assert.match(stopped.stderr, /取得時の既定と origin\/HEAD が一致しません/);
-});

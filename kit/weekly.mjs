@@ -12,7 +12,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { WEEKLY_PROMPT, weeklyStep } from "./weekly.ts";
 
-const isWin = process.platform === "win32";
 // 見ている人がいないので、許可の確認には auto mode の判定で答える（2026-12-13 の人の決定。Dependabot の PR の本文や
 // リリースノートは外の人が書いたものなので、すべてを許した Claude Code には読ませない。docs/upkeep.md「週 1 回の定期の起動」）
 const PERMISSION_MODE = "auto";
@@ -55,12 +54,11 @@ try {
   const log = join(logDir, `${new Date().toISOString().replace(/[:.]/g, "-")}.log`);
   console.log(`Claude Code を起動します（${dir}）。出力は ${log} に書きます。`);
   const out = openSync(log, "w");
-  // 指示の文は標準入力で渡す（Windows の claude.cmd はシェルを通すので、引数は固定の文字列だけにする）
+  // 指示の文は標準入力で渡す
   const claude = spawnSync("claude", ["-p", "--permission-mode", PERMISSION_MODE], {
     cwd: dir,
     input: WEEKLY_PROMPT,
     stdio: ["pipe", out, out],
-    shell: isWin,
   });
   closeSync(out);
   if (claude.error) throw new Error(`Claude Code を起動できませんでした（${claude.error.message}）。`);

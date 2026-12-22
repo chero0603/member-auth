@@ -288,7 +288,7 @@ test("通常の編集とコマンド（依存を読むだけのものを含む�
       shellInput("git push -u origin HEAD"),
       shellInput("gh pr view 1"),
       shellInput("node kit/project.mjs --review-due"),
-      shellInput("node kit/metrics.mjs --mutation"),
+      shellInput("node kit/metrics.mjs"),
       shellInput("npm test"),
       shellInput("npm run check"),
       shellInput("npm ci"),

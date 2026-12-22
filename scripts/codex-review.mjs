@@ -20,7 +20,7 @@
 // - 環境変数は消し、HOME・USER・LANG・TERM・PATH だけを渡す。PID・IPC・UTS の名前空間を分ける。ネットワークは分けない
 //   （Codex が OpenAI に届くため）。外に届く道具（ChatGPT のアプリ、ブラウザ、ウェブ検索）は切る
 // - 審査に渡せるのは、作業ツリーの中と、git の管理場所の agent-review/（kit/review-input.mjs の出力先）のファイルだけ
-//   （このコマンドは permissions で許可しているので、ほかのファイルを Codex に見せさせない）
+//   （ほかのファイルを Codex に見せさせない）
 // - 審査の入力に紛れた指示で、Codex にログインのトークンを出させる道を、profile のほかにも塞ぐ（二重の守り）。外の人が書いた文を
 //   読む審査は Codex で行わない。Dependabot の PR（入力に pr-<番号>-body.md がある）と、Issue の本文かコメントに、リポジトリの
 //   owner・member・collaborator 以外が書いたものがあるとき（gh で確かめる）
@@ -31,8 +31,7 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync, statSync } from "node:fs";
 
-// パスは OS の正規化でそろえる（Windows の 8.3 形式の短い名前（RUNNER~1 など）も展開する。JS の realpathSync は展開しないので、
-// git が .git に書いた長い名前と、短い名前のままのパスとで、中か外かの判定が食い違う）
+// パスは OS の正規化でそろえる
 const realpath = (path) => realpathSync.native(path);
 import { homedir, userInfo } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -155,7 +154,7 @@ const bwrap = which("bwrap");
 if (!bwrap) fallBack("bwrap が見つからない。Codex は bwrap の中でだけ動かす");
 const found = which("codex");
 if (!found) fallBack("Codex が見つからない");
-// bwrap に渡す HOME と同じ値（Linux では os.homedir() も HOME を見る。Windows の os.homedir() は USERPROFILE を見る）
+// bwrap に渡す HOME と同じ値（os.homedir() も HOME を見る）
 const home = process.env["HOME"] || homedir();
 const codexHome = join(home, ".codex");
 if (!existsSync(codexHome)) fallBack("~/.codex が無い");

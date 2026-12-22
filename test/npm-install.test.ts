@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { platform, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { test } from "node:test";
@@ -25,8 +25,6 @@ const NPMRC = (() => {
 /** npm rebuild で止まったときの理由（載っていないパッケージで止まることと、人に判断を求めることを伝える） */
 const REBUILD_FAILED =
   /npm rebuild[^\n]*失敗しました。package\.json の allowScripts に載っていないパッケージが[^\n]*動かさずに止まります[^\n]*人に判断を求めて[^\n]*依存のファイルの変更/;
-/** Windows の npm は .cmd なのでシェルを通す（引数は固定の文字列だけ） */
-const shell = platform() === "win32";
 /**
  * 呼び出し元の環境変数から、npm の設定（npm_config_*。npm run check などの呼び出し元の npm が渡す）を除いたもの。
  * テストの型では Workers の型が process を any にするので、unknown で受けて形を確かめる
@@ -114,7 +112,7 @@ function inProject(setup: Setup, fn: (project: Project) => void): void {
     let output = "";
     fn({
       npm: (args) => {
-        const r = spawnSync("npm", args, { cwd: dir, env, encoding: "utf8", shell });
+        const r = spawnSync("npm", args, { cwd: dir, env, encoding: "utf8" });
         output += `${r.stdout}${r.stderr}`;
         return r;
       },
@@ -157,7 +155,7 @@ function install(names: string[], allowScripts: Record<string, boolean>): Result
   return result;
 }
 
-const npmVersion = spawnSync("npm", ["--version"], { encoding: "utf8", shell }).stdout.trim();
+const npmVersion = spawnSync("npm", ["--version"], { encoding: "utf8" }).stdout.trim();
 
 test("allowScripts に載っていないパッケージがインストール時のスクリプトを持てば、どのスクリプトも動かさずに止まる", () => {
   const r = install(["allowed", "unlisted"], { "file:packages/allowed": true });

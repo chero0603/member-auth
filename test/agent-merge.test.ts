@@ -88,7 +88,8 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "git commit -am 'text' --no-verify",
     "bash <<'EOF'\nnpx wrangler deploy\nEOF",
     "bash -lc 'git push --force'",
-    "cat ~/.config/member-auth/.dev.vars.example",
+    "cat ~/.config/member-auth/dev.vars",
+    "cat .dev.vars.example",
     "npm exec -- wrangler deploy",
     "/usr/bin/npm exec -- wrangler deploy",
     "/usr/bin/env /usr/bin/npm exec wrangler deploy",
@@ -135,7 +136,7 @@ test("AI のフックは直接マージ・合格の手書き・本番操作を�
     "printf '%s' 'git push --force'",
     "echo 'cat .env; gh api statuses'",
     "grep 'wrangler deploy' README.md",
-    "cat .dev.vars.example",
+    "cat dev.vars.example",
     "head -n 5",
     "/usr/bin/npm exec -- node --version",
     "bash -c \"echo 'cat .dev.vars'\"",
@@ -191,7 +192,7 @@ cp.execFileSync=(cmd,args)=>{
       const url=args[1];
       if(url.endsWith("/pulls")) return encode(mode==="direct"?[]:[pr]);
       if(url.endsWith("/status")) return encode({statuses:[
-        {context:"local-test",state:mode==="pending"?"pending":"success",description:local},
+        {context:"local-test",state:mode==="pending"?"pending":"success",description:mode==="moved"?local.replace(base,head):local},
         {context:"agent-review",state:"success",description:review}
       ].filter(s=>s.context!==mode)});
       if(url.includes("/workflows/ci.yml/runs?")){
@@ -258,6 +259,7 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "local-test",
     "agent-review",
     "pending",
+    "moved",
     "diff",
     "absent",
     "red",
@@ -287,6 +289,8 @@ test("フックが無くても最新の審査・検査・PR CI が揃うまで�
     "master",
     "direct",
     "local-test",
+    // 手元で確かめたあと、マージされるまでに別の PR が main に入った
+    "moved",
     "diff",
     "old",
     "dispatch",

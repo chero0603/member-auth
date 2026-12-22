@@ -1,8 +1,15 @@
-// 通常は 既定ブランチ との分岐点から。週次は前回成功した計測のコミットから（無ければ実行の遅れを考慮して 8 日分）、全体は手動のみ。
+// 変異の計測。既定は --diff（既定ブランチとの分岐点から変えた行）。--all は対象の全体で、どの生き残りにも当たらない古い記録も知らせる
 import { defaultBranch } from "./default-branch.mjs";
 import { execFileSync } from "node:child_process";
 import { loadAllowed, loadConfig } from "./load-config.mjs";
-import { allowedTemplate, checkSurvivors, mutationRanges, survivorsMessage, wholeRanges } from "./mutation.ts";
+import {
+  ALLOWED_FILE,
+  allowedTemplate,
+  checkSurvivors,
+  mutationRanges,
+  survivorsMessage,
+  wholeRanges,
+} from "./mutation.ts";
 import { runMutation } from "./run-mutation.mjs";
 
 const git = (...args) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
@@ -15,38 +22,11 @@ const read = (file) => {
 };
 const { mutation } = loadConfig();
 if (!mutation) throw new Error("kit.config.json に mutation がありません");
-const [given = "--diff", ...rest] = process.argv.slice(2);
-// --since <SHA>: 前回成功した週次の計測のコミットから後（失敗・中断した週の変更も測る）。履歴に無ければ 8 日分
-const since = given === "--since" ? rest.shift() : undefined;
-if (
-  rest.length ||
-  !["--diff", "--recent", "--all", "--since"].includes(given) ||
-  (since && !/^[0-9a-f]{40}$/.test(since))
-)
-  throw new Error("node kit/analyze-mutation.mjs [--diff|--recent|--all|--since <40 文字の SHA>]");
-const known = (sha) => {
-  try {
-    git("merge-base", "--is-ancestor", sha, head);
-    return true;
-  } catch {
-    return false;
-  }
-};
-const lost = since !== undefined && !known(since);
-if (lost) console.log(`${since} は履歴に無いので、8 日分を測ります`);
-const mode = lost ? "--recent" : given;
+const [mode = "--diff", ...rest] = process.argv.slice(2);
+if (rest.length || !["--diff", "--all"].includes(mode)) throw new Error("node kit/analyze-mutation.mjs [--diff|--all]");
 if (git("status", "--porcelain"))
   throw new Error("未コミットの変更があります。変異の計測はコミット後に実行してください。");
 const allowed = loadAllowed();
-const base =
-  mode === "--since"
-    ? since
-    : mode === "--recent"
-      ? git("rev-list", "--first-parent", "-1", "--before=8 days ago", head).trim() ||
-        git("rev-list", "--first-parent", "--max-parents=0", head).trim()
-      : mode === "--all"
-        ? null
-        : `origin/${defaultBranch()}...${head}`;
 const ranges =
   mode === "--all"
     ? wholeRanges(git("ls-tree", "-r", "--name-only", "-z", head).split("\0").filter(Boolean), mutation, read)
@@ -60,7 +40,7 @@ const ranges =
           "--no-color",
           "--no-ext-diff",
           "--no-renames",
-          ...(mode === "--diff" ? [base] : [base, head]),
+          `origin/${defaultBranch()}...${head}`,
           "--",
         ),
         mutation,
@@ -70,10 +50,14 @@ if (!ranges.length) {
 } else {
   console.log(head, "計測対象（完了の表示がない場合は全範囲が未確定）", ranges.join(" "));
   const started = performance.now();
-  const { left, kept } = checkSurvivors(runMutation(mutation, ranges, head), allowed, read);
+  const { left, kept, stale } = checkSurvivors(runMutation(mutation, ranges, head), allowed, read);
   console.log(
     `計測完了（${Math.round((performance.now() - started) / 1000)} 秒）。理由を記録して残したもの ${kept} 件`,
   );
+  if (mode === "--all") {
+    for (const { file, code, change } of stale)
+      console.log(`もう当たらない記録（${ALLOWED_FILE} から消す）: ${file} の「${code}」の ${change}`);
+  }
   if (left.length) {
     console.error(survivorsMessage(left), allowedTemplate(left, read));
     process.exitCode = 1;

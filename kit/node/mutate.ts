@@ -90,20 +90,3 @@ export function settle(first: MutantResult[], retried: MutantResult[]): MutantRe
   const again = new Map(retried.map((r) => [key(r), r]));
   return first.map((r) => (r.status === "Timeout" ? (again.get(key(r)) ?? r) : r));
 }
-
-/** 同じソースでの生存変異を順不同で照合する。同じ出力が複数ある場合も1件ずつ対応させる。 */
-export function compareSurvivors(before: string, after: string) {
-  const lines = (text: string) =>
-    text
-      .split("\n")
-      .map((line) => line.trim())
-      .filter(Boolean);
-  const previous = lines(before);
-  const current: string[] = [];
-  for (const line of lines(after)) {
-    const index = previous.indexOf(line);
-    if (index < 0) current.push(line);
-    else previous.splice(index, 1);
-  }
-  return { previous, current };
-}

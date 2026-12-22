@@ -11,7 +11,6 @@ import { freePort, writeIsolatedEnv } from "../scripts/isolated-env.mjs";
 const PORT = process.env.E2E_PORT ? Number(process.env.E2E_PORT) : await freePort();
 export const B = `http://localhost:${PORT}`;
 export const PERSIST = ".wrangler/e2e";
-const isWin = process.platform === "win32";
 const wranglerEnv = { ...process.env, WRANGLER_SEND_METRICS: "false", CI: "1" };
 
 // ---------- 準備 ----------
@@ -23,7 +22,6 @@ export const ENV_FILE = writeIsolatedEnv(PERSIST, B);
 const migrate = spawnSync("npx", ["wrangler", "d1", "migrations", "apply", "DB", "--local", "--persist-to", PERSIST], {
   env: wranglerEnv,
   encoding: "utf8",
-  shell: isWin,
 });
 if (migrate.status !== 0) {
   console.error(migrate.stdout, migrate.stderr);
@@ -33,7 +31,6 @@ if (migrate.status !== 0) {
 // パスキーの確認に使う Chromium。ダウンロード済みなら何もしない（Playwright を更新したときは新しい版を入れる）
 const browserInstall = spawnSync("npx", ["playwright", "install", "--only-shell", "chromium"], {
   stdio: "inherit",
-  shell: isWin,
 });
 if (browserInstall.status !== 0) {
   console.error(
@@ -70,7 +67,7 @@ function launchDev(envFile, config) {
       "--show-interactive-dev-session=false",
     ],
     // 子プロセス（wrangler・workerd）ごと止められるよう、別のプロセスグループで起動する
-    { env: wranglerEnv, shell: isWin, detached: !isWin },
+    { env: wranglerEnv, detached: true },
   );
   dev.stdout.on("data", (d) => {
     log += d;
@@ -118,8 +115,7 @@ async function startDev(envFile, config) {
 export const stopDev = () => {
   if (dev.exitCode !== null) return;
   try {
-    if (isWin) spawnSync("taskkill", ["/pid", String(dev.pid), "/T", "/F"]);
-    else process.kill(-dev.pid, "SIGTERM");
+    process.kill(-dev.pid, "SIGTERM");
   } catch {}
 };
 /**
