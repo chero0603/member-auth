@@ -38,7 +38,7 @@
 - HTML と JSON の応答には `Cache-Control: no-store`、すべての応答にセキュリティのヘッダー（CSP・`X-Frame-Options`・`Referrer-Policy` など。`src/http/headers.ts`）を付けます
 - POST は、ほかのサイトからの送信を拒否します（`hono/csrf`。`src/app.ts`）
 - 診断ログは固定イベントの JSON（UTF-8 で 1 KiB 以内）。HTTP と cron ごとにサーバーで `operation_id` を作り、非同期処理は親と同じ ID で `phase` を `background` に分けます。処理ごとに先着4種類を各1回、抑えた追加分を `log.summary` にまとめます。公開画像の削除失敗だけは毎回、復旧用の `icon_key` を残します（`docs/production.md`「不適切なアイコンを消すとき」）。下書きキー、URL、宛先、本文、秘密、例外の詳細は記録しません。Better Auth の標準ログは無効です。ローカルのダミー送信 `[mail]` は別です。ログ障害でも処理を続けるので監査証跡には使えません。基盤側の付加情報・自動ログは別に公開前の確認が必要です
-- 会員本人の操作は、成功したときだけ操作の記録（`auditLog`）に端末名つきで残します（表の「ログ」の「記録」）。ログインと Better Auth の API での変更は `src/infra/member-audit.ts` が、メールアドレス・電話番号の変更は画面が書きます。書けなくても操作は止めず `audit.write_failed` を出します。IP アドレス・連絡先・お名前・User-Agent そのものは残しません
+- 会員本人の操作は、成功したときだけ操作の記録（`auditLog`）に端末名つきで残します（表の「ログ」の「記録」）。メールアドレス・電話番号の変更は画面が、ほかは `src/infra/member-audit.ts` が書きます。書けなくても操作は止めず `audit.write_failed` を出します。IP・連絡先・お名前・User-Agent は残しません
 - Cookie はすべて `HttpOnly`・`SameSite=Lax`、https では `Secure` です。画面をまたいで覚える値は暗号化し（`src/http/cookies.ts`。中身は利用者にも読めない）、そのほかは乱数です
 
 | ルート | 受け取る値 | 返す値（画面・転送先） | 送るメール | ログ | 置く Cookie |
@@ -82,7 +82,7 @@
 | `GET` `POST` `/unlink/:provider{line\|google}` | なし | 確認の画面、`/mypage?done=unlinked` | 解除成功後に会員情報変更通知 | 記録（LINE・Google の解除） | `reauth_intent` |
 | `GET` `/passkeys/add` | なし | パスキーの登録の画面（登録は `/api/auth/passkey/*`） | なし | なし | `reauth_intent` |
 | `GET` `POST` `/passkeys/:id{[A-Za-z0-9_-]+}/delete` | パスキーの id（本人のものだけ） | 確認の画面、`/mypage?done=passkey-deleted` | 削除成功後に会員情報変更通知 | 記録（パスキーの削除） | `reauth_intent` |
-| `GET` `POST` `/account/delete` | なし | 確認の画面、`/?done=deleted` | 退会成功後、削除前の確認済みアドレスへ退会完了通知 | 退会失敗は `account.delete_failed` と `upstream_status`（応答本文は記録しない）。記録（退会。会員を消しても 1 年残す） | セッションを消す |
+| `GET` `POST` `/account/delete` | なし | 確認の画面、`/?done=deleted` | 退会成功後、削除前の確認済みアドレスへ退会完了通知 | 退会失敗は `account.delete_failed` と `upstream_status`（応答本文は記録しない）。記録（退会。1 年残す） | セッションを消す |
 | `GET` `/help/recovery` | なし | 案内のページ（会員の情報は出さない） | なし | なし | なし |
 | `GET` `/api/me` | なし | ログイン中の本人の情報（JSON）。未ログインは 401 | なし | なし | なし |
 | `GET` `POST` `/api/auth/*` | Better Auth の API（下の表） | Better Auth の応答 | 新しい端末の通知（ログインのとき） | 記録（下の表）。5xx は共通の診断ログ | セッション・端末・登録の途中・Better Auth の state など |
@@ -93,8 +93,8 @@
 
 | API | 受け取る値 | 返す値 | 送るメール | ログ | 置く Cookie | 守り |
 | --- | --- | --- | --- | --- | --- | --- |
-| `GET` `POST` `/api/auth/callback/:id` | LINE・Google からの code・state | 会員なら戻り先（`/mypage` など）。新しい人は会員を作らず `/?error=SIGNUP_REQUIRED`、失敗は `/?error=…` | 新しい端末の通知（会員で、初めての端末のとき）、ログイン方法の追加完了通知 | 会員なら記録（ログイン、LINE・Google の追加）。5xx は共通の診断ログ | セッション・端末（会員）、`signup`（新しい人）。state を消す | state を Cookie と照合する。新しい会員は作らない（`src/infra/social-signup.ts`） |
-| `POST` `/api/auth/sign-in/social` | provider・戻り先（`callbackURL` など）・ID トークン | LINE・Google の認可の画面の URL（ID トークンなら会員のセッション。新しい人は登録の途中） | 新しい端末の通知（ID トークンで会員のとき） | ID トークンで会員なら記録（ログイン） | state、セッション・端末、`signup` | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。画面は `/login/:provider` から呼ぶ |
+| `GET` `POST` `/api/auth/callback/:id` | LINE・Google からの code・state | 会員なら戻り先（`/mypage` など）。新しい人は会員を作らず `/?error=SIGNUP_REQUIRED`、失敗は `/?error=…` | 新しい端末の通知（会員で、初めての端末のとき）、ログイン方法の追加完了通知 | 会員なら記録（ログイン・追加）。5xx は共通の診断ログ | セッション・端末（会員）、`signup`（新しい人）。state を消す | state を Cookie と照合する。新しい会員は作らない（`src/infra/social-signup.ts`） |
+| `POST` `/api/auth/sign-in/social` | provider・戻り先（`callbackURL` など）・ID トークン | LINE・Google の認可の画面の URL（ID トークンなら会員のセッション。新しい人は登録の途中） | 新しい端末の通知（ID トークンで会員のとき） | ID トークンで会員なら記録（ログイン・追加） | state、セッション・端末、`signup` | 戻り先は同じオリジンだけ（e2e「戻り先にほかのサイトを渡しても…」）。画面は `/login/:provider` から呼ぶ |
 | `GET` `/api/auth/passkey/generate-authenticate-options` | なし | パスキーでのログインのチャレンジ | なし | なし | チャレンジの Cookie | 会員の情報を返さない |
 | `POST` `/api/auth/passkey/verify-authentication` | パスキーの応答 | 会員のセッション（JSON） | 新しい端末の通知 | 記録（ログイン） | セッション・端末 | 署名を確かめる（Playwright の e2e「パスキーの登録・ログイン…」） |
 | `GET` `/api/auth/passkey/generate-register-options` | なし | 登録のチャレンジ | なし | なし | チャレンジの Cookie | ログイン中だけ |
@@ -109,11 +109,11 @@
 | `POST` `/api/auth/get-access-token` | providerId | 本人の LINE・Google のトークン | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/refresh-token` | providerId | 本人の新しいトークン | なし | なし | なし | 本人のものだけ（使わない） |
 | `POST` `/api/auth/sign-out` | なし | ログアウトする | なし | 記録（ログアウト） | セッションを消す | 本人だけ（画面は `/logout` から呼ぶ） |
-| `POST` `/api/auth/revoke-session` | セッションのトークン | 消す | なし | なし | なし | 本人のものだけ（使わない） |
-| `POST` `/api/auth/revoke-sessions` | なし | すべて消す | なし | なし | セッションを消す | 本人だけ（使わない） |
+| `POST` `/api/auth/revoke-session` | セッションのトークン | 消す | なし | 記録（ログアウトか、ほかの端末のログアウト） | なし | 本人のものだけ（使わない） |
+| `POST` `/api/auth/revoke-sessions` | なし | すべて消す | なし | 記録（ほかの端末のログアウトとログアウト） | セッションを消す | 本人だけ（使わない） |
 | `POST` `/api/auth/revoke-other-sessions` | なし | ほかのセッションを消す | なし | 記録（ほかの端末のログアウト） | なし | 本人だけ（画面は `/sessions/revoke-others` から呼ぶ） |
 | `POST` `/api/auth/update-session` | 追加の項目 | 更新する | なし | なし | なし | 基本の項目は変えられない（使わない） |
-| `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | なし | なし | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |
+| `POST` `/api/auth/link-social` | provider・戻り先 | LINE・Google の認可の画面の URL | なし | ID トークンなら記録（追加） | state | 本人確認（10 分以内）が要る（`hooks.before`）。戻り先は同じオリジンだけ（画面は `/link/:provider` から呼ぶ） |
 | `POST` `/api/auth/unlink-account` | providerId | ログイン方法を外す | 成功後に会員情報変更通知 | 記録（LINE・Google の解除） | なし | 本人確認が要る。直接呼ぶと最後のログイン方法も外せる（下の「残る危険」）（画面は `/unlink/:provider` から呼ぶ） |
 | `POST` `/api/auth/delete-user` | なし | 本人を退会させる | 成功後、削除前の確認済みアドレスへ退会完了通知 | 記録（退会） | セッションを消す | 本人確認（10 分以内）が要る（画面は `/account/delete` から呼ぶ） |
 | `GET` `/api/auth/delete-user/callback` | トークン | 断る | なし | なし（5xx は共通の診断ログ） | なし | 退会の確認メールを使わないので、トークンができない |

@@ -1,12 +1,14 @@
 // 会員本人の操作の記録（docs/rules.md「会員の操作を記録し、マイページで見せる」。#379）。ログインと設定の変更が
 // 成功したときだけ、会員本人の操作として端末名つきで残す。記録できなくても操作は止めない。マイページの表示は test/mypage.test.ts
 import assert from "node:assert/strict";
+import { generateKeyPairSync, sign } from "node:crypto";
 import { test, type TestContext } from "node:test";
 import { cleanup } from "../src/infra/db/cleanup.ts";
 import { type App, startApp } from "./app.ts";
 import {
   addAccount,
   addMember,
+  addOther,
   answerAs,
   comeBack,
   lastCode,
@@ -80,6 +82,29 @@ async function passkeyLogin(tab: Tab, key: ReturnType<typeof authenticator>) {
 async function providerLogin(t: TestContext, tab: Tab, provider: Provider) {
   answerAs(t, PROFILES[provider]);
   return comeBack(tab, provider, (await tab.post(`/login/${provider}`)).location);
+}
+
+/**
+ * Google が署名したことにした ID トークン（RS256）を作る関数。Google の公開鍵の取得（fetch）を差し替え、この鍵で確かめさせる。
+ * 宛先はテストの Google のクライアント ID（test/app.ts）
+ */
+function googleIdTokens(t: TestContext) {
+  const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const key = { ...publicKey.export({ format: "jwk" }), kid: "test-key", alg: "RS256", use: "sig" };
+  t.mock.method(globalThis, "fetch", async () => Response.json({ keys: [key] }));
+  const part = (bytes: Uint8Array) =>
+    btoa(String.fromCharCode(...bytes))
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/, "");
+  const json = (value: object) => part(new TextEncoder().encode(JSON.stringify(value)));
+  return (claims: object) => {
+    const now = Math.floor(Date.now() / 1000);
+    const head = json({ alg: "RS256", kid: "test-key", typ: "JWT" });
+    const body = json({ iss: "https://accounts.google.com", aud: "google-id", iat: now, exp: now + 3600, ...claims });
+    const signature = new Uint8Array(sign("sha256", new TextEncoder().encode(`${head}.${body}`), privateKey));
+    return `${head}.${body}.${part(signature)}`;
+  };
 }
 
 const auditFailures = (calls: { arguments: unknown[] }[]) =>
@@ -177,6 +202,66 @@ test("設定の変更: メールアドレス・電話番号・パスキー・LIN
   assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
 });
 
+test("ログアウト: セッションを 1 つ・すべて消す API でも、消えたセッションで分けて残す。ほかの会員のセッションを渡しても残さない", async (t) => {
+  const { app, tab } = await member(t);
+  addOther(app);
+  const [own] = rows(app, "session", "token")[0] ?? assert.fail("ログイン中");
+  const at = new Date(T0).toISOString();
+  const expires = new Date(T0 + DAY).toISOString();
+  const addSession = (token: string, userId = "u1") =>
+    app.db
+      .prepare(
+        'INSERT INTO "session" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId") VALUES (?, ?, ?, ?, ?, ?)',
+      )
+      .run(`s-${token}`, expires, token, at, at, userId);
+  addSession("mac");
+  addSession("u2-mac", "u2");
+  const next = recorder(app);
+  // 消したはずのセッションが残っていれば、Better Auth は何もしなかったと答える（status: false）。そのときは残さない
+  let deleted = false;
+  app.hook.before = (sql) => {
+    if (/^delete from "session"/i.test(sql)) deleted = true;
+    else if (deleted && /^select\b[\s\S]* from "session"/i.test(sql)) {
+      deleted = false;
+      addSession("mac");
+    }
+  };
+  assert.equal((await tab.json("/api/auth/revoke-session", { token: "mac" })).text, '{"status":false}');
+  app.hook.before = () => {};
+  for (const token of ["u2-mac", "mac", String(own)])
+    assert.equal((await tab.json("/api/auth/revoke-session", { token })).status, 200, token);
+  assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
+  assert.deepEqual(rows(app, "session", "userId"), [["u2"]], "ほかの会員のセッションは消えない");
+
+  const again = iphone(app);
+  assert.equal((await signIn(app, again)).location, "/mypage");
+  addSession("mac-2");
+  next();
+  assert.equal((await again.json("/api/auth/revoke-sessions", {})).status, 200);
+  assert.deepEqual(next(), [`account.sign_out_others u1 ${DEVICE}`, `account.sign_out u1 ${DEVICE}`]);
+  assert.deepEqual(rows(app, "session", "userId"), [["u2"]]);
+});
+
+test("LINE・Google の追加: Google の ID トークンで足しても残す（ログイン中の追加と、ログインのときの自動のつなぎ込み）", async (t) => {
+  const { app, tab } = await member(t);
+  const token = googleIdTokens(t);
+  const next = recorder(app);
+  // ID トークンで足せるのは、Google が持ち主を保証する Gmail か Workspace の確認済みのアドレスだけ（src/infra/auth.ts）
+  const profile = { sub: "google-1", email: TARO, email_verified: true, hd: "example.jp" };
+  const linked = await tab.json("/api/auth/link-social", { provider: "google", idToken: { token: token(profile) } });
+  assert.equal(linked.status, 200, linked.text);
+  assert.deepEqual(next(), [`account.link_google u1 ${DEVICE}`]);
+
+  // 会員の確認済みのアドレスと同じ Workspace のアドレスなら、ログインのときに自動でつなぐ（docs/rules.md）
+  app.db.prepare('DELETE FROM "account"').run();
+  const signedInWith = await iphone(app).json("/api/auth/sign-in/social", {
+    provider: "google",
+    idToken: { token: token({ ...profile, sub: "google-2" }) },
+  });
+  assert.equal(signedInWith.status, 200, signedInWith.text);
+  assert.deepEqual(next(), [`account.link_google u1 ${DEVICE}`, `account.sign_in u1 ${DEVICE}`]);
+});
+
 test("失敗した操作・取り消した操作と、セッションの延長は記録しない", async (t) => {
   const { app, tab } = await member(t);
   addAccount(app, "line");
@@ -206,8 +291,13 @@ test("失敗した操作・取り消した操作と、セッションの延長�
   );
   assert.equal((await tab.json("/api/auth/passkey/verify-registration", { response: {} })).status, 400);
 
+  // 停止中の会員: つないだ LINE でのログインも、Google の自動のつなぎ込み（Workspace の確認済みの同じアドレス）も断る
   app.db.prepare('UPDATE "user" SET "banned" = 1 WHERE "id" = ?').run("u1");
   await providerLogin(t, iphone(app), "line");
+  answerAs(t, { ...PROFILES.google, hd: "example.jp" });
+  const refused = await comeBack(anon, "google", (await anon.post("/login/google")).location);
+  assert.match(refused.location ?? "", /error=BANNED_USER/);
+  assert.deepEqual(rows(app, "account", "providerId"), [["line"]], "Google をつながない");
   app.db.prepare('UPDATE "user" SET "banned" = 0 WHERE "id" = ?').run("u1");
 
   // ログインから 2 日たつと、開いたときにセッションを延ばす（ログインではない）。10 分を過ぎた退会は断られる
