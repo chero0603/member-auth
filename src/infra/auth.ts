@@ -226,7 +226,7 @@ function accountDatabaseHooks(
       if (!context || !isAccountChange(action, context.path)) return;
       if (!providerSchema.safeParse(account.providerId).success) return;
       // 停止中の会員には、LINE・Google の自動のつなぎ込みでもログイン方法を足さず、ほかのログイン方法と同じ案内にする
-      // （同時の停止は、DB のトリガーでも断る。migrations/0014_member_suspension_guard.sql）
+      // （同時の停止は、DB のトリガー account_refuse_suspended でも断る）
       if (action === "create" && (await memberStore(DB).find(account.userId))?.suspended)
         throw new APIError("FORBIDDEN", { code: SUSPENDED, message: SUSPENDED });
       const email = await userStore(DB).notificationEmail(account.userId);

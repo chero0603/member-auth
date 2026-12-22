@@ -142,9 +142,8 @@ npm test
 | 3 | 型 | `tsc`（`tsconfig.json`、単体テストは `test/tsconfig.json`） |
 | 4 | チェックの迂回（lint・型検査の抑止コメント） | `kit/check-bypass.mjs` |
 | 5 | AI エージェント向けの文書（文字数の上限、実在しないパス、スキルとエージェントの frontmatter） | `kit/check-docs.mjs` |
-| 6 | 当て済みのマイグレーション（`origin/main` にあるもの）を変えていないこと。直すときは新しいファイルを足す | `scripts/check-migrations.mjs` |
-| 7 | 使われていないファイル・export・依存 | knip（`knip.json`） |
-| 8 | 単体テストと、`src/domain`・`src/usecases` のカバレッジ（行・分岐・関数のどれかが下限を下回ると失敗。テストが読み込まないファイルも数える）。飛ばした（skip・todo）テストがあっても失敗 | `node --test`（`test/**/*.test.ts`。下限は `package.json` の `check`）、`kit/node/no-skip.mjs` |
+| 6 | 使われていないファイル・export・依存 | knip（`knip.json`） |
+| 7 | 単体テストと、`src/domain`・`src/usecases` のカバレッジ（行・分岐・関数のどれかが下限を下回ると失敗。テストが読み込まないファイルも数える）。飛ばした（skip・todo）テストがあっても失敗 | `node --test`（`test/**/*.test.ts`。下限は `package.json` の `check`）、`kit/node/no-skip.mjs` |
 
 単体テストを 1 つだけ動かすときは `node --test test/phone.test.ts` のようにファイルを指定します。
 

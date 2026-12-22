@@ -138,3 +138,28 @@ test("利用の停止は、通知・記録・ログアウトを同じトラン�
   assert.equal(count('SELECT 1 FROM "mailOutbox"'), 1, "通知の無いときは送信待ちに入れない");
   assert.equal((await store.find("u1"))?.suspended, false);
 });
+
+test("利用を停止した会員には、DB でもログインの状態とログイン方法を足さない（判定の後に停止されたとき）。再開すれば足せる", async () => {
+  const { db, store } = members();
+  const iso = NOW.toISOString();
+  const add = {
+    session: () =>
+      db
+        .prepare(
+          'INSERT INTO "session" ("id", "expiresAt", "token", "createdAt", "updatedAt", "userId") VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run("s9", iso, "t9", iso, iso, "u1"),
+    account: () =>
+      db
+        .prepare(
+          'INSERT INTO "account" ("id", "accountId", "providerId", "userId", "createdAt", "updatedAt") VALUES (?, ?, ?, ?, ?, ?)',
+        )
+        .run("c9", "U-9", "line", "u1", iso, iso),
+  };
+  await store.setSuspended("u1", true, A1, "理由", MAIL, NOW);
+  assert.throws(add.session, /suspended/);
+  assert.throws(add.account, /suspended/);
+  await store.setSuspended("u1", false, A1, "確認済み", null, NOW);
+  assert.equal(add.session().changes, 1);
+  assert.equal(add.account().changes, 1);
+});
