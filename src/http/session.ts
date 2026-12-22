@@ -5,7 +5,7 @@ import { clearCookie } from "./code-cookies.ts";
 import type { C, Session } from "./context.ts";
 import { cookieOptions } from "./cookies.ts";
 
-/** ログイン中の会員。同じリクエストの中では1回だけ読む（会員登録の手続きの確認でも使うため） */
+/** ログイン中の会員。同じリクエストの中では1回だけ読む（登録が済んでいるかの確かめ（src/app.ts）と、画面の処理の両方で使うため） */
 export async function getSession(c: C): Promise<Session | null> {
   const cached = c.get("session");
   if (cached !== undefined) return cached;

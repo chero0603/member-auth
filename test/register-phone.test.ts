@@ -1,11 +1,9 @@
 // 電話番号の登録（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）
 import assert from "node:assert/strict";
 import { type DecisionContext, decision as test } from "./decision.ts";
-import type { AppConfig } from "../src/config.ts";
-import type { Mail } from "../src/domain/mail.ts";
 import type { Member } from "../src/domain/member.ts";
-import { notifyPhoneChange, registerPhone } from "../src/usecases/register-phone.ts";
-import { appConfig, member, PLACEHOLDER_EMAIL, T0 } from "./helpers.ts";
+import { registerPhone } from "../src/usecases/register-phone.ts";
+import { member, T0 } from "./helpers.ts";
 
 const PHONE = "09012345678";
 
@@ -49,44 +47,4 @@ test("ほかの会員が登録している番号は受け付けず、持ち主�
   const s = setup(t, { [PHONE]: "u2" });
   assert.equal(await run(s, member({ phoneNumber: null })), "taken");
   assert.equal(s.ownerOf(PHONE), "u2");
-});
-
-test("確認済みメールアドレスでログインできる会員の電話番号変更を通知する", () => {
-  const sent: { mail: Mail; what: string }[] = [];
-  const notify = (mail: Mail, what: string) => {
-    sent.push({ mail, what });
-  };
-  notifyPhoneChange({ config: appConfig(), notify }, member(), new Date(T0));
-
-  assert.equal(sent.length, 1);
-  const notice = sent[0];
-  assert.ok(notice);
-  assert.equal(notice.what, "会員情報の変更通知");
-  assert.equal(notice.mail.to, "taro@example.jp");
-  assert.equal(notice.mail.subject, "【テスト会員】会員情報を変更しました");
-  assert.match(notice.mail.text, /2026年12月11日 09:00（日本時間）/);
-  assert.match(notice.mail.text, /電話番号/);
-});
-
-test("メールでログインできない会員には電話番号変更通知を送らない", () => {
-  const cases: { config: AppConfig; user: Member }[] = [
-    { config: appConfig(), user: member({ emailVerified: false }) },
-    { config: appConfig(), user: member({ email: PLACEHOLDER_EMAIL }) },
-    { config: appConfig({ mail: { transport: "off" } }), user: member() },
-  ];
-
-  for (const { config, user } of cases) {
-    const sent: Mail[] = [];
-    notifyPhoneChange(
-      {
-        config,
-        notify: (mail) => {
-          sent.push(mail);
-        },
-      },
-      user,
-      new Date(T0),
-    );
-    assert.deepEqual(sent, []);
-  }
 });

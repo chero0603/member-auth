@@ -1,6 +1,5 @@
 // 会員（Better Auth の user・account テーブル）のうち、Better Auth の API では扱えない読み書き
 import { z } from "zod";
-import { isPlaceholderEmail } from "../../domain/email.ts";
 
 const notificationEmail = (db: D1Database) => async (userId: string) => {
   const parsed = z
@@ -8,7 +7,7 @@ const notificationEmail = (db: D1Database) => async (userId: string) => {
     .safeParse(await db.prepare('SELECT "email", "emailVerified" FROM "user" WHERE "id" = ?').bind(userId).first());
   if (!parsed.success) return null;
   const { email, emailVerified } = parsed.data;
-  return (emailVerified === true || emailVerified === 1) && !isPlaceholderEmail(email) ? email : null;
+  return emailVerified === true || emailVerified === 1 ? email : null;
 };
 
 export const userStore = (db: D1Database) => ({

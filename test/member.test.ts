@@ -11,7 +11,7 @@ import {
   phoneOf,
   SUSPENDED,
 } from "../src/domain/member.ts";
-import { appConfig, member, PLACEHOLDER_EMAIL } from "./helpers.ts";
+import { appConfig, member } from "./helpers.ts";
 
 const OFF = { transport: "off" } as const;
 
@@ -28,16 +28,15 @@ test("メールの送信方法が無い環境では、メールのコードで�
   assert.equal(canUseEmailLogin(appConfig({ mail: OFF }), member()), false);
 });
 
-test("メールのコードでログインできるのは、確認済みの実際のアドレスがあるときだけ", () => {
+test("メールのコードでログインできるのは、確認済みのアドレスがあるときだけ", () => {
   assert.equal(canUseEmailLogin(appConfig(), member()), true);
   assert.equal(canUseEmailLogin(appConfig(), member({ emailVerified: false })), false);
-  assert.equal(canUseEmailLogin(appConfig(), member({ email: PLACEHOLDER_EMAIL })), false);
 });
 
 test("最後のログイン方法は外せない", () => {
   const line: LinkedAccount = { id: "a1", providerId: "line", accountId: "L1" };
   const google: LinkedAccount = { id: "a2", providerId: "google", accountId: "G1" };
-  const lineOnly = member({ email: PLACEHOLDER_EMAIL });
+  const lineOnly = member({ emailVerified: false });
 
   assert.equal(canRemove(appConfig(), lineOnly, [line], "line"), false, "LINE だけの会員は LINE を外せない");
   assert.equal(canRemove(appConfig(), lineOnly, [line, google], "line"), true, "Google が残れば外せる");
@@ -74,7 +73,7 @@ test("ログイン方法がメールアドレスだけの会員にだけ、ほ�
   assert.equal(recommendsOtherLogins(appConfig(), member(), [line], 0), false, "LINE もある");
   assert.equal(recommendsOtherLogins(appConfig(), member(), [], 1), false, "パスキーもある");
   assert.equal(
-    recommendsOtherLogins(appConfig(), member({ email: PLACEHOLDER_EMAIL }), [line], 0),
+    recommendsOtherLogins(appConfig(), member({ emailVerified: false }), [line], 0),
     false,
     "メールアドレスでログインできない会員（LINE だけ）は対象でない",
   );

@@ -305,7 +305,6 @@ test("本人確認の誤りの文", async (t) => {
   for (const [code, text] of [
     ["access_denied", "本人確認がキャンセルされました。"],
     ["signup_disabled", unknown],
-    ["signup%20disabled", unknown],
     ["stale", "本人確認が完了していません。もう一度お試しください。"],
     ["constructor", "本人確認ができませんでした。もう一度お試しください。"],
   ]) {

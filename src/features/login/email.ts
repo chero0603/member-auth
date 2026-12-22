@@ -12,7 +12,7 @@ import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { getSession } from "../../http/session.ts";
 import { startSignUp } from "../../http/signup.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
+import { checkFields, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
@@ -84,7 +84,7 @@ emailLogin.post("/login/email/verify", async (c) => {
   const email = await cookieEmail(c, OTP_COOKIE);
   if (!email) return c.redirect("/login/email");
   const { otp } = await readForm(c, otpForm);
-  const invalid = checkFields([codeField("otp")], { otp });
+  const invalid = checkFields([FIELDS.otp], { otp });
   if (invalid.length) return loginCodePage(c, email, { errors: invalid, otp });
   const {
     res,

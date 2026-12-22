@@ -37,9 +37,6 @@ export const member = (over: Partial<Member> = {}): Member => ({
 /** SMTP 以外の送信方法のテストで、メール送信に渡すソケットの関数（使われたら失敗させる） */
 export const unusedConnect: Connect = () => assert.fail("SMTP 以外の送信方法ではソケットを開かない");
 
-/** LINE で登録した会員に割り当てる内部用アドレス */
-export const PLACEHOLDER_EMAIL = "line-abc@noemail.invalid";
-
 /** 2026-12-11 09:00（日本時間） */
 export const T0 = Date.parse("2026-12-11T00:00:00Z");
 

@@ -5,10 +5,11 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { maskEmail } from "../../domain/email.ts";
 import { supportChangedMail } from "../../domain/mail.ts";
-import { maskPhone, normalizePhone } from "../../domain/phone.ts";
+import { mobilePhone } from "../../domain/fields.ts";
+import { maskPhone } from "../../domain/phone.ts";
 import { formatJst } from "../../domain/ua.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
+import { checkFields, checkSendableEmail, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm, reasonForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { actorOf } from "../../http/actor.ts";
@@ -54,7 +55,7 @@ members.post(MEMBERS, async (c) => {
   const s = await guard(c);
   if (s instanceof Response) return s;
   const { q } = await readForm(c, searchForm);
-  const found = q ? await c.var.store.members.search(q, normalizePhone(q)) : [];
+  const found = q ? await c.var.store.members.search(q, mobilePhone(q)) : [];
   const list = found.map((m) => ({
     id: m.id,
     name: nameOf(m),
@@ -106,17 +107,11 @@ members.post(`${MEMBERS}/:id/email`, async (c) => {
   const s = await guard(c, `${MEMBERS}/${id}`);
   if (s instanceof Response) return s;
   const [{ email }, { reason }] = [await readForm(c, emailForm), await readForm(c, reasonForm)];
-  const invalid = checkFields([FIELDS.email, FIELDS.reason], { email, reason });
+  const invalid = [...checkSendableEmail(email), ...checkFields([FIELDS.reason], { reason })];
   if (invalid.length) return memberPage(c, id, { errors: invalid, email, reason });
-  if (!z.email().safeParse(email).success)
-    return memberPage(c, id, {
-      errors: errorOn("email", "このメールアドレスは使えません。別のメールアドレスを入力してください。"),
-      email,
-      reason,
-    });
   if (await c.var.store.users.emailTaken(email, id))
     return memberPage(c, id, { errors: errorOn("email", TAKEN), email, reason });
-  // 前のアドレスは、確認済みのものだけに知らせる（未確認や内部用のアドレスには送らない）。
+  // 前のアドレスは、確認済みのものだけに知らせる（未確認のアドレスには送らない）。
   // 通知は書き換えと同じトランザクションで送信待ちに入れる（知らせの届かない書き換えを残さない）
   const previous = await c.var.store.users.notificationEmail(id);
   const when = formatJst(new Date());

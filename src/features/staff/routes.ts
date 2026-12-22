@@ -7,7 +7,6 @@ import { codeLogin } from "../../http/code-login.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import type { FieldError } from "../../http/fields.ts";
 import { render } from "../../http/render.ts";
-import { NOTICE_OTP_TYPE } from "../../http/send-code.ts";
 import { requireStaff, staffReturnPath } from "./session.ts";
 import { tenantPages } from "./tenant.ts";
 import { staffHomeBody, staffLoginBody, staffPasskeyBody } from "./views.ts";
@@ -44,17 +43,7 @@ staff.route(
     path: "/staff/login",
     role: "staff",
     canUseCode: (c, email) => c.var.store.memberships.canUseCode(email),
-    send: async (c, email, allowed) => {
-      const { api } = c.var.staffAuth;
-      if (allowed) await api.sendVerificationOTP({ body: { email, type: "sign-in" } });
-      else await api.createVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE } });
-    },
-    verify: (c, email, otp, allowed) => {
-      const { api } = c.var.staffAuth;
-      return allowed
-        ? api.signInEmailOTP({ body: { email, otp }, headers: c.req.raw.headers, asResponse: true })
-        : api.checkVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE, otp }, asResponse: true });
-    },
+    api: (c) => c.var.staffAuth.api,
     loginPage,
     done: "/staff",
   }),

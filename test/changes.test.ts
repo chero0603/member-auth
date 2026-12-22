@@ -53,7 +53,7 @@ test("メールアドレスの変更: 新しいアドレスに届いたコード
 });
 
 test("メールアドレスの変更: 前のアドレスが確認済みでなければ、知らせない", async (t) => {
-  const { app, tab } = await signedIn(t, { email: "line-x@noemail.invalid", emailVerified: 0 });
+  const { app, tab } = await signedIn(t, { emailVerified: 0 });
   await tab.post("/email/change", { email: NEW });
   assert.equal((await tab.post("/email/change/verify", { otp: lastCode(app) })).location, "/mypage?done=email");
   await app.settle();
@@ -215,6 +215,14 @@ test("電話番号の登録: 番号の無い会員には「戻る」を出さず
     app.mails().map((m) => m.to),
     [TARO],
   );
+});
+
+test("電話番号の登録: メールアドレスが未確認の会員には、登録だけして、知らせのメールは送らない", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null, emailVerified: 0 });
+  assert.equal((await tab.post("/phone/change", { phone: "08055556666" })).location, "/mypage?done=phone");
+  assert.deepEqual(rows(app, "user", "phoneNumber"), [["08055556666"]]);
+  await app.settle();
+  assert.deepEqual(app.mails(), []);
 });
 
 test("電話番号の登録: 番号の無い会員は、ログインから 10 分を過ぎても画面を開いてログアウトできる。登録には本人確認が要り、済むと登録の画面へ戻る", async (t) => {

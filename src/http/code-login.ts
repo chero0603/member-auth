@@ -6,15 +6,21 @@ import type { ActorType } from "../domain/audit.ts";
 import { maskEmail } from "../domain/email.ts";
 import { checkCode, otpError, redirectWithCookies } from "./auth-response.ts";
 import { clearCookie, cookieEmail, setCodeCookie } from "./code-cookies.ts";
-import type { AppEnv, C } from "./context.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "./fields.ts";
+import type { AppEnv, C, Services } from "./context.ts";
+import { checkFields, errorOn, type FieldError, FIELDS, pageError } from "./fields.ts";
 import { emailLoginForm, otpForm, readForm } from "./forms.ts";
 import { render } from "./render.ts";
-import { clientIp } from "./send-code.ts";
+import { clientIp, NOTICE_OTP_TYPE } from "./send-code.ts";
 import { codeBody, type CodeState } from "./views/pages.ts";
 import { emailWait, resendNotice, sendEmailCode, sendError } from "../usecases/send-code.ts";
 
-/** 系統ごとの違い。send・verify は、allowed（そのアドレスでコードを使えるか）で呼ぶ API を分ける */
+/** コードを作って送る・照合する Better Auth の API（管理者と事業者スタッフで同じ形） */
+type CodeApi = Pick<
+  Services["adminAuth"]["api"],
+  "sendVerificationOTP" | "createVerificationOTP" | "signInEmailOTP" | "checkVerificationOTP"
+>;
+
+/** 系統ごとの違い */
 export type CodeLogin = {
   /** ログインの画面のパス（例: /admin/login）。コードの入力は `${path}/code` */
   path: string;
@@ -24,12 +30,22 @@ export type CodeLogin = {
    */
   role: Exclude<ActorType, "member">;
   canUseCode: (c: C, email: string) => Promise<boolean>;
-  send: (c: C, email: string, allowed: boolean) => Promise<unknown>;
-  verify: (c: C, email: string, otp: string, allowed: boolean) => Promise<Response>;
+  api: (c: C) => CodeApi;
   loginPage: (c: C, errors?: FieldError[], email?: string) => Promise<Response>;
   /** 照合に通ったあとに進む先 */
   done: string;
 };
+
+/** コードを送る。使えない人の分（allowed が false）は、ログインに使えない種類のコードを作るだけで送らない */
+const send = (api: CodeApi, email: string, allowed: boolean): Promise<unknown> =>
+  allowed
+    ? api.sendVerificationOTP({ body: { email, type: "sign-in" } })
+    : api.createVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE } });
+
+const verify = (c: C, api: CodeApi, email: string, otp: string, allowed: boolean): Promise<Response> =>
+  allowed
+    ? api.signInEmailOTP({ body: { email, otp }, headers: c.req.raw.headers, asResponse: true })
+    : api.checkVerificationOTP({ body: { email, type: NOTICE_OTP_TYPE, otp }, asResponse: true });
 
 export function codeLogin(o: CodeLogin) {
   const routes = new Hono<AppEnv>();
@@ -40,7 +56,7 @@ export function codeLogin(o: CodeLogin) {
       c.var.store.throttle,
       throttleName(email),
       clientIp(c),
-      async () => o.send(c, email, await o.canUseCode(c, email)),
+      async () => send(o.api(c), email, await o.canUseCode(c, email)),
       c.var.emit,
       "known",
       c.var.countFor(o.role),
@@ -89,10 +105,10 @@ export function codeLogin(o: CodeLogin) {
     const email = await cookieEmail(c, cookie);
     if (!email) return c.redirect(o.path);
     const { otp } = await readForm(c, otpForm);
-    const invalid = checkFields([codeField("otp")], { otp });
+    const invalid = checkFields([FIELDS.otp], { otp });
     if (invalid.length) return codePage(c, email, { errors: invalid, otp });
     const allowed = await o.canUseCode(c, email);
-    const { res, err } = await checkCode(c, o.role, () => o.verify(c, email, otp, allowed));
+    const { res, err } = await checkCode(c, o.role, () => verify(c, o.api(c), email, otp, allowed));
     if (!allowed || !res.ok) {
       const code = res.ok || err.code === "USER_NOT_FOUND" ? "INVALID_OTP" : err.code;
       return codePage(c, email, { errors: errorOn("otp", otpError(code)), otp });

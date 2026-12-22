@@ -263,7 +263,7 @@ test("登録は同じ会員で1日20回まで（ほかの会員は数えない�
   assert.equal((await upload(tab, PNG)).status, 302);
 });
 
-test("以前の会員情報に残っている Google・LINE の画像の URL は、画面にも API にも出さない", async (t) => {
+test("使わない欄の image に値があっても、画面にも API にも出さない", async (t) => {
   const url = "https://profile.line-scdn.net/0h-example";
   const { tab } = await signedIn(t, { image: url });
   const session = await tab.get("/api/auth/get-session");

@@ -5,7 +5,7 @@ import { type InvitationState, invitationState, TENANT_ROLES } from "../../domai
 import { tenantInviteMail } from "../../domain/mail.ts";
 import { formatJst } from "../../domain/ua.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
+import { checkFields, checkSendableEmail, type FieldError, FIELDS } from "../../http/fields.ts";
 import { emailForm, readForm, tenantForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { actorOf } from "../../http/actor.ts";
@@ -98,16 +98,8 @@ tenants.post(`${TENANTS}/:id/invite`, async (c) => {
   const s = await guard(c, `${TENANTS}/${id}`);
   if (s instanceof Response) return s;
   const { email } = await readForm(c, emailForm);
-  const invalid = checkFields([FIELDS.email], { email });
+  const invalid = checkSendableEmail(email);
   if (invalid.length) return tenantPage(c, id, invalid, email);
-  // Better Auth がコードを送れない形（ピリオドの連続など）は、招待しても参加できない
-  if (!z.email().safeParse(email).success)
-    return tenantPage(
-      c,
-      id,
-      errorOn("email", "このメールアドレスは使えません。別のメールアドレスを入力してください。"),
-      email,
-    );
   const found = await c.var.store.tenants.find(id);
   if (!found) return notFound(c);
   if (!(await c.var.store.tenants.invite(id, email, actorOf(c, "admin", s.user.id))))

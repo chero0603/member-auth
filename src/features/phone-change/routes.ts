@@ -1,9 +1,8 @@
 // 電話番号の無い会員（運営が外した会員）の、電話番号の登録（docs/rules.md「ほかの会員が登録している電話番号は受け付けない」）。
 // 確認コードでは確かめない。番号のある会員の変更は、マイページの「編集」（src/features/mypage）で行う
 import { Hono, type MiddlewareHandler } from "hono";
-import { normalizeField } from "../../domain/fields.ts";
+import { mobilePhone, normalizeField } from "../../domain/fields.ts";
 import { onboarded } from "../../domain/member.ts";
-import { normalizePhone } from "../../domain/phone.ts";
 import type { AppEnv, C } from "../../http/context.ts";
 import { phoneForm, phoneTakenError, readForm } from "../../http/forms.ts";
 import { applyPhone, takenCheckLimit } from "../../http/member.ts";
@@ -37,7 +36,7 @@ phoneChange.post("/phone/change", withoutPhone, async (c) => {
   // 入力し直しやすいよう、受け付けない番号もハイフンなどを取り除いた形で欄に戻す
   const shown = normalizeField("phone", input);
   const invalid = checkFields([FIELDS.phone], { phone: input });
-  const phone = normalizePhone(input);
+  const phone = mobilePhone(input);
   if (invalid.length || !phone) return phoneChangeEntry(c, invalid, shown);
   const limited = await takenCheckLimit(c);
   if (limited) return phoneChangeEntry(c, errorOn("phone", limited), shown);

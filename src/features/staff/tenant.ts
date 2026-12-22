@@ -14,7 +14,7 @@ import {
 } from "../../domain/tenant.ts";
 import { tenantInviteMail } from "../../domain/mail.ts";
 import type { AppEnv, C } from "../../http/context.ts";
-import { checkFields, errorOn, type FieldError, FIELDS } from "../../http/fields.ts";
+import { checkSendableEmail, errorOn, type FieldError } from "../../http/fields.ts";
 import { emailForm, readForm } from "../../http/forms.ts";
 import { render } from "../../http/render.ts";
 import { actorOf } from "../../http/actor.ts";
@@ -96,15 +96,8 @@ tenantPages.post("/staff/t/:id/invite", async (c) => {
   const o = await openTenant(c);
   if (o instanceof Response) return o;
   const [{ email }, { role }] = [await readForm(c, emailForm), await readForm(c, roleForm)];
-  const invalid = checkFields([FIELDS.email], { email });
+  const invalid = checkSendableEmail(email);
   if (invalid.length) return tenantPage(c, o, invalid, email);
-  if (!z.email().safeParse(email).success)
-    return tenantPage(
-      c,
-      o,
-      errorOn("email", "このメールアドレスは使えません。別のメールアドレスを入力してください。"),
-      email,
-    );
   if (!canManageStaff(o.role, role)) return finish(c, o, "failed");
   // 招待し直しで前の招待を黙って取り消さない（扱えない役割の招待を消せてしまい、途中で失敗すると前の招待だけが消えるため）
   const invited = o.tenant.invitations.some(

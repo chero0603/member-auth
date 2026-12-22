@@ -20,7 +20,7 @@ export function render(
     form?: boolean;
     /** アイコンの切り抜き（/assets/icon.js） */
     icon?: boolean;
-    status?: 200 | 400 | 403 | 404 | 429 | 503 | undefined;
+    status?: 200 | 400 | 404 | 429 | 503 | undefined;
   } = {},
 ) {
   if (opts.resend || opts.form || opts.icon) c.set("csp", CSP_SCRIPT);

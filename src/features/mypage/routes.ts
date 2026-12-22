@@ -198,7 +198,6 @@ async function showPage(
         createdAt: p.createdAt ? formatJst(new Date(p.createdAt)).replace(/\s*\d{1,2}:\d{2}$/, "") : "",
         singleDevice: !p.backedUp,
       })),
-      canAddPasskey: true,
       recommendOthers: recommendsOtherLogins(c.env.config, user, accounts, passkeys.length)
         ? otherLoginsPhrase(c.env.config)
         : null,

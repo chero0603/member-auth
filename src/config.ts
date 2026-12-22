@@ -5,7 +5,7 @@
 // （src/http/context.ts）、.secrets・.DB の読み出しは lint で止める。秘密の値と D1 そのものは、実行時にも Hono に渡さない。
 // 必須（APP_NAME・BASE_URL・BETTER_AUTH_SECRET）が満たされないときだけ誤りにする。BETTER_AUTH_SECRET が空だと、
 // Better Auth は公開されている既定の鍵で動いてしまうため。
-// 任意の項目の解釈は従来どおり: 空文字や文字列以外は「設定なし」。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
+// 任意の項目は、空文字や文字列以外なら「設定なし」とする。送信方法・ログイン方法・Turnstile は、必要な値がそろったときだけ使う。
 import { z } from "zod";
 import { baseUrlForRequest, isLocalBaseUrl } from "./dev-origin.ts";
 import { isSmtpAddress } from "./domain/email.ts";

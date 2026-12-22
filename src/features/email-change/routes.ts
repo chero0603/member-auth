@@ -13,7 +13,7 @@ import { notifyMemberChangeTo, sendLater } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendChangeCode } from "../../http/send-code.ts";
 import { requireFresh } from "../../http/session.ts";
-import { checkFields, codeField, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
+import { checkFields, errorOn, type FieldError, FIELDS, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, emailEntryBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 
@@ -91,7 +91,7 @@ emailChange.post("/email/change/verify", async (c) => {
   const newEmail = await cookieEmail(c, CHANGE_COOKIE);
   if (!newEmail) return c.redirect("/email/change");
   const { otp } = await readForm(c, otpForm);
-  const invalid = checkFields([codeField("otp")], { otp });
+  const invalid = checkFields([FIELDS.otp], { otp });
   if (invalid.length) return emailChangeCode(c, newEmail, { errors: invalid, otp });
   const { res, err } = await checkCode(c, "member", () =>
     c.get("auth").api.changeEmailEmailOTP({ body: { newEmail, otp }, headers: c.req.raw.headers, asResponse: true }),
@@ -107,10 +107,7 @@ emailChange.post("/email/change/verify", async (c) => {
   await recordMemberAction(c, "account.change_email", s.user.id);
   // 前のアドレスに知らせる（乗っ取りで変えられたときに気づけるように）。確認済みの実アドレスだったときだけ
   if (canUseEmailLogin(c.env.config, s.user)) {
-    sendLater(c)(
-      emailChangedMail(c.env.config, s.user.email, formatJst(new Date()), maskEmail(newEmail)),
-      "メールアドレスの変更通知",
-    );
+    sendLater(c)(emailChangedMail(c.env.config, s.user.email, formatJst(new Date()), maskEmail(newEmail)));
   }
   notifyMemberChangeTo(c, newEmail, "メールアドレス");
   return redirectWithCookies(c, "/mypage?done=email", res.headers);

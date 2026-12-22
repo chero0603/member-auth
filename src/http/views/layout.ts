@@ -54,9 +54,8 @@ ${body}
 export const alert = (text?: string | null, kind: "error" | "info" = "error") =>
   text ? html`<p class="alert ${kind}" role="${kind === "error" ? "alert" : "status"}">${text}</p>` : "";
 
-export const postButton = (action: string, label: string, cls = "btn", hidden: Record<string, string> = {}) => html`
+export const postButton = (action: string, label: string, cls = "btn") => html`
 <form method="post" action="${action}">
-${Object.entries(hidden).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
 <button type="submit" class="${cls}">${label}</button>
 </form>`;
 
@@ -64,9 +63,8 @@ ${Object.entries(hidden).map(([k, v]) => html`<input type="hidden" name="${k}" v
  * コードの再送ボタン。wait 秒たつまでは押せないようにし、残り時間を出す（/assets/resend.js）。
  * JavaScript が動かないときは押せるままにし、早すぎればサーバーが「前のコードが使える」と案内する
  */
-export const resendButton = (action: string, label: string, wait: number, hidden: Record<string, string> = {}) => html`
+export const resendButton = (action: string, label: string, wait: number) => html`
 <form method="post" action="${action}">
-${Object.entries(hidden).map(([k, v]) => html`<input type="hidden" name="${k}" value="${v}">`)}
 <button type="submit" class="btn btn-plain"${wait > 0 ? html` data-wait="${wait}"` : ""}>${label}</button>
 </form>`;
 

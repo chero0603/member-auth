@@ -40,7 +40,6 @@ export type MypageView = {
   createdAt: string;
   methods: MethodRow[];
   passkeys: PasskeyRow[];
-  canAddPasskey: boolean;
   /** ログイン方法がメールアドレスだけなら、勧めるほかの方法（「顔・指紋、LINE、Google のどれか」など）。勧めないなら null */
   recommendOthers: string | null;
   sessions: SessionRow[];
@@ -88,7 +87,7 @@ ${v.passkeys.map(
 <a class="btn btn-small btn-danger-outline" href="/passkeys/${p.id}/delete">削除</a></li>`,
 )}
 </ul>
-${v.canAddPasskey ? html`<a class="btn" href="/passkeys/add">顔・指紋でログインできるようにする</a>` : ""}
+<a class="btn" href="/passkeys/add">顔・指紋でログインできるようにする</a>
 </section>
 
 <section>

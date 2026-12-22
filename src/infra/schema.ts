@@ -14,7 +14,7 @@ export const appTables = {
         username: { type: "string", required: false, input: false },
         // アイコンの画像の R2 のキー（推測できない乱数。src/infra/icons.ts）。配信の URL は /icons/<キー>.webp
         iconKey: { type: "string", required: false, input: false, unique: true },
-        // Better Auth の image（以前の会員情報に残っている Google・LINE の画像の URL）は、画面にも API にも出さない。
+        // Better Auth の user が必ず持つ欄。アイコンは iconKey で持ち、image は使わないので、
         // 同じ名前の欄を上書きして、Better Auth の応答（/api/auth/get-session など）から外す
         image: { type: "string", required: false, input: false, returned: false },
         familyName: { type: "string", required: false, input: false },

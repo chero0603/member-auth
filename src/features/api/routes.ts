@@ -1,6 +1,5 @@
 // Better Auth の API と、ほかのサービスから会員の状態を確かめる API
 import { Hono } from "hono";
-import { isPlaceholderEmail } from "../../domain/email.ts";
 import { onboarded, phoneOf } from "../../domain/member.ts";
 import type { AppEnv } from "../../http/context.ts";
 import { getSession } from "../../http/session.ts";
@@ -23,7 +22,7 @@ api.get("/api/me", async (c) => {
     givenName: s.user.givenName ?? null,
     familyNameKana: s.user.familyNameKana ?? null,
     givenNameKana: s.user.givenNameKana ?? null,
-    email: isPlaceholderEmail(s.user.email) ? null : s.user.email,
+    email: s.user.email,
     emailVerified: Boolean(s.user.emailVerified),
     phoneNumber: phoneOf(s.user),
     // 会員登録が済んでいるか（運営が電話番号を外すと false）。契約などの前に確かめる

@@ -14,7 +14,7 @@ export const sendLoginCode = (c: C, email: string, to: Destination) =>
     c.var.store.throttle,
     email,
     clientIp(c),
-    // 登録の有無にかかわらず同じ応答になる（未登録なら初回ログインで会員を作る）
+    // 登録の有無にかかわらず同じ応答になる（未登録なら、コードを確かめたあと新規登録へ進む）
     () =>
       c.var.auth.sendCode(() =>
         c.var.auth.api.sendVerificationOTP({ body: { email, type: "sign-in" }, headers: c.req.raw.headers }),

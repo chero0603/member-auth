@@ -128,7 +128,7 @@ export function fieldError(rule: FieldRule, label: string, value: unknown): stri
   }
 }
 
-/** 受け付ける携帯電話番号を、ハイフンなしの 11 桁で返す。受け付けなければ null（src/domain/phone.ts から使う） */
+/** 受け付ける携帯電話番号を、ハイフンなしの 11 桁で返す。受け付けなければ null */
 export const mobilePhone = (value: unknown) => {
   const s = normalizePhoneInput(value);
   return MOBILE.test(s) ? s : null;

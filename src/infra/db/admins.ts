@@ -3,19 +3,15 @@ import { z } from "zod";
 import { ADMIN_INVITE_DAYS } from "../../domain/admin.ts";
 import type { Actor } from "../../domain/audit.ts";
 import { recordIfChanged } from "./audit-log.ts";
-import { all, flag, one } from "./rows.ts";
+import { all, flag, nullableDate, one } from "./rows.ts";
 
-const date = z
-  .string()
-  .nullable()
-  .transform((v) => (v === null ? null : new Date(v)));
 const idRow = z.object({ id: z.string() });
 const adminRow = z.object({
   id: z.string(),
   email: z.string(),
   registered: flag,
-  inviteExpiresAt: date,
-  disabledAt: date,
+  inviteExpiresAt: nullableDate,
+  disabledAt: nullableDate,
 });
 /** パスキーを登録済みか（SQL の式） */
 const REGISTERED = 'EXISTS (SELECT 1 FROM "adminPasskey" WHERE "userId" = "adminUser"."id")';

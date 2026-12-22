@@ -10,10 +10,7 @@ const keyedRow = throttleRow.extend({ key: z.string() });
 type ThrottleCheck = { key: string; limit: Limit };
 
 /** 送るたびに空ける間隔（ミリ秒）。送った回数の順。間隔を決めていなければ空 */
-const gapsMs = (limit: Limit): number[] => {
-  const g = limit.minGapSec;
-  return (g === undefined ? [] : typeof g === "number" ? [g] : g).map((sec) => sec * 1000);
-};
+const gapsMs = (limit: Limit): number[] => (limit.minGapSec ?? []).map((sec) => sec * 1000);
 
 /**
  * 制限をまとめて確かめ、どれも制限内なら、どの記録にも 1 回分を足す（1 つでも制限にかかれば、どれにも足さない）。

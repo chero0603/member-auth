@@ -605,15 +605,10 @@ test("新しい端末の知らせ: メールアドレスが未確認か、内部
   await loginOnce(app);
   assert.equal(app.mails().length, 4);
 
-  for (const change of [
-    `UPDATE "user" SET "emailVerified" = 0`,
-    `UPDATE "user" SET "email" = 'line-1@noemail.invalid'`,
-  ]) {
-    const quiet = start();
-    quiet.db.exec(change);
-    await loginOnce(quiet);
-    assert.deepEqual([quiet.mails(), rows(quiet, "throttle", "key")], [[], []], change);
-  }
+  const quiet = start();
+  quiet.db.exec(`UPDATE "user" SET "emailVerified" = 0`);
+  await loginOnce(quiet);
+  assert.deepEqual([quiet.mails(), rows(quiet, "throttle", "key")], [[], []], "未確認のアドレスには送らない");
   const errors = t.mock.method(console, "error", () => {});
   const off = start({ config: { mail: { transport: "off" } } });
   await loginOnce(off);
@@ -780,7 +775,7 @@ test("新規登録の完了は、/api/auth で受け付けない印（SERVER_ONL
   assert.equal(signUpCompletion.endpoints.completeSignUp.options.metadata.SERVER_ONLY, true);
 });
 
-test("LINE でログインしても、内部用のメールアドレスを確認済みにしない", async (t) => {
+test("LINE でログインしても、LINE に渡す仮のメールアドレスを確認済みにしない", async (t) => {
   const app = startApp(t);
   addMember(app, "1", "line-u-1@noemail.invalid", 0);
   app.db

@@ -10,7 +10,7 @@ import { loadAccounts } from "../../http/member.ts";
 import { render } from "../../http/render.ts";
 import { emailWait, sendLoginCode } from "../../http/send-code.ts";
 import { clearIntent, getSession, readIntent } from "../../http/session.ts";
-import { checkFields, codeField, errorOn, pageError } from "../../http/fields.ts";
+import { checkFields, errorOn, FIELDS, pageError } from "../../http/fields.ts";
 import { codeBody, type CodeState, messageBody } from "../../http/views/pages.ts";
 import { resendNotice, sendError } from "../../usecases/send-code.ts";
 import { reauthBody } from "./views.ts";
@@ -33,7 +33,6 @@ const REAUTH_ERRORS = new Map(
   Object.entries({
     access_denied: "本人確認がキャンセルされました。",
     signup_disabled: "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
-    "signup disabled": "登録されていないアカウントです。この会員に登録済みの方法を選んでください。",
     stale: "本人確認が完了していません。もう一度お試しください。",
   }),
 );
@@ -117,7 +116,7 @@ reauth.post("/reauth/email/verify", async (c) => {
   const email = (await reauthMethods(c, s)).email;
   if (!email) return c.redirect("/reauth");
   const { otp } = await readForm(c, otpForm);
-  const invalid = checkFields([codeField("otp")], { otp });
+  const invalid = checkFields([FIELDS.otp], { otp });
   if (invalid.length) return reauthCodePage(c, email, { errors: invalid, otp });
   const {
     res,

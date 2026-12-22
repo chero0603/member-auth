@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { decision as test } from "./decision.ts";
-import { isEmail, isSmtpAddress, isPlaceholderEmail, maskEmail } from "../src/domain/email.ts";
-import { PLACEHOLDER_EMAIL } from "./helpers.ts";
+import { isEmail, isSmtpAddress, maskEmail } from "../src/domain/email.ts";
 
 test("メールアドレスの形を確かめる（254 文字まで）", () => {
   assert.equal(isEmail("taro@example.jp"), true);
@@ -24,11 +23,6 @@ test("@ より前が短いアドレスも、丸ごとは見せない（1 文字�
   assert.equal(maskEmail("ab@example.jp"), "a*@example.jp");
   // 見た目の 1 文字がいくつかの単位でできていても（𠮷、異体字セレクタ付きの ❤️、国旗）、1 文字として数える
   for (const c of ["𠮷", "❤️", "🇯🇵"]) assert.equal(maskEmail(`${c}@example.jp`), "*@example.jp", c);
-});
-
-test("LINE で登録した会員の内部用アドレスを見分ける", () => {
-  assert.equal(isPlaceholderEmail(PLACEHOLDER_EMAIL), true);
-  assert.equal(isPlaceholderEmail("taro@example.jp"), false);
 });
 
 test("SMTPの宛先は表示できるASCIIで、空白や区切り記号を許さない", () => {

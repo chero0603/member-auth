@@ -3,7 +3,7 @@
 //   2. 確認コード（/signup/verify）: 入力したメールアドレスに届いたコード（メールアドレスを入力したときだけ）
 import { publicFields } from "../../http/views/public-profile.ts";
 import { html } from "hono/html";
-import { codeField, type FieldError, FIELDS } from "../../http/fields.ts";
+import { type FieldError, FIELDS } from "../../http/fields.ts";
 import {
   errorSummary,
   kanaFields,
@@ -75,7 +75,7 @@ export function signUpVerifyBody(v: SignUpVerifyView): Html {
 <p>${v.email} に6桁のコードを送りました。5分以内に入力してください。</p>
 ${errorSummary(v.errors ?? [])}${alert(v.notice, "info")}
 <form method="post" action="/signup/verify" class="stack" novalidate>
-${textField(codeField("otp"), v.otp ?? "", v.errors)}
+${textField(FIELDS.otp, v.otp ?? "", v.errors)}
 <button type="submit" class="btn">確認する</button>
 </form>
 ${resendButton("/signup/resend", "コードを再送する", v.emailWait)}
