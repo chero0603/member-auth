@@ -178,7 +178,8 @@ await step(
 await step("Google の画像を受け取った新規登録では、アイコンを登録すると知らせる", async () => {
   const G = new Client(UA.iphone);
   plantSignUp(G, {
-    picture: "https://lh3.googleusercontent.com/a/e2e=s96-c",
+    draftIcon: "a".repeat(43),
+    socialIcon: true,
     account: { providerId: "google", accountId: "google-sub-icon" },
     draftEmail: "google.icon@example.com",
   });

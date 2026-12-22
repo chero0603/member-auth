@@ -62,10 +62,9 @@ export type SignUpEntered = z.infer<typeof enteredSchema>;
 
 /** 登録の途中の情報（D1 に JSON で置く。src/infra/db/signups.ts） */
 export const signUpDataSchema = z.object({
-  /** 認証コードで確認したアドレス。旧形式の Google の値は読み込み時に下書きに戻す */
+  /** 認証コードで確認したアドレス */
   email: z.string().optional(),
-  /** コード確認後、電話番号の重複で入力し直す場合の印 */
-  codeVerified: z.literal(true).optional(),
+  /** まだ確認していないアドレスの下書き（Google のメールアドレス） */
   draftEmail: z.string().optional(),
   /** LINE・Google のアカウント。識別子は Better Auth が確かめたトークンから取ったもので、フォームや URL からは受け取らない */
   account: z.object({ providerId: signUpProvider, accountId: z.string().min(1) }).optional(),
@@ -78,8 +77,6 @@ export const signUpDataSchema = z.object({
   draft: z.object({ familyName: z.string(), givenName: z.string() }).optional(),
   /** 一時画像が LINE・Google からの初期画像なら true */
   socialIcon: z.literal(true).optional(),
-  /** 許可した配信元の URL。新規分は一時画像を作るときに消し、更新前の登録途中の分だけ完了時に取り込む */
-  picture: z.string().optional(),
   /** メールアドレスのコードを送ったときの入力 */
   entered: enteredSchema.optional(),
   /** 入力を修正中。送信履歴を残し、前の入力での登録は止める */
@@ -88,9 +85,9 @@ export const signUpDataSchema = z.object({
 export type SignUpData = z.infer<typeof signUpDataSchema>;
 
 /**
- * LINE・Google から戻ったときの登録の途中の情報。Google のメールは下書きにだけ使い、当サービスのコードで確かめる。
- * お名前の下書きは Google の姓・名（受け付ける形のときだけ）。画像の URL は、
- * 取り込める配信元のときだけ。
+ * LINE・Google から戻ったときの登録の途中の情報（data）。Google のメールは下書きにだけ使い、当サービスのコードで確かめる。
+ * お名前の下書きは Google の姓・名（受け付ける形のときだけ）。
+ * picture は、一時画像を作るための画像の URL（取り込める配信元のときだけ。D1 には置かない）。
  * 登録の途中にできない（LINE・Google 以外、識別子が空）なら null
  */
 export function socialSignUpData(v: {
@@ -98,7 +95,7 @@ export function socialSignUpData(v: {
   accountId: string;
   email: string;
   profile: Record<string, unknown>;
-}): SignUpData | null {
+}): { data: SignUpData; picture: string | null } | null {
   const providerId = signUpProvider.safeParse(v.providerId);
   if (!providerId.success || !v.accountId) return null;
   const email = v.email.normalize("NFKC").trim().toLowerCase();
@@ -106,13 +103,14 @@ export function socialSignUpData(v: {
   const familyName = providerId.data === "google" ? cleanName(v.profile["family_name"]) : null;
   const givenName = providerId.data === "google" ? cleanName(v.profile["given_name"]) : null;
   const username = providerId.data === "line" ? lineUsername(v.profile["name"]) : undefined;
-  const picture = iconSourceUrl(providerId.data, v.profile["picture"]);
   return {
-    account: { providerId: providerId.data, accountId: v.accountId },
-    ...(username ? { username } : {}),
-    ...(draftEmail ? { draftEmail } : {}),
-    ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
-    ...(picture ? { picture } : {}),
+    data: {
+      account: { providerId: providerId.data, accountId: v.accountId },
+      ...(username ? { username } : {}),
+      ...(draftEmail ? { draftEmail } : {}),
+      ...(familyName && givenName ? { draft: { familyName, givenName } } : {}),
+    },
+    picture: iconSourceUrl(providerId.data, v.profile["picture"]),
   };
 }
 

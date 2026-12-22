@@ -30,20 +30,18 @@ export async function startSocialSignUp(
   // 識別子は Better Auth と同じ関数（accountSubject）で、確かめたトークンのプロフィールから作る。
   // LINE・Google はプロフィールだけを使う（@better-auth/core の social-providers）
   const subject = await provider.accountSubject({ tokens: {}, profile: v.oauth.profile });
-  const data = socialSignUpData({
+  const started = socialSignUpData({
     providerId: provider.id,
     accountId: String(subject),
     email: typeof v.user.email === "string" ? v.user.email : "",
     profile: v.oauth.profile,
   });
-  if (!data) return;
-  if (data.picture) {
-    const key = await previewIcon(icons, data.picture);
-    delete data.picture;
-    if (key) {
-      data.draftIcon = key;
-      data.socialIcon = true;
-    }
+  if (!started) return;
+  const { data, picture } = started;
+  const draftIcon = picture ? await previewIcon(icons, picture) : null;
+  if (draftIcon) {
+    data.draftIcon = draftIcon;
+    data.socialIcon = true;
   }
   const token = randomToken();
   const now = new Date();

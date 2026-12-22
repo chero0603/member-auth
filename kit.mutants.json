@@ -617,7 +617,7 @@
   },
   {
     "file": "src/infra/social-signup.ts",
-    "code": "if (!data) return;",
+    "code": "if (!started) return;",
     "nth": "1/1",
     "at": 5,
     "change": "!data → false",
