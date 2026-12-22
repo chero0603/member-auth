@@ -118,6 +118,10 @@ function check(words, files) {
   const reason = ghApiBlocker(plain);
   if (reason) block(githubFlow ? reason : humanOnly);
   if (cmd === "git") {
+    // 規則の * は空白も含み、パスの中の f と見分けられないので、オプションの語だけを見る
+    const options = words.slice(0, words.includes("--") ? words.indexOf("--") : undefined);
+    if (options.includes("clean") && options.some((w) => /^(?:--force|-[A-Za-z]*f[A-Za-z]*)$/.test(w)))
+      block("git clean の強制の削除は、元に戻せないのでできません。必要なら人に頼んでください。");
     const push = words.indexOf("push");
     const pushed = push >= 0 ? words.slice(push + 1) : [];
     if (

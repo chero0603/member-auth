@@ -224,6 +224,7 @@ test("シェルから秘密の値のファイルを読むコマンドは止め�
     "cat .env.local",
     "cat .env-prod",
     "cat .env_backup",
+    "cat .envrc",
     "source .env && npm test",
     "cat .dev.vars",
     "cat .dev.vars.prod",
@@ -259,6 +260,29 @@ test("名前の途中までの拒否の規則（.env.* だけの移植先など�
     );
   assert.match(shell("cat .env.local") ?? "", /秘密の値のファイル/);
   assert.equal(shell("cat .environments"), null);
+});
+
+test("git clean は、強制の削除（-f を含むオプションか --force）だけを止め、確認だけの実行はパスに f があっても通す（#404）", () => {
+  const shell = (command: string) => denied(run("merge-gate.mjs", { tool_name: "Bash", tool_input: { command } }));
+  for (const command of [
+    "git clean -f",
+    "git clean -fd",
+    "git clean -fdx",
+    "git clean -xdf",
+    "git clean -Xdf src",
+    "git clean -d -x -f",
+    "git clean --force -d",
+    "cd kit && git clean -df",
+  ])
+    assert.match(shell(command) ?? "", /git clean/, command);
+  for (const command of [
+    "git clean -n",
+    "git clean -nd src/features",
+    "git clean --dry-run",
+    "git clean -n -- foo.txt",
+    "git clean -n -- -f",
+  ])
+    assert.equal(shell(command), null, command);
 });
 
 const REMINDER = /ユーザー向けの進捗報告・要約は日本語で書くこと/;
