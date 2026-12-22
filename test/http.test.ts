@@ -216,13 +216,19 @@ test("電話番号の無い会員は、マイページなどを開くと電話�
     assert.equal((await tab.get(path)).location, "/phone/change", path);
   }
   assert.equal((await tab.post("/sessions/revoke-others")).location, "/phone/change");
-  for (const path of ["/account/delete", "/profile", "/email/change", "/my/mypage/"]) {
+  for (const path of ["/account/delete", "/email/change", "/my/mypage/"]) {
     assert.notEqual((await tab.get(path)).location, "/phone/change", path);
   }
   assert.equal((await tab.get("/onboarding")).status, 404);
   app.db.prepare('UPDATE "user" SET "phoneNumber" = ?').run("09011112222");
   assert.equal((await tab.get("/mypage")).status, 200);
   assert.equal((await app.browser().get("/mypage")).location, "/", "ログインしていなければ、ログインの画面へ");
+});
+
+test("会員情報の変更はマイページに一本化し、お名前だけの画面と、公開プロフィールへの転送は無い", async (t) => {
+  const { tab } = await signedIn(t);
+  for (const path of ["/profile", "/public-profile"]) assert.equal((await tab.get(path)).status, 404, path);
+  assert.equal((await tab.post("/profile", { familyName: "佐藤" })).status, 404);
 });
 
 test("会員の読み出しは、1 つの要求の中で 1 回だけにする", async (t) => {
@@ -253,8 +259,7 @@ test("10 分ルール: 10 分を過ぎた重要な操作は、続きを Cookie �
     "/unlink/google",
     "/passkeys/add",
     "/email/change",
-    "/phone/change",
-    "/profile",
+    "/mypage?edit=customer#customer",
     "/account/delete",
   ]) {
     t.mock.timers.reset();
@@ -272,15 +277,15 @@ test("10 分ルール: 10 分を過ぎた重要な操作は、続きを Cookie �
 
 test("10 分ルール: ログインしていなければ、ログインの画面へ", async (t) => {
   const tab = startApp(t).browser();
-  assert.equal((await tab.get("/profile")).location, "/");
+  assert.equal((await tab.get("/email/change")).location, "/");
   assert.equal(tab.cookies.has("reauth_intent"), false);
 });
 
 test("続きの操作の Cookie: 期限を過ぎたもの・戻り先が一覧に無いもの・壊れたものは使わない", async (t) => {
   const { seal } = await import("../src/domain/seal.ts");
-  const { app, tab } = await askedAgain(t, "/profile");
+  const { app, tab } = await askedAgain(t, "/email/change");
   const now = T0 + 10 * MINUTE;
-  const intent = { ret: "/profile", purpose: "お名前の変更", uid: "u1", sid: "s", exp: now };
+  const intent = { ret: "/email/change", purpose: "メールアドレスの登録・変更", uid: "u1", sid: "s", exp: now };
   /** この中身の Cookie で開いたときの、本人確認の画面の状態コード（使わなければマイページへ転送） */
   const open = async (value: string, name = "reauth_intent") => {
     tab.cookies.set("reauth_intent", await seal(app.bindings.secrets.authSecret, name, value));
@@ -301,7 +306,6 @@ test("続きの操作の Cookie: 期限を過ぎたもの・戻り先が一覧�
     "/passkeys/a/delete",
     "/email/change",
     "/phone/change",
-    "/profile",
     "/account/delete",
   ];
   for (const ret of [
@@ -661,15 +665,15 @@ test("確認コードの画面の再送ボタンは、次に送れるまで（�
 });
 
 test("続きの操作の Cookie は、本人確認へ回してから 10 分まで使える", async (t) => {
-  const { tab } = await askedAgain(t, "/profile");
+  const { tab } = await askedAgain(t, "/email/change");
   t.mock.timers.setTime(T0 + 20 * MINUTE);
   assert.equal((await tab.get("/reauth")).status, 200);
   t.mock.timers.setTime(T0 + 20 * MINUTE + 1);
   assert.equal((await tab.get("/reauth")).location, "/mypage");
 });
 
-test("電話番号の変更: 番号を変え、会員情報の変更完了を知らせる", async (t) => {
-  const { app, tab } = await signedIn(t);
+test("電話番号の登録: 番号を登録し、会員情報の変更完了を知らせる", async (t) => {
+  const { app, tab } = await signedIn(t, { phoneNumber: null });
   const phone = () => app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"];
   assert.equal((await tab.post("/phone/change", { phone: "090-3333-4444" })).location, "/mypage?done=phone");
   assert.equal(phone(), "09033334444");
@@ -683,6 +687,7 @@ test("電話番号の変更: 番号を変え、会員情報の変更完了を知
   t.mock.method(console, "log", () => {
     throw new Error("送信の障害");
   });
+  app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
   assert.equal((await tab.post("/phone/change", { phone: "09055556666" })).location, "/mypage?done=phone");
   assert.equal(phone(), "09055556666");
   await app.settle();
@@ -692,15 +697,17 @@ test("電話番号の変更: 番号を変え、会員情報の変更完了を知
   assert.equal(errors.mock.calls[0]?.arguments.length, 1);
 });
 
-test("電話番号の変更: ほかの会員のものかを確かめるのは、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
+test("電話番号の登録: ほかの会員のものかを確かめるのは、同じ IP アドレスから 1 時間に 30 回まで", async (t) => {
   const { app, tab } = await signedIn(t);
   for (let i = 1; i <= 30; i++) {
     const phone = `0903333${String(i).padStart(4, "0")}`;
+    app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
     assert.equal((await tab.post("/phone/change", { phone })).location, "/mypage?done=phone", phone);
   }
+  app.db.exec('UPDATE "user" SET "phoneNumber" = NULL');
   const res = await tab.post("/phone/change", { phone: "09044445555" });
   assert.equal(res.status, 400);
-  assert.equal(app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"], "09033330030");
+  assert.equal(app.db.prepare('SELECT "phoneNumber" FROM "user"').get()?.["phoneNumber"], null);
 });
 
 test("メールアドレスの変更: コードを送れなければ、画面で知らせ、ログに出す", async (t) => {

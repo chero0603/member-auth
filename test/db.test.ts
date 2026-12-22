@@ -90,25 +90,6 @@ test("電話番号の登録: その会員だけを書き換え、ほかの会員
   assert.equal(await users.savePhone("いない会員", TWO, later), false);
 });
 
-test("お名前と読みの登録: その会員だけを書き換え、name は「姓 名」にする", async (t) => {
-  t.mock.timers.enable({ apis: ["Date"], now: T0 + 5000 });
-  const { binding, user } = members();
-  const users = userStore(binding);
-  const before = user("u2");
-  await users.saveName("u1", "山田", "太郎");
-  assert.deepEqual(
-    [user("u1")["familyName"], user("u1")["givenName"], user("u1")["name"], user("u1")["updatedAt"]],
-    ["山田", "太郎", "山田 太郎", at(5000)],
-  );
-  t.mock.timers.setTime(T0 + 6000);
-  await users.saveKana("u1", "ヤマダ", "タロウ");
-  assert.deepEqual(
-    [user("u1")["familyNameKana"], user("u1")["givenNameKana"], user("u1")["updatedAt"]],
-    ["ヤマダ", "タロウ", at(6000)],
-  );
-  assert.deepEqual(user("u2"), before);
-});
-
 test("端末の記録: 会員と端末の組で見分け、使うたびに最後の日時と名前を書き換える", async () => {
   const { binding, rows } = members();
   const devices = deviceStore(binding);

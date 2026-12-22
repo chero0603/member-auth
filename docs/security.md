@@ -9,10 +9,9 @@
 | `/` | ログイン・会員登録 |
 | `/login/email`、`/login/email/code` | メールアドレスでのログイン（会員がいなければ、会員を作らずに `/signup` へ） |
 | `/signup`、`/signup/verify`、`/signup/resend`、`/signup/cancel` | 新規登録（必須の情報の入力、メールアドレスの確認コードとその再送、登録をやめる）。会員は、そろって確かめられた時点で作る |
-| `/phone/change` | 電話番号の登録・変更（本人確認つき。確認コードは送らない）。番号の無い会員は、登録するまでマイページなどからここへ進む（開くだけなら本人確認は要らない） |
-| `/public-profile`、`/mypage/public-profile`、`/signup/icon` | 本人のユーザーネームとアイコンの設定・変更・削除 |
+| `/phone/change` | 電話番号の無い会員の登録（本人確認つき。確認コードは送らない）。登録するまでマイページなどからここへ進む（開くだけなら本人確認は要らない）。番号のある会員は `/mypage` へ移す |
+| `/mypage/public-profile`、`/signup/icon` | 本人のユーザーネームとアイコンの設定・変更・削除 |
 | `/icons/{キー}.webp` | アイコンの画像（推測できない URL。ログインしていなくても見える） |
-| `/profile` | お名前（セイ・メイを含む）の変更（本人確認つき） |
 | `/mypage`、`/mypage/customer` | マイページとお客様情報の編集（編集は本人確認つき） |
 | `/link/{line\|google}`、`/unlink/{line\|google}` | ログイン方法の追加・解除（本人確認つき） |
 | `/passkeys/add`、`/passkeys/{id}/delete` | パスキーの登録・削除（本人確認つき） |
@@ -63,12 +62,10 @@
 | `POST` `/reauth/email` | なし | コードの画面（宛先は本人の確認済みのアドレスだけ） | 認証コード | なし | なし |
 | `POST` `/reauth/email/verify` | 確認コード | `/reauth/done` | なし | 記録（ログイン） | 新しいセッション |
 | `GET` `/reauth/done` | なし | 続きの画面へ（決まったパスだけ。別の会員なら操作しない） | なし | なし | `reauth_intent` を消す |
-| `GET` `/public-profile` | なし | マイページの公開プロフィールへ転送 | なし | なし | なし |
 | `POST` `/mypage/public-profile` | ユーザーネーム・画像（10MB まで）・削除指定 | 本人の名前と画像をまとめて変更。削除時はD1の一括更新後に画像を消し、消せなければ後続の編集を上書きしない条件で元に戻して 503。入力不備 400、上限超過 429、変換サービスの障害 503 | 実際に変更した場合だけ会員情報変更通知を1通 | 画像処理の障害、消せなかった画像のキー | なし |
 | `GET` `/signup/icon` | なし | 有効な登録途中の Cookie に対応する一時画像だけを返す。保存禁止。無ければ 404 | なし | なし | なし |
 | `GET` `/icons/:file{[A-Za-z0-9_-]{43}\.webp}` | キー | アイコンの画像（ログインは要らない。無ければ 404。`Cache-Control: no-cache` と、キーを値にした `ETag`。確かめ直しで変わっていなければ 304） | なし | なし | なし |
-| `GET` `POST` `/profile` | 姓・名・セイ・メイ | 入力の画面、`/mypage?done=profile` | 実際に変更した場合だけ会員情報変更通知 | なし | `reauth_intent`（ログインから 10 分を過ぎたとき。暗号化） |
-| `GET` `POST` `/phone/change` | 電話番号 | 入力の画面、`/mypage?done=phone` | 成功した場合は会員情報変更通知 | 記録（電話番号の変更） | `reauth_intent` |
+| `GET` `POST` `/phone/change` | 電話番号 | 入力の画面、`/mypage?done=phone`（番号のある会員は変えずに `/mypage`） | 成功した場合は会員情報変更通知 | 記録（電話番号の変更） | `reauth_intent` |
 | `GET` `POST` `/email/change` | 新しいメールアドレス | コードの画面へ | 新しいアドレスに確認コード（ほかの会員のアドレスには送らない） | なし | `change_email`（暗号化・10 分）、`reauth_intent` |
 | `GET` `/email/change/code` | なし | コードの画面（宛先は伏せる） | なし | なし | なし |
 | `POST` `/email/change/resend` | なし | コードの画面と再送の案内 | 確認コード | なし | なし |

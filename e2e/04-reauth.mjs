@@ -18,7 +18,7 @@ import { ageSessions, log, q, resetThrottle, userId } from "./harness.mjs";
 await step("ログインから10分以内なら、本人確認なしで重要操作の画面を開ける", async () => {
   assert.equal((await A.get("/email/change")).status, 200);
   // マイページのお知らせのコードも、表が自分で持つものだけを引く（constructor などは何も出さない）
-  assert.match((await A.get("/mypage?done=profile")).text, /class="alert info"/);
+  assert.match((await A.get("/mypage?done=customer")).text, /class="alert info"/);
   for (const code of ["constructor", "toString", "__proto__", "unknown"]) {
     const page = await A.get(`/mypage?done=${code}`);
     assert.equal(page.status, 200, code);

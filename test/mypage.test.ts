@@ -184,7 +184,7 @@ test("マイページの知らせと誤りの文", async (t) => {
     ["passkey-deleted", "パスキーを削除しました。"],
     ["email", "メールアドレスを登録しました。"],
     ["phone", "電話番号を登録しました。"],
-    ["profile", "お名前を変更しました。"],
+    ["customer", "お客様情報を更新しました。"],
     [
       "registered",
       "会員登録が完了しました。「顔・指紋でログインできるようにする」を押すと、次回から簡単にログインできます。",
@@ -350,8 +350,7 @@ test("10 分を過ぎた重要な操作は、開いても送っても本人確�
     ["/passkeys/add", "顔・指紋でのログインの登録", false],
     ["/passkeys/p1/delete", "パスキーの削除", true],
     ["/account/delete", "退会", true],
-    ["/profile", "お名前の変更", true],
-    ["/phone/change", "電話番号の登録・変更", true],
+    ["/mypage?edit=customer#customer", "お客様情報の変更", false],
     ["/email/change", "メールアドレスの登録・変更", true],
   ] as const) {
     for (const send of posts ? ([tab.get, tab.post] as const) : [tab.get]) {
@@ -422,9 +421,7 @@ test("公開プロフィールは任意で、10分後でも本人だけが変更
   t.mock.timers.setTime(T0 + 11 * MINUTE);
   const path = "/mypage/public-profile";
   const anon = app.browser();
-  assert.equal((await anon.get("/public-profile")).location, "/");
   assert.equal((await anon.post(path, { username: "猫" })).location, "/");
-  assert.equal((await tab.get("/public-profile")).location, "/mypage#public-profile");
   const page = await tab.get("/mypage");
   assert.equal(page.status, 200);
   assert.doesNotMatch(page.text, /必須|aria-required="true"/);
@@ -539,24 +536,6 @@ test("お客様情報をまとめて変更し、メールアドレスと登録�
   t.mock.timers.setTime(T0 + 10 * MINUTE);
   assert.equal((await tab.get(edit)).location, "/reauth");
   assert.equal((await tab.post(path, input)).location, "/reauth");
-});
-
-test("お名前を変えない保存では、完了通知を送らない", async (t) => {
-  const { app, tab } = await signedIn(t);
-  const notifications = () => app.mails().filter((mail) => mail.subject === "【テスト会員】会員情報を変更しました");
-  const {
-    familyName = "",
-    givenName = "",
-    familyNameKana = "",
-    givenNameKana = "",
-  } = screen(await tab.get("/profile")).values;
-
-  assert.equal(
-    (await tab.post("/profile", { familyName, givenName, familyNameKana, givenNameKana })).location,
-    "/mypage?done=profile",
-  );
-  await app.settle();
-  assert.equal(notifications().length, 0);
 });
 
 /** マイページの「最近の操作」の行（操作 日時・端末） */

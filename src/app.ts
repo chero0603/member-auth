@@ -19,7 +19,6 @@ import { login } from "./features/login/routes.ts";
 import { mypage } from "./features/mypage/routes.ts";
 import { passkeys } from "./features/passkeys/routes.ts";
 import { phoneChange } from "./features/phone-change/routes.ts";
-import { profile } from "./features/profile/routes.ts";
 import { reauth } from "./features/reauth/routes.ts";
 import { signup } from "./features/signup/routes.ts";
 import { staff } from "./features/staff/routes.ts";
@@ -111,7 +110,7 @@ const sameOrigin: MiddlewareHandler<AppEnv> = (c, next) =>
 site.use("*", sameOrigin);
 
 // 電話番号の無い会員（運営が外した会員）は、登録するまで、マイページなどから電話番号の登録（/phone/change）へ回す。
-// 登録・変更の画面・本人確認・ログアウト・退会は対象外
+// 電話番号の登録・メールアドレスの変更・本人確認・ログアウト・退会は対象外
 const NEEDS_PHONE = /^\/(mypage|link\/|unlink\/|passkeys\/|sessions\/)/;
 site.use("*", async (c, next) => {
   if (!NEEDS_PHONE.test(c.req.path)) return next();
@@ -125,7 +124,6 @@ for (const feature of [
   api,
   login,
   signup,
-  profile,
   mypage,
   reauth,
   link,

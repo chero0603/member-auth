@@ -5,8 +5,8 @@ import { A, NEW_EMAIL, mails, step, waitMail } from "./helpers.mjs";
 import { log } from "./harness.mjs";
 import { closeImages, stripes } from "./images.mjs";
 
-await step("会員情報変更の完了通知: メール・お客様情報・名前・公開プロフィール", async () => {
-  for (const change of ["メールアドレス", "お客様情報", "お名前"]) {
+await step("会員情報変更の完了通知: メールアドレス・お客様情報・公開プロフィール", async () => {
+  for (const change of ["メールアドレス", "お客様情報"]) {
     const notice = await waitMail(
       (mail) =>
         mail.to === NEW_EMAIL && /会員情報を変更しました/.test(mail.subject) && mail.body.includes(`「${change}」`),

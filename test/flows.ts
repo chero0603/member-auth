@@ -102,6 +102,19 @@ export async function signedIn(
   return { app, tab };
 }
 
+/** マイページの「編集」で、お客様情報を保存する（省いた欄は addMember の会員のまま） */
+export async function saveCustomer(tab: Tab, values: Record<string, string>) {
+  const revision = screen(await tab.get("/mypage?edit=customer")).values["revision"] ?? "";
+  const member = {
+    familyName: "山田",
+    givenName: "太郎",
+    familyNameKana: "ヤマダ",
+    givenNameKana: "タロウ",
+    phone: "09011112222",
+  };
+  return tab.post("/mypage/customer", { revision, ...member, ...values });
+}
+
 const base64 = (bytes: Uint8Array) => btoa(String.fromCharCode(...bytes));
 
 /** Better Auth のセッションの Cookie の値（HMAC-SHA256 の署名つき） */

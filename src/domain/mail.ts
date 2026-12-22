@@ -6,7 +6,7 @@ import { otherLoginsPhrase } from "./member.ts";
 
 export type Mail = { to: string; subject: string; text: string };
 export type MemberChange =
-  "お名前" | "お客様情報" | "公開プロフィール" | "メールアドレス" | "電話番号" | "ログイン方法" | "パスキー";
+  "お客様情報" | "公開プロフィール" | "メールアドレス" | "電話番号" | "ログイン方法" | "パスキー";
 
 const FOOTER = (app: string) =>
   `\n\n――\n${app}\n${app}からのメールにリンクは入っていません。リンク付きのメールは開かずに削除してください。`;

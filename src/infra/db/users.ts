@@ -70,20 +70,6 @@ export const userStore = (db: D1Database) => ({
       .first()) !== null,
 
   saveCustomer: saveCustomer(db),
-  saveName: async (userId: string, familyName: string, givenName: string) => {
-    await db
-      .prepare('UPDATE "user" SET "familyName" = ?, "givenName" = ?, "name" = ?, "updatedAt" = ? WHERE "id" = ?')
-      .bind(familyName, givenName, `${familyName} ${givenName}`, new Date().toISOString(), userId)
-      .run();
-  },
-
-  /** お名前の読み（全角カタカナ） */
-  saveKana: async (userId: string, familyNameKana: string, givenNameKana: string) => {
-    await db
-      .prepare('UPDATE "user" SET "familyNameKana" = ?, "givenNameKana" = ?, "updatedAt" = ? WHERE "id" = ?')
-      .bind(familyNameKana, givenNameKana, new Date().toISOString(), userId)
-      .run();
-  },
 
   /**
    * 電話番号を登録する。ほかの会員が登録している番号なら登録せず false を返す。
