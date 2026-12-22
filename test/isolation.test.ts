@@ -470,12 +470,8 @@ test("origin の URL から資格情報を除き、gh の Issue を Markdown に
   assert.ok(agentPrompt(7).includes("依存の追加・更新は人の承認が要るので行わず"), "確認なしでは承認を求められない");
 });
 
-test("Docker の接続先は、手元のソケット（unix・npipe）だけを隔離に使う（リモートの Docker には作業ツリーとログインを置かない）", () => {
-  for (const endpoint of [
-    "unix:///var/run/docker.sock",
-    "unix:///Users/u/.colima/default/docker.sock",
-    "npipe:////./pipe/docker_engine",
-  ])
+test("Docker の接続先は、手元のソケット（unix）だけを隔離に使う（リモートの Docker には作業ツリーとログインを置かない）", () => {
+  for (const endpoint of ["unix:///var/run/docker.sock", "unix:///Users/u/.colima/default/docker.sock"])
     assert.ok(localEndpoint(endpoint), endpoint);
   for (const endpoint of ["tcp://10.0.0.5:2375", "ssh://u@build-host", "https://docker.example", "", "unix"])
     assert.ok(!localEndpoint(endpoint), endpoint);

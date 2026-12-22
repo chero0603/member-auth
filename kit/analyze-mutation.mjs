@@ -20,6 +20,11 @@ const read = (file) => {
   if (!sources.has(file)) sources.set(file, git("show", `${head}:${file}`));
   return sources.get(file);
 };
+/** どの生き残りにも当たらなかった記録を知らせる（全体に当てたときだけ意味がある） */
+const reportStale = (stale) => {
+  for (const { file, code, change } of stale)
+    console.log(`もう当たらない記録（${ALLOWED_FILE} から消す）: ${file} の「${code}」の ${change}`);
+};
 const { mutation } = loadConfig();
 if (!mutation) throw new Error("kit.config.json に mutation がありません");
 const [mode = "--diff", ...rest] = process.argv.slice(2);
@@ -47,6 +52,7 @@ const ranges =
       );
 if (!ranges.length) {
   console.log("変異の対象となる変更はありません");
+  if (mode === "--all") reportStale(allowed);
 } else {
   console.log(head, "計測対象（完了の表示がない場合は全範囲が未確定）", ranges.join(" "));
   const started = performance.now();
@@ -54,10 +60,7 @@ if (!ranges.length) {
   console.log(
     `計測完了（${Math.round((performance.now() - started) / 1000)} 秒）。理由を記録して残したもの ${kept} 件`,
   );
-  if (mode === "--all") {
-    for (const { file, code, change } of stale)
-      console.log(`もう当たらない記録（${ALLOWED_FILE} から消す）: ${file} の「${code}」の ${change}`);
-  }
+  if (mode === "--all") reportStale(stale);
   if (left.length) {
     console.error(survivorsMessage(left), allowedTemplate(left, read));
     process.exitCode = 1;

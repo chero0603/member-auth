@@ -381,6 +381,11 @@ test("変異の計測は記録済みの生き残りを除き、空の理由は�
   const empty = analyze(dir, "one");
   assert.equal(empty.status, 1);
   assert.match(empty.stderr, /kit\.mutants\.json の 1 件目に[^\n]*空でない理由/);
+  git(dir, "rm", "-q", "kit/gate.ts");
+  commit(dir, { "kit.mutants.json": JSON.stringify([entry]) });
+  const none = analyze(dir, "none", "--all");
+  assert.equal(none.status, 0, none.stderr);
+  assert.match(none.stdout, /もう当たらない記録[^\n]*kit\/gate\.ts/, "対象のファイルがすべて無くなっても知らせる");
 });
 
 const SOURCE: Record<string, string> = { "a.py": "def f():\n    x = 1\n    return x\n", "b.py": "y = 2\ny = 2\n" };

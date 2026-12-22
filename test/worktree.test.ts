@@ -455,7 +455,7 @@ test("審査の入力: Issue のコメントは、リポジトリに書き込め
   assert.doesNotMatch(input(trusted), /書き込めない人のコメント/, "外したものが無ければ書かない");
 });
 
-test("先頭の / はいくつあっても取る。名前の途中の : と ! は、ドライブ文字やパターンとみなさずに写す", () => {
+test("先頭の / はいくつあっても取る。名前の途中の : と ! は、そのまま写す", () => {
   assert.deepEqual(includeEntries("//abs.txt\n"), ["abs.txt"]);
   const found = { tracked: () => false, inSource: () => "file" as const, inTarget: () => false };
   assert.deepEqual(copyPlan(["memo:1.txt", "a!b.txt"], found), [
